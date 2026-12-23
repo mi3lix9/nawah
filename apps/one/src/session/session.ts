@@ -24,6 +24,7 @@ import {
   type ApiPayload,
   type ApiSuccess,
   type ApiTag,
+  type Call,
   applyBootstrap,
   applyLive,
   withRequests,
@@ -68,6 +69,8 @@ export interface Session {
   readonly subscribe: (listener: () => void) => () => void
   readonly call: <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
   readonly update: (f: (store: Store) => Store) => void
+  /** Runs one of `@nawah/client`'s calls (`loadPlaces`, `moveBot`, …) as a Promise; rejects like `call`. */
+  readonly run: <A>(f: (call: Call) => Effect.Effect<A, ClientFailure>) => Promise<A>
   /** `NawahClient.upload` as a Promise; rejects like `call`. */
   readonly upload: (file: Blob, meta: MediaUpload, onProgress?: (fraction: number) => void) => Promise<Media>
   /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
@@ -289,6 +292,7 @@ export const makeSession = (o: {
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
     update,
+    run: (f) => run((c) => f(c.call)),
     upload: (file, meta, onProgress) => {
       const tooBig = fileTooBig(state.store.server.rules, file.size)
       return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))

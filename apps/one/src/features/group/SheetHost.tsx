@@ -123,6 +123,10 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("members.remove")
     case "BotSettings":
       return t("title.botSettings")
+    case "NewBot":
+      return t("me.newBot")
+    case "ShareBotTemplate":
+      return t("bs.share")
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     case "EditConnection":
@@ -297,7 +301,8 @@ export const SheetHost = () => {
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
   const bot = asBotSettings(s)
   const phone = useWindowSize().width < 768
-  const cancel = () => openSheet(bot && phone ? backInBotSettings(bot, phone) : null)
+  const oneGroup = bot !== null && store.bots.find((b) => b.bot.id === bot.botId)?.bot.kind === "group"
+  const cancel = () => openSheet(bot && phone ? backInBotSettings(bot, phone, oneGroup) : null)
   const full =
     bot !== null ||
     s?._tag === "EditAutomation" ||

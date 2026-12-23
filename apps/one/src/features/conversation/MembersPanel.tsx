@@ -35,6 +35,7 @@ import {
   StatusDot,
   useToast,
 } from "../../ui/index.ts"
+import { homePlace } from "../bot/home.ts"
 import { useEscape } from "../auth/story.ts"
 import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
@@ -305,9 +306,9 @@ const Card = ({
             ) : null}
             {bot ? (
               <p className="flex gap-2">
-                <span className="text-[var(--muted)]">{t("profile.project")}</span>
+                <span className="text-[var(--muted)]">{t("bs.runsOn")}</span>
                 <span dir="auto" className="min-w-0 truncate">
-                  {bot.bot.t3ProjectName}
+                  {homePlace(store, bot.bot)}
                 </span>
               </p>
             ) : null}

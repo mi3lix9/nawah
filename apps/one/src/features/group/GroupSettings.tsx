@@ -47,6 +47,7 @@ import { GeneralTab } from "./roles/GeneralTab.tsx"
 import { InvitesTab } from "./roles/InvitesTab.tsx"
 import { MemberRow } from "./roles/MemberRow.tsx"
 import { ConnectionsTab } from "../agents/ConnectionsTab.tsx"
+import { GroupBotsTab } from "./BotsTab.tsx"
 import { GroupAutomationsTab } from "../agents/GroupAutomationsTab.tsx"
 import { TemplatesTab } from "../agents/Templates.tsx"
 import { GroupStickersTab } from "../stickers/StickersPage.tsx"
@@ -64,6 +65,7 @@ export type Tab =
   | "automations"
   | "templates"
   | "stickers"
+  | "bots"
 type RoomRow = GroupView["rooms"][number]
 
 const ALL_TABS: ReadonlyArray<{
@@ -75,6 +77,7 @@ const ALL_TABS: ReadonlyArray<{
 }> = [
   { tab: "general", icon: "info", word: () => t("perm.tab.general") },
   { tab: "members", icon: "users", word: () => t("membersTitle") },
+  { tab: "bots", icon: "bot", word: () => t("gb.title"), shown: (v) => can(v.myPermissions, "ManageBots") },
   { tab: "roles", icon: "shield", word: () => t("perm.tab.roles") },
   { tab: "bans", icon: "ban", word: () => t("perm.tab.bans"), shown: (v) => can(v.myPermissions, "BanMembers") },
   {
@@ -485,6 +488,8 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
           <GeneralTab view={view} members={members} />
         ) : shownTab === "members" ? (
           <Members view={view} members={members} query={query} setQuery={setQuery} />
+        ) : shownTab === "bots" ? (
+          <GroupBotsTab view={view} />
         ) : shownTab === "roles" ? (
           <RolesTab view={view} members={members} />
         ) : shownTab === "bans" ? (

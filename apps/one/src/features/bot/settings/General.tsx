@@ -1,8 +1,8 @@
-// Bot settings › General: its photo and name, threads or one chat, guest mode, working or paused, when it replies in
-// Groups, its model, where it runs, and Delete.
+// Bot settings › General: who it is for, where it runs, its photo and name, threads or one chat, guest mode, working or
+// paused, when it replies in Groups, its model, and Delete. What its kind has no room for isn't there (./Kind.tsx says so).
 import type { Bot, GuestAccess, ReplyIn } from "@nawah/contracts"
-import { modelKey } from "@nawah/client"
-import { type ReactNode, useEffect, useState } from "react"
+import { botHome, kindHas, modelKey } from "@nawah/client"
+import { type ReactNode, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -12,11 +12,12 @@ import { runSetting } from "../../new/BotFields.tsx"
 import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
+import { Kind } from "./Kind.tsx"
 import {
+  ComputerName,
   KeptNote,
   Heading,
   List,
-  Note,
   Page,
   PageHead,
   type PageProps,
@@ -25,6 +26,7 @@ import {
   rowClass,
   SmallButton,
   SwitchRow,
+  Tile,
   Words,
 } from "./parts.tsx"
 import { useSaveBot, useSavedText } from "./save.ts"
@@ -129,13 +131,6 @@ export const General = ({
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const connectorId = bot.connectorId
-  useEffect(() => {
-    if (!connectorId || session.getState().store.models[connectorId]) return
-    session
-      .call("connectors.models", { connectorId })
-      .then((models) => session.update((s) => ({ ...s, models: { ...s.models, [connectorId]: models } })))
-      .catch(() => {})
-  }, [session, connectorId])
 
   const setPhoto = (photo: { readonly contentType: "image/jpeg"; readonly data: string } | null) => {
     setPhotoError(null)
@@ -158,7 +153,9 @@ export const General = ({
   if (bot.guestAccess !== "off") lastGuest.current = bot.guestAccess
   const models = store.models[connectorId] ?? []
   const picked = models.find((x) => modelKey(x.selection) === modelKey(bot.model))
-  const computer = store.connectors.find((c) => c.id === connectorId)
+  const has = kindHas(bot.kind)
+  const home = botHome(store, bot)
+  const online = store.connectors.find((c) => c.id === connectorId)?.online ?? false
 
   const remove = () =>
     session.call("bots.delete", { botId: bot.id }).then(
@@ -172,7 +169,49 @@ export const General = ({
 
   return (
     <Page>
-      <PageHead titleRef={titleRef} title={t("bs.general")} lead={t("bs.generalLead")} />
+      <PageHead
+        titleRef={titleRef}
+        title={t("bs.general")}
+        lead={t("bs.generalLead")}
+        action={
+          <Button
+            variant="secondary"
+            className="max-md:h-11"
+            onClick={() => openSheet({ _tag: "ShareBotTemplate", botId: bot.id })}
+          >
+            <Icon name="share" size={15} />
+            {t("bs.share")}
+          </Button>
+        }
+      />
+      <h4 className="mb-2 text-sm font-semibold">{t("bot.kind")}</h4>
+      <Kind bot={bot} />
+
+      <Heading>{t("bs.runsOn")}</Heading>
+      <List>
+        <li className={cn(rowClass, "flex-wrap")}>
+          <Tile icon="laptop" />
+          <Words
+            title={
+              <>
+                <ComputerName name={home.computer ?? t("bs.myComputer")} online={online} />
+                {" · "}
+                {home.project === null ? t("bs.ownFolder") : <span dir="auto">{home.project}</span>}
+              </>
+            }
+            sub={t(online ? "bs.runsOnline" : "bs.offline")}
+          />
+          <SmallButton
+            label={t("bs.moveTitle")}
+            onClick={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "general", move: true })}
+          >
+            {t("bs.move")}
+          </SmallButton>
+        </li>
+      </List>
+      <p className="mt-2 px-1 text-[12.5px] text-[var(--muted)]">{t("bs.moveNote")}</p>
+
+      <Heading>{t("bs.nameAndPhoto")}</Heading>
       <div className="flex items-center gap-3">
         <PhotoMenu
           avatar={<BotAvatar bot={bot} size={60} alt={t("groupPhoto", { name: bot.displayName })} />}
@@ -188,49 +227,57 @@ export const General = ({
         </div>
       ) : null}
 
-      <Heading>{t("botChat.mode")}</Heading>
-      <PictureCards
-        label={t("botChat.mode")}
-        value={bot.chatMode}
-        options={[
-          { value: "threads", title: t("botChat.threads"), sub: t("botChat.threadsHint"), art: ThreadsArt },
-          { value: "single", title: t("botChat.single"), sub: t("botChat.singleHint"), art: SingleArt },
-        ]}
-        pick={(chatMode) => void save({ chatMode })}
-      />
-      <p className="mt-2 text-[12.5px] text-[var(--muted)]">{t("botChat.switchNote")}</p>
+      {has.botChat ? (
+        <>
+          <Heading>{t("botChat.mode")}</Heading>
+          <PictureCards
+            label={t("botChat.mode")}
+            value={bot.chatMode}
+            options={[
+              { value: "threads", title: t("botChat.threads"), sub: t("botChat.threadsHint"), art: ThreadsArt },
+              { value: "single", title: t("botChat.single"), sub: t("botChat.singleHint"), art: SingleArt },
+            ]}
+            pick={(chatMode) => void save({ chatMode })}
+          />
+          <p className="mt-2 text-[12.5px] text-[var(--muted)]">{t("botChat.switchNote")}</p>
+        </>
+      ) : null}
 
-      <Heading hint={t("bs.guestWhere")}>{t("bot.guestMode")}</Heading>
-      <PictureCards
-        label={t("bot.guestMode")}
-        value={bot.guestAccess === "off" ? "off" : "on"}
-        options={[
-          { value: "off", title: t("bs.guestOff"), sub: t("bs.guestOffHint"), art: <GuestArt on={false} /> },
-          { value: "on", title: t("bs.guestOn"), sub: t("bs.guestOnHint"), art: <GuestArt on /> },
-        ]}
-        pick={(v) => {
-          if ((v === "on") !== (bot.guestAccess !== "off"))
-            void save({ guestAccess: v === "on" ? lastGuest.current : "off" })
-        }}
-      />
-      {bot.guestAccess !== "off" ? (
-        <div className="mt-2.5">
-          <List>
-            <li>
-              <PickRow
-                title={t("bs.guestWho")}
-                sub={t("bs.guestSees")}
-                value={bot.guestAccess}
-                options={[
-                  { value: "contacts", label: t("access.guest.contacts") },
-                  { value: "groups", label: t("bot.guestGroups") },
-                  { value: "everyone", label: t("bot.guestEveryone") },
-                ]}
-                pick={(v) => void save({ guestAccess: v as GuestAccess })}
-              />
-            </li>
-          </List>
-        </div>
+      {has.guestMode ? (
+        <>
+          <Heading hint={t("bs.guestWhere")}>{t("bot.guestMode")}</Heading>
+          <PictureCards
+            label={t("bot.guestMode")}
+            value={bot.guestAccess === "off" ? "off" : "on"}
+            options={[
+              { value: "off", title: t("bs.guestOff"), sub: t("bs.guestOffHint"), art: <GuestArt on={false} /> },
+              { value: "on", title: t("bs.guestOn"), sub: t("bs.guestOnHint"), art: <GuestArt on /> },
+            ]}
+            pick={(v) => {
+              if ((v === "on") !== (bot.guestAccess !== "off"))
+                void save({ guestAccess: v === "on" ? lastGuest.current : "off" })
+            }}
+          />
+          {bot.guestAccess !== "off" ? (
+            <div className="mt-2.5">
+              <List>
+                <li>
+                  <PickRow
+                    title={t("bs.guestWho")}
+                    sub={t("bs.guestSees")}
+                    value={bot.guestAccess}
+                    options={[
+                      { value: "contacts", label: t("access.guest.contacts") },
+                      { value: "groups", label: t("bot.guestGroups") },
+                      { value: "everyone", label: t("bot.guestEveryone") },
+                    ]}
+                    pick={(v) => void save({ guestAccess: v as GuestAccess })}
+                  />
+                </li>
+              </List>
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       <Heading>{t("bs.replies")}</Heading>
@@ -243,17 +290,19 @@ export const General = ({
             set={(on) => void save({ paused: !on })}
           />
         </li>
-        <li>
-          <PickRow
-            title={t("new.replyWhen")}
-            value={bot.replyIn}
-            options={[
-              { value: "mention", label: t("new.replyMention") },
-              { value: "mention-or-reply", label: t("new.replyMentionOrReply") },
-            ]}
-            pick={(v) => void save({ replyIn: v as ReplyIn })}
-          />
-        </li>
+        {bot.kind === "me" ? null : (
+          <li>
+            <PickRow
+              title={t("new.replyWhen")}
+              value={bot.replyIn}
+              options={[
+                { value: "mention", label: t("new.replyMention") },
+                { value: "mention-or-reply", label: t("new.replyMentionOrReply") },
+              ]}
+              pick={(v) => void save({ replyIn: v as ReplyIn })}
+            />
+          </li>
+        )}
         <li>
           <PickRow
             title={t("model.title")}
@@ -265,23 +314,7 @@ export const General = ({
             pick={(v) => void save(runSetting(store, connectorId, "model", v))}
           />
         </li>
-        <li className={rowClass}>
-          <Words title={t("bs.runsOn")} sub={t("bs.runsOnHint")} />
-          <span className="flex max-w-[55%] shrink-0 items-center gap-1.5 text-[13px] text-[var(--ink-2)]">
-            <Icon name="laptop" size={15} className="text-[var(--muted)]" />
-            <span dir="auto" className="truncate">
-              {computer?.name ?? t("bs.myComputer")}
-            </span>
-          </span>
-        </li>
       </List>
-      {bot.runsOn !== "owner" ? (
-        <div className="mt-2.5">
-          <Note action={<SmallButton onClick={() => void save({ runsOn: "owner" })}>{t("bs.runOnMine")}</SmallButton>}>
-            {t(bot.runsOn === "user" ? "bs.runsOnTheirs" : "bs.runsOnBoth")}
-          </Note>
-        </div>
-      ) : null}
 
       <Button variant="danger" className="mt-6 self-start max-md:h-11" onClick={() => setDeleting(true)}>
         <Icon name="trash" size={15} />

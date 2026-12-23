@@ -23,6 +23,7 @@ import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, cn, Icon, type IconName, useToast } from "../../ui/index.ts"
+import { homePlace } from "../bot/home.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 import { openStories, useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
@@ -228,7 +229,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
         {bot && owner?.kind === "person" ? (
           <Detail label={t("profile.owner")}>{owner.p.person.displayName}</Detail>
         ) : null}
-        {bot ? <Detail label={t("profile.project")}>{bot.bot.t3ProjectName}</Detail> : null}
+        {bot ? <Detail label={t("bs.runsOn")}>{homePlace(store, bot.bot)}</Detail> : null}
         {person ? (
           <Detail label={t("profile.joined")}>
             {new Date(person.person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}

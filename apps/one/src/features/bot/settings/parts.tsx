@@ -85,6 +85,53 @@ export const Words = ({ title, sub, auto }: { title: ReactNode; sub?: ReactNode;
   </span>
 )
 
+export const Pill = ({ children }: { children: ReactNode }) => (
+  <span className="inline-block shrink-0 rounded-full bg-[var(--accent-soft)] px-2 text-xs leading-5 font-medium text-[var(--accent)]">
+    {children}
+  </span>
+)
+
+/** A computer's name with its live state; the words beside it say the state too. */
+export const ComputerName = ({ name, online }: { name: string; online: boolean }) => (
+  <span className="inline-flex max-w-full items-center gap-1.5">
+    <span
+      aria-hidden="true"
+      className={cn("h-2 w-2 shrink-0 rounded-full", online ? "bg-[var(--ok)]" : "bg-[var(--muted)]")}
+    />
+    <span dir="auto" className="min-w-0 break-words">
+      {name}
+    </span>
+  </span>
+)
+
+/** A row that opens another page. */
+export const LinkRow = ({
+  title,
+  sub,
+  icon,
+  tag,
+  auto,
+  onClick,
+}: {
+  title: ReactNode
+  sub?: ReactNode
+  icon: IconName
+  tag?: string | null
+  auto?: boolean
+  onClick: () => void
+}) => (
+  <button
+    type="button"
+    className={cn(rowClass, focusRing, "transition-colors hover:bg-[var(--hover)]")}
+    onClick={onClick}
+  >
+    <Tile icon={icon} />
+    <Words title={title} sub={sub} {...(auto ? { auto } : {})} />
+    {tag ? <Pill>{tag}</Pill> : null}
+    <Icon name="chevronRight" size={14} className="shrink-0 text-[var(--muted)] rtl:-scale-x-100" />
+  </button>
+)
+
 /** A row that opens a menu of values, the picked one at its end. */
 export const PickRow = ({
   title,
@@ -95,6 +142,8 @@ export const PickRow = ({
   lead,
   label = title,
   auto,
+  tag,
+  shown,
 }: {
   title: string
   sub?: ReactNode
@@ -106,8 +155,13 @@ export const PickRow = ({
   label?: string
   /** The title is a person's own words. */
   auto?: boolean
+  /** A pill beside the title. */
+  tag?: string | null
+  /** What the row's end says, when it isn't the picked option's label. */
+  shown?: string
 }) => {
-  const current = options.find((o) => o.value === value)?.label ?? ""
+  const picked = options.find((o) => o.value === value)?.label
+  const current = shown ?? picked ?? ""
   return (
     <Menu
       label={label}
@@ -116,11 +170,24 @@ export const PickRow = ({
       trigger={
         <button
           type="button"
-          aria-label={`${label}: ${current}`}
+          aria-label={`${label}: ${picked ?? current}`}
           className={cn(rowClass, focusRing, "transition-colors hover:bg-[var(--hover)]")}
         >
           {lead}
-          <Words title={title} sub={sub} {...(auto ? { auto } : {})} />
+          <Words
+            title={
+              tag ? (
+                <span className="flex flex-wrap items-center gap-x-2">
+                  <span dir={auto ? "auto" : undefined}>{title}</span>
+                  <Pill>{tag}</Pill>
+                </span>
+              ) : (
+                title
+              )
+            }
+            sub={sub}
+            {...(auto && !tag ? { auto } : {})}
+          />
           <span className="flex max-w-[55%] shrink-0 items-center gap-1 text-[13px] text-[var(--ink-2)]">
             <span dir="auto" className="truncate">
               {current}
@@ -199,7 +266,7 @@ const Dot = ({ on }: { on: boolean }) => (
 
 interface Choice<V extends string> {
   readonly value: V
-  readonly title: string
+  readonly title: ReactNode
   readonly sub?: string
 }
 

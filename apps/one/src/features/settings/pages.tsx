@@ -1,5 +1,5 @@
 // Port of apps/web/src/features/settings/view.ts: Settings › Language, Computers, Bots and Security.
-import { botDot, botHome, botStateWords, rowTime, timeLabel } from "@nawah/client"
+import { botDot, botStateWords, rowTime, timeLabel } from "@nawah/client"
 import type { BotWithStatus, ConnectorLink, ServerLanguage } from "@nawah/contracts"
 import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import { One } from "one"
@@ -14,6 +14,7 @@ import { Avatar, BotBadge, Button, cn, Icon, StatusDot, useToast } from "../../u
 import { loadMePage, useSessions } from "./data.ts"
 import { SettingsGroup, SettingsRow, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { homeLine } from "../bot/home.ts"
 import { ServerSheet, serverLabel } from "../auth/ServerSheet.tsx"
 import { isT3Desktop } from "./t3.ts"
 
@@ -270,8 +271,6 @@ const BotRow = ({ b }: { b: BotWithStatus }) => {
   const { store } = useSessionState()
   const photo = usePhoto(b.bot)
   const st = store.botStatus[b.bot.id] ?? b.status
-  const home = botHome(store, b.bot)
-  const machine = home.computer ?? t("common.ownersComputer")
   return (
     <SettingsRow
       lead={<Avatar name={b.bot.displayName} color="#4f46e5" bot size={36} dot={botDot(store, b)} photo={photo} />}
@@ -284,7 +283,7 @@ const BotRow = ({ b }: { b: BotWithStatus }) => {
           </span>
         </span>
       }
-      sub={`${botStateWords(st.state, st.detail)} · ${t("runsOn", { machine, project: home.project ?? t("runner.ownFolder") })}`}
+      sub={`${botStateWords(st.state, st.detail)} · ${homeLine(store, b.bot)}`}
       trailing={
         <span className="flex shrink-0 gap-1.5">
           <Button
