@@ -24,11 +24,11 @@ const migrate = (url: string, before?: string) =>
   }).pipe(Effect.provide(BunServices.layer), Effect.provide(db(url)))
 
 it.effect(
-  '0044 makes "me" only of Bots nobody else reaches, and widens nothing',
+  '0047 makes "me" only of Bots nobody else reaches, and widens nothing',
   () =>
     Effect.gen(function* () {
       const url = yield* freshDb
-      yield* migrate(url, "0044")
+      yield* migrate(url, "0047")
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         // The rows this test needs, without the tables behind their foreign keys.
@@ -67,20 +67,23 @@ it.effect(
                    VALUES ('au_1', 'b_mine', 'Hook', true, '{"_tag":"webhook"}', 'x', '{"_tag":"quiet"}', 'UTC', 'continue',
                            false, 'owner', 'theirs', 1),
                           ('au_2', 'b_mine', 'Daily', true, '{"_tag":"interval","minutes":60}', 'x', '{"_tag":"quiet"}', 'UTC',
-                           'continue', false, 'owner', 'mine', 1)`
+                           'continue', false, 'owner', 'mine', 1),
+                          ('au_3', 'b_mine', 'Desk', true, '{"_tag":"connection","connectionId":"cn_1"}', 'x', '{"_tag":"in-place"}',
+                           'UTC', 'continue', false, 'owner', 'a visitor''s', 1)`
         for (const id of ["tr_hook", "tr_person"])
           yield* sql`INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state,
                                             limits, max_steps, started_at)
                      VALUES (${id}, 'c_mine', 'm_1', 'p_1', 'user', 'b_mine', 'limit', '{}', 12, 1)`
         for (const [id, level, over] of [
           ["t_a", "owner", {}],
-          ["t_b", "user", {}],
+          ["t_b", "user", { asker_id: "p_2" }],
+          ["t_b2", "user", {}],
           ["t_c", "user", { automation_run_id: "ar_gone", team_run_id: "tr_hook" }],
           ["t_d", "owner", { automation_run_id: "ar_gone" }],
           ["t_e", "user", { asker_id: "x_1" }],
           ["t_f", "owner", { trigger_message_id: "m_after" }],
           ["t_g", "user", { team_run_id: "tr_hook" }],
-          ["t_h", "user", { team_run_id: "tr_person" }],
+          ["t_h", "user", { asker_id: "p_2", team_run_id: "tr_person" }],
         ] as const)
           yield* sql`INSERT INTO bot_turns ${sql.insert({
             id,
@@ -119,6 +122,7 @@ it.effect(
         expect(turns.map((r) => r.t)).toEqual([
           "t_a person t",
           "t_b person f",
+          "t_b2 unknown f",
           "t_c webhook t",
           "t_d automation t",
           "t_e outside f",
@@ -133,6 +137,7 @@ it.effect(
         expect(yield* sql`SELECT scratch, third_party_scratch FROM automations ORDER BY id`).toEqual([
           { scratch: "", thirdPartyScratch: "theirs" },
           { scratch: "mine", thirdPartyScratch: "" },
+          { scratch: "", thirdPartyScratch: "" },
         ])
 
         // The database itself refuses what a kind has no room for.

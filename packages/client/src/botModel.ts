@@ -3,7 +3,6 @@
 import {
   CAPABILITY_BOT_RECIPES,
   effectiveGates,
-  RUNTIME_MODES,
   standInLimit,
   stricterMode,
   supportedMode,
@@ -23,6 +22,7 @@ import { Effect } from "effect"
 import type { StoreUpdate } from "./botAccess.ts"
 import type { Call, ClientFailure } from "./NawahClient.ts"
 import { sameId } from "./live.ts"
+import { allowedModes, cappedMode, type Ruled } from "./serverRules.ts"
 import { withBotCopy, type Store } from "./store.ts"
 
 export { supportedMode }
@@ -107,22 +107,27 @@ export const onlyChoice = <A>(choices: ReadonlyArray<A>): A | null => (choices.l
 
 // ---- Modes ---------------------------------------------------------------------------------------------
 
-/** The modes a picker offers for a model (undefined: the project's default, whose provider isn't known: every mode). */
-export const offeredModes = (model: T3Model | undefined): ReadonlyArray<RuntimeMode> =>
-  RUNTIME_MODES.filter((mode) => supportedMode(mode, model?.runtimeModes) === mode)
+/**
+ * The modes a picker offers for a model (undefined: the project's default, whose provider isn't known): those it has, up
+ * to the server owner's highest.
+ */
+export const offeredModes = (store: Ruled, model: T3Model | undefined): ReadonlyArray<RuntimeMode> =>
+  allowedModes(store).filter((mode) => supportedMode(mode, model?.runtimeModes) === mode)
 
 /**
  * What runs when `mode` is picked for a model: the mode itself, or the stand-in the computer uses. Only the owner's own
- * turns go from Auto to Full access, and never above the Group's limit; anyone else's ask.
+ * turns go from Auto to Full access, and never above the Group's or the server's limit; anyone else's ask.
  */
 export const modeThatRuns = (
+  store: Ruled,
   mode: RuntimeMode,
   model: T3Model | undefined,
   asker: "owner" | "others" = "owner",
   limitMode: RuntimeMode | null = null,
 ): RuntimeMode => {
-  const picked = limitMode === null ? mode : stricterMode(mode, limitMode)
-  return supportedMode(picked, model?.runtimeModes, standInLimit(asker === "owner" ? "owner" : "user", limitMode))
+  const picked = cappedMode(store, stricterMode(mode, limitMode ?? "full-access"))
+  const limit = standInLimit(asker === "owner" ? "owner" : "user", limitMode, store.server.rules.botMaxAccess)
+  return supportedMode(picked, model?.runtimeModes, limit)
 }
 
 /** The patch of "Ask before…" for one gate; `promise` or `spend` set by hand ends following the mode. */

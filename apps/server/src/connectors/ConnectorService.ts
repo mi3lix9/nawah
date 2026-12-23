@@ -22,6 +22,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { asPerson, newId, now, randomToken, sha256 } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorRegistry } from "./ConnectorRegistry.ts"
 
 export const LINK_TTL_MS = 10 * 60_000
@@ -99,7 +100,12 @@ export class ConnectorService extends Context.Service<
       model: ModelSelection | null,
       name: string,
     ): Effect.Effect<NonNullable<CommandResult["skillFiles"]>, Invalid>
-    /** The connector behind a token, revoked ones included, so `hello` can answer `ConnectorRevoked`. */
+    /** Closes the sockets of a person's computers, who left the workspace. Nothing is revoked: they work again when the person is back. */
+    disconnectAll(ownerId: PersonId): Effect.Effect<void>
+    /**
+     * The connector behind a token, revoked ones included, so `hello` can answer `ConnectorRevoked`. Unauthenticated
+     * while its owner is out of the workspace (never "revoked": the computer would forget its token).
+     */
     authenticate(
       token: string,
     ): Effect.Effect<{ connectorId: ConnectorId; ownerId: PersonId; revoked: boolean }, Unauthenticated>
@@ -117,6 +123,7 @@ export class ConnectorService extends Context.Service<
     ConnectorService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const registry = yield* ConnectorRegistry
       const { publicUrl } = yield* ServerConfig
 
@@ -153,6 +160,7 @@ export class ConnectorService extends Context.Service<
               const [link] = yield* sql<{ ownerId: string }>`
                 UPDATE connector_links SET used_at = ${t}
                 WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
+                  AND ${workspace.isMember(sql`connector_links.owner_id`)}
                 RETURNING owner_id`
               if (!link) return null
               const connectorId = newId("k") as ConnectorId
@@ -315,10 +323,15 @@ export class ConnectorService extends Context.Service<
           return yield* new Invalid({ message: (result.error ?? "The skill can't be read").slice(0, 300) })
         return result.skillFiles
       })
+      const disconnectAll = Effect.fn("ConnectorService.disconnectAll")(function* (ownerId: PersonId) {
+        const rows = yield* sql<{ id: ConnectorId }>`SELECT id FROM connectors WHERE owner_id = ${ownerId}`
+        yield* Effect.forEach(rows, (r) => registry.disconnect(r.id), { discard: true })
+      }, Effect.orDie)
 
       const authenticate = Effect.fn("ConnectorService.authenticate")(function* (token: string) {
         const [row] = yield* sql<{ id: string; ownerId: string; revokedAt: number | null }>`
-          SELECT id, owner_id, revoked_at FROM connectors WHERE token_hash = ${sha256(token)}`.pipe(Effect.orDie)
+          SELECT id, owner_id, revoked_at FROM connectors
+          WHERE token_hash = ${sha256(token)} AND ${workspace.isMember(sql`connectors.owner_id`)}`.pipe(Effect.orDie)
         if (!row) return yield* new Unauthenticated({})
         return { connectorId: row.id as ConnectorId, ownerId: asPerson(row.ownerId), revoked: row.revokedAt !== null }
       })
@@ -359,6 +372,7 @@ export class ConnectorService extends Context.Service<
         requireSkills,
         skillsState,
         readSkill,
+        disconnectAll,
         authenticate,
         isRevoked,
         hello,

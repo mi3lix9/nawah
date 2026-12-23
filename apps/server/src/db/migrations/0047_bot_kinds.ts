@@ -70,6 +70,10 @@ export const botKinds = Effect.gen(function* () {
                      WHERE r.id = t.automation_run_id AND a.when_json ->> '_tag' IN ('event', 'webhook', 'connection')), 'webhook') END
     WHERE t.asker_id LIKE 'x\\_%' OR t.automation_run_id IS NOT NULL OR EXISTS (
       SELECT 1 FROM messages m WHERE m.id = t.trigger_message_id AND m.author_id = t.bot_id AND m.ref = 'automation-run')`
+  // A turn for the owner below their level: the server before this one kept that for a stranger's words, handed on.
+  yield* sql`
+    UPDATE bot_turns t SET origin = 'unknown' FROM bots b
+    WHERE b.id = t.bot_id AND t.asker_id = b.owner_id AND t.level <> 'owner' AND t.origin = 'person'`
   // A team run any such turn is in may have handed on its words.
   yield* sql`
     UPDATE team_runs r SET origin = 'unknown'
@@ -84,9 +88,11 @@ export const botKinds = Effect.gen(function* () {
   yield* sql`DROP INDEX bot_turns_connector_thread`
   yield* sql`CREATE INDEX bot_turns_connector_thread ON bot_turns (connector_id, t3_thread_id) INCLUDE (origin, saw_private, moved_away)`
 
-  // A run with someone else's words keeps a scratch of its own; what such an automation has now may be theirs.
+  // A run with someone else's words keeps a scratch of its own; what such an automation has now may be theirs. One that
+  // answers outside people keeps none: it would carry one person's words to the next.
   yield* sql`ALTER TABLE automations ADD COLUMN third_party_scratch text NOT NULL DEFAULT ''`
   yield* sql`
-    UPDATE automations SET third_party_scratch = scratch, scratch = ''
+    UPDATE automations SET scratch = '',
+      third_party_scratch = CASE WHEN when_json ->> '_tag' = 'connection' THEN '' ELSE scratch END
     WHERE when_json ->> '_tag' IN ('event', 'webhook', 'connection')`
 })

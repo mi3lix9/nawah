@@ -13,6 +13,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "../bots/ApprovalService.ts"
 import { NO_CARD, postCards, tellOwner } from "../bots/cards.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
@@ -83,6 +84,7 @@ export class OutsideOutbox extends Context.Service<
     OutsideOutbox,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const { rules } = yield* OwnerSettingsRef
       const connections = yield* ConnectionService
       const messages = yield* MessageService
       const conversations = yield* ConversationService
@@ -105,7 +107,9 @@ export class OutsideOutbox extends Context.Service<
       const sending = new Set<string>()
 
       const target = (messageId: string) =>
-        sql<Target>`
+        !rules.connections
+          ? Effect.succeed(null)
+          : sql<Target>`
           SELECT m.id, m.conversation_id, m.body, m.kind, m.author_id, m.visibility, m.via, m.deleted_at, m.bot_turn_id,
                  r.id AS root_id, r.thread_title AS root_title, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
                  oc.external_id, oc.connection_id, tm.author_id AS trigger_author_id,
@@ -115,9 +119,9 @@ export class OutsideOutbox extends Context.Service<
           LEFT JOIN bot_turns bt ON bt.id = m.bot_turn_id
           LEFT JOIN messages tm ON tm.id = bt.trigger_message_id
           WHERE m.id = ${messageId}`.pipe(
-          Effect.map((rows) => rows[0] ?? null),
-          Effect.orDie,
-        )
+              Effect.map((rows) => rows[0] ?? null),
+              Effect.orDie,
+            )
 
       const sendEmail = Effect.fnUntraced(function* (c: ConnectionRow, t: Target) {
         // Contacts made before the strict check (or by hand) never become a `to` unless they are one plain address.

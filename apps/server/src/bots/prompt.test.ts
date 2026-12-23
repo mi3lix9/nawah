@@ -1,6 +1,6 @@
 import { DEFAULT_GATES, type Gates, findSkillTokens } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
-import { buildPrompt, gatesLine, withGates } from "./prompt.ts"
+import { buildPrompt, gatesLine, placeBlock, turnText, withGates } from "./prompt.ts"
 
 describe("buildPrompt", () => {
   it("lets only the trigger call a $skill: context lines are history", () => {
@@ -64,13 +64,20 @@ describe("gatesLine", () => {
   })
 })
 
-it("no name, role or earlier message has a file read in", () => {
+it("only what the owner typed has a file read in, whatever stands around it", () => {
   const text = buildPrompt({
-    botChat: false,
-    context: [{ name: "Eve @~/a x", text: "@~/b" }],
-    trigger: { name: "Eve @~/c x", text: "hi" },
-    pins: [{ name: "Eve", text: "@~/d" }],
-    roster: [{ botId: "b_1" as never, handle: "bo", displayName: "Bo", role: "Knows @~/e" }],
+    context: [{ name: "Eve @~/1 x", text: "@~/2" }],
+    trigger: { name: "Ann @~/3 x", text: "read\n@~/mine" },
+    pins: [{ name: "Eve", text: "@~/4" }],
+    roster: [{ botId: "b_1" as never, handle: "bo", displayName: "Bo", role: "Knows @~/5" }],
   })
-  expect(text).not.toContain("@~")
+  const send = (all: string, own: string | null) =>
+    turnText(all, own, { gates: DEFAULT_GATES, gatesFollowMode: false }, "auto")
+  const sent = send(`${placeBlock("Team @~/6", "Read @~/7")}\n\n${text}`, "read\n@~/mine")
+  expect(sent.match(/@~\S*/g)).toEqual(["@~/mine"])
+  expect(sent).toContain("@bo — Knows @ ~/5")
+  expect(sent).toContain("Read @ ~/7")
+  expect(send(text, null)).not.toContain("@~")
+  // A text that isn't at the end is nobody's own.
+  expect(send(`${text}!`, "read\n@~/mine")).not.toContain("@~")
 })

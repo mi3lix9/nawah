@@ -28,6 +28,8 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -187,12 +189,14 @@ export class BotService extends Context.Service<
     BotService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const access = yield* BotAccess
       const permissions = yield* GroupPermissions
       const notices = yield* GroupNotices
+      const { rules } = yield* OwnerSettingsRef
 
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
@@ -222,6 +226,14 @@ export class BotService extends Context.Service<
       }, Effect.orDie)
 
       const create = Effect.fn("BotService.create")(function* (me: PersonId, input: NewBot) {
+        if (!(yield* workspace.mine(me)).canCreateBots)
+          return yield* new Forbidden({
+            message:
+              rules.createBots === "off"
+                ? "New Bots are off on this server"
+                : "Only admins can make Bots on this server",
+          })
+        yield* withinCap(rules, input.runtimeMode)
         const kind = input.kind ?? "everywhere"
         const home = yield* homeOf(kind, input.homeGroupId)
         yield* requireOpen(kind, input)
@@ -263,7 +275,10 @@ export class BotService extends Context.Service<
       })
 
       const update = Effect.fn("BotService.update")(function* (me: PersonId, botId: BotId, change: BotChange) {
-        yield* requireOwner(me, botId)
+        const bot = yield* requireOwner(me, botId)
+        // A mode from before the cap may be saved again (its turns are capped anyway); a new one must fit.
+        if (change.runtimeMode !== undefined && change.runtimeMode !== bot.runtimeMode)
+          yield* withinCap(rules, change.runtimeMode)
         const { soul = null, instructions = null } = change
         const model = change.model ? JSON.stringify(change.model) : null
         const levelCaps = change.levelCaps ? JSON.stringify(change.levelCaps) : null
@@ -386,6 +401,7 @@ export class BotService extends Context.Service<
             LEFT JOIN rooms r ON r.conversation_id = c.id
             LEFT JOIN groups g ON g.id = c.group_id
           WHERE t.bot_id = ${botId} AND t.asker_id IS NOT NULL AND t.asker_id <> ${me}
+            AND ${workspace.groupShown(sql`c.group_id`)}
             AND (${before === null} OR t.started_at < ${before ?? 0})
           ORDER BY t.started_at DESC, t.id DESC LIMIT ${limit}`.pipe(Effect.orDie)
         return rows.map((r): BotActivityItem => ({

@@ -19,7 +19,7 @@ import {
   rowTime,
   rowRing,
   type Store,
-  unreadConversations,
+  homeUnread,
 } from "@nawah/client"
 import type { ChannelRow, HomeRow, PersonWithStatus } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
@@ -66,6 +66,7 @@ import { AccountMenu } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
+import { homeTab, newWords, peopleTab } from "./tabs.ts"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
@@ -126,7 +127,7 @@ const useRowActions = () => {
   }
 }
 
-const Row = ({
+export const Row = ({
   row,
   active,
   mobile,
@@ -330,22 +331,22 @@ const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => v
 }
 
 /** New, as a row shaped like a chat (ChatGPT's "New chat"): at the bottom, above me. */
-const NewRow = () => (
+export const NewRow = ({ label = t("newChat") }: { label?: string }) => (
   <button
     type="button"
-    aria-label={t("newWhat")}
+    aria-label={newWords(useSessionState().store)}
     onClick={() => setUi({ newOpen: true })}
     className="side-row mx-2 flex w-[calc(100%-1rem)] shrink-0 items-center gap-3 rounded-lg px-2 py-1.5 text-start"
   >
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]">
       <Icon name="compose" size={18} />
     </span>
-    <span className="rail-fade truncate text-sm font-semibold">{t("newChat")}</span>
+    <span className="rail-fade truncate text-sm font-semibold">{label}</span>
   </button>
 )
 
 /** Now, re-read when the next mute runs out, so the row, the folder tabs and the Chats badge count it again on time. */
-const useMuteClock = (home: ReadonlyArray<HomeRow>): number => {
+export const useMuteClock = (home: ReadonlyArray<HomeRow>): number => {
   const [, tick] = useState(0)
   const now = Date.now()
   const next = home.reduce(
@@ -367,7 +368,7 @@ type ListItem =
   | { readonly _tag: "channel"; readonly row: ChannelRow }
 
 /** Pinned chats first, then chats and channels by their newest activity. */
-const mergeChannels = (
+export const mergeChannels = (
   rows: ReadonlyArray<{ readonly row: HomeRow; readonly pinned: boolean }>,
   channels: ReadonlyArray<ChannelRow>,
 ): ReadonlyArray<ListItem> => {
@@ -585,7 +586,7 @@ export const tabOf = (route: AppRoute): "chats" | "feed" | "contacts" | "setting
         ? "settings"
         : "chats"
 
-/** The sidebar's tabs (Chats, Contacts, Settings) at its bottom, desktop and phone alike (native has Tabs). My photo
+/** The sidebar's tabs (Chats, Contacts, Settings; a workspace: Home, People, Settings) at its bottom, desktop and phone alike (native has Tabs). My photo
  *  is the Settings tab, with the account menu on a right click or a long press. `rail`: stacked, icons only. */
 export const TabBar = ({ rail = false }: { rail?: boolean }) => {
   const { store } = useSessionState()
@@ -613,11 +614,11 @@ export const TabBar = ({ rail = false }: { rail?: boolean }) => {
     >
       <Tab
         href={homeHref}
-        label={t("tabs.chats")}
+        label={homeTab(store).label}
         active={tab === "chats"}
-        icon={<Icon name="chat" size={20} />}
+        icon={<Icon name={homeTab(store).icon} size={20} />}
         badge={
-          unreadConversations(store, now) +
+          homeUnread(store, now) +
           chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
         }
         rail={rail}
@@ -635,9 +636,9 @@ export const TabBar = ({ rail = false }: { rail?: boolean }) => {
       ) : null}
       <Tab
         href={contactsHref}
-        label={t("contacts.title")}
+        label={peopleTab(store).label}
         active={tab === "contacts"}
-        icon={<Icon name="contacts" size={20} />}
+        icon={<Icon name={peopleTab(store).icon} size={20} />}
         badge={0}
         rail={rail}
       />

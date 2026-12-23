@@ -1,5 +1,5 @@
 // Small parts the proactive-Bot screens share: section titles, choice chips, the rooms a Bot is in, empty states.
-import type { Store, TaskNames } from "@nawah/client"
+import { connectionsOn, type Store, type TaskNames } from "@nawah/client"
 import type { Automation, AutomationOutcome } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { reloadGroup } from "../group/data.ts"
@@ -78,7 +78,7 @@ export const useBotPlaces = (botId: string) => {
     for (const g of groups) if (!session.getState().store.connections[g.id]) void loadConnections(session, g.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, key])
-  const connections = groups.flatMap((g) => store.connections[g.id] ?? [])
+  const connections = connectionsOn(store) ? groups.flatMap((g) => store.connections[g.id] ?? []) : []
   const names: TaskNames = {
     place: (groupId, roomId) => {
       const room = roomId === null ? undefined : rooms.find((r) => r.roomId === roomId)

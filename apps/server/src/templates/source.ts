@@ -1,6 +1,7 @@
 import {
   type BotTemplateInfo,
   BotTemplatePackage,
+  type PersonId,
   type TemplateBlock,
   TemplateBlocklist,
   templateBlock,
@@ -9,6 +10,8 @@ import {
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/sql"
+import type { Workspace } from "../workspace/Workspace.ts"
+import type { TemplateConfig } from "./TemplateSettings.ts"
 
 /** Where a Bot was made from, as `bots.template_source` keeps it. */
 export const TemplateOriginRow = Schema.Struct({
@@ -42,6 +45,10 @@ export const loadBlocklist = (sql: SqlClient.SqlClient) =>
 export const isDelisted = (sql: SqlClient.SqlClient) =>
   sql`(t.delisted OR EXISTS (
     SELECT 1 FROM bot_template_delistings d WHERE d.author_id = t.author_id AND d.digest = ''))`
+
+/** Who may take templates out of this server's gallery: `NAWAH_ADMINS`, the server's owner and a workspace's admins. */
+export const canUnlist = (workspace: Workspace["Service"], { adminIds }: TemplateConfig, me: PersonId) =>
+  adminIds.has(me) ? Effect.succeed(true) : workspace.isAdmin(me)
 
 /** Why a template is taken down, or null. */
 export const blockOf = (

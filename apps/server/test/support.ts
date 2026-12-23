@@ -11,7 +11,7 @@ import type {
   Person,
   PersonId,
 } from "@nawah/contracts"
-import { Effect, Layer, Redacted, Stream } from "effect"
+import { Duration, Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { inject } from "vitest"
 import { makeAppLayer } from "../src/AppLayer.ts"
@@ -19,6 +19,7 @@ import type { BotGates } from "../src/connections/BotGates.ts"
 import type { Inbound } from "../src/connections/InboundSettings.ts"
 import { OutsideHttp } from "../src/connections/OutsideHttp.ts"
 import { AuthService } from "../src/auth/AuthService.ts"
+import type { OwnerSettings } from "../src/config/ownerSettings.ts"
 import { Conversation } from "../src/conversations/Conversation.ts"
 import { dbLayer } from "../src/db/Db.ts"
 import { ConversationService } from "../src/conversations/ConversationService.ts"
@@ -49,9 +50,12 @@ export const testAppOn = (
     readonly resendApiKey?: string | null
     readonly inbound?: Partial<Inbound>
     readonly templates?: NonNullable<Parameters<typeof makeAppLayer>[1]>["templates"]
+    readonly owner?: OwnerSettings
   } = {},
 ) =>
-  makeAppLayer(dbLayer(url), {
+  // By the TestClock, a jump of an hour would close and open every idle connection 60 times: enough of them to run the
+  // machine out of ports, and one being opened would time out at once.
+  makeAppLayer(dbLayer(url, { idleTimeout: Duration.infinity, connectTimeout: Duration.infinity }), {
     photos,
     // Nothing reaches the real internet unless a test says so.
     remote:
@@ -69,6 +73,7 @@ export const testAppOn = (
     resendApiKey: extra.resendApiKey ?? null,
     ...(extra.inbound ? { inbound: extra.inbound } : {}),
     ...(extra.templates ? { templates: extra.templates } : {}),
+    ...(extra.owner ? { owner: extra.owner } : {}),
     // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
     shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
   })

@@ -5,7 +5,7 @@ export interface TemplateConfig {
   /** The folder with the public gallery's index.json; null: off. */
   readonly registryUrl: string | null
   readonly githubToken: Redacted.Redacted | null
-  /** Who may take templates out of this server's gallery. */
+  /** Who, besides the server's owner and a workspace's admins, may take templates out of this server's gallery. */
   readonly adminIds: ReadonlySet<string>
 }
 

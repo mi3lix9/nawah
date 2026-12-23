@@ -8,9 +8,13 @@
 |---|---|
 | Passwords | Hashed with argon2id (`Bun.password`). Length 8 to 200 characters |
 | Sign-in | A wrong email and a wrong password give the same answer and cost the same time (a dummy hash is verified for unknown emails) |
-| Sessions | A random opaque token, stored as a SHA-256 hash. Valid for 30 days. Sign-in clears expired sessions. Sign-out deletes the session and closes its open sockets at once |
+| Sessions | A random opaque token, stored as a SHA-256 hash. Valid for 30 days (`NAWAH_SESSION_DAYS`). Sign-in clears expired sessions. Sign-out deletes the session and closes its open sockets at once |
 | WebSocket tickets | The client trades its session for a **one-use ticket valid 60 seconds** (`POST /api/auth/ws-ticket`) and opens `GET /rpc?ticket=…`. Redeeming is one SQL statement, so exactly one caller wins. A ticket is bound to its session |
 | Open sockets | An open socket ends when its session ends (checked every 30 seconds) |
+
+| Sign-up | Open by default. `NAWAH_SIGN_UP` can require a Group invite or close it, and `NAWAH_EMAIL_DOMAINS` lets proven work addresses in. In a workspace, only members of its Group can sign in: removing or banning someone ends their sessions, stops their computers and cancels every open invite. If they were an admin, replace the Group's Connections too: they may have kept an address |
+| Email codes | With email set up: six digits, stored hashed, valid 10 minutes, 5 tries. At most 5 an hour per address and 20 per client IP. Asking for a code never tells whether an account exists |
+| Password reset | With email set up, an email code sets a new password and signs out every session |
 
 Every RPC except auth needs a session, and every handler checks membership of the conversation, Group or Bot.
 
@@ -35,9 +39,10 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Who runs it | Only its owner's connector |
 | Who can trigger it | Any member of a conversation the Bot is in, by `@mention`. v0 has **no Bot permission system**, so only add a Bot to Groups of people you trust |
 | Tool use | Goes through T3's approval flow. Approvals go only to the owner |
-| Always allow | Matches the exact tool and request text, never a prefix. See [Approvals](05-approvals.md) |
+| Server cap | `NAWAH_BOT_MAX_ACCESS` limits the permission mode of every turn, whoever or whatever started it, including Bots made before it was set. It binds what Nawah asks of T3, not what the computer's owner changes in T3. Under a cap, a computer with an older connector runs `approval-required` instead of `auto`, and in a turn at the cap no "Always allow" rule answers |
+| Always allow | Matches the exact tool and request text. For the owner's own turns also a listed program with its subcommand, for a single simple command. See [Approvals](05-approvals.md) |
 | Replies | Treated as untrusted text. The server never runs anything from them |
-| Prompt text | A member's text cannot start a new line in the context sent to T3, so it cannot pose as another speaker |
+| Prompt text | A member's text cannot start a new line in the context sent to T3, so it cannot pose as another speaker. `@path` reads a file in only when the Bot's owner typed it for their own turn |
 
 ## 🧱 Other protections
 
@@ -57,7 +62,7 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 |---|---|
 | No TLS in the server | Put it behind a TLS proxy if it leaves your machine |
 | No rate limit on sign-in | A password guess is only slowed by argon2id |
-| No email verification or password reset | Emails are not checked |
+| Email is optional | Without `RESEND_API_KEY` and `NAWAH_EMAIL_FROM`, addresses are not checked and there is no password reset |
 | Any member can trigger a Bot | Bots act with the owner's access. See [Roadmap](12-roadmap.md) |
 | Single Cluster runner | Not built for several server processes yet |
 

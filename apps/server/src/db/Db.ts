@@ -11,8 +11,8 @@ import { migrations } from "./migrations/index.ts"
  */
 export class ClusterSql extends Context.Service<ClusterSql, SqlClient.SqlClient>()("@nawah/server/db/ClusterSql") {}
 
-export const dbLayer = (url: string) => {
-  const cfg = { url: Redacted.make(url), maxConnections: 10 }
+export const dbLayer = (url: string, timeouts: Pick<PgClient.PgPoolConfig, "idleTimeout" | "connectTimeout"> = {}) => {
+  const cfg = { url: Redacted.make(url), maxConnections: 10, ...timeouts }
   const raw = PgClient.layer(cfg)
   const migrate = PgMigrator.layer({ loader: Migrator.fromRecord(migrations) }).pipe(
     Layer.provide(BunServices.layer),

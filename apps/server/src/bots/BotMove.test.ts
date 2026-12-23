@@ -340,10 +340,9 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
       yield* (yield* BotPlaces).set(w.admin.id, w.bot.id, w.group.id, { limitMode: "auto" })
       const old = yield* w.ask(w.owner)
       expect(old.runtimeMode).toBe("approval-required")
-      expect(old).not.toHaveProperty("limitMode")
       yield* w.finish
-      yield* setCapabilities(w.connectorId, ["mode-limit"])
-      expect(yield* w.ask(w.owner)).toMatchObject({ runtimeMode: "auto", limitMode: "auto" })
+      yield* setCapabilities(w.connectorId, ["mode-cap"])
+      expect(yield* w.ask(w.owner)).toMatchObject({ runtimeMode: "auto", maxRuntimeMode: "auto" })
     }),
   )
 
@@ -354,15 +353,14 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
       yield* (yield* BotPlaces).set(w.owner.id, w.bot.id, w.group.id, { memberMode: "auto" })
       const mine = yield* w.ask(w.owner)
       expect(mine.runtimeMode).toBe("auto")
-      expect(mine).not.toHaveProperty("limitMode")
+      expect(mine).not.toHaveProperty("maxRuntimeMode")
       yield* w.finish
       // A connector that can't be told whose turn it is would run it with Full access: it asks.
       const old = yield* w.ask(w.ben)
       expect(old.runtimeMode).toBe("approval-required")
-      expect(old).not.toHaveProperty("limitMode")
       yield* w.finish
-      yield* setCapabilities(w.connectorId, ["mode-limit"])
-      expect(yield* w.ask(w.ben)).toMatchObject({ runtimeMode: "auto", limitMode: "auto" })
+      yield* setCapabilities(w.connectorId, ["mode-cap"])
+      expect(yield* w.ask(w.ben)).toMatchObject({ runtimeMode: "auto", maxRuntimeMode: "auto" })
     }),
   )
 

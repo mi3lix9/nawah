@@ -111,7 +111,7 @@ export const makeRunner = (
           const projectId: string = cmd.projectId ?? (yield* ownFolder)
           // A project the person picked is never written to: the recipe leads the first message of a new T3 thread.
           const text = cmd.projectId !== null && threadId === null ? promptWithRecipe(cmd.recipe, cmd.text) : cmd.text
-          const runtime = { mode: cmd.runtimeMode, limit: cmd.limitMode }
+          const runtime = { mode: cmd.runtimeMode, limit: cmd.maxRuntimeMode }
           if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, runtime, cmd.model)
           else yield* t3.setRuntimeMode(threadId, runtime, cmd.model)
           const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)

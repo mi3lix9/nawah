@@ -32,7 +32,8 @@ import { slidingLimiter } from "../connections/limiter.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { asMember, now, randomToken } from "../util.ts"
-import { blockOf, isDelisted, loadBlocklist, readSkillsRow } from "./source.ts"
+import { Workspace } from "../workspace/Workspace.ts"
+import { blockOf, canUnlist, isDelisted, loadBlocklist, readSkillsRow } from "./source.ts"
 import { TemplateSettings } from "./TemplateSettings.ts"
 
 const HOUR = 60 * 60_000
@@ -81,7 +82,8 @@ export class TemplateSharing extends Context.Service<
       const automations = yield* AutomationService
       const connectors = yield* ConnectorService
       const photos = yield* AccountPhotos
-      const { adminIds } = yield* TemplateSettings
+      const settings = yield* TemplateSettings
+      const workspace = yield* Workspace
       const drafts = slidingLimiter(DRAFTS_PER_HOUR, HOUR)
       const publishes = slidingLimiter(PUBLISHES_PER_HOUR, HOUR)
       const admit = (limiter: typeof drafts, me: PersonId) =>
@@ -351,7 +353,8 @@ export class TemplateSharing extends Context.Service<
         unlisted: boolean,
         author: boolean,
       ) {
-        if (!adminIds.has(me)) return yield* new Forbidden({ message: "Only a server admin can do this" })
+        if (!(yield* canUnlist(workspace, settings, me)))
+          return yield* new Forbidden({ message: "Only a server admin can do this" })
         const [row] = yield* sql<{ authorId: PersonId; botId: BotId | null }>`
           SELECT author_id, bot_id FROM bot_templates WHERE id = ${id} AND deleted_at IS NULL`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "template", id })

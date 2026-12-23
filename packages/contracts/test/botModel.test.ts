@@ -208,8 +208,9 @@ describe("turnMode", () => {
     levelCaps = DEFAULT_LEVEL_CAPS,
     outside = false,
     outsidePerson = false,
+    serverMax: RuntimeMode = "full-access",
   ) => {
-    const r = turnMode({ bot: { runtimeMode, levelCaps }, level, place: p, outside, outsidePerson })
+    const r = turnMode({ bot: { runtimeMode, levelCaps }, level, place: p, outside, outsidePerson, serverMax })
     return [r.mode, r.reason]
   }
 
@@ -243,6 +244,17 @@ describe("turnMode", () => {
       "approval-required",
       "mode",
     ])
+  })
+  it("the server owner's highest mode comes last, and says so only when it lowered the turn", () => {
+    const capped = (serverMax: RuntimeMode, p: TurnModeInput["place"] = null, mode: RuntimeMode = "full-access") =>
+      run(mode, "owner", p, DEFAULT_LEVEL_CAPS, false, false, serverMax)
+    expect(capped("auto")).toEqual(["auto", "server-limit"])
+    expect(capped("auto-accept-edits", place({ mode: "full-access", limitMode: "auto" }))).toEqual([
+      "auto-accept-edits",
+      "server-limit",
+    ])
+    expect(capped("auto", place({ limitMode: "auto-accept-edits" }))).toEqual(["auto-accept-edits", "group-limit"])
+    expect(capped("auto", null, "auto")).toEqual(["auto", "mode"])
   })
   it("outside turns always ask", () => {
     const open = place({ mode: "full-access", memberMode: "full-access" })
@@ -288,6 +300,12 @@ describe("supportedMode and effectiveGates", () => {
     for (const level of ["trusted", "user"] as const)
       expect([runs(level, null), runs(level, "full-access")]).toEqual(["approval-required", "approval-required"])
     expect(supportedMode("auto", ["auto", "full-access"], "auto")).toBe("auto")
+    // The strictest of the Group's and the server's.
+    expect(standInLimit("owner", "auto", "auto-accept-edits")).toBe("auto-accept-edits")
+    expect(standInLimit("user", null, "full-access")).toBe("auto")
+    expect(supportedMode("auto", ["approval-required", "auto-accept-edits", "full-access"], "auto")).toBe(
+      "approval-required",
+    )
   })
   it("promise and spend follow the mode until set by hand", () => {
     const levels = (mode: RuntimeMode, gatesFollowMode = true) => {

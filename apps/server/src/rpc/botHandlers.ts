@@ -39,6 +39,7 @@ import { loadBots } from "../bots/rows.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { dieCluster } from "../cluster.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
 import { TemplateBots } from "../templates/TemplateBots.ts"
@@ -57,6 +58,7 @@ export const botHandlers = Effect.gen(function* () {
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
   const made = yield* TemplateBots
+  const workspace = yield* Workspace
 
   return {
     "connectors.list": () => connectors.list(me),
@@ -103,6 +105,7 @@ export const botHandlers = Effect.gen(function* () {
           WHERE (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
             AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
             AND b.kind = 'everywhere'
+            AND ${workspace.isMember(sql`b.owner_id`)}
             AND (b.owner_id = ${me} OR (
               NOT EXISTS (SELECT 1 FROM blocks k
                 WHERE (k.person_id = b.owner_id AND k.blocked_id = ${me}) OR (k.person_id = ${me} AND k.blocked_id = b.owner_id))
@@ -117,7 +120,7 @@ export const botHandlers = Effect.gen(function* () {
                     JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = ${me}
                     WHERE g.bot_id = b.id AND g.subject_kind = 'group' AND g.level = 'blocked') THEN false
                   WHEN b.guest_access = 'everyone' THEN true
-                  WHEN b.guest_access = 'contacts' THEN EXISTS (
+                  WHEN b.guest_access = 'contacts' THEN ${workspace.coworkers(sql`b.owner_id`, sql`${me}`)} OR EXISTS (
                     SELECT 1 FROM contacts c WHERE c.person_id = b.owner_id AND c.contact_id = ${me})
                   WHEN b.guest_access = 'groups' THEN EXISTS (
                     SELECT 1 FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id
@@ -145,7 +148,7 @@ export const botHandlers = Effect.gen(function* () {
           SELECT DISTINCT ON (bp.use_access) theirs.group_id
           FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id AND theirs.member_id = ${p.botId}
             LEFT JOIN bot_places bp ON bp.bot_id = theirs.member_id AND bp.group_id = theirs.group_id
-          WHERE mine.member_id = ${me}`.pipe(Effect.orDie)
+          WHERE mine.member_id = ${me} AND ${workspace.groupShown(sql`theirs.group_id`)}`.pipe(Effect.orDie)
         const places: ReadonlyArray<readonly [BotPlace, string | null]> = [
           ...(shared.length === 0 ? [["member", null] as const] : shared.map((g) => ["member", g.groupId] as const)),
           ["chat", null],

@@ -1,9 +1,11 @@
 // Native: a Group pushed on the stack. A one-room Group is its room; with 2+ rooms, the rooms list. The header's title
 // (photo and name) opens Group settings, Telegram-style.
+import { homeGroupId } from "@nawah/client"
 import { Stack, useParams } from "one"
+import { useEffect } from "react"
 import { insets, ownTopBar } from "../../../src/app/chrome.ts"
 import { useGroupLoad } from "../../../src/app/loads.ts"
-import { openConversationId } from "../../../src/app/nav.ts"
+import { goHome, openConversationId } from "../../../src/app/nav.ts"
 import { NotFoundPane } from "../../../src/app/NotFoundPane.tsx"
 import { openSheet } from "../../../src/app/ui.ts"
 import { ConversationPane } from "../../../src/features/conversation/ConversationPane.tsx"
@@ -18,6 +20,11 @@ export default function GroupRoute() {
   const { store } = useSessionState()
   const view = store.groups[groupId]
   const open = openConversationId({ _tag: "Group", groupId }, store, true)
+  // A workspace lists its rooms on Home: no second list in between.
+  const home = homeGroupId(store) === groupId
+  useEffect(() => {
+    if (home) goHome()
+  }, [home])
   if (missing) return <NotFoundPane />
   return (
     <>
@@ -44,7 +51,7 @@ export default function GroupRoute() {
       />
       {open ? (
         <ConversationPane conversationId={open} />
-      ) : view ? (
+      ) : view && !home ? (
         <div className="flex min-h-0 flex-1 flex-col" style={insets}>
           <RoomsSidebar groupId={groupId} />
         </div>

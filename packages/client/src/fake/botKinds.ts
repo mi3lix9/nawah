@@ -164,7 +164,14 @@ export class FakeBotKinds {
       .map((bot): GroupBot => {
         const place = this.db.placeOf(bot.id, groupId)
         const as = (level: "owner" | "trusted" | "user") =>
-          turnMode({ bot, level, place, outside: false, outsidePerson: false }).mode
+          turnMode({
+            bot,
+            level,
+            place,
+            outside: false,
+            outsidePerson: false,
+            serverMax: this.db.serverRules.botMaxAccess,
+          }).mode
         return {
           botId: bot.id,
           groupId: id(groupId),

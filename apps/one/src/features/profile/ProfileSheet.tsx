@@ -235,7 +235,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
           </Detail>
         ) : null}
       </div>
-      {person ? (
+      {person && store.server.rules.stories ? (
         <div className="mx-4">
           <ProfileStories owner={{ _tag: "person", personId: person.person.id }} />
         </div>

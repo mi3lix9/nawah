@@ -16,6 +16,7 @@ import { GroupNotices } from "../groups/GroupNotices.ts"
 import { dropRows, goneMember, joinBotRows, memberPersons, tellBotJoined } from "../groups/membership.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { BotService, homeOf } from "./BotService.ts"
 import { lockBots, lostAutomations, pauseAutomations } from "./kinds.ts"
 
@@ -50,6 +51,7 @@ export class BotKinds extends Context.Service<
       const events = yield* LiveEvents
       const notices = yield* GroupNotices
       const permissions = yield* GroupPermissions
+      const workspace = yield* Workspace
 
       /** The places the Bot is in now that a Bot of this kind can't be in. */
       const lost = Effect.fnUntraced(function* (me: PersonId, botId: BotId, kind: BotKind, home: GroupId | null) {
@@ -74,10 +76,11 @@ export class BotKinds extends Context.Service<
         homeGroupId: GroupId | null,
       ) {
         const bot = yield* bots.requireOwner(me, botId)
-        const { chats, ...rest } = yield* lost(me, botId, kind, yield* homeOf(kind, homeGroupId))
+        const { chats, groups, ...rest } = yield* lost(me, botId, kind, yield* homeOf(kind, homeGroupId))
         const others = chats.filter((c) => c.personId !== me).length
         return {
           ...rest,
+          groups: yield* Effect.filter(groups, (g) => workspace.shows(g.id)),
           myBotChat: others < chats.length,
           otherBotChats: others,
           guestMode: kind !== "everywhere" && bot.guestAccess !== "off",

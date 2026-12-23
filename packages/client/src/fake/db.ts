@@ -23,6 +23,10 @@ import {
   roundLastSeen,
   ruleAllows,
   PERMISSIONS,
+  OPEN_RULES,
+  type GroupId,
+  type MyServer,
+  type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
   type Approval,
@@ -264,15 +268,44 @@ export class FakeDb {
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
+  /** The simulated server's rules (`?fake=1&workspace`). */
+  get serverRules(): ServerRules {
+    return this.options.rules ?? OPEN_RULES
+  }
+  /** What I may do there: I own the demo server. */
+  myServer(): MyServer {
+    const r = this.serverRules
+    return {
+      owner: true,
+      canCreateGroups: r.createGroups !== "off",
+      canCreateBots: r.createBots !== "off",
+      homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
+    }
+  }
   /** Speed of simulated people and Bots; tests can set it to 0. */
   delay = 1
 
   /** `photoBucket: false` simulates a server without S3_* (setPhoto is Invalid). */
   constructor(
     readonly now: () => number = Date.now,
-    readonly options: { readonly photoBucket?: boolean } = {},
+    readonly options: {
+      readonly photoBucket?: boolean
+      readonly rules?: ServerRules
+      readonly serverName?: string
+      /** Start on the auth screens instead of signed in. */
+      readonly signedOut?: boolean
+      /** The server waits for its owner; any setup code but "wrong" is right. */
+      readonly needsSetup?: boolean
+    } = {},
   ) {
     this.seed()
+    if (this.serverRules.mode === "workspace") this.keepHomeGroup()
+    // An invite to try the signed-out screens with: /join/welcome.
+    if (options.signedOut)
+      this.invites.set("welcome", {
+        ...this.createInvite([...this.groups.keys()][0]!, 7 * 86_400_000, null),
+        code: "welcome",
+      })
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
@@ -280,6 +313,23 @@ export class FakeDb {
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
+  }
+
+  /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
+  private keepHomeGroup() {
+    const home = this.myServer().homeGroupId
+    for (const g of this.groups.keys()) if (g !== home) this.groups.delete(g)
+    const members = this.members.splice(0)
+    this.members.push(...members.filter((m) => m.groupId === home))
+    for (const r of this.rooms.values()) {
+      if (r.groupId === home) continue
+      this.rooms.delete(r.id)
+      this.conversations.delete(r.conversationId)
+      this.participants.delete(r.conversationId)
+      this.messages.delete(r.conversationId)
+    }
+    const inbox = this.inbox.splice(0)
+    this.inbox.push(...inbox.filter((i) => i.conversationId === null || this.conversations.has(i.conversationId)))
   }
 
   // ---- plumbing ------------------------------------------------------------
@@ -2601,6 +2651,10 @@ export class FakeDb {
     const q = query.trim().toLowerCase().replace(/^@/, "")
     const matches = [...this.people.values()].filter((p) => {
       if (p.id === this.meId || this.blockedMe.has(p.id)) return false
+      // A workspace finds only its own people.
+      const home = this.myServer().homeGroupId
+      if (home !== null && !this.members.some((m) => m.groupId === home && (m.memberId as string) === p.id))
+        return false
       const mine = this.contacts.get(p.id)
       return (
         p.handle.includes(q) ||

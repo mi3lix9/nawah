@@ -305,6 +305,8 @@ export const ApprovalReason = Schema.Literals([
   "mode",
   "member-mode",
   "group-limit",
+  /** The server owner's highest mode (`ServerRules.botMaxAccess`) lowered it. */
+  "server-limit",
   "outside",
   "gate",
   "question",
@@ -322,6 +324,8 @@ export interface TurnModeInput {
   readonly outside: boolean
   /** The asker isn't a member (`isOutsideMember`), whatever `outsideCode` says: the Bot's `user` cap, never `memberMode`. */
   readonly outsidePerson: boolean
+  /** The server owner's highest mode (`ServerRules.botMaxAccess`). It comes last, whatever the Bot and the Group say. */
+  readonly serverMax: RuntimeMode
 }
 
 /** The mode a turn runs in, and the setting that decided it. */
@@ -331,6 +335,7 @@ export const turnMode = ({
   place,
   outside,
   outsidePerson,
+  serverMax,
 }: TurnModeInput): { readonly mode: RuntimeMode; readonly reason: ApprovalReason } => {
   if (outside) return { mode: "approval-required", reason: "outside" }
   const owner = place?.mode ?? bot.runtimeMode
@@ -343,6 +348,7 @@ export const turnMode = ({
     mode = stricterMode(owner, others)
   }
   const limited = place?.limitMode ? stricterMode(mode, place.limitMode) : mode
+  if (stricterMode(limited, serverMax) !== limited) return { mode: serverMax, reason: "server-limit" }
   return {
     mode: limited,
     reason:
@@ -358,11 +364,20 @@ export const turnMode = ({
   }
 }
 
-/** The most a stand-in for Auto may be: nobody but the owner gets Full access from it, and a Group's limit holds for all. */
+/**
+ * The most a stand-in for Auto may be; null: anything. Nobody but the owner gets Full access from it, and the Group's and
+ * the server's limits hold for all.
+ */
 export const standInLimit = (
   asker: TurnModeInput["level"],
-  limitMode: RuntimeMode | null | undefined,
-): RuntimeMode | null => (asker === "owner" ? (limitMode ?? null) : stricterMode("auto", limitMode ?? "auto"))
+  ...limits: ReadonlyArray<RuntimeMode | null | undefined>
+): RuntimeMode | null => {
+  const limit = limits.reduce<RuntimeMode>(
+    (strictest, next) => stricterMode(strictest, next ?? "full-access"),
+    asker === "owner" ? "full-access" : "auto",
+  )
+  return limit === "full-access" ? null : limit
+}
 
 /** What runs when the model's provider lacks a mode; no list means it has every mode. Never above `limit`: it asks instead. */
 export const supportedMode = (
@@ -372,7 +387,7 @@ export const supportedMode = (
 ): RuntimeMode => {
   if (!providerModes || providerModes.length === 0 || providerModes.includes(mode)) return mode
   if (mode === "auto" && providerModes.includes("full-access"))
-    return limit && stricterMode("full-access", limit) !== "full-access" ? "approval-required" : "full-access"
+    return limit && limit !== "full-access" ? "approval-required" : "full-access"
   if (mode === "full-access" && providerModes.includes("auto")) return "auto"
   return "approval-required"
 }

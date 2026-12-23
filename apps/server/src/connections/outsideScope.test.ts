@@ -118,16 +118,22 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
       // A member's note in the Bot's Thread is a reply there: the Bot answers it, internally.
       yield* internalNote(w.ben.id, w.cid, "NOTE: refund approved up to $50, don't say more", a.rootMessageId)
       yield* answer(w, 2, "Noted.")
+      // Ben has the Thread for a moment: what the Bot answers then stays in the room.
+      const connections = yield* ConnectionService
+      yield* connections.setOwner(w.ben.id, w.cid, a.rootMessageId, w.ben.id as unknown as MemberId)
+      yield* send(w.ben.id, w.cid, `@${w.bot.handle} what is he like?`, { threadRootId: a.rootMessageId })
+      yield* answer(w, 3, "He is a difficult customer.")
+      yield* connections.setOwner(w.ben.id, w.cid, a.rootMessageId, w.bot.id as unknown as MemberId)
       const b = yield* inbox.receive(w.conn.id, visitor("b", "My card number is 4242"))
-      yield* answer(w, 3, "Thanks.")
+      yield* answer(w, 4, "Thanks.")
 
       // Visitor A writes again: a turn in A's Thread, running now.
       yield* inbox.receive(w.conn.id, visitor("a", "Any news?"))
       yield* until(
         () => w.fake.starts().length,
-        (k) => k === 4,
+        (k) => k === 5,
       )
-      const start = w.fake.starts()[3]!
+      const start = w.fake.starts()[4]!
       // The prompt carries the visitor's Thread, not the members' note in it.
       expect(start.text).toContain("Any news?")
       expect(start.text).not.toContain("refund approved")
@@ -182,7 +188,10 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
       })
       expect(own.isError).toBe(false)
       expect(own.text).toContain("Is my refund coming?")
+      expect(own.text).toContain("Let me check.")
       expect(own.text).not.toContain("refund approved")
+      expect(own.text).not.toContain("difficult customer")
+      expect(start.text).not.toContain("difficult customer")
     }),
   )
 
@@ -342,6 +351,19 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
           alsoSentToRoom: false,
         })
         expect(elsewhere.isError).toBe(true)
+
+        // What it would keep for its next run would reach the next visitor.
+        expect(offered).toContain("wake_done")
+        yield* call(w.token, t3, "wake_done", { notify: true, scratch: "Visitor e is ill" })
+        yield* w.fake.emit(w.bot.id, done("No."))
+        yield* waitFor(turnRow(start.turnId), (r) => r?.endedAt != null)
+        yield* inbox.receive(conn.id, visitor("f", "Anything new?"))
+        yield* until(
+          () => w.fake.starts().length,
+          (k) => k === 2,
+        )
+        expect(w.fake.starts()[1]!.text).toContain("Anything new?")
+        expect(w.fake.starts()[1]!.text).not.toMatch(/is ill|scratch/)
       }),
   )
 

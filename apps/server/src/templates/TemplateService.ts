@@ -37,8 +37,17 @@ import { SqlClient } from "effect/sql"
 import { slidingLimiter } from "../connections/limiter.ts"
 import { Remote } from "../media/Remote.ts"
 import { now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { type GithubAnswer, type GithubFolder, readGithub } from "./github.ts"
-import { blockOf, isDelisted, loadBlocklist, readPackageRow, readSource, type TemplateOriginRow } from "./source.ts"
+import {
+  blockOf,
+  canUnlist,
+  isDelisted,
+  loadBlocklist,
+  readPackageRow,
+  readSource,
+  type TemplateOriginRow,
+} from "./source.ts"
 import { TemplateGallery } from "./TemplateGallery.ts"
 import { TemplateSettings } from "./TemplateSettings.ts"
 
@@ -135,6 +144,7 @@ export class TemplateService extends Context.Service<
       const gallery = yield* TemplateGallery
       const remote = yield* Remote
       const settings = yield* TemplateSettings
+      const workspace = yield* Workspace
       const githubReads = slidingLimiter(
         settings.githubToken === null ? GITHUB_READS_PER_HOUR.noToken : GITHUB_READS_PER_HOUR.token,
         HOUR,
@@ -221,7 +231,7 @@ export class TemplateService extends Context.Service<
         )
       })
 
-      /** This server's templates; the caller decides who may see them. */
+      /** This server's templates, but those of people who are out of the workspace; the caller decides who may see them. */
       const serverRows = (where: ReturnType<typeof sql.literal>, limit = MAX_SERVER_TEMPLATES) =>
         sql<ServerRow>`
           SELECT t.id, t.author_id, a.display_name AS author_name, t.listed, ${isDelisted(sql)} AS delisted, v.version, v.digest, v.name,
@@ -229,16 +239,18 @@ export class TemplateService extends Context.Service<
                  v.author_url AS package_author_url, v.warnings, v.created_at AS updated_at
           FROM bot_templates t JOIN accounts a ON a.id = t.author_id
             JOIN LATERAL (SELECT * FROM bot_template_versions x WHERE x.template_id = t.id ORDER BY x.version DESC LIMIT 1) v ON true
-          WHERE t.deleted_at IS NULL AND ${where} ORDER BY v.created_at DESC, t.id LIMIT ${limit}`.pipe(Effect.orDie)
+          WHERE t.deleted_at IS NULL AND ${workspace.isMember(sql`t.author_id`)} AND ${where} ORDER BY v.created_at DESC, t.id LIMIT ${limit}`.pipe(
+          Effect.orDie,
+        )
 
-      const serverStatus = (me: PersonId, row: ServerRow, blocked: TemplateStatus["blocked"]) =>
+      const serverStatus = (me: PersonId, admin: boolean, row: ServerRow, blocked: TemplateStatus["blocked"]) =>
         status("server", {
           checked: true,
           listed: row.listed && !row.delisted,
           delisted: row.delisted,
           blocked,
           mine: row.authorId === me,
-          canUnlist: settings.adminIds.has(me),
+          canUnlist: admin,
         })
 
       const serverSource = (row: Pick<ServerRow, "id" | "name" | "version" | "digest">): TemplateOriginRow => ({
@@ -270,7 +282,7 @@ export class TemplateService extends Context.Service<
         const { row, ...found } = yield* serverTemplate(id, null)
         const blocked = blockOf(yield* loadBlocklist(sql).pipe(Effect.orDie), found.source)
         return preview(found, {
-          status: serverStatus(me, row, blocked),
+          status: serverStatus(me, yield* canUnlist(workspace, settings, me), row, blocked),
           url: null,
           stars: null,
           updatedAt: row.updatedAt,
@@ -512,6 +524,7 @@ export class TemplateService extends Context.Service<
       const list: TemplateService["Service"]["list"] = Effect.fn("TemplateService.list")(function* (me, query) {
         const { tab } = query
         const blocklist = yield* loadBlocklist(sql).pipe(Effect.orDie)
+        const admin = yield* canUnlist(workspace, settings, me)
         const all = yield* gallery.state
         const has = (...tabs: ReadonlyArray<TemplateTab>) => tabs.includes(tab)
 
@@ -538,7 +551,7 @@ export class TemplateService extends Context.Service<
             )).map((row): TemplateListing => ({
               ref: { _tag: "server", id: row.id },
               digest: row.digest,
-              status: serverStatus(me, row, blockOf(blocklist, serverSource(row))),
+              status: serverStatus(me, admin, row, blockOf(blocklist, serverSource(row))),
               url: null,
               stars: null,
               updatedAt: row.updatedAt,

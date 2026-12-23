@@ -32,8 +32,8 @@ export type Connector = typeof Connector.Type
 export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 /** A connector that answers `ListSkills`; older ones would fail on a command they don't know, so they are never sent one. */
 export const CAPABILITY_SKILLS = "skills"
-/** A connector that honors `StartTurn.limitMode`. */
-export const CAPABILITY_MODE_LIMIT = "mode-limit"
+/** A connector that never turns a turn's mode into one above `StartTurn.maxRuntimeMode`. */
+export const CAPABILITY_MODE_CAP = "mode-cap"
 /** A connector that writes `Recipe.skills` into a Bot's own folder and answers `ReadSkill`. */
 export const CAPABILITY_BOT_SKILLS = "bot-skills"
 
@@ -116,8 +116,11 @@ export const ConnectorCommand = Schema.Union([
     text: Schema.String,
     /** The turn's mode. The connector runs `supportedMode` of it when the model's provider lacks it. */
     runtimeMode: RuntimeMode,
-    /** `standInLimit`: a stand-in for an unsupported mode never goes above it. Needs `CAPABILITY_MODE_LIMIT`. */
-    limitMode: Schema.optionalKey(RuntimeMode),
+    /**
+     * The strictest limit on this turn: the server owner's (`NAWAH_BOT_MAX_ACCESS`), a Group's, or a stand-in's. No mode
+     * the connector picks goes above it. Left out: no limit. Needs `CAPABILITY_MODE_CAP`.
+     */
+    maxRuntimeMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
   }),

@@ -18,6 +18,7 @@ import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
 import type { TurnLevel } from "../teams/limits.ts"
 import { now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { callTeamTool, TEAM_TOOLS } from "./teamTools.ts"
 import {
   BOT_TOOL_GROUPS,
@@ -28,7 +29,7 @@ import {
   type BotEndpoint,
   type McpTool,
 } from "./tools.ts"
-import { FACES_OUTSIDE, type Origin } from "../bots/threads.ts"
+import { outsiderGot, readsAsOutsider, readsInternal, type Origin } from "../bots/threads.ts"
 import { agentTools, callAgentTool, isAgentTool, sawPrivate } from "./agentTools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
@@ -73,10 +74,9 @@ export interface BotThread {
 }
 
 /**
- * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very
- * computer counts (the owner's, or the one of a person who runs the Bot on their own), so one computer can never
- * act as a Bot for a turn that runs elsewhere. null when the thread is
- * not a Nawah Bot's (any other T3 thread on the machine).
+ * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very computer
+ * counts, so one computer can never act as a Bot for a turn that runs elsewhere. null when the thread is not a Nawah
+ * Bot's (any other T3 thread on the machine), or its Bot's owner is out of the workspace.
  *
  * The current turn is the latest of that T3 thread. One that goes on in a T3 thread is recorded there before the
  * computer is told; one with a new thread, once its start result arrives. A Nawah thread may have several T3 threads
@@ -87,6 +87,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
   t3ThreadId: string,
 ) {
   const sql = yield* SqlClient.SqlClient
+  const workspace = yield* Workspace
   const [row] = yield* sql<{
     botId: string
     handle: string
@@ -119,6 +120,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
     WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
+      AND ${workspace.isMember(sql`b.owner_id`)}
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )
@@ -137,7 +139,6 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     // An automation runs at its owner's level when the owner set up all it says (a schedule, a check-in). A wake whose
     // payload someone else wrote is the owner's at level `user`, and so are its follow-ups and the steps it hands on.
     ownerAsked: row.level === "owner" && (row.automationRunId !== null || row.triggerAuthorId === row.ownerId),
-
     askerId: row.automationRunId !== null ? row.ownerId : row.triggerAuthorId,
     toolGroups: row.toolGroups,
     turnId: row.turnId as TurnId,
@@ -145,7 +146,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     teamRunId: row.teamRunId as TeamRunId | null,
     origin: row.origin,
     automationRunId: row.automationRunId,
-    outside: FACES_OUTSIDE.includes(row.origin) || isOutsideMember(row.triggerMessageAuthorId ?? ""),
+    outside: readsAsOutsider(row.origin) || isOutsideMember(row.triggerMessageAuthorId ?? ""),
   } satisfies BotThread
 })
 
@@ -222,7 +223,7 @@ const THREAD_TOOLS = new Set<BotEndpoint>([
   "threads.reopen",
 ])
 
-/** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member. */
+/** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member, or the Group is hidden. */
 const groupFlagsOf = (thread: BotThread) =>
   Effect.gen(function* () {
     if (thread.groupId === null) return null
@@ -232,7 +233,9 @@ const groupFlagsOf = (thread: BotThread) =>
         Effect.orDie,
       )
     if (rows.length === 0) return null
-    return yield* (yield* GroupPermissions).forGroup(thread.groupId as GroupId, thread.botId).pipe(Effect.orDie)
+    return yield* (yield* GroupPermissions)
+      .forGroup(thread.groupId as GroupId, thread.botId)
+      .pipe(Effect.orElseSucceed(() => null))
   })
 
 /** The flag an admin tool needs: held by the Bot to be offered, and by the asker on a turn someone else started. */
@@ -367,16 +370,24 @@ const threadRefusal = Effect.fn("BotMcp.threadRefusal")(function* (thread: BotTh
   return null
 })
 
-/** Drops internal notes from what a tool answers (arrays of messages, at any depth): never read on an outside turn. */
-const withoutInternal = (value: unknown): unknown => {
-  if (Array.isArray(value))
-    return value
-      .filter(
-        (v) => !(typeof v === "object" && v !== null && (v as { visibility?: unknown }).visibility === "internal"),
-      )
-      .map(withoutInternal)
+/** The Bot's answers in an outside person's Thread that never went out to them. */
+const unsentIn = Effect.fnUntraced(function* (thread: BotThread) {
+  const sql = yield* SqlClient.SqlClient
+  const rows = yield* sql<{ id: string }>`
+    SELECT m.id FROM messages m WHERE m.thread_root_id = ${thread.threadRootId} AND NOT ${outsiderGot(sql, thread.botId)}`
+  return new Set<unknown>(rows.map((r) => r.id))
+}, Effect.orDie)
+
+/** Drops internal notes, and the messages `unsent` names, from what a tool answers (arrays of messages, at any depth). */
+const withoutInternal = (value: unknown, unsent: ReadonlySet<unknown>): unknown => {
+  const kept = (v: unknown) => {
+    if (typeof v !== "object" || v === null) return true
+    const { id, visibility } = v as { id?: unknown; visibility?: unknown }
+    return visibility !== "internal" && !unsent.has(id)
+  }
+  if (Array.isArray(value)) return value.filter(kept).map((v) => withoutInternal(v, unsent))
   if (typeof value === "object" && value !== null)
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInternal(v)]))
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInternal(v, unsent)]))
   return value
 }
 
@@ -546,8 +557,10 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       }
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
       if (!outcome.ok) return reply(req.id, text(outcome.error, true))
+      if (!thread.outside && readsInternal(thread.origin)) return reply(req.id, text(outcome.value))
       // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
-      return reply(req.id, text(thread.outside ? withoutInternal(outcome.value) : outcome.value))
+      const unsent = thread.outside ? yield* unsentIn(thread) : new Set()
+      return reply(req.id, text(withoutInternal(outcome.value, unsent)))
     }
     default:
       return error(req.id, -32601, `Method not found: ${req.method}`)

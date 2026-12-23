@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest"
 import {
-  CAPABILITY_MODE_LIMIT,
+  CAPABILITY_MODE_CAP,
   DEFAULT_LEVEL_CAPS,
   GROUP_EVENT_REF,
   type BotId,
@@ -85,7 +85,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       const w = yield* roomWorld()
       const h = yield* as(w.owner.id)
       // Anyone's Auto but the owner's needs a connector that never turns it into Full access.
-      yield* setCapabilities(w.connectorId, [CAPABILITY_MODE_LIMIT])
+      yield* setCapabilities(w.connectorId, [CAPABILITY_MODE_CAP])
       yield* h["bots.setGrant"]({ botId: w.bot.id, subjectKind: "person", subjectId: w.ben.id, level: "trusted" })
       yield* ask(w, w.ben)
       yield* until(

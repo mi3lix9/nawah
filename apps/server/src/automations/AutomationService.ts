@@ -40,6 +40,8 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asPerson, newId, now, randomToken } from "../util.ts"
+import { type Origin, scratchOf } from "../bots/threads.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import {
   AUTOMATION_COLUMNS,
   AUTOMATION_FROM,
@@ -190,6 +192,7 @@ export class AutomationService extends Context.Service<
     AutomationService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const bots = yield* BotService
       const events = yield* LiveEvents
       const permissions = yield* GroupPermissions
@@ -247,7 +250,8 @@ export class AutomationService extends Context.Service<
           // A conversation the Bot is in and its owner is in too (the owner allowed it by being there).
           const [ok] = yield* sql<{ bot: boolean; owner: boolean }>`
             SELECT EXISTS (SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.id}) AS bot,
-                   EXISTS (SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.ownerId}) AS owner`.pipe(
+                   ${workspace.conversationShown(sql`${draft.target.conversationId}`)} AND EXISTS (
+                     SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.ownerId}) AS owner`.pipe(
             Effect.orDie,
           )
           if (!ok?.bot || !ok.owner) return yield* new Invalid({ message: "The Bot can only post where you both are" })
@@ -445,7 +449,8 @@ export class AutomationService extends Context.Service<
 
       const requireInside = Effect.fnUntraced(function* (botId: BotId, groupId: GroupId) {
         const [inside] = yield* sql`
-          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${botId}`.pipe(Effect.orDie)
+          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${botId}
+            AND ${workspace.groupShown(sql`group_id`)}`.pipe(Effect.orDie)
         if (!inside) return yield* new Invalid({ message: "This Bot isn't in the Group" })
       })
 
@@ -677,25 +682,29 @@ export class AutomationService extends Context.Service<
       ) {
         if (done.scratch !== undefined && done.scratch.length > MAX_SCRATCH_LENGTH)
           return yield* new Invalid({ message: `scratch can be at most ${MAX_SCRATCH_LENGTH} characters` })
-        const [run] = yield* sql<{ automationId: string; own: boolean }>`
+        const [run] = yield* sql<{ automationId: string; origin: Origin | null }>`
           UPDATE automation_runs r SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, summary)
           WHERE id = ${runId} AND bot_id = ${botId} AND ended_at IS NULL RETURNING automation_id,
-            EXISTS (SELECT 1 FROM bot_turns t WHERE t.id = r.turn_id AND t.origin = 'automation') AS own`.pipe(
-          Effect.orDie,
-        )
+            (SELECT t.origin FROM bot_turns t WHERE t.id = r.turn_id) AS origin`.pipe(Effect.orDie)
         if (!run) return yield* new NotFound({ what: "run", id: runId })
-        if (done.scratch !== undefined)
-          // What a run with someone else's words keeps never reaches a run of the owner's.
-          yield* sql`
-            UPDATE automations SET scratch = CASE WHEN ${run.own} THEN ${done.scratch} ELSE scratch END,
-              third_party_scratch = CASE WHEN ${run.own} THEN third_party_scratch ELSE ${done.scratch} END
-            WHERE id = ${run.automationId}`.pipe(Effect.orDie)
+        // What a run with someone else's words keeps never reaches a run of the owner's, nor one visitor's another's.
+        const kept = run.origin === null ? null : scratchOf(run.origin)
+        if (done.scratch !== undefined && kept !== null)
+          yield* sql`UPDATE automations SET ${sql(kept)} = ${done.scratch} WHERE id = ${run.automationId}`.pipe(
+            Effect.orDie,
+          )
+      })
+
+      /** The automation behind a webhook URL; null for a wrong one, and while its Bot's owner is out of the workspace. */
+      const hookRow = Effect.fnUntraced(function* (id: string, secret: string) {
+        const row = yield* rowOf(id)
+        if (!row || row.webhookSecret === null || !sameSecret(row.webhookSecret, secret)) return null
+        return (yield* workspace.allowed(asPerson(row.ownerId))) ? row : null
       })
 
       const webhook = Effect.fn("AutomationService.webhook")(function* (id: string, secret: string, body: string) {
-        const row = yield* rowOf(id)
-        if (!row || row.webhookSecret === null || !sameSecret(row.webhookSecret, secret))
-          return { result: "not-found" as WebhookResult, runId: null }
+        const row = yield* hookRow(id, secret)
+        if (!row) return { result: "not-found" as WebhookResult, runId: null }
         if (!row.enabled) return { result: "off" as WebhookResult, runId: null }
         const t = yield* now
         // One run per WEBHOOK_EVERY_MS: the update that moves the stamp wins; a racing second one changes nothing.
@@ -709,11 +718,7 @@ export class AutomationService extends Context.Service<
         return { result: (run ? "accepted" : "off") as WebhookResult, runId: run?.id ?? null }
       })
 
-      const knowsWebhook = (id: string, secret: string) =>
-        Effect.map(
-          rowOf(id),
-          (row) => row !== null && row.webhookSecret !== null && sameSecret(row.webhookSecret, secret),
-        )
+      const knowsWebhook = (id: string, secret: string) => Effect.map(hookRow(id, secret), (row) => row !== null)
 
       const load = (id: AutomationId) => Effect.map(rowOf(id), (r) => (r ? forOwner(r) : null))
 

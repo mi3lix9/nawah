@@ -3,7 +3,9 @@ import { Effect, Layer } from "effect"
 import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { ChannelService } from "./channels/ChannelService.ts"
+import { Admission } from "./auth/Admission.ts"
 import { AuthService } from "./auth/AuthService.ts"
+import { EmailCodes } from "./auth/EmailCodes.ts"
 import { AutomationOutsideHooks } from "./automations/AutomationOutsideHooks.ts"
 import { AutomationScheduler } from "./automations/AutomationScheduler.ts"
 import { AutomationService } from "./automations/AutomationService.ts"
@@ -45,6 +47,7 @@ import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
+import { MessagePruner } from "./messages/MessagePruner.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
@@ -67,6 +70,8 @@ import { TemplateGallery, TemplateGalleryReader } from "./templates/TemplateGall
 import { TemplateService } from "./templates/TemplateService.ts"
 import { type TemplateConfig, TemplateSettings } from "./templates/TemplateSettings.ts"
 import { TemplateSharing } from "./templates/TemplateSharing.ts"
+import { type OwnerSettings, OwnerSettingsRef, OPEN_SETTINGS } from "./config/ownerSettings.ts"
+import { Workspace } from "./workspace/Workspace.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -113,6 +118,8 @@ export const makeAppLayer = <E, R>(
     readonly inbound?: Partial<Inbound>
     /** The public gallery of Bot templates, GitHub's token and the server's admins; left out: none of them. */
     readonly templates?: Partial<TemplateConfig>
+    /** What the server owner set; left out, an open server (specs/server-owner/SPEC.md). */
+    readonly owner?: OwnerSettings
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -123,8 +130,10 @@ export const makeAppLayer = <E, R>(
     ApprovalService.layer,
   )
   const services = Layer.mergeAll(
-    // A ban removes the member through `GroupService`.
-    BanService.layer.pipe(Layer.provideMerge(GroupService.layer)),
+    // A ban removes the member through `GroupService`; whoever comes in with an invite joins through it.
+    Layer.mergeAll(BanService.layer, Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer))).pipe(
+      Layer.provideMerge(GroupService.layer),
+    ),
     RoleService.layer,
     OverwriteService.layer,
     ThreadService.layer,
@@ -172,7 +181,14 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(PeopleService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
-    Layer.provideMerge(BotAccess.layer.pipe(Layer.provideMerge(Privacy.layer))),
+    Layer.provideMerge(
+      BotAccess.layer.pipe(
+        Layer.provideMerge(Privacy.layer),
+        // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
+        Layer.provideMerge(Workspace.layer),
+        Layer.provideMerge(Layer.succeed(OwnerSettingsRef, options?.owner ?? OPEN_SETTINGS)),
+      ),
+    ),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),
@@ -195,6 +211,7 @@ export const makeAppLayer = <E, R>(
     BotEntityLayer,
     PresenceReset,
     ReceiptPruner,
+    MessagePruner,
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,

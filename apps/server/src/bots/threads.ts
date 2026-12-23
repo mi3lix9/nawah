@@ -27,8 +27,23 @@ const sameKind = (origin: Origin): ReadonlyArray<Origin> =>
 export const isThirdParty = (origin: Origin): boolean =>
   origin === "event" || origin === "webhook" || origin === "connection" || origin === "unknown"
 
-/** Its answer is for an outside person: it reads only what they may. */
+/** Its answer is for an outside person. */
 export const FACES_OUTSIDE: ReadonlyArray<Origin> = ["connection", "outside"]
+
+/** It reads only what an outside person may: it answers one, or nothing says that it doesn't. */
+export const readsAsOutsider = (origin: Origin): boolean => origin === "unknown" || FACES_OUTSIDE.includes(origin)
+
+/** Internal notes are the members' alone: no turn that acts on a stranger's words reads them. */
+export const readsInternal = (origin: Origin): boolean => origin === "person" || origin === "automation"
+
+/** Of a message `m`: an outside person got it, or wrote it, or a member did; not an answer of the Bot's that never went out. */
+export const outsiderGot = (sql: SqlClient.SqlClient, botId: BotId) => sql`
+  (m.author_id <> ${botId} OR m.via IS NOT NULL OR EXISTS (
+    SELECT 1 FROM bot_turns o WHERE o.id = m.bot_turn_id AND ${sql.in("o.origin", FACES_OUTSIDE)}))`
+
+/** Whose notes from the last run an automation's run reads and replaces; null: runs that answer outside people keep none. */
+export const scratchOf = (origin: Origin): "scratch" | "third_party_scratch" | null =>
+  origin === "automation" ? "scratch" : origin === "event" || origin === "webhook" ? "third_party_scratch" : null
 
 /** Where a turn's T3 thread may come from. */
 export interface ThreadSource {

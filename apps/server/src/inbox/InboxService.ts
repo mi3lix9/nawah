@@ -12,6 +12,7 @@ import type {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { Workspace } from "../workspace/Workspace.ts"
 import { newId, nonEmpty, now } from "../util.ts"
 
 export interface NewInboxItem {
@@ -79,6 +80,7 @@ export class InboxService extends Context.Service<
     InboxService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
 
       const create = Effect.fn("InboxService.create")(function* (all: ReadonlyArray<NewInboxItem>) {
         // Nothing about a conversation reaches someone who can't see it (a private room they lost, or never had).
@@ -124,6 +126,8 @@ export class InboxService extends Context.Service<
         const rows = yield* sql<InboxRow>`
           SELECT ${sql.unsafe(COLUMNS)} FROM inbox_items
           WHERE person_id = ${me} AND (${before}::float8 IS NULL OR created_at < ${before})
+            AND ${workspace.groupShown(sql`group_id`)}
+            AND (conversation_id IS NULL OR ${workspace.conversationShown(sql`conversation_id`)})
             AND (conversation_id IS NULL OR kind IN ('bot-request', 'approval') OR EXISTS (
               SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`

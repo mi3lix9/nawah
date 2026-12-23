@@ -4,7 +4,7 @@ import * as Socket from "effect/socket/Socket"
 import {
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
-  CAPABILITY_MODE_LIMIT,
+  CAPABILITY_MODE_CAP,
   CAPABILITY_SKILLS,
   ClaimResponse,
   ConnectorRevoked,
@@ -63,7 +63,7 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
         t3Version: info.t3Version,
         connectorVersion: info.connectorVersion,
         // Nawah only lets a person run a Bot on this computer when it says it can put a recipe in place.
-        capabilities: [CAPABILITY_BOT_RECIPES, CAPABILITY_SKILLS, CAPABILITY_MODE_LIMIT, CAPABILITY_BOT_SKILLS],
+        capabilities: [CAPABILITY_BOT_RECIPES, CAPABILITY_SKILLS, CAPABILITY_MODE_CAP, CAPABILITY_BOT_SKILLS],
       })
       yield* onHello
       const runner = yield* makeRunner(turns)

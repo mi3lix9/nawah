@@ -21,6 +21,30 @@ services:
       DATABASE_URL: postgres://nawah:nawah@postgres:5432/nawah
       PUBLIC_URL: http://localhost:4410
       WEB_ORIGINS: http://localhost:4420
+      # Owner settings (docs/07-self-hosting.md). Unset stays empty, which counts as unset.
+      NAWAH_MODE: ${NAWAH_MODE:-}
+      NAWAH_HOME_GROUP: ${NAWAH_HOME_GROUP:-}
+      NAWAH_CREATE_GROUPS: ${NAWAH_CREATE_GROUPS:-}
+      NAWAH_CHANNELS: ${NAWAH_CHANNELS:-}
+      NAWAH_STORIES: ${NAWAH_STORIES:-}
+      NAWAH_SIGN_UP: ${NAWAH_SIGN_UP:-}
+      NAWAH_SETUP_CODE: ${NAWAH_SETUP_CODE:-}
+      NAWAH_EMAIL_DOMAINS: ${NAWAH_EMAIL_DOMAINS:-}
+      NAWAH_EMAIL_FROM: ${NAWAH_EMAIL_FROM:-}
+      NAWAH_CREATE_BOTS: ${NAWAH_CREATE_BOTS:-}
+      NAWAH_BOT_MAX_ACCESS: ${NAWAH_BOT_MAX_ACCESS:-}
+      NAWAH_CONNECTIONS: ${NAWAH_CONNECTIONS:-}
+      NAWAH_SERVER_NAME: ${NAWAH_SERVER_NAME:-}
+      NAWAH_LOGO_URL: ${NAWAH_LOGO_URL:-}
+      NAWAH_ACCENT: ${NAWAH_ACCENT:-}
+      NAWAH_LANGUAGE: ${NAWAH_LANGUAGE:-}
+      NAWAH_KEEP_MESSAGES_DAYS: ${NAWAH_KEEP_MESSAGES_DAYS:-}
+      NAWAH_MAX_FILE_MB: ${NAWAH_MAX_FILE_MB:-}
+      NAWAH_SESSION_DAYS: ${NAWAH_SESSION_DAYS:-}
+      NAWAH_ADMINS: ${NAWAH_ADMINS:-}
+      BOT_REGISTRY_URL: ${BOT_REGISTRY_URL:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     ports: ["4410:4410"]
     depends_on:
       postgres: { condition: service_healthy }

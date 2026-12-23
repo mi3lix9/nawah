@@ -58,7 +58,7 @@ const MODE_RETRY = { schedule: Schedule.spaced("2 seconds"), times: 5 }
 const MODE_REFUSED =
   "T3 couldn't change this thread's permission mode; its last turn may still be running. Ask again in a moment, or stop that turn in T3 Code"
 
-/** What a turn asks for: a mode, and a Group's limit that a stand-in for an unsupported mode may not pass. */
+/** What a turn asks for: a mode, and the limit nothing that stands in for it may pass. */
 export interface TurnRuntime {
   readonly mode: RuntimeMode
   readonly limit?: RuntimeMode | undefined

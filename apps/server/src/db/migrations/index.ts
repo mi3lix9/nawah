@@ -40,10 +40,13 @@ import { automations } from "./0037_automations.ts"
 import { botPlatformFixes } from "./0040_bot_platform_fixes.ts"
 import { pageImages } from "./0041_page_images.ts"
 import { savedPosts } from "./0042_saved_posts.ts"
-import { botOwnerComputer } from "./0043_bot_owner_computer.ts"
-import { botKinds } from "./0044_bot_kinds.ts"
-import { botTemplates } from "./0045_bot_templates.ts"
-import { templateGallery } from "./0046_template_gallery.ts"
+import { serverState } from "./0043_server_state.ts"
+import { emailCodes } from "./0044_email_codes.ts"
+import { messageAge } from "./0045_message_age.ts"
+import { botOwnerComputer } from "./0046_bot_owner_computer.ts"
+import { botKinds } from "./0047_bot_kinds.ts"
+import { botTemplates } from "./0048_bot_templates.ts"
+import { templateGallery } from "./0049_template_gallery.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -88,8 +91,11 @@ export const migrations = {
   "0040_bot_platform_fixes": botPlatformFixes,
   "0041_page_images": pageImages,
   "0042_saved_posts": savedPosts,
-  "0043_bot_owner_computer": botOwnerComputer,
-  "0044_bot_kinds": botKinds,
-  "0045_bot_templates": botTemplates,
-  "0046_template_gallery": templateGallery,
+  "0043_server_state": serverState,
+  "0044_email_codes": emailCodes,
+  "0045_message_age": messageAge,
+  "0046_bot_owner_computer": botOwnerComputer,
+  "0047_bot_kinds": botKinds,
+  "0048_bot_templates": botTemplates,
+  "0049_template_gallery": templateGallery,
 }

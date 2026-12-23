@@ -1,5 +1,17 @@
 import { tClient } from "./messages.ts"
-import type { AgentRpcs, ApiError, LiveEvent, Media, MediaId, MediaUpload, NawahRpcs, Person } from "@nawah/contracts"
+import type {
+  AgentRpcs,
+  ApiError,
+  ServerInfo,
+  EmailCodePurpose,
+  LiveEvent,
+  Media,
+  MediaId,
+  MediaUpload,
+  NawahRpcs,
+  PageMeta,
+  Person,
+} from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
@@ -15,7 +27,15 @@ export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
 export class Offline extends Schema.TaggedError<Offline>()("Offline", { message: Schema.String }) {}
 
 /** A sign-up field: the server names one when it refuses it. */
-export const SignUpField = Schema.Literals(["email", "password", "handle", "displayName"])
+export const SignUpField = Schema.Literals([
+  "email",
+  "password",
+  "handle",
+  "displayName",
+  "inviteCode",
+  "emailCode",
+  "setupCode",
+])
 export type SignUpField = typeof SignUpField.Type
 
 /** Sign in or sign up failed; `message` is shown as is, under `field` when the server named one. */
@@ -57,6 +77,16 @@ export interface SignUp {
   /** Left out: the server picks one from the name or email. */
   readonly handle?: string
   readonly displayName: string
+  readonly inviteCode?: string
+  readonly emailCode?: string
+  readonly setupCode?: string
+}
+
+export interface SignIn {
+  readonly email: string
+  readonly password: string
+  readonly inviteCode?: string
+  readonly setupCode?: string
 }
 
 /** Called with the share of bytes sent, 0–1 (only where the platform reports upload progress; always once with 1 at the end). */
@@ -66,10 +96,25 @@ export interface NawahClientShape {
   readonly mode: "real" | "fake"
   /** The Nawah server the connector command points at. */
   readonly serverUrl: string
+  /** `GET /api/info`: the server's name and rules, before and after sign-in. An older server reads as `OPEN_RULES`. */
+  readonly info: Effect.Effect<ServerInfo, Offline>
   /** The signed-in person from a stored session; null when there is none or the server refused it. Fails (keeping the token) on other errors. */
   readonly restore: Effect.Effect<Person | null, ClientFailure>
-  readonly signIn: (input: { readonly email: string; readonly password: string }) => Effect.Effect<Person, AuthFailed>
+  readonly signIn: (input: SignIn) => Effect.Effect<Person, AuthFailed>
   readonly signUp: (input: SignUp) => Effect.Effect<Person, AuthFailed>
+  /** Emails a six-digit code. Succeeds whether or not the address has an account. */
+  readonly emailCode: (input: {
+    readonly email: string
+    readonly purpose: EmailCodePurpose
+  }) => Effect.Effect<void, AuthFailed>
+  /** Sets a new password with an emailed code and signs in. */
+  readonly resetPassword: (input: {
+    readonly email: string
+    readonly code: string
+    readonly password: string
+  }) => Effect.Effect<Person, AuthFailed>
+  /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
+  readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**
@@ -99,9 +144,13 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
   defaultValue: () => ({
     mode: "fake",
     serverUrl: "",
+    info: missing,
     restore: missing,
     signIn: () => missing,
     signUp: () => missing,
+    emailCode: () => missing,
+    resetPassword: () => missing,
+    invitePreview: () => missing,
     signOut: missing,
     call: () => missing,
     upload: () => missing,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DEFAULT_GATES, type Bot, type T3Model } from "@nawah/contracts"
+import { DEFAULT_GATES, OPEN_RULES, type Bot, type T3Model } from "@nawah/contracts"
 import { Effect } from "effect"
 import {
   botHome,
@@ -151,17 +151,28 @@ describe("Bot model in the client", () => {
 
   it("offers only what the provider supports, and fills in a choice only when there is one", () => {
     const model = { runtimeModes: ["approval-required", "full-access"] } as unknown as T3Model
-    assert.deepStrictEqual(offeredModes(model), ["approval-required", "full-access"])
-    assert.strictEqual(offeredModes(undefined).length, 4)
+    assert.deepStrictEqual(offeredModes(emptyStore, model), ["approval-required", "full-access"])
+    assert.strictEqual(offeredModes(emptyStore, undefined).length, 4)
     assert.deepStrictEqual(
       [
-        modeThatRuns("auto", model),
-        modeThatRuns("auto", model, "others"),
-        modeThatRuns("full-access", model, "others"),
-        modeThatRuns("full-access", model, "owner", "auto"),
-        modeThatRuns("auto", undefined, "others"),
+        modeThatRuns(emptyStore, "auto", model),
+        modeThatRuns(emptyStore, "auto", model, "others"),
+        modeThatRuns(emptyStore, "full-access", model, "others"),
+        modeThatRuns(emptyStore, "full-access", model, "owner", "auto"),
+        modeThatRuns(emptyStore, "auto", undefined, "others"),
       ],
       ["full-access", "approval-required", "full-access", "approval-required", "auto"],
+    )
+    const capped = { server: { ...emptyStore.server, rules: { ...OPEN_RULES, botMaxAccess: "auto" } } } as const
+    assert.deepStrictEqual(offeredModes(capped, model), ["approval-required"])
+    assert.deepStrictEqual(
+      [
+        modeThatRuns(capped, "full-access", undefined),
+        modeThatRuns(capped, "full-access", model),
+        modeThatRuns(capped, "auto", model),
+        modeThatRuns(capped, "auto-accept-edits", undefined, "owner", "auto"),
+      ],
+      ["auto", "approval-required", "approval-required", "auto-accept-edits"],
     )
     assert.deepStrictEqual([onlyChoice([1]), onlyChoice([1, 2]), onlyChoice([])], [1, null, null])
   })

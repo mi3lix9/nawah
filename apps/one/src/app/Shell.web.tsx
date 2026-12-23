@@ -1,10 +1,11 @@
 // Port of apps/web/src/shell/view.ts: the web layout around the routed page (`children`, the main pane).
 // Desktop (≥ 768px): the sidebar (Chats, Contacts or Settings, its tabs at the bottom; Chats closes to a rail of chat
-// photos) + a second column (rooms) in one glass card, the main pane, then the thread and members panels. Phone: the
-// one pane `data-show` names (styles in app.css).
+// photos) + a second column (rooms) in one glass card, the main pane, then the thread and members panels. A workspace
+// has no rooms column: its one list holds the rooms and the chats. Phone: the one pane `data-show` names (styles in app.css).
+import { homeGroupId, isWorkspace } from "@nawah/client"
 import { clsx } from "clsx"
 import { usePathname } from "one"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
@@ -15,6 +16,9 @@ import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
 import { ContactsList } from "../features/shell/ContactsList.tsx"
 import { HomeList, RAIL_WIDTH, TabBar, tabOf } from "../features/shell/HomeList.tsx"
+import { PeopleList } from "../features/shell/PeopleList.tsx"
+import { homeTab, peopleTab } from "../features/shell/tabs.ts"
+import { WorkspaceList } from "../features/shell/WorkspaceList.tsx"
 import { FeedList } from "../features/channels/Feed.tsx"
 import { useListShortcut } from "../features/shell/platform.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
@@ -68,7 +72,13 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   const [dragging, setDragging] = useState(false)
   useListShortcut(toggleSidebar)
 
-  const group = multiRoomGroup(route, store)
+  const workspace = isWorkspace(store)
+  const group = workspace ? undefined : multiRoomGroup(route, store)
+  // A workspace's Home opens again with the room I was in.
+  const lastRoomId = workspace && route._tag === "Room" ? route.roomId : null
+  useEffect(() => {
+    if (lastRoomId !== null) setUi({ lastRoomId })
+  }, [lastRoomId])
   const open = openConversationId(route, store, mobile)
   const tab = tabOf(route)
   const botThreads = isBotThreads(store, open)
@@ -82,12 +92,12 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       <aside
         aria-label={
           tab === "contacts"
-            ? t("contacts.title")
+            ? peopleTab(store).label
             : tab === "settings"
               ? t("tabs.settings")
               : tab === "feed"
                 ? t("feed.title")
-                : t("tabs.chats")
+                : homeTab(store).label
         }
         data-pane="list"
         data-rail={rail ? "" : undefined}
@@ -102,9 +112,15 @@ export const Shell = ({ children }: { children: ReactNode }) => {
           {tab === "settings" ? (
             <SettingsNav />
           ) : tab === "contacts" ? (
-            <ContactsList />
+            workspace ? (
+              <PeopleList />
+            ) : (
+              <ContactsList />
+            )
           ) : tab === "feed" ? (
             <FeedList />
+          ) : workspace ? (
+            <WorkspaceList rail={rail} />
           ) : (
             <HomeList rail={rail} />
           )}
@@ -152,7 +168,12 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   return (
     <div className="chat-wallpaper flex h-full min-h-0 flex-col overflow-clip">
       <div
-        data-show={mobilePane(route, group !== undefined, threadRootId !== null, botThreads)}
+        data-show={
+          // A workspace's Group is Home on a phone.
+          route._tag === "Group" && route.groupId === homeGroupId(store) && threadRootId === null
+            ? "list"
+            : mobilePane(route, group !== undefined, threadRootId !== null, botThreads)
+        }
         className={clsx("flex min-h-0 flex-1", dragging && "cursor-col-resize select-none")}
       >
         {group

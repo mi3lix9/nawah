@@ -13,7 +13,9 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { GroupPermissions, inGroup as inGroupScope } from "../permissions/GroupPermissions.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { BotService } from "./BotService.ts"
 import { lockBots } from "./kinds.ts"
 
@@ -45,6 +47,8 @@ export class BotPlaces extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const bots = yield* BotService
       const permissions = yield* GroupPermissions
+      const workspace = yield* Workspace
+      const { rules } = yield* OwnerSettingsRef
 
       const at = Effect.fn("BotPlaces.at")(function* (botId: BotId, conversationId: ConversationId) {
         const [row] = yield* sql<PlaceSettings>`
@@ -61,6 +65,7 @@ export class BotPlaces extends Context.Service<
           FROM group_members m JOIN groups g ON g.id = m.group_id
             LEFT JOIN bot_places p ON p.bot_id = m.member_id AND p.group_id = m.group_id
           WHERE m.member_id = ${botId} AND (${groupId}::text IS NULL OR g.id = ${groupId})
+            AND ${workspace.groupShown(sql`g.id`)}
           ORDER BY g.name, g.id LIMIT 200`.pipe(Effect.orDie)
 
       /** What the owner tells the Bot stays between them. */
@@ -142,7 +147,14 @@ export class BotPlaces extends Context.Service<
         return found.map(({ runtimeMode, levelCaps, mode, memberMode, ...bot }): GroupBot => {
           const place = { mode, memberMode, limitMode: bot.limitMode }
           const as = (level: "owner" | "trusted" | "user") =>
-            turnMode({ bot: { runtimeMode, levelCaps }, level, place, outside: false, outsidePerson: false }).mode
+            turnMode({
+              bot: { runtimeMode, levelCaps },
+              level,
+              place,
+              outside: false,
+              outsidePerson: false,
+              serverMax: rules.botMaxAccess,
+            }).mode
           return { ...bot, groupId, modes: { owner: as("owner"), trusted: as("trusted"), user: as("user") } }
         })
       })
