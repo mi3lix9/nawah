@@ -1021,9 +1021,15 @@ it.layer(TestApp, { timeout: 120_000 })("An Approval always has a card its owner
       yield* send(w.cat.id, w.home.cid, `@${w.bot.handle} next`)
       yield* blind
       const client = yield* BotEntity.client
+      const before = w.fake.starts().length
       const asked = yield* outcome(client(w.bot.id).Ask({ turnId: second.turnId, kind: "spend", summary: "x" }))
       expect(asked).toBe("Conflict")
-      yield* waitFor(turnStates(w.bot.id), (s) => s[1] === "failed" && s[2] !== "queued")
+      // It starts once T3 has stopped the refused one.
+      yield* until(
+        () => w.fake.starts().length,
+        (k) => k === before + 1,
+      )
+      expect((yield* turnStates(w.bot.id))[1]).toBe("failed")
       expect(yield* approvals.pending(w.ann.id)).toEqual([])
       // With no room from the start the run never begins, and its owner hears why.
       yield* w.finish(w.bot)
