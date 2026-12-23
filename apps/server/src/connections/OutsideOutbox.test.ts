@@ -9,6 +9,7 @@ import { groupWith, person, send } from "../../test/support.ts"
 import { Bot } from "../bots/Bot.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { threadKeysOf } from "./email.ts"
 import { ConnectionService } from "./ConnectionService.ts"
 import { OutsideInbox } from "./OutsideInbox.ts"
 
@@ -157,6 +158,47 @@ it.layer(app.layer, { timeout: 120_000 })("OutsideOutbox", (it) => {
         refs: "a1@x.test",
         providerId: null,
       })
+    }),
+  )
+
+  it.effect("an email's subject is the outside person's own, whatever the Thread is called since", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const c = yield* connect(ann!.id, group.id, room!.id, "email", { name: "Acme Support" })
+      let n = 0
+      /** The subject of the reply to an email with `subject`, once its Thread is called `title`. */
+      const replied = (subject: string, title: string | null, by: string) =>
+        Effect.gen(function* () {
+          const address = `omar${n++}@x.test`
+          const email = { from: address, subject, text: "please" }
+          const { rootMessageId } = yield* inbox.receive(c.id, {
+            externalId: address,
+            address,
+            name: "Omar",
+            subject,
+            text: "please",
+            ...threadKeysOf(email, address),
+          })
+          if (title !== null)
+            yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = ${by} WHERE id = ${rootMessageId}`
+          const reply = yield* sendAs(ann!.id, room!.conversationId, "Done", rootMessageId)
+          yield* waitFor(stateOf(reply.id), (s) => s.via === "email")
+          const [row] = yield* sql<{ subject: string }>`SELECT subject FROM email_outbox WHERE message_id = ${reply.id}`
+          return row!.subject
+        })
+      expect(yield* replied("Order 12", null, "")).toBe("Re: Order 12")
+      expect(yield* replied("RE: Order 12", null, "")).toBe("RE: Order 12")
+      const long = `Order ${"x".repeat(200)}`
+      expect(long).toContain((yield* replied(long, null, "")).slice(4))
+      expect(yield* replied("Order 12", "Known fraudster", "member")).toBe("Re: order 12")
+      expect(yield* replied("", "Known fraudster check", "t3")).toBe("Re: Acme Support")
+      expect(yield* replied("", "Known fraudster", "member")).toBe("Re: Acme Support")
     }),
   )
 
