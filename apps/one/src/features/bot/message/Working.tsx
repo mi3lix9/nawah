@@ -116,7 +116,7 @@ export const StepsDetails = ({ m, store }: { m: Message; store: Store }) => {
         onClick={() => setOpen(!open)}
       >
         <Icon name="wrench" size={14} />
-        <span>{t("message.steps", { count: steps.length })}</span>
+        <span className="shrink-0 whitespace-nowrap">{t("message.steps", { count: steps.length })}</span>
         {m.streaming ? <span className="text-[var(--muted)]">{t("message.working")}</span> : null}
       </button>
       {open ? (

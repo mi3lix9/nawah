@@ -82,17 +82,18 @@ export const NeedsYouStrip = ({ bot: b }: { bot: BotWithStatus }) => {
       <span className="text-[var(--warn)]">
         <Icon name="hand" size={22} />
       </span>
-      <div className="min-w-0 flex-1">
+      {/* Each line as wide as its words, at the start: Android would put a Latin one at the other end in Arabic. */}
+      <div className="flex min-w-0 flex-1 flex-col items-start">
         <p className="text-sm font-semibold">
           {pending.length > 1
             ? t("body.needsOkCount", { name: b.bot.displayName, count: pending.length })
             : t("body.needsOk", { name: b.bot.displayName })}
         </p>
-        <p dir="auto" className="truncate text-xs text-[var(--ink-2)]">
+        <p dir="auto" className="max-w-full truncate text-xs text-[var(--ink-2)]">
           {approvalWords(first)}
         </p>
       </div>
-      <Button variant="warn" className="h-8" onClick={() => scrollToId(`approval-${first.id}`)}>
+      <Button variant="warn" className="h-8 max-md:h-11" onClick={() => scrollToId(`approval-${first.id}`)}>
         {t("body.review")}
       </Button>
     </div>

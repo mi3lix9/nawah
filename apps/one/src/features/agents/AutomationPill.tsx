@@ -82,13 +82,18 @@ export const AutomationPill = ({
           <button
             type="button"
             aria-label={t("ag.openRun", { name: words })}
-            className={cn(
-              pill,
-              "relative transition hover:brightness-95 max-md:after:absolute max-md:after:-inset-3 focus-visible:outline-2 focus-visible:outline-[var(--accent)]",
-            )}
+            // A finger's height by its own box: One draws an `::after` with an inset over the messages around it.
+            className="group inline-flex max-w-full rounded-full outline-none max-md:-my-2.5 max-md:py-2.5"
             onClick={() => openThread(m.id)}
           >
-            {inside}
+            <span
+              className={cn(
+                pill,
+                "transition group-hover:brightness-95 group-focus-visible:outline-2 group-focus-visible:outline-[var(--accent)]",
+              )}
+            >
+              {inside}
+            </span>
           </button>
         ) : (
           <span className={pill}>{inside}</span>
