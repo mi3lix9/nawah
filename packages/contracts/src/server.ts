@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { RuntimeMode } from "./bot.ts"
 import { MAX_MEDIA_BYTES } from "./content.ts"
 import { GroupId } from "./ids.ts"
+import { SummariesRuleKey } from "./summaries.ts"
 
 // What the server owner set (specs/server-owner/SPEC.md). The server enforces every rule; clients only hide what is off.
 
@@ -42,6 +43,8 @@ export const ServerRules = Schema.Struct({
   botMaxAccess: RuntimeMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("full-access" as const))),
   /** Connections: Bots answering people outside (email, web chat, Telegram). */
   connections: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /** Bot summaries (specs/bot-summaries/SPEC.md): everywhere, in Groups only, or off. */
+  summaries: SummariesRuleKey,
   /** An https image. */
   logoUrl: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** `#rrggbb`: the starting accent of someone who picked no theme. */
@@ -66,6 +69,7 @@ export const OPEN_RULES: ServerRules = {
   createBots: "everyone",
   botMaxAccess: "full-access",
   connections: true,
+  summaries: "on",
   logoUrl: null,
   accent: null,
   language: "system",

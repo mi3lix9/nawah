@@ -89,6 +89,18 @@ it.layer(TestApp, { timeout: 120_000 })("ProfileService", (it) => {
     }),
   )
 
+  it.effect("a name kept for summary folders is nobody's to take; who has one from before keeps it", () =>
+    Effect.gen(function* () {
+      const profile = yield* ProfileService
+      const sql = yield* SqlClient.SqlClient
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      expect(yield* Effect.flip(profile.update(ann.id, "Ann", "nawah_sum_mine"))).toMatchObject({ _tag: "Conflict" })
+      yield* sql`UPDATE accounts SET handle = 'nawah_sum_old' WHERE id = ${ben.id}`
+      expect(yield* profile.update(ben.id, "Benny", "nawah_sum_old")).toMatchObject({ displayName: "Benny" })
+      expect(yield* Effect.flip(profile.update(ben.id, "Ben", "nawah_sum_new"))).toMatchObject({ _tag: "Conflict" })
+    }),
+  )
+
   it.effect("two changes to the same handle at once: exactly one wins", () =>
     Effect.gen(function* () {
       const profile = yield* ProfileService

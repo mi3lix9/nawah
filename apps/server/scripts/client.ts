@@ -1,4 +1,4 @@
-import { ConnectorRpcs, NawahRpcs, type SessionResponse } from "@nawah/contracts"
+import { ConnectorRpcs, NawahRpcs, SummaryRpcs, type SessionResponse } from "@nawah/contracts"
 import { Effect, Layer, type Scope } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
@@ -33,7 +33,7 @@ export const wsTicket = (baseUrl: string, token: string) =>
     Effect.map((r) => (r.json as { ticket: string }).ticket),
   )
 
-const makeClient = RpcClient.make(NawahRpcs)
+const makeClient = RpcClient.make(NawahRpcs.merge(SummaryRpcs))
 export type Client = Effect.Success<typeof makeClient>
 
 /** A real `RpcClient` over WebSocket, opened with a fresh one-use ticket. Closes with the scope. */

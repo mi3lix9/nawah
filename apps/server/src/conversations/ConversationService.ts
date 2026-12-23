@@ -507,6 +507,11 @@ export class ConversationService extends Context.Service<
               const deliveredSeq = Math.max(old.lastDeliveredSeq, readSeq, clamp(marks.deliveredSeq ?? 0))
               const readMoved = readSeq > old.lastReadSeq
               const deliveredMoved = deliveredSeq > old.lastDeliveredSeq
+              // When everything up to the mark was last seen, also when it didn't move: a Bot reply that finished since
+              // then was only seen half-written, and still notifies (specs/bot-summaries/PUSH.md).
+              if (marks.readSeq !== undefined && clamp(marks.readSeq) >= old.lastReadSeq)
+                yield* sql`UPDATE participants SET read_at = ${yield* now}
+                           WHERE conversation_id = ${conversationId} AND member_id = ${memberId}`
               if (readMoved || deliveredMoved) {
                 const t = yield* now
                 yield* sql`UPDATE participants SET last_read_seq = ${readSeq}, last_delivered_seq = ${deliveredSeq}

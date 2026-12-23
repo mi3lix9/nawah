@@ -13,6 +13,7 @@ import {
   homeRowPreview,
   homeRowTitle,
   markConversationRead,
+  nowLineOf,
   presenceOf,
   botDot,
   rowMuted,
@@ -46,7 +47,7 @@ import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Avatar,
@@ -154,6 +155,7 @@ export const Row = ({
   const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
   const isBot = row.type === "conversation" && row.conversation.kind === "bot-chat"
   const p = homeRowPreview(store, row)
+  const line = nowLineOf(store, row)
   // On the phone, swipe an unread chat toward the line's end to mark it read (iOS Mail, WhatsApp).
   const swipe = useSwipeToEnd(mobile && row.type === "conversation" && row.unread, () => actions.markRead(id))
   const label = [
@@ -167,6 +169,8 @@ export const Row = ({
       : unread
         ? t("common.unread")
         : null,
+    line ? iso(line.text) : null,
+    line?.needsMe ? t("sum.waitsOnYou") : null,
   ]
     .filter(Boolean)
     .join(", ")
@@ -178,6 +182,10 @@ export const Row = ({
       ...chatFolderItems(store, row, folderId, now),
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
+      // Only where a Bot reads the Group.
+      row.type === "group" && store.summaries.mine[row.group.id]
+        ? { value: "summaries", label: t("sum.title"), icon: "bot" }
+        : null,
       role !== undefined && role !== "owner"
         ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
         : null,
@@ -199,9 +207,11 @@ export const Row = ({
                 ? actions.copyLink(href)
                 : v === "settings"
                   ? openSheet({ _tag: "GroupSettings", groupId: id })
-                  : v === "leave"
-                    ? actions.leave(id)
-                    : undefined
+                  : v === "summaries"
+                    ? openSheet({ _tag: "MySummaries", groupId: id })
+                    : v === "leave"
+                      ? actions.leave(id)
+                      : undefined
         }
       >
         <Link href={href as never} asChild>
@@ -239,22 +249,39 @@ export const Row = ({
                 </span>
               </div>
               <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
-                <span
-                  // "Atlas waits for your OK" is our sentence, not the name's: the page's direction.
-                  dir={p.tone === "warn" ? undefined : "auto"}
-                  className={cn(
-                    "truncate",
-                    p.tone === "warn"
-                      ? // The row's free width, not the text's: Android measures Arabic beside Latin too narrow and cuts it.
-                        "min-w-0 flex-1 font-medium text-[var(--warn)]"
-                      : p.tone === "accent"
-                        ? "text-[var(--accent)]"
-                        : "text-[var(--muted)]",
-                  )}
-                >
-                  {p.text}
-                </span>
+                {line ? (
+                  // A Bot's words about the chat: plain text, marked ✦, in the ink color.
+                  <span data-now-line="" className="flex min-w-0 flex-1 items-center gap-1 text-[var(--ink)]">
+                    <span aria-hidden="true" className="shrink-0 text-[var(--bot)]">
+                      ✦
+                    </span>
+                    <span dir="auto" className="min-w-0 flex-1 truncate">
+                      {line.text}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    // "Atlas waits for your OK" is our sentence, not the name's: the page's direction.
+                    dir={p.tone === "warn" ? undefined : "auto"}
+                    className={cn(
+                      "truncate",
+                      p.tone === "warn"
+                        ? // The row's free width, not the text's: Android measures Arabic beside Latin too narrow and cuts it.
+                          "min-w-0 flex-1 font-medium text-[var(--warn)]"
+                        : p.tone === "accent"
+                          ? "text-[var(--accent)]"
+                          : "text-[var(--muted)]",
+                    )}
+                  >
+                    {p.text}
+                  </span>
+                )}
                 <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
+                  {line?.needsMe ? (
+                    <span className="rounded-full bg-[var(--warn-soft)] px-2 text-xs leading-5 font-semibold text-[var(--warn)]">
+                      {t("home.you")}
+                    </span>
+                  ) : null}
                   {row.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}
                   {row.type === "group" ? (
                     row.unreadRooms > 0 ? (

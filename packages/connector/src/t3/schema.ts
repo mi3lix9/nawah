@@ -213,6 +213,14 @@ export const T3TurnItem = Schema.Struct({
 })
 export type T3TurnItem = typeof T3TurnItem.Type
 
+/** What every turn item has, for one whose other fields aren't what `T3TurnItem` expects. */
+export const T3AnyItem = Schema.Struct({
+  id: Schema.String,
+  runId: Schema.optional(Schema.NullOr(Schema.String)),
+  type: Schema.String,
+})
+export type T3AnyItem = typeof T3AnyItem.Type
+
 /** One entry of `user_input_request.questions`. */
 export const T3Question = Schema.Struct({
   id: Schema.String,
@@ -239,7 +247,8 @@ export const T3Projection = Schema.Struct({
   thread: Schema.optional(Schema.Struct({ title: Schema.String })),
   runs: Schema.optional(Schema.Array(T3Run)),
   messages: Schema.optional(Schema.Array(T3Message)),
-  turnItems: Schema.optional(Schema.Array(T3TurnItem)),
+  /** Each decoded by the mapper, so one it can't read doesn't drop the snapshot. */
+  turnItems: Schema.optional(Schema.Array(Schema.Unknown)),
 })
 export type T3Projection = typeof T3Projection.Type
 

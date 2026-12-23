@@ -61,10 +61,23 @@ import { BotAccess } from "./permissions/BotAccess.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
 import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
+import { PushLayer } from "./push/layer.ts"
+import { PushHttp } from "./push/PushHttp.ts"
+import { PushQueue } from "./push/PushQueue.ts"
+import { PushWorker } from "./push/PushWorker.ts"
+import { type PushKeys, PushKeysRef, PUSH_OFF } from "./push/settings.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StickerService } from "./stickers/StickerService.ts"
 import { StoryService } from "./stories/StoryService.ts"
+import { NowLines } from "./summaries/NowLines.ts"
+import { PrivateMessages } from "./summaries/PrivateMessages.ts"
+import { ReadingScheduler, SummaryThreadSweeper } from "./summaries/ReadingScheduler.ts"
+import { ReadingService } from "./summaries/ReadingService.ts"
+import { SummaryChanges } from "./summaries/SummaryChanges.ts"
+import { SummaryEvents } from "./summaries/SummaryEvents.ts"
+import { SummaryThreads } from "./summaries/SummaryThreads.ts"
+import { SummarySettings } from "./summaries/SummarySettings.ts"
 import { TeamRunService } from "./teams/TeamRunService.ts"
 import { TemplateBots } from "./templates/TemplateBots.ts"
 import { TemplateGallery, TemplateGalleryReader } from "./templates/TemplateGallery.ts"
@@ -121,6 +134,9 @@ export const makeAppLayer = <E, R>(
     readonly templates?: Partial<TemplateConfig>
     /** What the server owner set; left out, an open server (specs/server-owner/SPEC.md). */
     readonly owner?: OwnerSettings
+    /** Push notifications: the keys (left out, push is off) and the network seam for the push services. */
+    readonly push?: PushKeys
+    readonly pushHttp?: Layer.Layer<PushHttp>
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -130,7 +146,15 @@ export const makeAppLayer = <E, R>(
     ConnectorRegistry.layer,
     ApprovalService.layer,
   )
+  // Bot summaries (specs/bot-summaries/SPEC.md): settings, what each person sees, and the readings behind it.
+  const summaries = ReadingService.layer.pipe(
+    Layer.provideMerge(SummaryChanges.layer),
+    Layer.provideMerge(Layer.mergeAll(PrivateMessages.layer, NowLines.layer, SummaryThreads.layer)),
+    Layer.provideMerge(SummarySettings.layer),
+    Layer.provideMerge(SummaryEvents.layer),
+  )
   const services = Layer.mergeAll(
+    summaries,
     // A ban removes the member through `GroupService`; whoever comes in with an invite joins through it.
     Layer.mergeAll(BanService.layer, Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer))).pipe(
       Layer.provideMerge(GroupService.layer),
@@ -162,6 +186,7 @@ export const makeAppLayer = <E, R>(
     OutsideOutbox.layer.pipe(Layer.provideMerge(ConnectionService.layer)),
     // Automations: CRUD, runs and their outcomes (specs/bot-platform/SPEC.md §3).
     AutomationService.layer,
+    PushLayer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.
@@ -188,6 +213,9 @@ export const makeAppLayer = <E, R>(
         Layer.provideMerge(Privacy.layer),
         // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
         Layer.provideMerge(Workspace.layer),
+        // What may notify people is written down with the message (specs/bot-summaries/PUSH.md).
+        Layer.provideMerge(PushQueue.layer),
+        Layer.provideMerge(Layer.succeed(PushKeysRef, options?.push ?? PUSH_OFF)),
         Layer.provideMerge(Layer.succeed(OwnerSettingsRef, options?.owner ?? OPEN_SETTINGS)),
       ),
     ),
@@ -198,6 +226,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(
       Layer.mergeAll(
         options?.outsideHttp ?? OutsideHttp.layer,
+        options?.pushHttp ?? PushHttp.layer,
         options?.botGates ?? BotGates.layer,
         Layer.succeed(EmailSettings, { resendApiKey: options?.resendApiKey ?? null }),
         Layer.succeed(TemplateSettings, { ...TemplateSettings.defaultValue(), ...options?.templates }),
@@ -217,6 +246,9 @@ export const makeAppLayer = <E, R>(
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,
+    ReadingScheduler,
+    SummaryThreadSweeper,
+    PushWorker,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
     // Polls Telegram for Connections, one poller in the cluster.

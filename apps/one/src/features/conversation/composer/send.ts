@@ -53,7 +53,7 @@ export const draftTarget = (
   return null
 }
 
-/** Asks the composer under `key` to take focus (web `FocusComposer`). */
+/** Asks the composer under `key` to take focus (web `FocusComposer`) (a private box there gives way: AskComposer). */
 export const focusComposer = (key: string) =>
   setUi((u) => ({ composerFocus: { key, n: (u.composerFocus?.n ?? 0) + 1 } }))
 

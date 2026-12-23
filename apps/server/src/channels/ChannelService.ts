@@ -333,7 +333,12 @@ export class ChannelService extends Context.Service<
       })
 
       const handleFree = Effect.fnUntraced(function* (handle: string, exceptChannel: string | null) {
-        if (isReservedHandle(handle)) return false
+        // A channel that has a reserved one from before keeps it.
+        if (
+          isReservedHandle(handle) &&
+          (yield* sql`SELECT 1 FROM channels WHERE id = ${exceptChannel} AND handle = ${handle}`).length === 0
+        )
+          return false
         const taken = yield* sql`
           SELECT 1 FROM accounts WHERE handle = ${handle}
           UNION ALL SELECT 1 FROM channels WHERE handle = ${handle} AND id IS DISTINCT FROM ${exceptChannel}`

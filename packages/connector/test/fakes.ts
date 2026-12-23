@@ -113,6 +113,8 @@ export class FakeT3State {
   readonly mcpServers: Record<string, unknown> = {}
   /** Projects T3 sends again in a second snapshot: the ones whose folder has no git remote (`enrichmentSnapshotItem`). */
   readonly resent: Array<{ id: string; title: string; workspaceRoot: string }> = []
+  /** More threads of the shell. */
+  readonly extraThreads: Array<{ id: string; projectId: string }> = []
   failSettings = false
   version = "0.1.16"
   protocol = 2
@@ -211,17 +213,20 @@ export const t3Server = (state: FakeT3State, port: number) => {
               state.projectDefault ? { ...PROJECT, defaultModelSelection: state.projectDefault } : PROJECT,
               ...state.extraProjects.map((p) => ({ ...p, defaultModelSelection: state.projectDefault })),
             ],
-            threads: state.shellModel
-              ? [
-                  {
-                    id: "old",
-                    projectId: PROJECT.id,
-                    modelSelection: state.shellModel,
-                    updatedAt: "2026-01-01",
-                    ...(state.shellMode ? { runtimeMode: state.shellMode } : {}),
-                  },
-                ]
-              : [],
+            threads: [
+              ...state.extraThreads,
+              ...(state.shellModel
+                ? [
+                    {
+                      id: "old",
+                      projectId: PROJECT.id,
+                      modelSelection: state.shellModel,
+                      updatedAt: "2026-01-01",
+                      ...(state.shellMode ? { runtimeMode: state.shellMode } : {}),
+                    },
+                  ]
+                : []),
+            ],
           },
         },
         { kind: "snapshot" as const, snapshot: { projects: state.resent, threads: [] } },

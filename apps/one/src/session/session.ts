@@ -43,7 +43,6 @@ import {
   mergeMarks,
   NawahClient,
   type NawahClientShape,
-  PRELOAD_CONCURRENCY,
   preloadTargets,
   type Store,
   withLoaded,
@@ -52,6 +51,12 @@ import {
   fileTooBig,
   pinsOutOfSync,
   withPins,
+  eachFew,
+  type FollowUpActions,
+  makeFollowUps,
+  makeSummaryFollower,
+  summariesOn,
+  withSummariesRule,
 } from "@nawah/client"
 import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
@@ -76,6 +81,10 @@ export interface Session {
   /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
   readonly mediaUrl: (id: MediaId) => Promise<string>
   readonly setOpenConversation: (conversationId: string | null) => void
+  /** Settles once the server first said whether it has Bot summaries (or couldn't be asked). */
+  readonly summariesKnown: Promise<void>
+  /** Asking a Bot privately. What it holds is in `store.followUps`, so it ends with this session. */
+  readonly followUps: FollowUpActions
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
@@ -90,9 +99,16 @@ export const makeSession = (o: {
   /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>
   readonly onEnded: () => void
+  /** The app is on screen. While it isn't, live messages count as unread in the open conversation too. */
+  readonly visible: () => boolean
   /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
   readonly info: ServerInfo
   readonly onInfo: (info: ServerInfo) => void
+  /** What this device keeps (`storage.ts`). */
+  readonly prefs: {
+    readonly read: (key: string) => string | null
+    readonly write: (key: string, value: string | null) => void
+  }
 }): Session => {
   const runtime = o.runtime
   const listeners = new Set<() => void>()
@@ -114,17 +130,17 @@ export const makeSession = (o: {
       return yield* f(yield* NawahClient)
     })
 
-  // The runtime outlives this session: a call made after it ended would go out as whoever signed in next.
-  const run = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>): Promise<A> => {
-    if (disposed) return Promise.reject(Object.assign(new Error(t("fail.session")), { _tag: "Unauthenticated" }))
-    return runtime.runPromiseExit(withClient(f)).then((exit) => {
+  // The client outlives a session: what is left of one that ended must never be sent as the next account.
+  const run = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>): Promise<A> =>
+    disposed ? Promise.reject(Object.assign(new Error(t("fail.session")), { _tag: "Unauthenticated" })) : send(f)
+  const send = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>) =>
+    runtime.runPromiseExit(withClient(f)).then((exit) => {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
       throw Option.isSome(failure)
         ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
         : new Error(t("common.error"))
     })
-  }
   const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => c.call(tag, payload))
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
@@ -175,15 +191,42 @@ export const makeSession = (o: {
       () => {},
     )
 
+  // ---- Bot summaries: a stream of their own; `follower` (@nawah/client) does the rest.
+
+  let sayKnown = () => {}
+  const summariesKnown = new Promise<void>((done) => (sayKnown = done))
+  const read = () => state.store
+  const follower = makeSummaryFollower({ call, read, update, preload, openConversation: () => openConversationId })
+  const followUps = makeFollowUps({
+    call,
+    read,
+    update,
+    firsts: {
+      get: (key) => o.prefs.read(`summaries.first.${key}`),
+      set: (key, id) => o.prefs.write(`summaries.first.${key}`, id),
+    },
+  })
+
+  let summaries: Fiber.Fiber<void> | null = null
+  /** Runs apart from the main stream's fiber. It ends by itself when the server turns summaries off. */
+  const followSummaries = () => {
+    if (disposed || summaries !== null || !summariesOn(state.store)) return
+    const fiber = runtime.runFork(
+      withClient((c) => c.summaries.pipe(Stream.runForEach((signal) => Effect.sync(() => follower.onSummary(signal))))),
+    )
+    summaries = fiber
+    fiber.addObserver(() => {
+      if (summaries === fiber) summaries = null
+    })
+  }
+
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
     void loadRequests()
     for (const flow of Object.values(state.store.pins)) void refreshPins(flow.conversationId, flow.threadRootId)
-    const ids = [...preloadTargets(state.store)]
-    const worker = async () => {
-      for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
-    }
-    for (let i = 0; i < PRELOAD_CONCURRENCY; i++) void worker()
+    const ids = preloadTargets(state.store)
+    void eachFew(ids, preload)
+    follower.bootstrapped(ids)
   }
 
   let acks: Array<Mark> = []
@@ -203,17 +246,21 @@ export const makeSession = (o: {
       switch (signal._tag) {
         case "Connected": {
           set({ ...state, connection: "online" })
+          follower.connected()
           const client = yield* NawahClient
           const heard = stickerChanges
           yield* Effect.forkChild(
             client.info.pipe(
               Effect.tap((info) =>
                 Effect.sync(() => {
-                  update((s) => ({ ...s, server: info }))
+                  // Only this answer counts for summaries: `o.info` may be a guess, or from another day.
+                  update((s) => withSummariesRule({ ...s, server: info }, info.rules.summaries))
+                  followSummaries()
                   if (!disposed) o.onInfo(info)
                 }),
               ),
               Effect.ignore,
+              Effect.ensuring(Effect.sync(sayKnown)),
             ),
           )
           // A failed load leaves the last store; the next reconnect tries again.
@@ -238,7 +285,8 @@ export const makeSession = (o: {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
-          update((s) => applyLive(s, event, { openConversationId }))
+          update((s) => applyLive(s, event, { openConversationId: o.visible() ? openConversationId : null }))
+          follower.onLive(event)
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
           // Someone joined or left the Group of the room on screen: its member list again. Other rooms load theirs when opened.
@@ -285,7 +333,9 @@ export const makeSession = (o: {
     disposed = true
     timers.forEach(clearTimeout)
     listeners.clear()
-    disposing ??= Effect.runPromise(Fiber.interrupt(fiber))
+    disposing ??= Effect.runPromise(
+      Effect.all([Fiber.interrupt(fiber), summaries ? Fiber.interrupt(summaries) : Effect.void], { discard: true }),
+    )
     return disposing
   }
 
@@ -302,6 +352,8 @@ export const makeSession = (o: {
     },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
+    summariesKnown,
+    followUps,
     dispose,
   }
 }

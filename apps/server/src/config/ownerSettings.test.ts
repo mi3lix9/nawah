@@ -75,3 +75,13 @@ it.effect("keep messages: forever or days", () =>
     expect((yield* read({ NAWAH_KEEP_MESSAGES_DAYS: "90" })).rules.keepMessagesDays).toBe(90)
   }),
 )
+
+it.effect("summaries: on by default, in a workspace too; Groups only; off", () =>
+  Effect.gen(function* () {
+    expect((yield* read({})).rules.summaries).toBe("on")
+    expect((yield* read({ NAWAH_MODE: "workspace" })).rules.summaries).toBe("on")
+    expect((yield* read({ NAWAH_SUMMARIES: "groups" })).rules.summaries).toBe("groups")
+    expect((yield* read({ NAWAH_SUMMARIES: "off" })).rules.summaries).toBe("off")
+    expect(yield* refused({ NAWAH_SUMMARIES: "yes" })).toBe('NAWAH_SUMMARIES must be one of on, groups, off, not "yes"')
+  }),
+)

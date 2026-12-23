@@ -30,6 +30,11 @@ import {
   StatusRulesState,
   StickerLibrary,
   Group,
+  GroupSummaries,
+  MySummaries,
+  NowLine,
+  PrivateMessage,
+  SummariesRule,
   GroupBan,
   GroupBot,
   GroupMember,
@@ -101,6 +106,75 @@ export const PinFlow = Schema.Struct({
   pins: Schema.Array(PinnedMessage),
 })
 export type PinFlow = typeof PinFlow.Type
+
+/** Bot summaries (specs/bot-summaries/SPEC.md); see summaries.ts for the appliers and selectors. */
+export const SummaryState = Schema.Struct({
+  /**
+   * What the server allows, from its own answer this session ("off" until then, and on an older server). Everything
+   * else here is empty while it is off; `server.rules` may still be a guess or what was last known.
+   */
+  rule: SummariesRule,
+  /** conversationId → its Now line, current or not (`nowLineOf` decides). */
+  nowLines: Schema.Record(Schema.String, NowLine),
+  /** conversationId → the messages only I see there, in timeline order. Present once loaded. */
+  privateMessages: Schema.Record(Schema.String, Schema.Array(PrivateMessage)),
+  /** botId → its summary settings in each Group, as far as I may read them. */
+  groupSettings: Schema.Record(Schema.String, Schema.Array(GroupSummaries)),
+  /** groupId → my own choices there; null: no Bot reads the Group. Present once loaded. */
+  mine: Schema.Record(Schema.String, Schema.NullOr(MySummaries)),
+  /** How often each area was said to have `Changed`: a screen that shows one loads it again when its number moves. */
+  changes: Schema.Record(Schema.String, Schema.Number),
+})
+export type SummaryState = typeof SummaryState.Type
+
+export const NO_SUMMARIES: SummaryState = {
+  rule: "off",
+  nowLines: {},
+  privateMessages: {},
+  groupSettings: {},
+  mine: {},
+  changes: {},
+}
+
+/** A Bot I ask privately in a conversation, and who runs it. */
+export const AskedBot = Schema.Struct({
+  conversationId: Schema.String,
+  botId: Schema.String,
+  botName: Schema.String,
+  ownerId: Schema.String,
+  ownerName: Schema.String,
+})
+export type AskedBot = typeof AskedBot.Type
+
+/** A private question the server hasn't taken yet; `error`: why it couldn't. */
+export const PendingAsk = Schema.Struct({
+  /** Its `clientId`: sent again with the same one, the server answers the first message and asks nothing twice. */
+  key: Schema.String,
+  bot: AskedBot,
+  text: Schema.String,
+  error: Schema.NullOr(Schema.String),
+  /** The failed follow-up it asks again. */
+  replaces: Schema.NullOr(Schema.String),
+})
+export type PendingAsk = typeof PendingAsk.Type
+
+/** Why a Bot can't be asked: another one (or none) reads here now, or follow-ups are off. */
+export const AskProblem = Schema.Literals(["changed", "off"])
+export type AskProblem = typeof AskProblem.Type
+
+/** My private questions before they are private messages; see followUps.ts. Here so they end with the session. */
+export const FollowUps = Schema.Struct({
+  /** The message box asks this Bot (in that conversation only); null: it writes to the chat. */
+  box: Schema.NullOr(AskedBot),
+  /** The box closed by itself, until I dismiss the line that says why. */
+  closed: Schema.NullOr(Schema.Struct({ bot: AskedBot, why: AskProblem })),
+  /** conversationId → what I wrote there and didn't send. */
+  drafts: Schema.Record(Schema.String, Schema.String),
+  pending: Schema.Array(PendingAsk),
+})
+export type FollowUps = typeof FollowUps.Type
+
+export const NO_FOLLOW_UPS: FollowUps = { box: null, closed: null, drafts: {}, pending: [] }
 
 /** Everything the server told us, kept up to date by the live events reducer. */
 export const Store = Schema.Struct({
@@ -203,6 +277,8 @@ export const Store = Schema.Struct({
   connections: Schema.Record(Schema.String, Schema.Array(Connection)),
   /** roomId → outside people who wrote in (`connections.contacts`). */
   outsideContacts: Schema.Record(Schema.String, Schema.Array(OutsideContact)),
+  summaries: SummaryState,
+  followUps: FollowUps,
 })
 export type Store = typeof Store.Type
 
@@ -262,6 +338,8 @@ export const emptyStore: Store = {
   teamRuns: {},
   connections: {},
   outsideContacts: {},
+  summaries: NO_SUMMARIES,
+  followUps: NO_FOLLOW_UPS,
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */

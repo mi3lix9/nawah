@@ -13,7 +13,8 @@ describe("ServerInfo", () => {
   })
 
   it("every rule left out has its open default", () => {
-    expect(Schema.decodeUnknownSync(ServerRules)({})).toEqual(OPEN_RULES)
+    // A server from before summaries has none, so its key defaults to off; everything else reads as an open server.
+    expect(Schema.decodeUnknownSync(ServerRules)({})).toEqual({ ...OPEN_RULES, summaries: "off" })
   })
 })
 

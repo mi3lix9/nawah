@@ -1,7 +1,7 @@
-import { lstat, mkdir, readFile, rename } from "node:fs/promises"
+import { lstat, mkdir, readFile, rename, rm } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
-import { Handle, type Recipe } from "@nawah/contracts"
+import { basename, dirname, join, resolve } from "node:path"
+import { Handle, type Recipe, SUMMARY_HANDLE_PREFIX } from "@nawah/contracts"
 import { Schema } from "effect"
 import { syncSkills, writeAtomic } from "./skills.ts"
 
@@ -14,6 +14,23 @@ const NO_RECIPE: Recipe = { version: 0, soul: "", instructions: "" }
 export const botFolder = (root: string, handle: string): string => {
   if (!Schema.is(Handle)(handle)) throw new Error(`"${handle}" is not a Bot handle`)
   return join(root, handle)
+}
+
+/** The folder of a Bot's summaries: right in the root, by a name no Bot can have. */
+export const isSummaryFolder = (root: string, folder: string): boolean =>
+  dirname(folder) === resolve(root) && basename(folder).startsWith(SUMMARY_HANDLE_PREFIX)
+
+/** Where Claude Code keeps a transcript of every session, one folder for each folder it ran in. */
+export const claudeProjects = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects")
+
+/**
+ * Removes Claude Code's transcripts of a summary folder: T3 deletes only its own copy of a thread. Claude names the
+ * folder by the path, with a dash for all but letters and digits. Nothing else runs in a summary folder.
+ */
+export const forgetInClaude = (projects: string, summaryFolder: string): Promise<void> => {
+  const name = resolve(summaryFolder).replace(/[^a-zA-Z0-9]/g, "-")
+  if (!/-nawah-sum-[0-9a-z-]+$/.test(name)) return Promise.reject(new Error("Not a summary folder"))
+  return rm(join(projects, name), { recursive: true, force: true })
 }
 
 /** `AGENTS.md`: the soul, then the instructions. Every provider T3 runs reads this file or `CLAUDE.md`. */

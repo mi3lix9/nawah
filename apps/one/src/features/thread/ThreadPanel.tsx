@@ -1,13 +1,14 @@
 // Port of apps/web/src/features/thread/view.ts (ThreadPanel): the root, its replies and a composer. A side card on the
 // web's desktop, the whole pane on a phone, the /t/[rootId] screen on native, and full width in a threads-mode Bot
 // chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
-import { botOwnerId, deletedGone, sameId } from "@nawah/client"
+import { botOwnerId, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { ownTopBar } from "../../app/chrome.ts"
 import { useMobile } from "../../app/mobile.ts"
 import { back } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
+import { useVisible } from "../../app/visible.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -26,8 +27,8 @@ import { PostTagsBar } from "../forum/Forum.tsx"
 import { PinCapsule, PinsList } from "../conversation/pins/Pins.tsx"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
 
-/** Loads the thread on open, and keeps it read while it's open. */
-const useOpenThread = (rootId: string) => {
+/** Loads the thread on open, and keeps it read while it's open and visible, a Bot's reply again once it finishes. */
+const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
@@ -35,10 +36,22 @@ const useOpenThread = (rootId: string) => {
     loadThread(session, rootId).catch((e: Error) => toast(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, rootId])
-  const unread = store.threadUnread[rootId] === true
+  const visible = useVisible()
+  const shouldMark = useRef(makeReadMarker())
   useEffect(() => {
-    if (unread) markThreadRead(session, rootId)
-  }, [session, rootId, unread])
+    shouldMark.current = makeReadMarker()
+  }, [session, rootId])
+  const unread = store.threadUnread[rootId] === true
+  const replies = store.threads[rootId]
+  // The root too: a task's root is itself a Bot's reply.
+  const messages = [...(root ? [root] : []), ...(replies ?? [])]
+  const writing = streamingKey(messages)
+  const loaded = replies !== undefined
+  useEffect(() => {
+    if (loaded && shouldMark.current({ messages, visible, unread })) markThreadRead(session, rootId)
+    // `writing` stands for the messages: it moves when a reply starts or finishes, not as its text arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, rootId, unread, loaded, writing, visible])
 }
 
 /** The rename field, in place of the thread's title. */
@@ -126,7 +139,7 @@ export const ThreadPanel = ({
   const root = findRoot(store, rootId)
   // A threads-mode Bot chat shows its thread as its page; the side panel stays out of it.
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
-  useOpenThread(rootId)
+  useOpenThread(rootId, root)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   if (botPage && !full) return null

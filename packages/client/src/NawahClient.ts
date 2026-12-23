@@ -1,25 +1,27 @@
 import { failureWords } from "./failureWords.ts"
 import { tClient } from "./messages.ts"
-import type {
-  AgentRpcs,
-  ApiError,
-  ServerInfo,
-  EmailCodePurpose,
-  LiveEvent,
-  Media,
-  MediaId,
-  MediaUpload,
-  NawahRpcs,
-  PageMeta,
-  Person,
+import {
+  type AgentRpcs,
+  type ApiError,
+  type EmailCodePurpose,
+  type LiveEvent,
+  type Media,
+  type MediaId,
+  type MediaUpload,
+  type NawahRpcs,
+  type PageMeta,
+  type Person,
+  type ServerInfo,
+  type SummaryEvent,
+  SummaryRpcs,
 } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
-/** NawahRpcs and AgentRpcs are two groups (one would pass TypeScript's depth limit) served on one socket. */
-type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs> | RpcGroup.Rpcs<typeof AgentRpcs>
-/** Every request-response RPC; the streams go through `live`. */
-export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes">
+/** NawahRpcs, AgentRpcs and SummaryRpcs are three groups (one would pass TypeScript's depth limit) on one socket. */
+type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs> | RpcGroup.Rpcs<typeof AgentRpcs> | RpcGroup.Rpcs<typeof SummaryRpcs>
+/** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
+export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
 export type ApiPayload<T extends ApiTag> = Rpc.PayloadConstructor<ByTag<T>>
 export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
@@ -58,6 +60,9 @@ export type ClientFailure = ApiError | Offline | ServerOutdated
 
 export type Call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Effect.Effect<ApiSuccess<T>, ClientFailure>
 
+/** `Call` as screens have it (the app's session): a Promise that rejects with an Error carrying the failure's `_tag`. */
+export type SessionCall = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
+
 /** One element of the live stream: the socket state, or a server event. */
 export type LiveSignal =
   | { readonly _tag: "Connected" }
@@ -67,6 +72,22 @@ export type LiveSignal =
   | { readonly _tag: "Event"; readonly event: LiveEvent }
   /** `stickers.changes`: my Stickers tab may have changed, so load it again. Never from an older server. */
   | { readonly _tag: "StickersChanged" }
+
+/** One element of the summaries stream. `Subscribed`: it (re)started, so what changed before that has to be loaded. */
+export type SummarySignal = { readonly _tag: "Subscribed" } | { readonly _tag: "Event"; readonly event: SummaryEvent }
+
+/**
+ * `call`, except that a SummaryRpcs call never leaves the device while `on()` is false: a server from before
+ * summaries doesn't know the group, and one whose owner turned them off has nothing to say. What passes a mute works
+ * without summaries.
+ */
+export const guardSummaries = (on: () => boolean, call: Call): Call =>
+  ((tag: ApiTag, payload: never) =>
+    Effect.suspend(() =>
+      SummaryRpcs.requests.has(tag) && !tag.startsWith("muteExceptions.") && !on()
+        ? Effect.fail(new ServerOutdated({ message: tClient("fail.outdated"), payload: null }))
+        : call(tag, payload),
+    )) as Call
 
 /** Where one account's session token lives (browser storage on web, secure storage on mobile). */
 export interface TokenStore {
@@ -134,6 +155,11 @@ export interface NawahClientShape {
   readonly mediaUrl: (id: MediaId) => Effect.Effect<string, ClientFailure>
   /** Never fails: it reconnects with backoff and says so with Connected/Disconnected, and ends with Ended when the session is gone. */
   readonly live: Stream.Stream<LiveSignal>
+  /**
+   * Bot summaries as they change (`summaries.subscribe`). It never fails and has retries of its own: whatever happens
+   * to it, `live` and its socket don't notice. Empty while `info` hasn't said that the server has summaries on.
+   */
+  readonly summaries: Stream.Stream<SummarySignal>
 }
 
 const missing = Effect.die("NawahClient is not provided")
@@ -159,6 +185,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     upload: () => missing,
     mediaUrl: () => missing,
     live: Stream.die("NawahClient is not provided"),
+    summaries: Stream.die("NawahClient is not provided"),
   }),
 })
 

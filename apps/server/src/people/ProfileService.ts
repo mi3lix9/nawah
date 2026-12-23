@@ -31,8 +31,12 @@ export class ProfileService extends Context.Service<
               SELECT 1 FROM accounts WHERE handle = ${handle} AND id <> ${me}
               UNION ALL SELECT 1 FROM channels WHERE handle = ${handle}`.pipe(Effect.orDie)
           : []
-        if (taken.length > 0 || (handle !== undefined && isReservedHandle(handle)))
-          return yield* new Conflict({ message: "That handle is taken" })
+        // Someone who has a reserved one from before keeps it, also when they save their profile.
+        const reserved =
+          handle !== undefined &&
+          isReservedHandle(handle) &&
+          (yield* sql`SELECT 1 FROM accounts WHERE id = ${me} AND handle = ${handle}`.pipe(Effect.orDie)).length === 0
+        if (taken.length > 0 || reserved) return yield* new Conflict({ message: "That handle is taken" })
         yield* sql`
           UPDATE accounts SET display_name = ${displayName}, handle = COALESCE(${handle ?? null}, handle)
           WHERE id = ${me} AND kind = 'person'`.pipe(

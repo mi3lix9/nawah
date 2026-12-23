@@ -4,7 +4,16 @@ import { Option, Schema } from "effect"
 import type { TurnEvent } from "@nawah/contracts"
 import { MAX_HTML, NAWAH_STEP, TurnId, T3RequestId } from "@nawah/contracts"
 import { t3AttachmentsDir } from "../discover.ts"
-import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3Projection, type T3ThreadItem } from "./schema.ts"
+import {
+  T3AnyItem,
+  T3Message,
+  T3Question,
+  T3Run,
+  T3TodoStep,
+  T3TurnItem,
+  type T3Projection,
+  type T3ThreadItem,
+} from "./schema.ts"
 
 /**
  * Maps T3 thread stream items to Nawah `TurnEvent`s for one turn: the run that answers one
@@ -34,6 +43,43 @@ export interface TurnMapper {
 const decodeMessage = Schema.decodeUnknownOption(T3Message)
 const decodeRun = Schema.decodeUnknownOption(T3Run)
 const decodeItem = Schema.decodeUnknownOption(T3TurnItem)
+const decodeAnyItem = Schema.decodeUnknownOption(T3AnyItem)
+
+/**
+ * The item types that aren't an agent doing something (T3 `OrchestrationV2TurnItem`, 0.1.17): what was said and thought,
+ * plans, and T3's own bookkeeping. Every other type, also one T3 adds later, is a step: the server relies on hearing of
+ * everything an agent does (`CAPABILITY_ALL_STEPS`).
+ */
+const NOT_A_STEP: ReadonlySet<string> = new Set([
+  "user_message",
+  "assistant_message",
+  "reasoning",
+  "proposed_plan",
+  "todo_list",
+  "notification",
+  "system_notice",
+  "checkpoint",
+  "compaction",
+  "handoff",
+  "fork",
+  "run_interrupt_request",
+  "run_interrupt_result",
+])
+
+/** Titles of the steps T3 has no better words for. */
+const STEP_TITLES: Readonly<Record<string, string>> = {
+  thread_created: "Start a T3 Code thread",
+  secret_request: "Ask for a secret in T3 Code",
+  link_request: "Ask to link a computer in T3 Code",
+  handoff_request: "Ask to move the thread to another computer",
+  feedback_request: "Ask to send feedback on T3 Code",
+}
+
+/** "some_new_tool" as "Some new tool". */
+const typeWords = (type: string) => {
+  const words = oneLine(type.replaceAll("_", " "))
+  return words === "" ? "Tool" : words[0]!.toUpperCase() + words.slice(1)
+}
 
 /** Shown when T3's agent asks a question whose shape Nawah can't read. */
 const UNREADABLE_QUESTION =
@@ -59,14 +105,17 @@ export const openRequestsOf = (projection: T3Projection, messageId: string): Rea
   const run = projection.runs?.find((r) => r.userMessageId === messageId)
   if (!run) return null
   if (ENDED_RUN.has(run.status)) return []
-  return (projection.turnItems ?? []).flatMap((i) =>
-    i.runId === run.id &&
-    (i.type === "approval_request" || i.type === "user_input_request") &&
-    OPEN.has(i.status) &&
-    i.requestId !== undefined
-      ? [i.requestId]
-      : [],
-  )
+  // One that can't be read isn't a request.
+  return (projection.turnItems ?? [])
+    .flatMap((raw) => Option.toArray(decodeItem(raw)))
+    .flatMap((i) =>
+      i.runId === run.id &&
+      (i.type === "approval_request" || i.type === "user_input_request") &&
+      OPEN.has(i.status) &&
+      i.requestId !== undefined
+        ? [i.requestId]
+        : [],
+    )
 }
 
 /** T3's own rule for a title it will replace (placeholderThreadTitle.ts). */
@@ -221,6 +270,18 @@ export const makeTurnMapper = (
       ? { name: call.toolName.slice(prefix.length), input: call.input ?? null }
       : null
   }
+  /** Any other item. `title` when T3 gave one. */
+  const otherStep = (item: T3AnyItem, title: string | null = null): ReadonlyArray<TurnEvent> =>
+    NOT_A_STEP.has(item.type)
+      ? []
+      : step(item.id, "tool", STEP_TITLES[item.type] ?? (title === null ? typeWords(item.type) : oneLine(title)), null)
+
+  /** An item of this run whose fields can't be read still counts as something the agent did. */
+  const onUnreadItem = (payload: unknown): ReadonlyArray<TurnEvent> =>
+    Option.match(decodeAnyItem(payload), {
+      onNone: () => [],
+      onSome: (item) => (runId === null || item.runId !== runId ? [] : otherStep(item)),
+    })
 
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
     if (runId === null || item.runId !== runId) return []
@@ -240,6 +301,8 @@ export const makeTurnMapper = (
         const shown = prefix !== null && name.startsWith(prefix) ? `${NAWAH_STEP}${name.slice(prefix.length)}` : name
         return [...step(item.id, "tool", shown, null), ...html(item)]
       }
+      case "subagent":
+        return step(item.id, "tool", `Agent: ${oneLine(str(item.title) ?? item.prompt ?? "a task", 110)}`, null)
       case "error":
         lastError = item.failure?.message ?? lastError
         return step(item.id, "error", item.failure?.message ?? item.title ?? "Error", null)
@@ -317,9 +380,12 @@ export const makeTurnMapper = (
         return out({ _tag: "Todos", turnId: id, items }, () => void (lastTodos = before))
       }
       default:
-        return []
+        return otherStep(item, str(item.title))
     }
   }
+
+  const readItem = (payload: unknown): ReadonlyArray<TurnEvent> =>
+    Option.match(decodeItem(payload), { onNone: () => onUnreadItem(payload), onSome: onItem })
 
   const record = (type: string, payload: unknown): ReadonlyArray<TurnEvent> => {
     switch (type) {
@@ -329,7 +395,7 @@ export const makeTurnMapper = (
       case "message.updated":
         return Option.match(decodeMessage(payload), { onNone: () => [], onSome: onMessage })
       case "turn-item.updated":
-        return Option.match(decodeItem(payload), { onNone: () => [], onSome: onItem })
+        return readItem(payload)
       default:
         // Any thread event carries the whole thread, title included (T3 names it with `thread.metadata-updated`).
         return type.startsWith("thread.") ? onTitle(titleOf(payload)) : []
@@ -367,7 +433,7 @@ export const makeTurnMapper = (
         const out = [
           ...onTitle(p.thread?.title ?? null),
           ...(p.messages ?? []).flatMap(onMessage),
-          ...(p.turnItems ?? []).flatMap(onItem),
+          ...(p.turnItems ?? []).flatMap(readItem),
           ...(mine ? onRun(mine) : []),
         ]
         if (caughtUp) return out

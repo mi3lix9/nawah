@@ -1,17 +1,29 @@
 // What an open conversation does, from apps/web/src/app/App.ts (OpenConversation, LoadedConversation, readOpen,
 // settleUnread, LoadedOlder): load it, keep it read while it's open, and remember where "N new messages" starts.
-import { markConversationRead, needsOlder, type Store, UNREAD_PAGES, unknownApprovals, withLoaded } from "@nawah/client"
+import {
+  leaveAskBox,
+  makeReadMarker,
+  markConversationRead,
+  needsOlder,
+  type Store,
+  streamingKey,
+  UNREAD_PAGES,
+  unknownApprovals,
+  withLoaded,
+} from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { router } from "one"
 import { useEffect, useRef, useState } from "react"
 import { roomHref, useAppRoute } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
+import { useVisible } from "../../app/visible.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { loadPrivate } from "../summaries/data.ts"
 import { scrollToUnread } from "./reveal.ts"
 
 /** Messages a page (the web's). */
-const PAGE = 100
+export const PAGE = 100
 
 /** The read mark as it was when I opened the conversation, for the "N new messages" divider. */
 export interface Unread {
@@ -57,8 +69,9 @@ export const loadApprovals = (session: Session, messages: ReadonlyArray<ChatMess
 
 /**
  * Opens `conversationId`: loads it (every visit, so a reconnect or a stale cache heals), tells the session it's on
- * screen, marks it read as messages arrive, and returns the unread mark as it was when opened. A Room opened by its
- * conversation id moves to its Room URL; an id I can't see shows Not found.
+ * screen, marks it read as messages arrive and as Bot replies finish, but only while the app is visible, and returns
+ * the unread mark as it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see
+ * shows Not found.
  */
 export const useOpenConversation = (conversationId: string): Unread | null => {
   const session = useSession()
@@ -66,13 +79,29 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
   const route = useAppRoute()
   const [unread, setUnread] = useState<Unread | null>(null)
   const settle = useRef({ pages: 0, loading: false, scrolled: false })
+  /** What only I see here is loaded: the server is told I read this only after that. */
+  const privateLoaded = useRef<Promise<unknown>>(Promise.resolve())
+  const visible = useVisible()
+  const wasVisible = useRef(true)
+  const shouldMark = useRef(makeReadMarker())
 
   // The visit starts over for another conversation.
   useEffect(() => {
     setUnread(null)
     settle.current = { pages: 0, loading: false, scrolled: false }
     session.setOpenConversation(conversationId)
-    return () => session.setOpenConversation(null)
+    shouldMark.current = makeReadMarker()
+    // A private question belongs to the conversation it was started in.
+    session.update((s) => leaveAskBox(s, conversationId))
+    let live = true
+    privateLoaded.current = loadPrivate(session, conversationId).then((topics) => {
+      // Topics just came in under the divider and pushed it up: bring it back to the top.
+      if (live && topics && settle.current.scrolled) scrollToUnread()
+    })
+    return () => {
+      live = false
+      session.setOpenConversation(null)
+    }
   }, [session, conversationId])
 
   useEffect(() => {
@@ -112,6 +141,7 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
   const last = list?.at(-1)?.seq ?? 0
+  const writing = streamingKey(list ?? [])
   useEffect(() => {
     if (!view || !list) return
     if (unread === null) {
@@ -125,10 +155,19 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
         (r.type === "group" && (r.singleRoomConversationId === conversationId || r.unreadRooms > 0)),
     )
     const known = s.conversations[conversationId]?.lastReadSeq ?? 0
+    const fresh = last > known || row !== undefined
+    const send = shouldMark.current({ messages: list, visible, unread: fresh })
+    const back = visible && !wasVisible.current
+    wasVisible.current = visible
+    if (!visible) return
+    // What came while I was away may be enough for Topics, which the server makes from the old mark.
+    if (back && last > known) privateLoaded.current = loadPrivate(session, conversationId)
     session.update((x) => markConversationRead(x, conversationId, last))
-    if (last > known || row)
-      session.call("conversations.markRead", { conversationId: conversationId as never, seq: last }).catch(() => {})
-  }, [session, conversationId, view !== undefined, list !== undefined, last, unread === null])
+    if (send && last > 0)
+      void privateLoaded.current.then(() =>
+        session.call("conversations.markRead", { conversationId: conversationId as never, seq: last }).catch(() => {}),
+      )
+  }, [session, conversationId, view !== undefined, list !== undefined, last, unread === null, writing, visible])
 
   // settleUnread: load older pages to reach the first unread (at most UNREAD_PAGES), then scroll to it once.
   useEffect(() => {

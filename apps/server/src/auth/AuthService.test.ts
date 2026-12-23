@@ -54,6 +54,9 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
       expect(b.person.handle).toMatch(/^zedquill_\d{4}$/)
       const c = yield* auth.signUp({ email: "ruth.k@test.dev", password: "correct horse", displayName: "علي" })
       expect(c.person.handle).toBe("ruthk")
+      // A name kept for summary folders stays kept with any number after it.
+      const d = yield* auth.signUp({ email: "x3@test.dev", password: "correct horse", displayName: "nawah_sum_x" })
+      expect(d.person.handle).toMatch(/^user(_\d{4})?$/)
     }),
   )
 

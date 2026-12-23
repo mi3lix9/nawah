@@ -2,8 +2,10 @@ import { Duration, Effect, Layer, Ref, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import {
+  CAPABILITY_ALL_STEPS,
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
+  CAPABILITY_DELETE_THREAD,
   CAPABILITY_MODE_CAP,
   CAPABILITY_RESUME,
   CAPABILITY_SKILLS,
@@ -72,6 +74,8 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
           CAPABILITY_MODE_CAP,
           CAPABILITY_BOT_SKILLS,
           CAPABILITY_RESUME,
+          CAPABILITY_ALL_STEPS,
+          CAPABILITY_DELETE_THREAD,
         ],
       })
       yield* onHello

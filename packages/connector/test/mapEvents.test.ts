@@ -54,6 +54,60 @@ describe("TurnEvent mapping", () => {
     expect(m.push(item({ id: "i1", type: "command_execution", input: "ls -la", status: "completed" }))).toEqual([])
   })
 
+  it("a subagent is a step, named after its task", () => {
+    const m = setup()
+    const agent = { id: "s1", type: "subagent", prompt: "Read the config\nand report", result: null }
+    expect(m.push(item(agent))).toEqual([
+      { _tag: "Step", turnId: "t_1", step: { kind: "tool", title: "Agent: Read the config", detail: null } },
+    ])
+    expect(m.push(item({ ...agent, status: "completed", result: "done" }))).toEqual([])
+    const titled = m.push(item({ ...agent, id: "s2", title: "Explore" }))
+    expect(titled).toMatchObject([{ step: { title: "Agent: Explore" } }])
+  })
+
+  it("every type that isn't known to be harmless is a step, also one whose fields it can't read", () => {
+    const m = setup()
+    const titles = [
+      item({ id: "n1", type: "thread_created", targetThreadId: "x" }),
+      item({ id: "n2", type: "secret_request", label: "Token", reason: "To sign in" }),
+      // Its `failure` is text here, an object on an "error".
+      item({ id: "n3", type: "link_request", reason: "Another machine", failure: "refused" }),
+      item({ id: "n4", type: "handoff_request" }),
+      item({ id: "n5", type: "feedback_request" }),
+      item({ id: "n6", type: "some_new_tool" }),
+      item({ id: "n7", type: "some_new_tool", title: "Look at the moon" }),
+      item({ id: "n8", type: "another_tool", title: 5 }),
+    ]
+      .flatMap((i) => m.push(i))
+      .map((e) => (e._tag === "Step" && e.step.kind === "tool" ? e.step.title : e))
+    expect(titles).toEqual([
+      "Start a T3 Code thread",
+      "Ask for a secret in T3 Code",
+      "Ask to link a computer in T3 Code",
+      "Ask to move the thread to another computer",
+      "Ask to send feedback on T3 Code",
+      "Some new tool",
+      "Look at the moon",
+      "Another tool",
+    ])
+  })
+
+  it("a subagent in a snapshot comes before the end of its run", () => {
+    const m = makeTurnMapper("t_1", MSG)
+    const events = m.push({
+      kind: "snapshot",
+      projection: {
+        runs: [{ id: RUN, userMessageId: MSG, status: "completed" }],
+        messages: [{ id: "a1", runId: RUN, role: "assistant", text: "done" }],
+        turnItems: [
+          { id: "s1", runId: RUN, type: "subagent", status: "completed", prompt: "look" },
+          { id: "s2", runId: RUN, type: "link_request", failure: "refused" },
+        ],
+      },
+    })
+    expect(events.map((e) => e._tag)).toEqual(["Text", "Step", "Step", "Completed"])
+  })
+
   it("ignores items of other runs and types it does not show", () => {
     const m = setup()
     expect(
@@ -61,8 +115,12 @@ describe("TurnEvent mapping", () => {
         ev("turn-item.updated", { id: "z", runId: "run-0", status: "running", type: "command_execution", input: "x" }),
       ),
     ).toEqual([])
-    expect(m.push(item({ id: "r", type: "reasoning" }))).toEqual([])
-    expect(m.push(item({ id: "c", type: "checkpoint" }))).toEqual([])
+    for (const type of ["user_message", "assistant_message", "reasoning", "proposed_plan", "notification"])
+      expect(m.push(item({ id: type, type }))).toEqual([])
+    for (const type of ["system_notice", "checkpoint", "compaction", "handoff", "fork", "run_interrupt_result"])
+      expect(m.push(item({ id: type, type }))).toEqual([])
+    // Another run's, readable or not.
+    expect(m.push(ev("turn-item.updated", { id: "o", runId: "run-0", type: "subagent", title: 5 }))).toEqual([])
   })
 
   it("turns a pending approval_request into ApprovalRequested, once", () => {

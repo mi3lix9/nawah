@@ -16,6 +16,8 @@ export interface Row {
   readonly node: ReactNode
   /** A message's time: the Scroller floats its day at the top while the list scrolls. */
   readonly at?: number
+  /** The "N new messages" divider is this row, or leads it. */
+  readonly unread?: boolean
 }
 
 /** What a list shows: no closed approvals, no Bot steps (they fold under their reply), no deleted-and-gone rows. */
@@ -31,26 +33,32 @@ export const messageRows = (
     readonly unread?: { readonly messageId: string; readonly count: number } | null
     /** What's shown just above the list (a thread's root): the first row's `previous`. */
     readonly after?: ChatMessage
+    /** messageId → rows right above that message, its unread divider among them (what only I see). They end its run. */
+    readonly above?: ReadonlyMap<string, ReadonlyArray<Row>>
   },
 ): Array<Row> =>
-  shownMessages(store, list).map((m, i, shown) => {
-    const next = shown[i + 1] ?? null
-    const unread = o.unread?.messageId === m.id ? o.unread.count : null
-    return {
+  shownMessages(store, list).flatMap((m, i, shown) => {
+    const above = o.above?.get(m.id) ?? null
+    const after = shown[i + 1] ?? null
+    const next = after && o.above?.has(after.id) ? null : after
+    const unread = o.unread?.messageId === m.id && !above ? o.unread.count : null
+    const row: Row = {
       key: m.id,
       at: m.createdAt,
+      ...(unread === null ? {} : { unread: true }),
       node: (
         <MessageRow
           message={m}
           conversationId={o.conversationId}
           context={o.context}
-          previous={shown[i - 1] ?? (i === 0 ? o.after : undefined) ?? null}
+          previous={above ? null : (shown[i - 1] ?? (i === 0 ? o.after : undefined) ?? null)}
           // The row above an unread divider ends its run.
           next={next}
           unread={unread}
         />
       ),
     }
+    return above ? [...above, row] : [row]
   })
 
 /** The rows under the messages: my sends on their way, then who is typing (`where`: the conversation or root id). */

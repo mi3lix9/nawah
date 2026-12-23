@@ -48,6 +48,8 @@ import { botOwnerComputer } from "./0047_bot_owner_computer.ts"
 import { botKinds } from "./0048_bot_kinds.ts"
 import { botTemplates } from "./0049_bot_templates.ts"
 import { templateGallery } from "./0050_template_gallery.ts"
+import { botSummaries } from "./0051_bot_summaries.ts"
+import { push } from "./0052_push.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -100,4 +102,6 @@ export const migrations = {
   "0048_bot_kinds": botKinds,
   "0049_bot_templates": botTemplates,
   "0050_template_gallery": templateGallery,
+  "0051_bot_summaries": botSummaries,
+  "0052_push": push,
 }

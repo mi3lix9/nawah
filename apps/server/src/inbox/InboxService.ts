@@ -12,6 +12,7 @@ import type {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { PushQueue } from "../push/PushQueue.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { newId, nonEmpty, now } from "../util.ts"
 
@@ -81,6 +82,7 @@ export class InboxService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const push = yield* PushQueue
 
       const create = Effect.fn("InboxService.create")(function* (all: ReadonlyArray<NewInboxItem>) {
         // Nothing about a conversation reaches someone who can't see it (a private room they lost, or never had).
@@ -119,7 +121,9 @@ export class InboxService extends Context.Service<
         }))
         const out =
           yield* sql<InboxRow>`INSERT INTO inbox_items ${sql.insert(nonEmpty(rows))} RETURNING ${sql.unsafe(COLUMNS)}`
-        return out.map(toItem)
+        const created = out.map(toItem)
+        yield* push.inbox(created)
+        return created
       }, Effect.orDie)
 
       const list = Effect.fn("InboxService.list")(function* (me: PersonId, before: number | null, limit: number) {

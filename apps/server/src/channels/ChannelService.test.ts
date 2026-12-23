@@ -117,6 +117,21 @@ it.layer(TestApp, { timeout: 120_000 })("ChannelService", (it) => {
     }),
   )
 
+  it.effect(
+    "a channel can't take a name kept for summary folders; one that has it from before can still be saved",
+    () =>
+      Effect.gen(function* () {
+        const channels = yield* ChannelService
+        const sql = yield* SqlClient.SqlClient
+        const ann = yield* person("ann")
+        const row = yield* makeChannel(ann)
+        const kept = { ...settings(row), handle: "nawah_sum_channel" }
+        expect(yield* tag(channels.update(ann.id, kept))).toBe("Conflict")
+        yield* sql`UPDATE channels SET handle = 'nawah_sum_channel' WHERE id = ${row.channel.id}`
+        expect(yield* channels.update(ann.id, { ...kept, name: "Renamed" })).toMatchObject({ name: "Renamed" })
+      }),
+  )
+
   it.effect("the owner can't leave; a subscriber can; the subscriber list is for admins only", () =>
     Effect.gen(function* () {
       const channels = yield* ChannelService

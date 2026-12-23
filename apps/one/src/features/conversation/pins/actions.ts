@@ -43,7 +43,15 @@ export const closePins = () => setUi({ pinsPanel: null })
  * Shows a pinned message: a thread's reply opens its thread, a main-flow message loads older pages until it's there;
  * then it scrolls into view and flashes, as a reply quote's jump and search do.
  */
-export const jumpToMessage = (session: Session, m: Message) => {
+export const jumpToMessage = (
+  session: Session,
+  m: {
+    readonly id: string
+    readonly conversationId: string
+    readonly seq: number
+    readonly threadRootId: string | null
+  },
+) => {
   const s = session.getState().store
   if (m.threadRootId !== null) {
     const botPage = isBotThreads(s, m.conversationId)
