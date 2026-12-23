@@ -203,21 +203,17 @@ export const handlers = Effect.gen(function* () {
     "groups.join": ({ code }) => groups.join(me, code).pipe(Effect.tap((group) => stickers.memberMoved(group.id, me))),
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) =>
-      groups.removeMember(me, groupId, memberId).pipe(
-        Effect.flatMap(settle),
-        Effect.andThen(stickers.memberMoved(groupId, memberId)),
-        Effect.asVoid,
-      ),
+      groups
+        .removeMember(me, groupId, memberId)
+        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, memberId)), Effect.asVoid),
     "groups.leave": ({ groupId }) =>
       groups
         .leave(me, groupId)
         .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, me)), Effect.asVoid),
     "groups.ban": ({ groupId, memberId, reason }) =>
-      bans.ban(me, groupId, memberId, reason).pipe(
-        Effect.flatMap(settle),
-        Effect.andThen(stickers.memberMoved(groupId, memberId)),
-        Effect.asVoid,
-      ),
+      bans
+        .ban(me, groupId, memberId, reason)
+        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, memberId)), Effect.asVoid),
     "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
     "groups.transferOwnership": ({ groupId, personId }) =>
