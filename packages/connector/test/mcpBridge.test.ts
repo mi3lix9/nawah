@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Scope } from "effect"
 import { registerMcpServer } from "../src/cli.ts"
-import { bridgeLine, MCP_SERVER_NAME, runBridge, type BridgeOptions } from "../src/mcpBridge.ts"
+import { bridgeLine, runBridge, type BridgeOptions } from "../src/mcpBridge.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
 import { FakeT3State, freePort, launch, T3_TOKEN, t3Server } from "./fakes.ts"
 
@@ -119,35 +119,59 @@ describe("registerMcpServer", () => {
     return { state, layer }
   })
 
-  it.live("writes T3's nawah MCP server: the connector's own bun and script, run as `mcp`", () =>
+  const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", configPath: "/x/c.json" }
+  const entry = (script: string, env: Array<object> = [{ name: "NAWAH_CONNECTOR_CONFIG", value: "/x/c.json" }]) => ({
+    enabled: true,
+    transport: { type: "stdio", command: "/usr/bin/bun", args: [script, "mcp"], env },
+  })
+
+  it.live("adds the connector's own bun and script, run as `mcp`, under this computer's name for it", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { state, layer } = yield* harness()
-        yield* registerMcpServer({ bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", configPath: "/x/c.json" }).pipe(
-          Effect.provide(layer),
-        )
-        expect(state.mcpServers[MCP_SERVER_NAME]).toEqual({
-          enabled: true,
-          transport: {
-            type: "stdio",
-            command: "/usr/bin/bun",
-            args: ["/opt/nawah/bin.ts", "mcp"],
-            env: [{ name: "NAWAH_CONNECTOR_CONFIG", value: "/x/c.json" }],
-          },
-        })
+        expect(yield* registerMcpServer("nawah_1", spec).pipe(Effect.provide(layer))).toBe("nawah_1")
+        expect(state.mcpServers).toEqual({ nawah_1: entry("/opt/nawah/bin.ts") })
       }),
     ),
   )
 
-  it.live("a T3 session without providers:manage leaves the connector running", () =>
+  it.live("removes what earlier connectors of this link added, and nothing else", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { state, layer } = yield* harness()
+        const kept = {
+          nawah_other: entry("/opt/nawah/bin.ts", [{ name: "NAWAH_CONNECTOR_CONFIG", value: "/y/c.json" }]),
+          linear: { enabled: true, transport: { type: "http", url: "https://example.com" } },
+          mine: entry("/home/ann/server.ts"),
+        }
+        Object.assign(state.mcpServers, kept, {
+          nawah: entry("/opt/nawah/bin.ts"),
+          nawah_0a1b2c3d4e5f: entry("/old/nawah/packages/connector/src/bin.ts"),
+        })
+        yield* registerMcpServer("nawah_1", spec).pipe(Effect.provide(layer))
+        expect(state.mcpServers).toEqual({ ...kept, nawah_1: entry("/opt/nawah/bin.ts") })
+      }),
+    ),
+  )
+
+  it.live("a person's own server called nawah stays", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { state, layer } = yield* harness()
+        const own = { enabled: true, transport: { type: "stdio", command: "node", args: ["server.js"], env: [] } }
+        state.mcpServers.nawah = own
+        yield* registerMcpServer("nawah_1", { bun: spec.bun, script: spec.script }).pipe(Effect.provide(layer))
+        expect(state.mcpServers.nawah).toEqual(own)
+      }),
+    ),
+  )
+
+  it.live("a T3 session without providers:manage leaves the connector running, with no server of its own", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { state, layer } = yield* harness()
         state.failSettings = true
-        const exit = yield* Effect.exit(
-          registerMcpServer({ bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts" }).pipe(Effect.provide(layer)),
-        )
-        expect(exit._tag).toBe("Success")
+        expect(yield* registerMcpServer("nawah_1", spec).pipe(Effect.provide(layer))).toBeNull()
         expect(state.mcpServers).toEqual({})
       }),
     ),

@@ -83,7 +83,7 @@ export const PROJECT = { id: "proj-1", title: "Demo", workspaceRoot: "/tmp/demo"
 export class FakeT3State {
   readonly commands: Array<T3Command> = []
   readonly tickets = new Set<string>()
-  /** Events T3 has already sent for a thread; replayed after the snapshot to every new subscriber. */
+  /** Events T3 has already sent for a thread; a new subscriber gets their outcome as one snapshot. */
   readonly history = new Map<string, Array<T3ThreadItem>>()
   readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
   shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
@@ -111,6 +111,8 @@ export class FakeT3State {
   failDispatch: string | null = null
   /** `settings.mcpServers`, as `server.updateSettings` patches it; failSettings: the session lacks `providers:manage`. */
   readonly mcpServers: Record<string, unknown> = {}
+  /** Projects T3 sends again in a second snapshot: the ones whose folder has no git remote (`enrichmentSnapshotItem`). */
+  readonly resent: Array<{ id: string; title: string; workspaceRoot: string }> = []
   failSettings = false
   version = "0.1.16"
   protocol = 2
@@ -133,6 +135,27 @@ export class FakeT3State {
     }
     this.history.set(threadId, [...(this.history.get(threadId) ?? []), item])
     Effect.runSync(PubSub.publish(this.hub(threadId), item))
+  }
+  /** The thread as T3 sends it to a new subscriber: each row once, as it is now. */
+  snapshot(threadId: string): T3ThreadItem {
+    const rows = { run: new Map(), message: new Map(), "turn-item": new Map() }
+    let thread: { title: string } | undefined
+    for (const item of this.history.get(threadId) ?? []) {
+      if (!("event" in item)) continue
+      const { type, payload } = item.event as { type: string; payload: any }
+      const table = rows[type.split(".")[0] as keyof typeof rows]
+      if (table) table.set(payload.id, payload)
+      else if (type.startsWith("thread.")) thread = payload
+    }
+    return {
+      kind: "snapshot",
+      projection: {
+        ...(thread ? { thread } : {}),
+        runs: [...rows.run.values()],
+        messages: [...rows.message.values()],
+        turnItems: [...rows["turn-item"].values()],
+      },
+    }
   }
   of(type: string, threadId: string) {
     return this.commands.filter((c) => c.type === type && "threadId" in c && c.threadId === threadId)
@@ -172,7 +195,13 @@ export const t3Server = (state: FakeT3State, port: number) => {
             _tag: "EnvironmentAuthorizationError",
             message: "The authenticated token is missing required scope: providers:manage.",
           })
-        : Effect.sync(() => (Object.assign(state.mcpServers, patch.mcpServers), {})),
+        : Effect.sync(() => {
+            for (const [name, server] of Object.entries(patch.mcpServers))
+              if (server === null) delete state.mcpServers[name]
+              else state.mcpServers[name] = server
+            return {}
+          }),
+    "server.getSettings": () => Effect.succeed({ mcpServers: state.mcpServers, other: "kept out" }),
     "orchestration.subscribeShell": () =>
       Stream.fromIterable([
         {
@@ -195,15 +224,14 @@ export const t3Server = (state: FakeT3State, port: number) => {
               : [],
           },
         },
-        { kind: "snapshot" as const, snapshot: { projects: [], threads: [] } },
+        { kind: "snapshot" as const, snapshot: { projects: state.resent, threads: [] } },
         { kind: "synchronized" },
       ]),
     "orchestration.subscribeThread": ({ threadId }) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const sub = yield* PubSub.subscribe(state.hub(threadId))
-          const replay = state.history.get(threadId) ?? []
-          return Stream.make<Array<T3ThreadItem>>({ kind: "snapshot", projection: {} }, ...replay).pipe(
+          return Stream.make<Array<T3ThreadItem>>(state.snapshot(threadId)).pipe(
             Stream.concat(Stream.fromSubscription(sub)),
           )
         }),

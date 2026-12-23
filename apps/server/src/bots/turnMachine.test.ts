@@ -16,13 +16,14 @@ const events: Record<Event["_tag"], Event> = {
   Step: { _tag: "Step", step },
   Html: { _tag: "Html", page: { title: "Report", html: "<p>hi</p>" } },
   ApprovalNeeded: { _tag: "ApprovalNeeded", requestId: req, tool: "command", summary: "ls", detail: null },
+  ToolAllowed: { _tag: "ToolAllowed", requestId: req },
   AutoAllowed: { _tag: "AutoAllowed", requestId: req, summary: "ls" },
   Decided: { _tag: "Decided" },
   Completed: { _tag: "Completed", text: "done" },
   Failed: { _tag: "Failed", reason: "boom" },
   Stopped: { _tag: "Stopped" },
   StopRequested: { _tag: "StopRequested" },
-  ConnectorLost: { _tag: "ConnectorLost" },
+  ConnectorLost: { _tag: "ConnectorLost", resumable: false },
 }
 
 const states: ReadonlyArray<TurnState> = [
@@ -182,12 +183,26 @@ describe("turnMachine: scenarios", () => {
     expect(requeued.effects.map((x) => x._tag)).toEqual(["ExpirePending", "Requeue"])
     const interrupted = transition(machineIn("running"), events.ConnectorLost!)
     expect(interrupted.machine.state).toBe("interrupted")
-    expect(interrupted.effects[0]).toMatchObject({ outcome: "interrupted" })
+    // T3 still runs it: it is told to stop.
+    expect(interrupted.effects.map((x) => x._tag)).toEqual(["SendStop", "Finalize", "ExpirePending", "EndTurn"])
+    expect(interrupted.effects[1]).toMatchObject({ outcome: "interrupted" })
     // Offline and queued: nothing changes.
     expect(transition(machineIn("queued"), events.ConnectorLost!)).toEqual({
       machine: machineIn("queued"),
       effects: [],
     })
+  })
+})
+
+describe("connector lost, and T3 can be asked about the turn later", () => {
+  const lost: Event = { _tag: "ConnectorLost", resumable: true }
+  it("a turn that waits for an Approval goes on waiting", () => {
+    const m = machineIn("awaiting-approval")
+    expect(transition(m, lost)).toEqual({ machine: m, effects: [] })
+  })
+  it("one that works is interrupted, one without a thread requeued", () => {
+    expect(transition(machineIn("running"), lost).machine.state).toBe("interrupted")
+    expect(transition(machineIn("starting"), lost).machine.state).toBe("queued")
   })
 })
 

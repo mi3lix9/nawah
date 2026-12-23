@@ -58,6 +58,18 @@ The migrator runs only numbers above the last one it ran, so numbers follow `mai
 - **In the app.** The client counts everything in with the server's own `turnMode` (`modesHere`), and a setting that doesn't hold says what runs instead. Whatever takes others from always asking to anything more asks once and names the places (`opensToOthers`: the Bot's own settings, a level's, its model, a Group's), and a warning with the way back stays for as long as members don't have to ask. "Always" is offered only where a rule would answer (`approvalChoices`): not for outside people, a limit, or what the Bot asked by itself.
 - **Why it asked.** `Approval.reason` (default `null`): `mode`, `member-mode`, `group-limit`, `server-limit`, `outside`, `gate`, `question` or `provider` (the provider asked although the mode is Full access). The card says it in one line and links the owner to the setting. It names the computer.
 
+### Nawah's own tools
+
+On **Ask**, a provider asks before every MCP tool, also Nawah's own. The server allows some of them itself (`apps/server/src/mcp/cards.ts`). This decides only the card: what a turn may do is checked on every call, as before.
+
+| Card | Tools |
+|---|---|
+| None: it ends or reports on its own turn, or the server checks all it does | `nawah_context`, `wake_done`, `approvals_request` (its Approval is the card), `bots_ask` (level, team and rate limits; posts in its own Thread), `bots_roster`, `notes_read` (this place's), `people_search` |
+| None where the turn answers (its conversation and Group; an outside person's Thread) and in the owner's own Bot Chat, else it asks: the answer may show people there what they can't see | `messages_list`, `messages_search`, `conversations_get`, `threads_list`, `threads_inConversation`, `groups_get`, `groups_members`, `roles_list`, `home_list`, `automations_list` |
+| Always | `messages_send`, `messages_edit`, `messages_delete`, `messages_react`, `pin_message`, `unpin_message`, `polls_*`, `todos_mark`, `threads_rename`, `threads_setTags`, `threads_close`, `threads_reopen`, every other `groups_*`, `roles_assign`, `roles_unassign`, `automations_create`, `automations_cancel`, `notes_write`, `media_upload`, and any tool nobody placed |
+
+**It must be our server.** The connector says which requests are ours (`ApprovalRequested.nawahTool`), by three things together: T3 ties the request to the tool call with the provider's own id (never by the request's words); the call's server has the random name only T3's settings hold (`specs/v0/SPEC.md` §9.6), so a server named `nawah`, also in a project's `.mcp.json`, has another one; and the server knows the turn as one that runs on that computer now. Anything less asks. Codex's requests aren't tied to a call: there the server marks the tools of the first row as harmless (MCP `annotations`), and Codex doesn't ask for them.
+
 ## 2 · Kinds and places
 
 `Bot.kind`: `me | group | everywhere` (default `everywhere`) and `Bot.homeGroupId` (default `null`).

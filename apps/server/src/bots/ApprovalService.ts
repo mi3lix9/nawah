@@ -125,8 +125,15 @@ export class ApprovalService extends Context.Service<
       by: PersonId,
       answers?: Answers,
     ): Effect.Effect<Approval | null>
-    /** Pending approvals of a finished turn become `expired`, except Nawah's own (`nawah:…`), decided later. */
-    expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
+    /**
+     * Pending approvals of a finished turn become `expired`, except Nawah's own (`nawah:…`), decided later. `held`: the
+     * turn goes on, and these T3 requests still wait.
+     */
+    expireForTurn(turnId: TurnId, held?: ReadonlyArray<T3RequestId>): Effect.Effect<Array<Approval>>
+    /** T3's own requests of a turn: every one it asked, and the ones not answered yet. */
+    requestsOf(
+      turnId: TurnId,
+    ): Effect.Effect<{ readonly all: ReadonlyArray<T3RequestId>; readonly pending: ReadonlyArray<T3RequestId> }>
     /** The messages that show this approval: its cards. */
     messagesOf(approvalId: ApprovalId): Effect.Effect<ReadonlyArray<string>>
     /** True when one of the Bot's Always-allow rules covers the request. */
@@ -148,6 +155,9 @@ export class ApprovalService extends Context.Service<
     ApprovalService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+
+      /** Nawah's own (a held post, approvals_request) outlive the turn: the owner decides them later. */
+      const ofT3 = sql`tool <> ${SEND_OUTSIDE_TOOL} AND t3_request_id NOT LIKE 'nawah:%'`
 
       const create = Effect.fn("ApprovalService.create")(function* (input: NewApproval) {
         const t = yield* now
@@ -204,15 +214,23 @@ export class ApprovalService extends Context.Service<
         return row ? toApproval(row) : null
       }, Effect.orDie)
 
-      const expireForTurn = Effect.fn("ApprovalService.expireForTurn")(function* (turnId: TurnId) {
+      const expireForTurn = Effect.fn("ApprovalService.expireForTurn")(function* (
+        turnId: TurnId,
+        held: ReadonlyArray<T3RequestId> = [],
+      ) {
         const t = yield* now
         const rows = yield* sql<ApprovalRow>`
           UPDATE approvals SET state = 'expired', decided_at = ${t}
-          WHERE turn_id = ${turnId} AND state = 'pending' AND tool <> ${SEND_OUTSIDE_TOOL}
-            -- Nawah's own (a held post, approvals_request) outlive the turn: the owner decides them later.
-            AND t3_request_id NOT LIKE 'nawah:%'
+          WHERE turn_id = ${turnId} AND state = 'pending' AND ${ofT3}
+            AND NOT ${sql.in("t3_request_id", ["", ...held])}
           RETURNING ${sql.unsafe(COLUMNS)}`
         return rows.map(toApproval)
+      }, Effect.orDie)
+
+      const requestsOf = Effect.fn("ApprovalService.requestsOf")(function* (turnId: TurnId) {
+        const rows = yield* sql<{ id: T3RequestId; pending: boolean }>`
+          SELECT t3_request_id AS id, state = 'pending' AS pending FROM approvals WHERE turn_id = ${turnId} AND ${ofT3}`
+        return { all: rows.map((r) => r.id), pending: rows.filter((r) => r.pending).map((r) => r.id) }
       }, Effect.orDie)
 
       const messagesOf = (approvalId: ApprovalId) =>
@@ -280,6 +298,7 @@ export class ApprovalService extends Context.Service<
         pending,
         settle,
         expireForTurn,
+        requestsOf,
         messagesOf,
         isAllowed,
         addRule,

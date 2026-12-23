@@ -202,6 +202,14 @@ export const botTools = (): ReadonlyArray<McpTool> =>
     })),
   ])
 
+/** `args` are whole and well-formed for this endpoint. */
+export const decodes = (name: string, args: unknown): boolean => {
+  const tag = byTool.get(name)
+  return (
+    tag !== undefined && Schema.decodeUnknownOption(Schema.toCodecJson(rpcOf(tag).payloadSchema))(args)._tag === "Some"
+  )
+}
+
 export type ToolOutcome =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string }

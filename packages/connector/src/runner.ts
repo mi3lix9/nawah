@@ -1,5 +1,6 @@
+import { join } from "node:path"
 import { Duration, Effect, Fiber, Stream } from "effect"
-import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
+import type { CommandResult, ConnectorCommand, T3RequestId, TurnEvent } from "@nawah/contracts"
 import { botFolder, defaultBotsRoot, promptWithRecipe, writeBotFolder } from "./recipe.ts"
 import { readSkill, skillPlace } from "./skills.ts"
 import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
@@ -42,11 +43,14 @@ export const makeRunner = (
   titleWatch: Duration.Input = TITLE_WATCH,
   /** Where the Bots with a folder of their own on this computer live. */
   botsRoot: string = defaultBotsRoot(),
+  /** The name this connector gave Nawah's MCP server in T3; null: it has none there. */
+  mcpServer: string | null = null,
 ) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
     const scope = yield* Effect.scope
-    const live = new Set<string>()
+    /** The follower of each turn followed now. */
+    const live = new Map<string, Fiber.Fiber<void>>()
     /** One title watcher per T3 thread; a newer one replaces the older. */
     const watching = new Map<string, Fiber.Fiber<void>>()
 
@@ -65,11 +69,18 @@ export const makeRunner = (
         watching.set(threadId, fiber)
       })
 
-    const follow = (turnId: string, record: TurnRecord, mapper: TurnMapper, sink: NawahSink) => {
-      live.add(turnId)
+    const mapperOf = (turnId: string, messageId: string) =>
+      makeTurnMapper(turnId, messageId, undefined, undefined, mcpServer)
+
+    const follow = Effect.fnUntraced(function* (
+      turnId: string,
+      record: TurnRecord,
+      mapper: TurnMapper,
+      sink: NawahSink,
+    ) {
       // What the last session's socket swallowed goes out again.
       mapper.forgetUndelivered()
-      return t3.followThread(record.threadId, turnId, record.messageId, mapper).pipe(
+      const fiber: Fiber.Fiber<void> = yield* t3.followThread(record.threadId, turnId, record.messageId, mapper).pipe(
         // T3 stayed away: tell Nawah so the turn does not hang open. A Nawah send error is not caught here.
         Stream.catch((error) =>
           Stream.succeed<TurnEvent>({ _tag: "Failed", turnId: turnId as never, reason: message(error) }),
@@ -79,10 +90,11 @@ export const makeRunner = (
         Effect.tap(() => Effect.sync(() => void (record.mapper = null))),
         Effect.tap(() => watchTitle(record.threadId, mapper, sink)),
         Effect.ignore,
-        Effect.ensuring(Effect.sync(() => live.delete(turnId))),
+        Effect.ensuring(Effect.sync(() => void (live.get(turnId) === fiber && live.delete(turnId)))),
         Effect.forkIn(scope),
       )
-    }
+      live.set(turnId, fiber)
+    })
 
     const startTurn = (cmd: Extract<ConnectorCommand, { _tag: "StartTurn" }>, sink: NawahSink) =>
       Effect.gen(function* () {
@@ -94,6 +106,7 @@ export const makeRunner = (
             ok: true,
             error: null,
             t3ThreadId: known.threadId as never,
+            t3MessageId: known.messageId,
           } satisfies CommandResult
         }
         let threadId: string | null = cmd.t3ThreadId
@@ -115,7 +128,7 @@ export const makeRunner = (
           if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, runtime, cmd.model)
           else yield* t3.setRuntimeMode(threadId, runtime, cmd.model)
           const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)
-          const mapper = makeTurnMapper(cmd.turnId, messageId)
+          const mapper = mapperOf(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
           turns.set(cmd.turnId, record)
           // The Bot works without them; its owner reads why on the turn.
@@ -133,6 +146,7 @@ export const makeRunner = (
             ok: true,
             error: null,
             t3ThreadId: threadId as never,
+            t3MessageId: messageId,
           } satisfies CommandResult
         }).pipe(
           Effect.catch((e) =>
@@ -148,6 +162,23 @@ export const makeRunner = (
         return outcome
       })
 
+    /** Follows a turn again after a reconnect, also one an earlier process started. */
+    const resumeTurn = Effect.fnUntraced(function* (
+      { turnId, t3ThreadId, t3MessageId }: Extract<ConnectorCommand, { _tag: "ResumeTurn" }>,
+      sink: NawahSink,
+    ) {
+      const open = yield* t3.openRequests(t3ThreadId, t3MessageId)
+      const older = live.get(turnId)
+      if (older) yield* Fiber.interrupt(older)
+      const kept = turns.get(turnId)?.mapper ?? null
+      const mapper = kept ?? mapperOf(turnId, t3MessageId)
+      mapper.resume(kept === null)
+      const record: TurnRecord = { threadId: t3ThreadId, messageId: t3MessageId, mapper }
+      turns.set(turnId, record)
+      yield* follow(turnId, record, mapper, sink)
+      return open as ReadonlyArray<T3RequestId>
+    })
+
     // The Bot's own folder is looked at, not made: a Bot that never ran here has only the machine's skills.
     const listSkills = (cmd: Extract<ConnectorCommand, { _tag: "ListSkills" | "ReadSkill" }>) =>
       Effect.try({
@@ -162,6 +193,8 @@ export const makeRunner = (
       switch (cmd._tag) {
         case "ListProjects":
           return t3.listProjects.pipe(
+            // A Bot's own folder is that Bot's alone.
+            Effect.map((all) => all.filter((p) => !p.path.startsWith(join(botsRoot, "/")))),
             Effect.map((projects): CommandResult => ({ ...ok, projects })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
@@ -205,6 +238,11 @@ export const makeRunner = (
         case "Answer":
           return t3.answer(cmd.t3ThreadId, cmd.requestId, cmd.answers).pipe(
             Effect.as<CommandResult>(ok),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
+        case "ResumeTurn":
+          return resumeTurn(cmd, sink).pipe(
+            Effect.map((openRequests): CommandResult => ({ ...ok, openRequests })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
         case "Stop":

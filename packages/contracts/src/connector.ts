@@ -36,6 +36,8 @@ export const CAPABILITY_SKILLS = "skills"
 export const CAPABILITY_MODE_CAP = "mode-cap"
 /** A connector that writes `Recipe.skills` into a Bot's own folder and answers `ReadSkill`. */
 export const CAPABILITY_BOT_SKILLS = "bot-skills"
+/** A connector that answers `ResumeTurn`: a turn that waits for an Approval outlives a restart of either side. */
+export const CAPABILITY_RESUME = "resume-turn"
 
 /** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
 export const Recipe = Schema.Struct({
@@ -140,6 +142,17 @@ export const ConnectorCommand = Schema.Union([
     answers: Answers,
   }),
   Schema.TaggedStruct("Stop", { commandId: CommandId, turnId: TurnId, t3ThreadId: T3ThreadId }),
+  /**
+   * After a reconnect: follow this turn again, which may have been started by an earlier connector process. Never starts
+   * anything. Its result says which requests T3 still holds, and those are asked again. Needs `CAPABILITY_RESUME`.
+   */
+  Schema.TaggedStruct("ResumeTurn", {
+    commandId: CommandId,
+    turnId: TurnId,
+    t3ThreadId: T3ThreadId,
+    /** What the turn's `StartTurn` answered. */
+    t3MessageId: Schema.String,
+  }),
 ])
 export type ConnectorCommand = typeof ConnectorCommand.Type
 
@@ -153,6 +166,10 @@ export const CommandResult = Schema.Struct({
   projects: Schema.optionalKey(Schema.Array(T3Project)),
   /** StartTurn */
   t3ThreadId: Schema.optionalKey(T3ThreadId),
+  /** StartTurn: T3's id of the message it sent, which `ResumeTurn` finds the turn by. Older connectors leave it out. */
+  t3MessageId: Schema.optionalKey(Schema.String),
+  /** ResumeTurn: the turn's requests that T3 still waits on. */
+  openRequests: Schema.optionalKey(Schema.Array(T3RequestId)),
   /** ListModels */
   models: Schema.optionalKey(Schema.Array(T3Model)),
   /** ListSkills */
@@ -180,6 +197,11 @@ export const TurnEvent = Schema.Union([
     text: Schema.optionalKey(Schema.String),
     /** `text` is a command for a POSIX shell. Left out on Windows and unknown systems, whose quoting differs. */
     shell: Schema.optionalKey(Schema.Literal("posix")),
+    /**
+     * The request is a call of one of Nawah's own tools, through the MCP server this connector gave T3 (never one that
+     * only has its name). Left out otherwise, and by older connectors.
+     */
+    nawahTool: Schema.optionalKey(Schema.Struct({ name: Schema.String, input: Schema.Unknown })),
   }),
   /** The agent asked questions (T3 user_input_request) and waits for the answers. */
   Schema.TaggedStruct("QuestionAsked", { turnId: TurnId, requestId: T3RequestId, questions: Schema.Array(Question) }),
