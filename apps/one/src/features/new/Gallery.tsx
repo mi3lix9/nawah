@@ -26,9 +26,9 @@ import { type Ref, useEffect, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Button, cn, Icon, IconButton, Input, Menu, SearchField } from "../../ui/index.ts"
-import { Chips, focusRing, Heading, List, Note, NoRows, Page, PageHead, Tile } from "../bot/settings/parts.tsx"
+import { Chips, focusRing, Heading, LinkRow, List, Note, NoRows, Page, PageHead, Tile } from "../bot/settings/parts.tsx"
 import { pickFiles } from "../conversation/attach/pick.ts"
-import { Field, NavRow, usePhone } from "./parts.tsx"
+import { Field, usePhone } from "./parts.tsx"
 import { Badges, categoryIcon, categoryWords, Findings, originWords } from "./Preview.tsx"
 import { Shown } from "./TemplateText.tsx"
 
@@ -382,7 +382,7 @@ export const LinkPage = ({
           <List label={t("gal.several")}>
             {several.map((choice) => (
               <li key={choice.path}>
-                <NavRow
+                <LinkRow
                   icon="folder"
                   title={
                     <span dir="ltr">

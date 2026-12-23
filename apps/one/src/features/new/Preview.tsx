@@ -22,9 +22,9 @@ import type { ReactNode, Ref } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, type IconName } from "../../ui/index.ts"
-import { focusRing, Heading, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
-import { InfoRow, NavRow } from "./parts.tsx"
-import { Shown, TextFile } from "./TemplateText.tsx"
+import { focusRing, Heading, LinkRow, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
+import { InfoRow } from "./parts.tsx"
+import { FileSection, Shown, TextFile } from "./TemplateText.tsx"
 
 // ---- words ---------------------------------------------------------------------------------------------
 
@@ -67,7 +67,7 @@ type Rule = (typeof TEMPLATE_FINDING_RULES)[number]
 const isRule = (rule: string): rule is Rule => (TEMPLATE_FINDING_RULES as ReadonlyArray<string>).includes(rule)
 const ruleWords = (f: TemplateFinding) => (isRule(f.rule) ? t(`gal.rule.${f.rule}`) : f.message)
 
-const TEXT_NAMES = { soul: "share.part.soul", instructions: "share.part.instructions" } as const
+const TEXT_NAMES = { soul: "share.part.soul", instructions: "bs.instructions" } as const
 /** The parts of nawah-bot.json that have a name on screen. */
 const FIELDS = ["name", "description", "category", "license", "author", "photo", "connect", "firstTask"] as const
 const fieldWords = (field: string | null): string | null => {
@@ -87,8 +87,8 @@ const whereWords = (f: TemplateFinding): string | null => {
   return f.line === null ? iso(file) : t("gal.fileLine", { file: iso(file), line: f.line })
 }
 
-/** Small words on a tinted pill: what to know about a template. */
-export const Pill = ({ tone, children }: { tone: "quiet" | "warn" | "danger"; children: ReactNode }) => (
+/** What to know about a template, in a tone: the pill of Bot settings is for one kind of word only. */
+export const Tag = ({ tone, children }: { tone: "quiet" | "warn" | "danger"; children: ReactNode }) => (
   <span
     className={cn(
       "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[11.5px] font-medium",
@@ -116,23 +116,27 @@ export const Badges = ({
   return (
     <>
       {badge === "blocked" ? (
-        <Pill tone="danger">{t("gal.badge.blocked")}</Pill>
+        <Tag tone="danger">{t("gal.badge.blocked")}</Tag>
       ) : badge === "delisted" ? (
-        <Pill tone="warn">{t("gal.badge.delisted")}</Pill>
+        <Tag tone="warn">{t("gal.badge.delisted")}</Tag>
       ) : badge === "not-checked" ? (
-        <Pill tone="warn">{t("gal.badge.notChecked")}</Pill>
+        <Tag tone="warn">{t("gal.badge.notChecked")}</Tag>
       ) : badge === "link-only" ? (
-        <Pill tone="quiet">{t("gal.badge.linkOnly")}</Pill>
+        <Tag tone="quiet">{t("gal.badge.linkOnly")}</Tag>
       ) : checked ? (
-        <Pill tone="quiet">
+        <Tag tone="quiet">
           <Icon name="check" size={12} />
           {t("gal.badge.checked")}
-        </Pill>
+        </Tag>
       ) : null}
-      {warnings > 0 ? <Pill tone="warn">{t("gal.warnings", { count: warnings })}</Pill> : null}
+      {warnings > 0 ? <Tag tone="warn">{t("gal.warnings", { count: warnings })}</Tag> : null}
     </>
   )
 }
+
+/** On a phone each link in the credit line is as tall as a finger. */
+const creditLink =
+  "rounded text-[var(--accent)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:inline-flex max-md:min-h-11 max-md:items-center"
 
 const Author = ({ author }: { author: TemplateAuthor }) =>
   author.url ? (
@@ -141,7 +145,7 @@ const Author = ({ author }: { author: TemplateAuthor }) =>
       target="_blank"
       rel="noopener noreferrer nofollow"
       dir="auto"
-      className="rounded text-[var(--accent)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      className={creditLink}
     >
       <Shown text={author.name} />
     </Link>
@@ -184,7 +188,7 @@ export const Findings = ({
               onClick={() => go(place)}
             >
               {words}
-              <span className="shrink-0 text-[13px] text-[var(--accent)]">{t("gal.goToLine")}</span>
+              <span className="shrink-0 text-[13px] text-[var(--accent)]">{t("story.show")}</span>
             </button>
           ) : (
             <div className={rowClass}>{words}</div>
@@ -211,7 +215,7 @@ export const PackageRows = ({ pkg, go }: { pkg: BotTemplatePackage; go: (place: 
     <List label={t("gal.youGet")}>
       <li>
         {recipe ? (
-          <NavRow
+          <LinkRow
             icon="file"
             title={t("gal.recipe")}
             sub={t("gal.readAll")}
@@ -223,7 +227,7 @@ export const PackageRows = ({ pkg, go }: { pkg: BotTemplatePackage; go: (place: 
       </li>
       {pkg.skills.length > 0 ? (
         <li>
-          <NavRow
+          <LinkRow
             icon="bookmark"
             title={t("gal.skills", { count: pkg.skills.length })}
             sub={names(pkg.skills)}
@@ -233,7 +237,7 @@ export const PackageRows = ({ pkg, go }: { pkg: BotTemplatePackage; go: (place: 
       ) : null}
       {first ? (
         <li>
-          <NavRow
+          <LinkRow
             icon="clock"
             title={t("gal.automations", { count: pkg.automations.length })}
             sub={
@@ -277,7 +281,7 @@ export const PackageRows = ({ pkg, go }: { pkg: BotTemplatePackage; go: (place: 
       ) : null}
       {pkg.licenseText ? (
         <li>
-          <NavRow
+          <LinkRow
             icon="info"
             title={t("gal.licenceText")}
             sub={pkg.license ? <span dir="ltr">{pkg.license}</span> : undefined}
@@ -331,14 +335,16 @@ export const ReadPage = ({
             <h4 className="text-sm font-semibold">
               <span dir="ltr">{skill.name}</span>
             </h4>
-            {skill.files.map((file) => (
-              <div key={file.path} className="flex flex-col gap-1.5">
-                <p dir="ltr" className="text-start font-mono text-xs break-all text-[var(--muted)]">
-                  {file.path}
-                </p>
-                {text(file.path, file.text, place.file === `${skill.name}/${file.path}`)}
-              </div>
-            ))}
+            {skill.files.map((file, n) => {
+              const here = place.file === `${skill.name}/${file.path}`
+              // The one asked for, else the first skill's first file.
+              const asked = place.file === skill.name ? n === 0 : place.file === null ? i === 0 && n === 0 : here
+              return (
+                <FileSection key={file.path} path={file.path} open={asked}>
+                  {text(file.path, file.text, here)}
+                </FileSection>
+              )
+            })}
           </section>
         )),
       )
@@ -432,7 +438,7 @@ export const Preview = ({
                 href={template.url as never}
                 target="_blank"
                 rel="noopener noreferrer nofollow"
-                className="rounded text-[var(--accent)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className={creditLink}
               >
                 {originWords(status)}
               </Link>
@@ -447,7 +453,7 @@ export const Preview = ({
       </p>
       <div className="mb-3 flex flex-wrap gap-1.5">
         <Badges status={status} warnings={warnings} checked />
-        <Pill tone="quiet">{categoryWords(pkg.category)}</Pill>
+        <Tag tone="quiet">{categoryWords(pkg.category)}</Tag>
       </div>
       {changed ? (
         <div className="mb-2.5">

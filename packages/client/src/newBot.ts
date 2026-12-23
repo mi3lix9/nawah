@@ -8,12 +8,15 @@ import {
   type GroupId,
   type ModelSelection,
   type RuntimeMode,
+  type T3Model,
   type TemplatePreview,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import { defaultAutomationTarget, kindFields } from "./botKinds.ts"
 import { isBotHandle } from "./forms.ts"
 import type { Call, ClientFailure } from "./NawahClient.ts"
+import { modeThatRuns } from "./botModel.ts"
+import { cappedMode, type Ruled } from "./serverRules.ts"
 import type { Store } from "./store.ts"
 import { computerFits, loadTemplate, newBotFromTemplate } from "./templates.ts"
 
@@ -68,6 +71,19 @@ export const newBotGap = (
   if (form.place === "project" && form.projectId === null) return "project"
   if (form.displayName.trim() === "") return "name"
   return isBotHandle(form.handle) ? null : "handle"
+}
+
+/**
+ * The mode a new Bot is stored with, which is what its owner chose, up to the server's highest, and the one that runs
+ * on the model picked. They differ where the model lacks the choice: another model, now or later, runs the choice.
+ */
+export const newBotModes = (
+  store: Ruled,
+  chosen: RuntimeMode,
+  model: T3Model | undefined,
+): { readonly stored: RuntimeMode; readonly runs: RuntimeMode } => {
+  const stored = cappedMode(store, chosen)
+  return { stored, runs: modeThatRuns(store, stored, model) }
 }
 
 /** Makes it. Only a form without a gap is sent. */

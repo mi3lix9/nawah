@@ -7,9 +7,7 @@ import {
   findingPlace,
   forwardTargets,
   loadTemplate,
-  loadTemplateDraft,
   maybePrivateSkill,
-  shareTemplate,
   templateDownload,
   templateErrors,
   templateFolder,
@@ -19,15 +17,21 @@ import {
   withDraftAutomation,
   withDraftSkill,
   zipFolder,
+  anyChanged,
+  type ChangedParts,
+  draftFor,
+  isDraftOf,
+  loadShownDraft,
+  NO_CHANGES,
+  type ShownDraft,
+  shareShown,
 } from "@nawah/client"
 import {
   type Bot,
   type BotTemplatePackage,
   type DraftSkill,
   MAX_PROMPT_LENGTH,
-  type SharedTemplate,
   TEMPLATE_CATEGORIES,
-  type TemplateDraft,
   type TemplateEdits,
   type TemplateFinding,
 } from "@nawah/contracts"
@@ -41,6 +45,7 @@ import { AlertDialog, Button, cn, Icon, SearchField, Skeleton, Textarea, useToas
 import {
   focusRing,
   Heading,
+  LinkRow,
   List,
   More,
   Note,
@@ -54,7 +59,7 @@ import {
   Words,
 } from "../bot/settings/parts.tsx"
 import { appOrigin } from "../group/origin.ts"
-import { Field, NavRow, useAllGroups, usePageFocus, Window } from "./parts.tsx"
+import { Field, useAllGroups, usePageFocus, Window } from "./parts.tsx"
 import { categoryWords, Findings, ReadPage } from "./Preview.tsx"
 import { saveFile } from "./saveFile.ts"
 
@@ -85,6 +90,15 @@ const Problem = ({ finding, go }: { finding: TemplateFinding; go: (place: Templa
   )
 }
 
+const partWords = ({ fields, skills }: ChangedParts) =>
+  [...fields.map((f) => t(`share.part.${f as "soul"}`)), ...skills.map(iso)].join(t("bs.comma"))
+
+/** Where to read what changed first. */
+const movedPlace = ({ fields, skills }: ChangedParts): TemplatePlace =>
+  skills[0] !== undefined
+    ? { part: "skill", file: skills[0], line: null }
+    : { part: fields.includes("automations") ? "automations" : "recipe", file: null, line: null }
+
 const skillPlace = (skill: DraftSkill) =>
   t(
     skill.place === "bot"
@@ -104,45 +118,60 @@ export const ShareTemplate = ({ s }: { s: ShareSheet }) => {
 const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
   const session = useSession()
   const toast = useToast()
-  const [draft, setDraftState] = useState<TemplateDraft | null>(null)
+  /** The draft on screen. The edits go ahead of it while someone types, or until a new one arrives. */
+  const [shown, setShown] = useState<ShownDraft | null>(null)
+  const draft = shown?.draft ?? null
   /** What is shared now, to say what changed since. */
   const [before, setBefore] = useState<BotTemplatePackage | null>(null)
   const [edits, setEdits] = useState<TemplateEdits>({})
+  /** What another device changed in the Bot since it was first shown here. */
+  const [moved, setMoved] = useState<ChangedParts>(NO_CHANGES)
   const [audience, setAudience] = useState<Audience>("link")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
+  /** What a press stopped at: brought into view, wherever the page was. */
+  const stopped = useRef<HTMLDivElement | null>(null)
+  const [stops, setStops] = useState(0)
+  useEffect(() => {
+    if (stops > 0) void stopped.current?.scrollIntoView?.({ block: "center" })
+  }, [stops])
   /** Goes up with each draft asked for: a late answer to an older one is dropped. */
   const asked = useRef(0)
   const page = s.page
   const place = page ? (page._tag === "chat" ? "chat" : `read ${page.place.part} ${page.place.file}`) : "share"
   const titleRef = usePageFocus(place)
 
-  const load = async (next: TemplateEdits, who: Audience): Promise<TemplateDraft | null> => {
+  const load = async (next: TemplateEdits, who: Audience) => {
+    if (!shown) return
     const mine = ++asked.current
     setError(null)
     try {
-      const got = await session.run((call) => loadTemplateDraft(call, bot.id, next, who === "public"))
-      if (asked.current !== mine) return null
-      setDraftState(got)
-      return got
+      const got = await session.run((call) => draftFor(call, bot.id, shown, next, who === "public"))
+      if (asked.current !== mine) return
+      setShown(got.shown)
+      if (anyChanged(got.moved)) setMoved(got.moved)
     } catch (e) {
       if (asked.current === mine) setError((e as Error).message)
-      return null
     }
   }
   const start = async () => {
-    const first = await load({}, "link")
-    const shared = first?.shared
-    if (!first || !shared) return
-    const known = await session.run((call) => loadTemplate(call, { _tag: "server", id: shared.id })).catch(() => null)
-    if (!known) return
-    const mine = editsFromShared(known.package, first)
-    const who = shared.listed ? "server" : "link"
-    setBefore(known.package)
-    setEdits(mine)
-    setAudience(who)
-    await load(mine, who)
+    setError(null)
+    try {
+      const first = await session.run((call) => loadShownDraft(call, bot.id, {}, false))
+      const { shared } = first.draft
+      const known =
+        shared && (await session.run((call) => loadTemplate(call, { _tag: "server", id: shared.id })).catch(() => null))
+      if (!known) return setShown(first)
+      const mine = editsFromShared(known.package, first.draft)
+      const again = await session.run((call) => loadShownDraft(call, bot.id, mine, false))
+      setBefore(known.package)
+      setEdits(mine)
+      setAudience(shared.listed ? "server" : "link")
+      setShown(again)
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
   useEffect(() => void start(), [])
 
@@ -152,51 +181,67 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
     void load(next, who)
   }
   const shared = draft?.shared ?? null
-  const ready = draft !== null && canShareDraft(draft)
-  const same = shared !== null && draft?.digest === shared.digest && shared.listed === (audience === "server")
+  const listed = audience === "server"
+  /** The draft on screen is the one of what is typed and picked. */
+  const current = shown !== null && isDraftOf(shown, edits, audience === "public")
+  const ready = draft !== null && (!current || canShareDraft(draft))
+  const same = current && shared !== null && draft?.digest === shared.digest && shared.listed === listed
   const url = shared ? `${appOrigin()}${templatePath(shared.id)}` : null
 
-  const publish = async () => {
+  /** One action at a time, on the draft of what is typed and picked now. */
+  const act = async (run: (shown: ShownDraft) => Promise<void>) => {
+    if (!shown || busy) return
     setBusy(true)
-    // The draft on screen may be a moment behind what was just typed or picked.
-    const now = await load(edits, audience)
-    if (now?.package && now.digest !== null && canShareDraft(now)) {
-      try {
-        const result: SharedTemplate = await session.run((call) =>
-          shareTemplate(call, bot.id, { ...now, digest: now.digest! }, edits, audience === "server"),
-        )
-        setBefore(now.package)
-        setDraftState({ ...now, shared: result })
-        toast(t(shared ? "share.updated" : "share.created"))
-      } catch (e) {
-        const message = (e as Error).message
-        await load(edits, audience)
-        setError(message)
-      }
+    setError(null)
+    setMoved(NO_CHANGES)
+    // An earlier draft still on its way mustn't replace this one.
+    asked.current++
+    try {
+      await run(shown)
+    } catch (e) {
+      setError((e as Error).message)
     }
     setBusy(false)
   }
+  const publish = () =>
+    act(async (from) => {
+      const result = await session.run((call) => shareShown(call, bot.id, from, edits, listed))
+      setShown(result.shown)
+      setMoved(result.moved)
+      if (!result.shared) return setStops((n) => n + 1)
+      setBefore(result.shown.draft.package)
+      toast(t(shared ? "share.updated" : "share.created"))
+    })
+  /** A file of exactly this draft; not while something in it has to be looked at first. */
+  const download = (write: (pkg: BotTemplatePackage) => Promise<void>) =>
+    act(async (from) => {
+      const now = await session.run((call) => draftFor(call, bot.id, from, edits, audience === "public"))
+      setShown(now.shown)
+      setMoved(now.moved)
+      const { package: pkg } = now.shown.draft
+      if (anyChanged(now.moved) || pkg === null || !canShareDraft(now.shown.draft)) return setStops((n) => n + 1)
+      await write(pkg).catch(() => toast(t("share.saveFailed")))
+    })
+  const downloadFile = () =>
+    download((pkg) => {
+      const { name, text } = templateDownload(pkg)
+      return saveFile(name, text, "application/json")
+    })
+  const downloadFolder = () =>
+    download((pkg) => {
+      const { name, files } = templateFolder(pkg)
+      return saveFile(`${name}.zip`, zipFolder(name, files), "application/zip")
+    })
   const stop = () => {
     if (!shared) return
     session.call("templates.unpublish", { id: shared.id }).then(
       () => {
         setBefore(null)
+        setShown((x) => x && { ...x, draft: { ...x.draft, shared: null } })
         toast(t("share.stopped"))
-        void load(edits, audience)
       },
       (e: Error) => toast(e.message),
     )
-  }
-  const save = (file: Promise<void>) => void file.catch(() => toast(t("share.saveFailed")))
-  const downloadFile = () => {
-    if (!draft?.package) return
-    const { name, text } = templateDownload(draft.package)
-    save(saveFile(name, text, "application/json"))
-  }
-  const downloadFolder = () => {
-    if (!draft?.package) return
-    const { name, files } = templateFolder(draft.package)
-    save(saveFile(`${name}.zip`, zipFolder(name, files), "application/zip"))
   }
   const copy = () =>
     url &&
@@ -204,7 +249,11 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
       (ok) => toast(ok === false ? t("copyFailed") : t("common.copied")),
       () => toast(t("copyFailed")),
     )
-  const go = (next: SharePage) => openSheet({ ...s, page: next })
+  const go = (next: SharePage) => {
+    // What is read is the draft of what is typed.
+    if (!current) void load(edits, audience)
+    openSheet({ ...s, page: next })
+  }
   const read = (at: TemplatePlace) => go({ _tag: "read", place: at })
 
   const body = (): ReactNode => {
@@ -275,8 +324,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
               <Button
                 variant="primary"
                 className="max-md:h-11 max-md:flex-1"
-                disabled={!ready}
-                onClick={downloadFolder}
+                disabled={!ready || busy}
+                onClick={() => void downloadFolder()}
               >
                 <Icon name="download" size={15} />
                 {t("share.folder")}
@@ -299,13 +348,20 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
                 )}
               </Button>
             )}
-            <Button className="max-md:h-11" disabled={!ready} onClick={downloadFile}>
+            <Button className="max-md:h-11" disabled={!ready || busy} onClick={() => void downloadFile()}>
               {t("share.file")}
             </Button>
           </>
         }
       >
         <PageHead titleRef={titleRef} title={title} lead={t("share.lead")} />
+        {anyChanged(moved) ? (
+          <div ref={stopped} role="alert" data-moved="" className="mb-3">
+            <Note action={<SmallButton onClick={() => read(movedPlace(moved))}>{t("share.readIt")}</SmallButton>}>
+              {t("share.moved", { parts: partWords(moved) })}
+            </Note>
+          </div>
+        ) : null}
         {error ? (
           <div role="alert" className="mb-3">
             <Note>
@@ -323,14 +379,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
                 {t(shared.delisted ? "share.delisted" : shared.listed ? "share.nowServer" : "share.nowLink")}
               </h4>
               <p className="text-[12.5px] text-[var(--ink-2)]" aria-live="polite">
-                {since && since.fields.length + since.skills.length > 0
-                  ? t("share.since", {
-                      parts: [
-                        ...since.fields.map((f) => t(`share.part.${f as "soul"}`)),
-                        ...since.skills.map((name) => iso(name)),
-                      ].join(t("share.comma")),
-                    })
-                  : t("share.sinceNothing")}
+                {since && anyChanged(since) ? t("share.since", { parts: partWords(since) }) : t("share.sinceNothing")}
               </p>
             </div>
             <code
@@ -360,10 +409,11 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
         <List label={t("share.shared")}>
           <li>
             {draft.package ? (
-              <NavRow
+              <LinkRow
+                icon="file"
                 title={t("share.always")}
                 sub={t("gal.readAll")}
-                end={<span className="shrink-0 text-[13px] text-[var(--ink-2)]">{t("share.alwaysOn")}</span>}
+                tag={t("share.alwaysOn")}
                 onClick={() => read({ part: "recipe", file: null, line: null })}
               />
             ) : (
@@ -407,7 +457,12 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
         <Heading>{t("share.never")}</Heading>
         <p className="text-[13px] text-[var(--muted)]">{t("share.neverHint")}</p>
         {errors.length > 0 ? (
-          <div data-share-errors="" aria-live="polite" className="mt-3 flex flex-col gap-2">
+          <div
+            ref={anyChanged(moved) ? undefined : stopped}
+            data-share-errors=""
+            aria-live="polite"
+            className="mt-3 flex flex-col gap-2"
+          >
             {errors.map((f, i) => (
               <Problem key={i} finding={f} go={read} />
             ))}
@@ -450,6 +505,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           edits={edits}
           description={edits.description ?? draft.package?.description ?? ""}
           category={edits.category ?? draft.package?.category ?? "assistant"}
+          type={setEdits}
+          leave={() => void load(edits, audience)}
           change={change}
         />
         <AlertDialog
@@ -478,23 +535,29 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
   )
 }
 
-/** Its description, category, licence and first task. Text goes out when its field is left. */
+/** Its description, category, licence and first task. Text is an edit as it is typed; its draft comes when it is left. */
 const About = ({
   edits,
   description: saved,
   category,
+  type,
+  leave,
   change,
 }: {
   edits: TemplateEdits
   description: string
   category: string
+  type: (edits: TemplateEdits) => void
+  leave: () => void
   change: (edits: TemplateEdits) => void
 }) => {
   const [description, setDescription] = useState(saved)
   const [task, setTask] = useState(edits.firstTask ?? "")
-  const without = (key: keyof TemplateEdits): TemplateEdits => {
-    const { [key]: _, ...rest } = edits
-    return rest
+  const describe = (text: string) => {
+    setDescription(text)
+    const { description: _, ...rest } = edits
+    // Without one, it is the Bot's own again.
+    type(text.trim() === "" ? rest : { ...rest, description: text.trim() })
   }
   return (
     <div className="flex flex-col gap-4">
@@ -505,11 +568,8 @@ const About = ({
           maxLength={300}
           className="max-md:text-[16px]"
           value={description}
-          onChange={(e) => setDescription(e.currentTarget.value)}
-          onBlur={() => {
-            const words = description.trim()
-            if (words !== saved) change(words === "" ? without("description") : { ...edits, description: words })
-          }}
+          onChange={(e) => describe(e.currentTarget.value)}
+          onBlur={leave}
         />
       </Field>
       <List>
@@ -550,11 +610,11 @@ const About = ({
           maxLength={MAX_PROMPT_LENGTH}
           className="max-md:text-[16px]"
           value={task}
-          onChange={(e) => setTask(e.currentTarget.value)}
-          onBlur={() => {
-            const words = task.trim()
-            if (words !== (edits.firstTask ?? "")) change({ ...edits, firstTask: words === "" ? null : words })
+          onChange={(e) => {
+            setTask(e.currentTarget.value)
+            type({ ...edits, firstTask: e.currentTarget.value.trim() || null })
           }}
+          onBlur={leave}
         />
       </Field>
     </div>

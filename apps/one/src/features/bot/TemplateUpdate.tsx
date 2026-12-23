@@ -8,8 +8,8 @@ import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Skeleton, useToast } from "../../ui/index.ts"
 import { usePageFocus, Window } from "../new/parts.tsx"
-import { Pill } from "../new/Preview.tsx"
-import { Shown, TextChange } from "../new/TemplateText.tsx"
+import { Tag } from "../new/Preview.tsx"
+import { FileSection, Shown, TextChange } from "../new/TemplateText.tsx"
 import { Heading, List, Note, NoRows, Page, PageHead, SmallButton, SwitchRow } from "./settings/parts.tsx"
 
 export const TemplateUpdateSheet = ({ botId }: { botId: string }) => {
@@ -38,7 +38,7 @@ const Part = ({
     </List>
     {edited ? (
       <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--muted)]">
-        <Pill tone="warn">{t("upd.edited")}</Pill>
+        <Tag tone="warn">{t("upd.edited")}</Tag>
         {t("upd.editedHint")}
       </p>
     ) : null}
@@ -155,13 +155,10 @@ const Body = ({ bot }: { bot: Bot }) => {
                 edited={x.edited}
                 {...skill(x.name)}
               >
-                {x.files.map((file) => (
-                  <div key={file.path} className="flex flex-col gap-1">
-                    <p dir="ltr" className="text-start font-mono text-xs break-all text-[var(--muted)]">
-                      {file.path}
-                    </p>
+                {x.files.map((file, i) => (
+                  <FileSection key={file.path} path={file.path} open={i === 0}>
                     <TextChange label={file.path} from={file.from ?? ""} to={file.to ?? ""} />
-                  </div>
+                  </FileSection>
                 ))}
               </Part>
             ))}

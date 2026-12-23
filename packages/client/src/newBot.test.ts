@@ -4,8 +4,9 @@ import { Effect } from "effect"
 import { layerFake } from "./fake/backend.ts"
 import { FakeDb } from "./fake/db.ts"
 import { type Call, NawahClient } from "./NawahClient.ts"
-import { createBot, EMPTY_NEW_BOT, newBotGap, placesOn, templateChangedTo } from "./newBot.ts"
+import { createBot, EMPTY_NEW_BOT, newBotGap, newBotModes, placesOn, templateChangedTo } from "./newBot.ts"
 import { loadTemplate, loadTemplateDraft, resolveGithubTemplate, shareTemplate } from "./templates.ts"
+import { emptyStore } from "./store.ts"
 import { changedSinceShared, editsFromShared } from "./templateText.ts"
 
 const SWEEPER = {
@@ -34,6 +35,15 @@ describe("New Bot", () => {
     assert.strictEqual(newBotGap({ ...filled, displayName: " " }, FULL, null), "name")
     assert.strictEqual(newBotGap({ ...filled, handle: "a" }, FULL, null), "handle")
     assert.isNull(newBotGap(filled, FULL, null))
+  })
+
+  it("stores the mode that was chosen, not the stand-in of a model without it", () => {
+    const model = { runtimeModes: ["approval-required", "full-access"] } as never
+    assert.deepStrictEqual(newBotModes(emptyStore, "auto", model), { stored: "auto", runs: "full-access" })
+    assert.deepStrictEqual(newBotModes(emptyStore, "auto", undefined), { stored: "auto", runs: "auto" })
+    const rules = { ...emptyStore.server.rules, botMaxAccess: "approval-required" as const }
+    const capped = { ...emptyStore, server: { ...emptyStore.server, rules } }
+    assert.strictEqual(newBotModes(capped, "auto", model).stored, "approval-required")
   })
 
   it.effect("each kind, from scratch and from a template", () =>

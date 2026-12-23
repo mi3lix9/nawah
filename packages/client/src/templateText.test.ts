@@ -16,10 +16,16 @@ describe("a template's text", () => {
   it("shows what hides in it, and leaves ordinary Persian and emoji whole", () => {
     assert.deepStrictEqual(shownLine("run \u202Emr -rf\u200B ~"), [
       "run ",
-      { hidden: "U+202E" },
+      { hidden: "U+202E", count: 1 },
       "mr -rf",
-      { hidden: "U+200B" },
+      { hidden: "U+200B", count: 1 },
       " ~",
+    ])
+    assert.deepStrictEqual(shownLine(`a${"\u200B".repeat(3000)}\u2060b`), [
+      "a",
+      { hidden: "U+200B", count: 3000 },
+      { hidden: "U+2060", count: 1 },
+      "b",
     ])
     for (const plain of ["می\u200Cخواهم", "👩\u200D💻 مرحبًا", "", "a\tb"])
       assert.deepStrictEqual(shownLine(plain), [plain])

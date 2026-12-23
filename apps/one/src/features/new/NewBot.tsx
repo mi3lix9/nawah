@@ -2,16 +2,15 @@
 // templates and a template's preview are pages of the same window, so a choice made on one page stays on the next.
 import {
   canUseTemplate,
-  cappedMode,
   createBot,
   EMPTY_NEW_BOT,
   firstRoomOf,
   homeGroupChoices,
   loadTemplate,
-  modeThatRuns,
   modelKey,
   type NewBotForm,
   newBotGap,
+  newBotModes,
   botHandleInput,
   offeredModes,
   onlyChoice,
@@ -20,21 +19,24 @@ import {
   templateKey,
   type TemplatePlace,
 } from "@nawah/client"
-import type { Connector, TemplatePreview, TemplateRef } from "@nawah/contracts"
+import type { Bot, RuntimeMode, TemplatePreview, TemplateRef } from "@nawah/contracts"
 import { type Ref, useEffect, useRef, useState } from "react"
 import { conversationHref, goHome, navigate, roomHref } from "../../app/nav.ts"
 import { getUi, type NewBotPage, openSheet, type Sheet, setDraft, setUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, Input, Menu, Skeleton, useRadios, useToast } from "../../ui/index.ts"
-import { deviceZone } from "../agents/data.ts"
+import { Button, cn, Icon, Input, Menu, Skeleton, useToast } from "../../ui/index.ts"
+import { deviceZone, loadModels, loadProjects, useLoad } from "../agents/data.ts"
 import { KindCards } from "../bot/KindCards.tsx"
 import { RecipeFields } from "../bot/RecipeFields.tsx"
 import {
+  ComputerName,
   focusRing,
   Heading,
+  LinkRow,
   List,
   More,
+  NoRows,
   Note,
   Page,
   PageHead,
@@ -44,11 +46,12 @@ import {
   SmallButton,
   Words,
 } from "../bot/settings/parts.tsx"
+import { ModeNotes } from "../bot/settings/modes.tsx"
 import { loadMePage } from "../settings/data.ts"
 import { LinkBox, useConnectLink } from "../settings/pages.tsx"
-import { modeLimitNote, modeNote, runSetting } from "./BotFields.tsx"
+import { runSetting } from "./BotFields.tsx"
 import { Gallery, LinkPage, useGallery } from "./Gallery.tsx"
-import { Field, NavRow, useAllGroups, usePageFocus, usePhone, Window } from "./parts.tsx"
+import { Field, useAllGroups, usePageFocus, usePhone, Window } from "./parts.tsx"
 import { Preview, ReadPage } from "./Preview.tsx"
 import { Shown } from "./TemplateText.tsx"
 
@@ -150,14 +153,14 @@ const KindPage = ({
               sub={t("newBot.fromTemplate")}
             />
             <SmallButton label={t("newBot.dropTemplate")} onClick={dropTemplate}>
-              {t("newBot.change")}
+              {t("bs.change")}
             </SmallButton>
           </li>
         </List>
       ) : (
         <List>
           <li>
-            <NavRow
+            <LinkRow
               icon="edit"
               title={t("newBot.scratch")}
               sub={t("newBot.scratchHint")}
@@ -165,7 +168,7 @@ const KindPage = ({
             />
           </li>
           <li>
-            <NavRow
+            <LinkRow
               icon="file"
               title={t("newBot.template")}
               sub={t("newBot.templateHint")}
@@ -179,59 +182,6 @@ const KindPage = ({
 }
 
 // ---- step 2: the computer, and the rest --------------------------------------------------------------------
-
-/** My computers by name, each with whether it is connected now. Nothing is picked for me among several. */
-const Computers = ({
-  computers,
-  value,
-  pick,
-}: {
-  computers: ReadonlyArray<Connector>
-  value: string | null
-  pick: (id: string) => void
-}) => {
-  const radio = useRadios(
-    computers.map((c) => c.id as string),
-    value,
-    pick,
-  )
-  return (
-    <div
-      role="radiogroup"
-      aria-label={t("new.computer")}
-      className="flex flex-col divide-y divide-[var(--rule)] overflow-hidden rounded-xl border border-[var(--rule)]"
-    >
-      {computers.map((c, i) => (
-        <button
-          key={c.id}
-          {...radio(i)}
-          data-computer={c.id}
-          className={cn(rowClass, focusRing, "transition-colors hover:bg-[var(--hover)]")}
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "h-4 w-4 shrink-0 rounded-full",
-              c.id === value ? "border-[5px] border-[var(--accent)]" : "border-[1.5px] border-[var(--muted)]",
-            )}
-          />
-          <Words
-            title={
-              <span className="inline-flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className={cn("h-2 w-2 rounded-full", c.online ? "bg-[var(--ok)]" : "bg-[var(--muted)]")}
-                />
-                <span dir="auto">{c.name}</span>
-              </span>
-            }
-            sub={t(c.online ? "newBot.online" : "newBot.offline")}
-          />
-        </button>
-      ))}
-    </div>
-  )
-}
 
 /** The command that connects a computer; the new one shows up in the list by itself. */
 const Connect = ({ first }: { first: boolean }) => {
@@ -268,6 +218,7 @@ const Connect = ({ first }: { first: boolean }) => {
 
 const MakePage = ({
   form,
+  runs,
   set,
   template,
   busy,
@@ -277,6 +228,8 @@ const MakePage = ({
   titleRef,
 }: {
   form: NewBotForm
+  /** The mode that runs on the model picked; the form keeps the one chosen. */
+  runs: RuntimeMode
   set: (patch: Partial<NewBotForm>) => void
   template: TemplatePreview | null
   busy: boolean
@@ -286,7 +239,6 @@ const MakePage = ({
   cancel: () => void
   titleRef: Ref<HTMLHeadingElement>
 }) => {
-  const session = useSession()
   const { store } = useSessionState()
   const [asked, setAsked] = useState(false)
   /** The handle follows the name until it is typed. */
@@ -301,20 +253,8 @@ const MakePage = ({
     if (computer === null && form.connectorId !== only) set({ connectorId: only, projectId: null, model: null })
   }, [computer === null, only])
   const id = computer?.id
-  useEffect(() => {
-    if (!id) return
-    const known = session.getState().store
-    if (!known.projects[id])
-      session
-        .call("connectors.projects", { connectorId: id })
-        .then((projects) => session.update((s) => ({ ...s, projects: { ...s.projects, [id]: projects } })))
-        .catch(() => {})
-    if (!known.models[id])
-      session
-        .call("connectors.models", { connectorId: id })
-        .then((models) => session.update((s) => ({ ...s, models: { ...s.models, [id]: models } })))
-        .catch(() => {})
-  }, [session, id, computer?.online])
+  useLoad(id ?? null, loadModels)
+  const load = useLoad(form.place === "project" && id ? id : null, loadProjects)
 
   const places = computer && placesOn(computer, template)
   const projects = store.projects[id ?? ""]
@@ -325,8 +265,9 @@ const MakePage = ({
 
   const models = store.models[id ?? ""] ?? []
   const model = models.find((x) => modelKey(x.selection) === modelKey(form.model))
-  const mode = form.runtimeMode
   const modes = offeredModes(store, model)
+  /** What Bot settings would say about the mode, before there is a Bot. */
+  const asBot = { runtimeMode: form.runtimeMode, connectorId: id ?? "", model: form.model } as Bot
   const gap = newBotGap(form, computer, template)
   const submit = () => {
     setAsked(true)
@@ -359,7 +300,7 @@ const MakePage = ({
         </>
       }
     >
-      <PageHead titleRef={titleRef} title={t("newBot.whereTitle")} lead={t("newBot.whereLead")} />
+      <PageHead titleRef={titleRef} title={t("newBot.whereTitle")} lead={t("bs.moveLead")} />
       {error ? (
         <div role="alert" className="mb-3">
           <Note>
@@ -374,12 +315,18 @@ const MakePage = ({
       ) : null}
 
       <div ref={at("computer")} className="[&>div:first-child]:mt-0">
-        <Heading>{t("new.computer")}</Heading>
+        <Heading>{t("bs.computer")}</Heading>
         <div className="flex flex-col gap-2">
           {computers.length > 0 ? (
-            <Computers
-              computers={computers}
-              value={form.connectorId}
+            <RadioRows
+              label={t("bs.computer")}
+              // Nothing is picked for me among several.
+              value={form.connectorId ?? ""}
+              options={computers.map((c) => ({
+                value: c.id as string,
+                title: <ComputerName name={c.name} online={c.online} />,
+                sub: t(c.online ? "bs.online" : "bs.offline"),
+              }))}
               pick={(connectorId) => {
                 if (connectorId !== form.connectorId) set({ connectorId, projectId: null, model: null })
               }}
@@ -390,7 +337,7 @@ const MakePage = ({
         </div>
         {computer && places && !places.own ? (
           <div className="mt-2">
-            <Note>{t(places.project ? "newBot.oldComputer" : "newBot.oldForSkills")}</Note>
+            <Note>{t(places.project ? "bs.updateConnector" : "newBot.oldForSkills")}</Note>
           </div>
         ) : null}
         {gap === "place" && places?.project === false ? null : problem("place")}
@@ -398,41 +345,33 @@ const MakePage = ({
 
       {computer && places && (places.own || places.project) ? (
         <div ref={at("project")}>
-          <Heading>{t("newBot.place")}</Heading>
+          <Heading>{t("bs.placeThere")}</Heading>
           {places.own && places.project ? (
             <RadioRows
-              label={t("newBot.place")}
+              label={t("bs.placeThere")}
               value={form.place}
               options={[
-                { value: "own", title: t("newBot.own"), sub: t("newBot.ownHint") },
-                { value: "project", title: t("newBot.project"), sub: t("newBot.projectHint") },
+                { value: "own", title: t("bs.folder"), sub: t("bs.folderHint") },
+                { value: "project", title: t("bs.project"), sub: t("bs.projectHint") },
               ]}
               pick={(place) => set({ place })}
             />
           ) : places.own ? (
             <List>
               <li className={rowClass}>
-                <Words title={t("newBot.own")} sub={t("newBot.ownForSkills")} />
+                <Words title={t("bs.folder")} sub={t("newBot.ownForSkills")} />
               </li>
             </List>
           ) : null}
           {form.place === "project" ? (
             <div className="mt-2.5">
-              {projects?.length === 0 ? (
-                <Note tone="info">{t("newBot.noProjects")}</Note>
-              ) : projects === undefined ? (
-                computer.online ? (
-                  <div role="status" aria-label={t("common.loading")}>
-                    <Skeleton className="h-12 rounded-xl" />
-                  </div>
-                ) : (
-                  <Note tone="info">{t("newBot.projectsOffline")}</Note>
-                )
+              {!projects || projects.length === 0 ? (
+                <NoRows load={projects ? null : load} empty={t("bs.noProjects")} />
               ) : (
                 <List>
                   <li>
                     <PickRow
-                      title={t("new.project")}
+                      title={t("bs.projectName")}
                       value={form.projectId ?? ""}
                       options={[
                         ...(form.projectId === null ? [{ value: "", label: t("newBot.choose") }] : []),
@@ -494,18 +433,18 @@ const MakePage = ({
         <li>
           <Menu
             label={t("bs.permissions")}
-            items={modes.map((m) => ({ value: m, label: t(`bs.mode.${m}`), checked: m === mode }))}
+            items={modes.map((m) => ({ value: m, label: t(`bs.mode.${m}`), checked: m === runs }))}
             onPick={(v) => set(runSetting(store, form.connectorId ?? "", "runtimeMode", v))}
             trigger={
               <button
                 type="button"
-                data-mode={mode}
-                aria-label={`${t("bs.permissions")}: ${t(`bs.mode.${mode}`)}`}
+                data-mode={runs}
+                aria-label={`${t("bs.permissions")}: ${t(`bs.mode.${runs}`)}`}
                 className={cn(rowClass, focusRing, "min-h-[60px] transition-colors hover:bg-[var(--hover)]")}
               >
-                <Words title={t(`bs.mode.${mode}`)} sub={t(`bs.mode.${mode}Hint`)} />
+                <Words title={t(`bs.mode.${runs}`)} sub={t(`bs.mode.${runs}Hint`)} />
                 <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--ink-2)]">
-                  {t("newBot.change")}
+                  {t("bs.change")}
                   <Icon name="chevronDown" size={14} className="text-[var(--muted)]" />
                 </span>
               </button>
@@ -513,13 +452,7 @@ const MakePage = ({
           />
         </li>
       </List>
-      {[modeLimitNote(store, "bs.mode"), modeNote(store, form.connectorId ?? "", mode, form.model)].map((note, i) =>
-        note ? (
-          <p key={i} role="note" className="mt-2 text-[12.5px] text-[var(--muted)]">
-            {note}
-          </p>
-        ) : null,
-      )}
+      <ModeNotes store={store} bot={asBot} />
 
       <Heading>{t("model.title")}</Heading>
       <List>
@@ -571,14 +504,13 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => void loadMePage(session).catch(() => {}), [session])
-  // A mode that can't run on the model picked, or is above the server's limit, becomes the one that would run.
   const model = store.models[form.connectorId ?? ""]?.find((x) => modelKey(x.selection) === modelKey(form.model))
-  const runs = modeThatRuns(store, cappedMode(store, form.runtimeMode), model)
+  const mode = newBotModes(store, form.runtimeMode, model)
   // Where only one of the two places is possible on this computer, it is that one; my own choice is kept for another.
   const computer = store.connectors.find((c) => c.id === form.connectorId)
   const places = computer && placesOn(computer, template)
   const place = !places || places[form.place] ? form.place : places.own ? "own" : "project"
-  const shown: NewBotForm = { ...form, runtimeMode: runs, place }
+  const shown: NewBotForm = { ...form, runtimeMode: mode.stored, place }
 
   const set = (patch: Partial<NewBotForm>) => setForm((f) => ({ ...f, ...patch }))
   const go = (next: NewBotPage) => openSheet({ ...s, pages: [...s.pages, next] })
@@ -720,6 +652,7 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
       ) : page._tag === "make" ? (
         <MakePage
           form={shown}
+          runs={mode.runs}
           set={set}
           template={template}
           busy={busy}

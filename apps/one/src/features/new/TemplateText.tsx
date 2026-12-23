@@ -3,26 +3,50 @@ import { changedLines, lineDiff, shownLine, textDirection } from "@nawah/client"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
-import { cn } from "../../ui/index.ts"
-import { SmallButton } from "../bot/settings/parts.tsx"
+import { cn, Icon } from "../../ui/index.ts"
+import { focusRing, SmallButton } from "../bot/settings/parts.tsx"
+
+/** Pieces of one line drawn at once: a line can have a hundred thousand hidden characters between its letters. */
+const PIECES = 100
 
 /** One line of a template: a name, a description, or a line of a file. */
-export const Shown = ({ text }: { text: string }): ReactNode =>
-  shownLine(text).map((part, i) =>
-    typeof part === "string" ? (
-      part
-    ) : (
-      <span
-        key={i}
-        dir="ltr"
-        role="img"
-        aria-label={`${t("gal.hiddenChar")}: ${part.hidden}`}
-        className="mx-0.5 inline-block rounded bg-[var(--warn-soft)] px-1 font-mono text-[11px] text-[var(--ink)] ring-1 ring-[var(--warn)]"
-      >
-        {part.hidden}
-      </span>
-    ),
+export const Shown = ({ text }: { text: string }): ReactNode => {
+  const parts = useMemo(() => shownLine(text), [text])
+  const [pieces, setPieces] = useState(PIECES)
+  const left = parts.length - pieces
+  return (
+    <>
+      {parts.slice(0, pieces).map((part, i) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <span
+            key={i}
+            dir="ltr"
+            role="img"
+            aria-label={`${t("gal.hiddenChar")}: ${part.hidden}${part.count > 1 ? ` ×${formatNumber(part.count)}` : ""}`}
+            className="mx-0.5 inline-block rounded bg-[var(--warn-soft)] px-1 font-mono text-[11px] text-[var(--ink)] ring-1 ring-[var(--warn)]"
+          >
+            {part.hidden}
+            {part.count > 1 ? ` ×${formatNumber(part.count)}` : null}
+          </span>
+        ),
+      )}
+      {left > 0 ? (
+        <button
+          type="button"
+          className={cn(
+            "mx-1 inline-flex min-h-7 items-center rounded-md bg-[var(--surface-2)] px-2 text-[12px] font-medium text-[var(--accent)] max-md:min-h-11",
+            focusRing,
+          )}
+          onClick={() => setPieces((n) => n + 5 * PIECES)}
+        >
+          {t("gal.lineMore", { count: left, n: formatNumber(left) })}
+        </button>
+      ) : null}
+    </>
   )
+}
 
 const box = "overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface-2)]/40"
 /** Every line starts on the file's side, whatever the page's language, so indentation reads as it was written. */
@@ -121,6 +145,35 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
           <SmallButton onClick={() => setShown((n) => n + 5 * STEP)}>{t("gal.showMore")}</SmallButton>
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** One file of several, drawn when it is opened: a template can have forty of them. */
+export const FileSection = ({ path, open: first, children }: { path: string; open: boolean; children: ReactNode }) => {
+  const [open, setOpen] = useState(first)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        data-file={path}
+        aria-expanded={open}
+        className={cn("flex min-h-9 w-full items-center gap-1.5 rounded-md text-start max-md:min-h-11", focusRing)}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon
+          name="chevronRight"
+          size={14}
+          className={cn(
+            "text-[var(--muted)] transition-transform motion-reduce:transition-none",
+            open ? "rotate-90" : "rtl:-scale-x-100",
+          )}
+        />
+        <span dir="ltr" className="min-w-0 font-mono text-xs break-all text-[var(--ink-2)]">
+          {path}
+        </span>
+      </button>
+      {open ? children : null}
     </div>
   )
 }
