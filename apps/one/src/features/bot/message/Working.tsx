@@ -117,7 +117,9 @@ export const StepsDetails = ({ m, store }: { m: Message; store: Store }) => {
       >
         <Icon name="wrench" size={14} />
         <span className="shrink-0 whitespace-nowrap">{t("message.steps", { count: steps.length })}</span>
-        {m.streaming ? <span className="text-[var(--muted)]">{t("message.working")}</span> : null}
+        {m.streaming ? (
+          <span className="shrink-0 whitespace-nowrap text-[var(--muted)]">{t("message.working")}</span>
+        ) : null}
       </button>
       {open ? (
         <ol aria-label={t("stepsList")} className="pb-1">
