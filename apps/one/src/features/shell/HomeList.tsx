@@ -245,14 +245,14 @@ export const Row = ({
                   className={cn(
                     "truncate",
                     p.tone === "warn"
-                      ? "font-medium text-[var(--warn)]"
+                      ? // The row's free width, not the text's: Android measures Arabic beside Latin too narrow and cuts it.
+                        "min-w-0 flex-1 font-medium text-[var(--warn)]"
                       : p.tone === "accent"
                         ? "text-[var(--accent)]"
                         : "text-[var(--muted)]",
                   )}
                 >
-                  {/* The space: see AutomationPill. */}
-                  {p.tone === "warn" ? `${p.text}\u00a0` : p.text}
+                  {p.text}
                 </span>
                 <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
                   {row.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}

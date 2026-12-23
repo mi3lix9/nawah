@@ -64,9 +64,8 @@ export const AutomationPill = ({
   const inside = (
     <>
       <span aria-hidden="true">{quiet ? "✓" : "⏰"}</span>
-      {/* Our own line, so the page's direction. The space at its end: Android measures Arabic beside Latin a little too
-          narrow, and would cut the last word with room to spare. */}
-      <span className="truncate">{`${words}\u00a0`}</span>
+      {/* Our own line, so the page's direction, not the name's. */}
+      <span className="truncate">{words}</span>
     </>
   )
   const reply = opens ? runPost(store, m) : null
@@ -96,7 +95,10 @@ export const AutomationPill = ({
             </span>
           </button>
         ) : (
-          <span className={pill}>{inside}</span>
+          // In a box of its own as the button's is: alone, Android measures it too narrow and cuts its last word.
+          <span className="inline-flex max-w-full">
+            <span className={pill}>{inside}</span>
+          </span>
         )}
       </li>
       {reply && post ? post(reply) : null}
