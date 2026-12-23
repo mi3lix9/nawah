@@ -115,6 +115,13 @@ const world = Effect.gen(function* () {
     })
   const finish = (bot: Bot, text = "ok") =>
     Effect.gen(function* () {
+      // The turn that runs, once its start reached the computer: it may still wait for the last one's Stop.
+      const sql = yield* SqlClient.SqlClient
+      yield* waitFor(
+        sql<{ id: string }>`
+          SELECT id FROM bot_turns WHERE bot_id = ${bot.id} AND state IN ('starting', 'running', 'awaiting-approval')`,
+        (r) => r.length === 1 && w.fake.starts().at(-1)?.turnId === r[0]!.id,
+      )
       yield* w.fake.emit(bot.id, done(text))
       yield* waitFor(turnStates(bot.id), (s) => s.at(-1) === "completed")
     })
@@ -1021,15 +1028,9 @@ it.layer(TestApp, { timeout: 120_000 })("An Approval always has a card its owner
       yield* send(w.cat.id, w.home.cid, `@${w.bot.handle} next`)
       yield* blind
       const client = yield* BotEntity.client
-      const before = w.fake.starts().length
       const asked = yield* outcome(client(w.bot.id).Ask({ turnId: second.turnId, kind: "spend", summary: "x" }))
       expect(asked).toBe("Conflict")
-      // It starts once T3 has stopped the refused one.
-      yield* until(
-        () => w.fake.starts().length,
-        (k) => k === before + 1,
-      )
-      expect((yield* turnStates(w.bot.id))[1]).toBe("failed")
+      yield* waitFor(turnStates(w.bot.id), (s) => s[1] === "failed" && s[2] !== "queued")
       expect(yield* approvals.pending(w.ann.id)).toEqual([])
       // With no room from the start the run never begins, and its owner hears why.
       yield* w.finish(w.bot)
