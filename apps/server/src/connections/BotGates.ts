@@ -15,7 +15,7 @@ export class BotGates extends Context.Service<BotGates, { of(botId: BotId): Effe
     Effect.map(Effect.service(SqlClient.SqlClient), (sql) =>
       BotGates.of({
         of: (botId) =>
-          loadBots(sql, [botId]).pipe(
+          loadBots(sql, [botId], null).pipe(
             Effect.map((rows) => rows[0]?.bot.gates ?? DEFAULT_GATES),
             Effect.orDie,
           ),

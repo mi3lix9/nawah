@@ -19,8 +19,8 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { dedupe, newId, now } from "../util.ts"
 import type { Origin } from "../bots/threads.ts"
-import { admit, type StepRow, type TurnLevel } from "./limits.ts"
-import { rosterFor } from "./roster.ts"
+import { admit, minLevel, type StepRow, type TurnLevel } from "./limits.ts"
+import { rosterOfTurn } from "./roster.ts"
 
 /** A Bot's reply (or `bots_ask` message) that may hand work on: the message, and the turn that wrote it. */
 export interface HandoffInput {
@@ -204,6 +204,12 @@ export class TeamRunService extends Context.Service<
           maxSteps: r.maxSteps,
           pairFloor: r.pairFloor,
         })
+        // What a Bot hands on goes no higher than its own turns in the run did: another person's Bot, asked by the
+        // owner's, has the owner's level nowhere.
+        const own = yield* sql<{ level: TurnLevel }>`
+          SELECT DISTINCT t.level FROM team_steps s JOIN bot_turns t ON t.id = s.turn_id
+          WHERE s.run_id = ${r.id} AND s.bot_id = ${author}`
+        const level = own.reduce((lowest, o) => minLevel(lowest, o.level), r.starterLevel)
         const t = yield* now
         const wakes: Array<TeamWake> = admitted.map((botId, i) => ({
           botId: botId as BotId,
@@ -213,7 +219,7 @@ export class TeamRunService extends Context.Service<
             runId: r.id as TeamRunId,
             step: steps.length + i,
             askedBy: author,
-            level: r.starterLevel,
+            level,
             askerId: r.starterId as PersonId,
             origin: r.origin,
           },
@@ -260,9 +266,7 @@ export class TeamRunService extends Context.Service<
         if (mentioned.length === 0) return []
         // Members of the conversation whose askAccess lets the author ask them (the author's roster).
         const askable = new Set(
-          (yield* rosterFor(input.authorBotId, input.conversationId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          )).map((e) => e.botId),
+          (yield* rosterOfTurn(input.turnId).pipe(Effect.provideService(SqlClient.SqlClient, sql))).map((e) => e.botId),
         )
         const targets = mentioned.filter((id) => askable.has(id as BotId))
         if (targets.length === 0) return []
@@ -275,11 +279,12 @@ export class TeamRunService extends Context.Service<
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
             if (!r) {
-              // Two Bots answering the same message join one run, never one above this turn's level or with other words in it.
+              // Two Bots answering the same person's message join one run, never one above this turn's level or with other
+              // words in it.
               const [open] = yield* sql<RunRow>`
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
-                  AND origin = ${input.origin}
+                  AND starter_id = ${input.askerId} AND origin = ${input.origin}
                   AND (starter_level = ${input.level} OR starter_level = 'user')
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null

@@ -63,15 +63,18 @@ interface BotRow {
 }
 
 /**
- * Bots with their status, as `viewer` may see them: only a Bot's owner gets its owner-only fields (none does without a
- * viewer). The state is "off" until the Bot logic (round 2) writes `bot_status`.
+ * Bots with their status, as `viewer` may see them: only a Bot's owner gets its owner-only fields, others get them
+ * empty (everyone, for a null viewer: never send that to the owner, whose copy it would replace). The state is "off" until the Bot logic (round 2) writes `bot_status`.
  */
-export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, viewer: PersonId | null = null) =>
+export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, viewer: PersonId | null) =>
   Effect.gen(function* () {
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
-      SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
-             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
+      SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id,
+             CASE WHEN b.owner_id = ${viewer} THEN b.t3_project_name END AS t3_project_name,
+             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused,
+             CASE WHEN b.owner_id = ${viewer} THEN b.soul ELSE '' END AS soul,
+             CASE WHEN b.owner_id = ${viewer} THEN b.instructions ELSE '' END AS instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
              b.initiative, b.gates, b.gates_follow_mode, b.kind, b.home_group_id,
              CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name,

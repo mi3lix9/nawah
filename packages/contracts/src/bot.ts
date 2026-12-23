@@ -200,6 +200,7 @@ export const Bot = Schema.Struct({
   displayName: DisplayName,
   connectorId: ConnectorId,
   t3ProjectId: T3ProjectId,
+  /** Only its owner gets it; "" for everyone else, like the soul and the instructions. */
   t3ProjectName: Schema.String,
   /** It works in its own folder: `t3ProjectId` and `t3ProjectName` are then "", since older clients require them. */
   ownFolder: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),

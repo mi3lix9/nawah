@@ -1,4 +1,13 @@
-import type { AutomationId, BotId, ConnectorId, ConversationId, MessageId, T3ThreadId, TurnId } from "@nawah/contracts"
+import {
+  isOutsideMember,
+  type AutomationId,
+  type BotId,
+  type ConnectorId,
+  type ConversationId,
+  type MessageId,
+  type T3ThreadId,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import type { SqlClient } from "effect/sql"
 import type { TurnLevel } from "../teams/limits.ts"
@@ -17,29 +26,41 @@ import type { TurnLevel } from "../teams/limits.ts"
 export const Origin = Schema.Literals(["person", "automation", "event", "webhook", "connection", "outside", "unknown"])
 export type Origin = typeof Origin.Type
 
-const STRANGERS: ReadonlyArray<Origin> = ["event", "webhook", "connection", "outside"]
-
-/** The origins a T3 thread may mix; nothing goes on in an `unknown` one. */
-const sameKind = (origin: Origin): ReadonlyArray<Origin> =>
-  origin === "person" || origin === "automation" ? [origin] : STRANGERS
+/**
+ * The origins a T3 thread may mix. What an event or a webhook brings, and what the Bot answers to it, is for members:
+ * an outside person never goes on there, nor the other way round. Nothing goes on in an `unknown` one.
+ */
+const KINDS: ReadonlyArray<ReadonlyArray<Origin>> = [
+  ["person"],
+  ["automation"],
+  ["event", "webhook"],
+  ["connection", "outside"],
+]
+const sameKind = (origin: Origin): ReadonlyArray<Origin> => KINDS.find((kind) => kind.includes(origin)) ?? []
 
 /** A run that carries someone else's words: it always asks, and has neither notes nor owner-only tools. */
 export const isThirdParty = (origin: Origin): boolean =>
   origin === "event" || origin === "webhook" || origin === "connection" || origin === "unknown"
 
-/** Its answer is for an outside person. */
-export const FACES_OUTSIDE: ReadonlyArray<Origin> = ["connection", "outside"]
+/** Its answer may be for an outside person, wherever it runs: its tools are held to its Thread. */
+export const facesOutside = (origin: Origin): boolean =>
+  origin === "connection" || origin === "outside" || origin === "unknown"
 
-/** It reads only what an outside person may: it answers one, or nothing says that it doesn't. */
-export const readsAsOutsider = (origin: Origin): boolean => origin === "unknown" || FACES_OUTSIDE.includes(origin)
+/**
+ * The outside person a turn answers: whoever asked, or whose Thread a turn with a stranger's words is in. It reads only
+ * what they wrote or got (`receivedBy`). null: it answers members.
+ */
+export const contactOf = (turn: {
+  readonly origin: Origin
+  readonly askerId: string | null
+  readonly rootAuthorId: string | null
+}): string | null => {
+  if (isOutsideMember(turn.askerId ?? "")) return turn.askerId
+  return isThirdParty(turn.origin) && isOutsideMember(turn.rootAuthorId ?? "") ? turn.rootAuthorId : null
+}
 
 /** Internal notes are the members' alone: no turn that acts on a stranger's words reads them. */
 export const readsInternal = (origin: Origin): boolean => origin === "person" || origin === "automation"
-
-/** Of a message `m`: an outside person got it, or wrote it, or a member did; not an answer of the Bot's that never went out. */
-export const outsiderGot = (sql: SqlClient.SqlClient, botId: BotId) => sql`
-  (m.author_id <> ${botId} OR m.via IS NOT NULL OR EXISTS (
-    SELECT 1 FROM bot_turns o WHERE o.id = m.bot_turn_id AND ${sql.in("o.origin", FACES_OUTSIDE)}))`
 
 /** Whose notes from the last run an automation's run reads and replaces; null: runs that answer outside people keep none. */
 export const scratchOf = (origin: Origin): "scratch" | "third_party_scratch" | null =>
@@ -58,7 +79,8 @@ export interface ThreadSource {
 
 /**
  * The T3 thread this turn goes on in, null for a new one. It must be on the turn's computer and project, hold only turns
- * of the same kind (people, automation runs, strangers), and for anyone below the owner nothing of the owner's alone.
+ * of the same kind (`KINDS`), and for anyone below the owner nothing of the owner's alone. One for outside people holds
+ * one person's turns alone.
  */
 export const threadFor = (
   sql: SqlClient.SqlClient,
@@ -67,6 +89,8 @@ export const threadFor = (
     readonly connectorId: ConnectorId
     readonly level: TurnLevel
     readonly origin: Origin
+    /** `contactOf` it. */
+    readonly contactId: string | null
   },
   from: ThreadSource,
 ) => {
@@ -79,8 +103,6 @@ export const threadFor = (
             JOIN conversations tc ON tc.id = t.conversation_id JOIN conversations c ON c.id = ${from.conversationId}
           WHERE r.automation_id = ${from.automationId} AND ${mine}
             AND COALESCE(tc.group_id, tc.id) = COALESCE(c.group_id, c.id)
-            -- Runs that answer outside people share one only within one person's Thread.
-            AND (${turn.origin !== "connection"} OR t.thread_root_id = ${from.threadRootId})
           GROUP BY t.t3_thread_id`
       : sql`
           SELECT t.t3_thread_id, 1 AS rank, t.id AS last, true AS named FROM bot_turns t
@@ -93,13 +115,19 @@ export const threadFor = (
           SELECT c.bot_t3_thread_id, 0, '', true FROM conversations c
           WHERE ${from.threadRootId === null} AND c.id = ${from.conversationId}
             AND EXISTS (SELECT 1 FROM bot_turns t WHERE t.t3_thread_id = c.bot_t3_thread_id AND ${mine})`
+  // A run that posts away from the outside person's Thread has no contact: it shares one only within its own Thread.
+  const outside = turn.contactId !== null || facesOutside(turn.origin)
   return sql<{ t3ThreadId: T3ThreadId; named: boolean }>`
     SELECT x.t3_thread_id, x.named FROM (${candidates}) x
     WHERE NOT EXISTS (
       SELECT 1 FROM bot_turns o
       WHERE o.connector_id = ${turn.connectorId} AND o.t3_thread_id = x.t3_thread_id
         AND (o.moved_away OR NOT ${sql.in("o.origin", sameKind(turn.origin))}
-          OR (o.saw_private AND ${turn.level !== "owner"})))
+          OR (o.saw_private AND ${turn.level !== "owner"})
+          OR (${outside} AND ${turn.contactId ?? from.threadRootId}::text IS DISTINCT FROM (
+            CASE WHEN o.asker_id LIKE 'x\\_%' THEN o.asker_id
+              ELSE (SELECT CASE WHEN r.author_id LIKE 'x\\_%' THEN r.author_id ELSE r.id END
+                    FROM messages r WHERE r.id = o.thread_root_id) END))))
     ORDER BY x.rank DESC, x.last DESC LIMIT 1`.pipe(
     Effect.map((rows) => rows[0] ?? null),
     Effect.orDie,

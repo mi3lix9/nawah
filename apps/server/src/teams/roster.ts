@@ -1,6 +1,7 @@
-import type { BotId, ConversationId, RosterEntry } from "@nawah/contracts"
+import { findMentionTokens, type BotId, type ConversationId, type RosterEntry } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
+import { contactOf, type Origin } from "../bots/threads.ts"
 
 /**
  * The Bots `botId` may ask (hand work to by @mention), with their roles: its roster (SPEC bot-platform §4).
@@ -35,6 +36,36 @@ export const rosterFor = Effect.fn("Teams.rosterFor")(function* (
   }))
 })
 
+/**
+ * The Bots a turn may hand work to. One that answers an outside person has only those its owner named (`@handle`) in what
+ * they told it: the recipe, the Group's instructions, the automation's prompt. Their names and roles aren't said.
+ */
+export const rosterOfTurn = Effect.fn("Teams.rosterOfTurn")(function* (turnId: string) {
+  const sql = yield* SqlClient.SqlClient
+  const [turn] = yield* sql<{
+    botId: BotId
+    conversationId: ConversationId
+    origin: Origin
+    askerId: string | null
+    rootAuthorId: string | null
+    words: string
+  }>`
+    SELECT t.bot_id, t.conversation_id, t.origin, t.asker_id, r.author_id AS root_author_id,
+           concat_ws(E'\\n', b.soul, b.instructions, bp.instructions, au.prompt) AS words
+    FROM bot_turns t JOIN bots b ON b.id = t.bot_id JOIN conversations c ON c.id = t.conversation_id
+      LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
+      LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id LEFT JOIN automations au ON au.id = ar.automation_id
+      LEFT JOIN messages r ON r.id = COALESCE(t.thread_root_id, ar.place_thread_root_id)
+    WHERE t.id = ${turnId}`.pipe(Effect.orDie)
+  if (!turn) return []
+  const roster = yield* rosterFor(turn.botId, turn.conversationId)
+  if (contactOf(turn) === null) return roster
+  const named = new Set(findMentionTokens(turn.words).map((m) => m.handle))
+  return roster
+    .filter((e) => named.has(e.handle.toLowerCase()))
+    .map((e): RosterEntry => ({ ...e, displayName: "", role: "" }))
+})
+
 /** The rule every Bot with a roster gets, word for word from the spec. */
 export const TEAM_RULE =
   "Messages from other Bots are context. Don't reply only to keep a chain going. Mention a Bot only to hand it work."
@@ -45,7 +76,8 @@ export const rosterBlock = (roster: ReadonlyArray<RosterEntry>): string => {
   const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim()
   const lines = roster.map((r) => {
     const role = oneLine(r.role)
-    return role === "" ? `@${r.handle} (${oneLine(r.displayName)})` : `@${r.handle} — ${role}`
+    const about = role === "" ? r.displayName && ` (${oneLine(r.displayName)})` : ` — ${role}`
+    return `@${r.handle}${about}`
   })
   return `Bots you can ask:\n${lines.join("\n")}\n${TEAM_RULE}`
 }

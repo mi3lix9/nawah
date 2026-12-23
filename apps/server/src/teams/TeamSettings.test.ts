@@ -12,7 +12,7 @@ it.layer(TestApp, { timeout: 60_000 })("Team settings", (it) => {
     Effect.gen(function* () {
       const { bot } = yield* botWorld()
       const sql = yield* SqlClient.SqlClient
-      const read = Effect.map(loadBots(sql, [bot.id]), (r) => r[0]!.bot)
+      const read = Effect.map(loadBots(sql, [bot.id], null), (r) => r[0]!.bot)
       expect(yield* read).toMatchObject({
         role: "",
         askAccess: "mine",

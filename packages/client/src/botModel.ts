@@ -89,13 +89,14 @@ export const moveBot = (
 
 // ---- Its computer --------------------------------------------------------------------------------------
 
-/** Where a Bot runs: `computer` null for someone else's ("Runs on <owner>'s computer"), `project` null for its own folder. */
+/** Where a Bot runs: `computer` null for someone else's ("Runs on <owner>'s computer"), `project` null for its own folder,
+ * and for someone else's Bot, whose project only its owner is told. */
 export const botHome = (
   store: Store,
   bot: Bot,
 ): { readonly computer: string | null; readonly project: string | null } => ({
   computer: bot.computerName ?? store.connectors.find((c) => c.id === bot.connectorId)?.name ?? null,
-  project: bot.ownFolder ? null : bot.t3ProjectName,
+  project: bot.ownFolder ? null : bot.t3ProjectName || null,
 })
 
 /** The computers of mine where a Bot can have its own folder. */

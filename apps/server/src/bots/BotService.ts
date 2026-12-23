@@ -354,7 +354,7 @@ export class BotService extends Context.Service<
       })
 
       const announce = Effect.fn("BotService.announce")(function* (botId: BotId) {
-        const [found] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
+        const [found] = yield* loadBots(sql, [botId], null).pipe(Effect.orDie)
         const { ownerId } = found!.bot
         const [mine] = yield* loadBots(sql, [botId], ownerId).pipe(Effect.orDie)
         yield* events.publish([ownerId], { _tag: "BotStatusChanged", ...mine! })
