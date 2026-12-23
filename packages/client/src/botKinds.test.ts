@@ -13,6 +13,7 @@ import {
   loadKindChanges,
   loadNotes,
   losesPlaces,
+  mayJoin,
   notesOf,
   saveNotes,
   setBotKind,
@@ -152,4 +153,22 @@ describe("Bot kinds in the client", () => {
       }),
     ),
   )
+
+  it("which Groups can be a Bot's home, and which Bots can be in a Group", () => {
+    const group = (id: string, myPermissions: ReadonlyArray<string>, members: ReadonlyArray<string>) => [
+      id,
+      { group: { id }, myPermissions, members: members.map((memberId) => ({ memberId })) },
+    ]
+    const store = {
+      groups: Object.fromEntries([group("g_1", ["AddBots"], []), group("g_2", [], [ATLAS]), group("g_3", [], [])]),
+    } as never
+    const ids = (botId?: string) => homeGroupChoices(store, botId).map((g) => g.group.id as string)
+    assert.deepStrictEqual(ids(), ["g_1"])
+    assert.deepStrictEqual(ids(ATLAS), ["g_1", "g_2"])
+
+    assert.isTrue(mayJoin({ kind: "everywhere", homeGroupId: null }, TEAM))
+    assert.isTrue(mayJoin({ kind: "group", homeGroupId: TEAM }, TEAM))
+    assert.isFalse(mayJoin({ kind: "group", homeGroupId: "g_other" as GroupId }, TEAM))
+    assert.isFalse(mayJoin({ kind: "me", homeGroupId: null }, TEAM))
+  })
 })

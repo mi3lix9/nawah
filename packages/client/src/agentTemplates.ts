@@ -426,14 +426,14 @@ export const missingChoices = (tpl: AgentTemplate, c: Pick<TemplateChoices, "bot
   room: tpl.needsRoom && !c.roomId,
 })
 
-const target = (t: TemplateTarget, c: TemplateChoices): AutomationTarget =>
+const target = (t: TemplateTarget, c: TemplateChoices, own: () => AutomationTarget): AutomationTarget =>
   t === "room" && c.conversationId
     ? { _tag: "conversation", conversationId: c.conversationId as never }
     : t === "in-place"
       ? { _tag: "in-place" }
       : t === "quiet"
         ? { _tag: "quiet" }
-        : { _tag: "bot-chat" }
+        : own()
 
 const trigger = (w: TemplateWhen, c: TemplateChoices): AutomationTrigger => {
   if (w._tag === "connection") return { _tag: "connection", connectionId: connectionRef(w.connection) as never }
@@ -458,6 +458,8 @@ export const planTemplate = (
   c: TemplateChoices,
   currentGates: (botId: string) => Gates = () => DEFAULT_GATES,
   followsMode: (botId: string) => boolean = () => false,
+  /** Where a Bot's automation posts when the template says "its own chat": a "group" Bot has none. */
+  ownTarget: (botId: string) => AutomationTarget = () => ({ _tag: "bot-chat" }),
 ): ReadonlyArray<PlannedCall> => {
   const missing = missingChoices(tpl, c)
   if (missing.roles.length > 0 || missing.room) throw new TemplateIncomplete(tpl.id)
@@ -510,7 +512,7 @@ export const planTemplate = (
           enabled: true,
           when: trigger(a.when, c),
           prompt: a.prompt,
-          target: target(a.target, c),
+          target: target(a.target, c, () => ownTarget(c.bots[a.role]!)),
           activeHours: null,
           timeZone: c.timeZone,
           thread: a.thread ?? (a.when._tag === "check-in" ? "fresh" : "continue"),

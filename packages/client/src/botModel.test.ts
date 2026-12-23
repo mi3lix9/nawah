@@ -1,16 +1,23 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DEFAULT_GATES, OPEN_RULES, type Bot, type T3Model } from "@nawah/contracts"
+import { DEFAULT_GATES, OPEN_RULES, type Bot, type BotGroupPlace, type T3Model } from "@nawah/contracts"
 import { Effect } from "effect"
 import {
+  approvalChoices,
+  approvalSetting,
   botHome,
+  customIn,
   gatePatch,
+  isHome,
   loadPlaces,
+  modesHere,
   modeThatRuns,
   moveBot,
   offeredModes,
   onlyChoice,
   opensToMembers,
   placesOf,
+  raisesMembers,
+  rulesEndedBy,
   setPlace,
   updateBot,
 } from "./botModel.ts"
@@ -187,5 +194,76 @@ describe("Bot model in the client", () => {
       gates: { ...DEFAULT_GATES, proactivePost: "always" },
       gatesFollowMode: true,
     })
+  })
+
+  const place = (patch: object = {}) =>
+    ({
+      botId: ATLAS,
+      groupId: TEAM,
+      groupName: "Team",
+      mode: null,
+      memberMode: null,
+      limitMode: null,
+      replyIn: null,
+      useAccess: null,
+      instructions: "",
+      ...patch,
+    }) as BotGroupPlace
+
+  it("a move ends every Always-allow rule on another computer, only the prefix ones in another project", () => {
+    const { bot } = world()
+    const rules = [{ match: "exact" }, { match: "prefix" }, { match: "exact" }] as never
+    const here = { connectorId: bot.connectorId, t3ProjectId: bot.t3ProjectId }
+    assert.isTrue(isHome(bot, here))
+    assert.strictEqual(rulesEndedBy(bot, rules, here), 0)
+    assert.strictEqual(rulesEndedBy(bot, rules, { ...here, t3ProjectId: null }), 1)
+    assert.strictEqual(rulesEndedBy(bot, rules, { ...here, connectorId: "k_other" }), 3)
+    // In its own folder the wire has "" for the project.
+    const own = { ...bot, ownFolder: true, t3ProjectId: "" as never }
+    assert.isTrue(isHome(own, { ...here, t3ProjectId: null }))
+  })
+
+  it("the modes a Group's turns really run in, and what counts as opening the Bot to members", () => {
+    const { bot: atlas, store } = world()
+    const bot = { ...atlas, runtimeMode: "full-access" as const }
+    assert.deepStrictEqual(modesHere(store, bot, null), { mine: "full-access", others: "approval-required" })
+    assert.strictEqual(modesHere(store, bot, place({ memberMode: "auto" })).others, "auto")
+    const limited = place({ memberMode: "full-access", limitMode: "approval-required" })
+    assert.deepStrictEqual(modesHere(store, bot, limited), { mine: "approval-required", others: "approval-required" })
+    // Members never get more than the owner.
+    const asks = { ...bot, runtimeMode: "approval-required" as const }
+    assert.strictEqual(modesHere(store, asks, place({ memberMode: "full-access" })).others, "approval-required")
+
+    assert.isTrue(raisesMembers(store, bot, place(), { memberMode: "auto" }))
+    assert.isFalse(raisesMembers(store, bot, place(), { memberMode: "approval-required" }))
+    assert.isFalse(raisesMembers(store, bot, place({ memberMode: "auto" }), { memberMode: "full-access" }))
+    // Held at Ask by a limit now, open the moment it is lifted.
+    assert.isTrue(raisesMembers(store, bot, place({ limitMode: "approval-required" }), { memberMode: "auto" }))
+    // Raising my own mode lets go of members who were held by it.
+    assert.isTrue(raisesMembers(store, asks, place({ memberMode: "full-access" }), { mode: "auto" }))
+    assert.isFalse(raisesMembers(store, bot, place(), { replyIn: "mention" }))
+  })
+
+  it("what is custom in a Group: never the admins' limit, nor blank instructions", () => {
+    assert.deepStrictEqual(customIn(place({ limitMode: "auto", instructions: "  " })), [])
+    assert.deepStrictEqual(
+      customIn(place({ memberMode: "auto", useAccess: "owner", replyIn: "mention", instructions: "Hi" })),
+      ["permissions", "access", "replies", "instructions"],
+    )
+  })
+
+  it("an approval offers only answers that hold, and leads to the setting that made it ask", () => {
+    const all = ["allow-once", "always-allow", "always-allow-similar", "deny"] as const
+    assert.deepStrictEqual(approvalChoices({ reason: "mode", similar: "git status" }), all)
+    assert.deepStrictEqual(approvalChoices({ reason: null, similar: null }), ["allow-once", "always-allow", "deny"])
+    for (const reason of ["gate", "outside", "group-limit", "server-limit"] as const)
+      assert.deepStrictEqual(approvalChoices({ reason, similar: "git status" }), ["allow-once", "deny"])
+
+    assert.deepStrictEqual(approvalSetting("member-mode", TEAM), { tab: "groups", groupId: TEAM })
+    assert.deepStrictEqual(approvalSetting("member-mode", null), { tab: "people" })
+    assert.deepStrictEqual(approvalSetting("mode", null), { tab: "permissions" })
+    assert.deepStrictEqual(approvalSetting("gate", TEAM), { tab: "permissions" })
+    for (const reason of ["server-limit", "question", "provider", null] as const)
+      assert.isNull(approvalSetting(reason, TEAM))
   })
 })

@@ -13,7 +13,6 @@ import {
   BotRequest,
   type Bot,
   BotGroupPlace,
-  BotRunner,
   BotStatus,
   BotWithStatus,
   ChannelLink,
@@ -150,8 +149,6 @@ export const Store = Schema.Struct({
   botPlaces: Schema.Record(Schema.String, Schema.Array(BotGroupPlace)),
   /** groupId → its Bots, for those who manage them (`loadGroupBots`). */
   groupBots: Schema.Record(Schema.String, Schema.Array(GroupBot)),
-  /** @deprecated Always empty; kept until the Bot screens stop reading it. */
-  runners: Schema.Record(Schema.String, Schema.NullOr(BotRunner)),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
@@ -238,7 +235,6 @@ export const emptyStore: Store = {
   botActivity: {},
   botPlaces: {},
   groupBots: {},
-  runners: {},
   projects: {},
   models: {},
   roles: {},

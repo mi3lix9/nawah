@@ -116,4 +116,17 @@ describe("agentTemplates", () => {
     assert.deepStrictEqual(saved[0], { _tag: "connection", connectionId: "cn_new" as never })
     assert.strictEqual(calls.length, 5)
   })
+
+  it("a Bot for one Group posts in its room where a template says its own chat", () => {
+    const room = { _tag: "conversation", conversationId: "c_general" } as never
+    const plan = planTemplate(
+      findTemplate("briefing")!,
+      choices({ assistant: "b_atlas" }),
+      undefined,
+      () => true,
+      () => room,
+    )
+    const [task] = plan.flatMap((p) => (p.tag === "automations.save" ? [p.payload.draft.target] : []))
+    assert.deepStrictEqual(task, room)
+  })
 })

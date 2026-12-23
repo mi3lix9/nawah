@@ -8,7 +8,6 @@ import {
   type BotId,
   type BotRequest,
   type BotRequestId,
-  type BotRunner,
   type BotStatus,
   type GrantLevel,
   type GrantSubjectKind,
@@ -202,15 +201,6 @@ export const approvalDecider = (_store: Store, m: Message, ownerId: string | nul
 
 /** The state to show on the Bot's avatar, live events first; null when it isn't loaded. */
 export const botStateFor = (store: Store, botId: string): BotStatus | null => store.botStatus[botId] ?? null
-
-// ---- Deprecated: runners are gone (specs/bot-model/SPEC.md §1). Kept until the Bot screens stop importing them. ----
-
-/** @deprecated Always null. */
-export const myRunnerOf = (_store: Store, _botId: string): BotRunner | null => null
-/** @deprecated Changes nothing. */
-export const withRunner = (s: Store, _botId: string, _runner: BotRunner | null): Store => s
-/** @deprecated Always false. */
-export const mayRunOnMyComputer = (_bot: Bot, _meId: string | undefined): boolean => false
 
 // ---- For views: words and choices every platform shows the same way ------------------------------------
 

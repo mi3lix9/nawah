@@ -30,9 +30,15 @@ export const kindHas = (
   guestMode: kind === "everywhere",
 })
 
-/** The loaded Groups where I may add a Bot: the choices for a "group" Bot's home. */
-export const homeGroupChoices = (store: Store): ReadonlyArray<GroupView> =>
-  Object.values(store.groups).filter((g) => can(g.myPermissions, "AddBots"))
+/** The loaded Groups that can be a "group" Bot's home: where I may add a Bot, and where `botId` already is. */
+export const homeGroupChoices = (store: Store, botId?: string): ReadonlyArray<GroupView> =>
+  Object.values(store.groups).filter(
+    (g) => can(g.myPermissions, "AddBots") || g.members.some((m) => m.memberId === botId),
+  )
+
+/** The Bot can be in the Group: "me" is in none, a "group" Bot only in its own. */
+export const mayJoin = (bot: Pick<Bot, "kind" | "homeGroupId">, groupId: string): boolean =>
+  bot.kind === "everywhere" || (bot.kind === "group" && bot.homeGroupId === groupId)
 
 /** The kind part of `bots.create` and `bots.setKind`; null while a "group" Bot has no Group yet. */
 export const kindFields = (

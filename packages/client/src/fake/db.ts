@@ -3322,10 +3322,9 @@ export class FakeDb {
     seedPin(atlasAnswer, ali, 2 * DAY - 2 * MIN, 2 * DAY - 2 * MIN)
     readAll(atlasChat.id, ali)
 
-    // Bot access: Hussein's reviewer runs on people's own computers and anyone may chat with it.
+    // Bot access: anyone may chat with Hussein's reviewer.
     this.bots.set(reviewer, {
       ...this.bots.get(reviewer)!,
-      runsOn: "user-then-owner",
       chatAccess: "everyone",
       soul: "You are a precise, kind code reviewer.",
       instructions: "Review the change you are pointed at. Lead with what could break.",

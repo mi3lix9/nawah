@@ -1,6 +1,6 @@
-// Bot settings save each change at once. `bots.update` always carries the name, reply rule, permissions and model, and
-// answers with the whole Bot, so two saves in flight would put each other's old values back. This sends one Bot's
-// changes one after the other, each built on the Bot the server last answered with, while the screen shows them all.
+// Bot settings save each change at once. Every save answers with the whole Bot, and an older server takes only whole
+// ones, so two saves in flight would put each other's old values back. This sends one Bot's changes one after the
+// other, each built on the Bot the server last answered with, while the screen shows them all.
 import type { Bot } from "@nawah/contracts"
 
 /** A change, or how to make it from the Bot as it is by then (for one key of a nested setting). */
@@ -17,7 +17,7 @@ export const makeBotSaver = (o: {
   /** The Bot on screen now. */
   readonly read: () => Bot
   readonly show: (bot: Bot) => void
-  /** Sends `patch`; `base` is the Bot as the server has it, for the fields a call always takes. */
+  /** Sends `patch`; `base` is the Bot as the server has it, for the fields an older server always takes. */
   readonly send: (base: Bot, patch: Partial<Bot>) => Promise<Bot>
 }): SaveBot => {
   let saved: Bot | null = null
