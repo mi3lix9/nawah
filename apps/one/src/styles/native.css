@@ -41,6 +41,14 @@
   src: url("../assets/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
 }
 
+/* app.css's rule for user text in Arabic, in windows: the root is a div here, not `:root`. Only there, and not where text
+   truncates: Android measures a box that fits its text too narrow when the text is aligned right, and cuts or wraps it. */
+[data-wallpaper][dir="rtl"]
+  [role="dialog"]
+  [dir="auto"]:not([data-bubble], [data-bubble] *, .md-editor, .text-center *, .truncate, .truncate *) {
+  text-align: right;
+}
+
 /* A capsule with a real blur under it (GlassFill) drops the solid fallback colour tokens.css gives glass here. */
 [data-glass] {
   background: transparent !important;

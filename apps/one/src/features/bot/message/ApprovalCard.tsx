@@ -265,7 +265,8 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
           {setting ? (
             <button
               type="button"
-              className="relative inline rounded-sm text-[var(--accent)] underline decoration-dashed underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:after:absolute max-md:after:-inset-4"
+              // A finger's size on a phone by its own box: One draws an `::after` with an inset over the whole card.
+              className="rounded-sm text-[var(--accent)] underline decoration-dashed underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:-mx-2 max-md:-my-3 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2"
               onClick={() => openSheet({ _tag: "BotSettings", botId: m.authorId, ...setting })}
             >
               {t("bs.change")}
