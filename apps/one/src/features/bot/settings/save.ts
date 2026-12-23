@@ -3,6 +3,7 @@
 import { type BotPatch, makeBotSaver, type SaveBot } from "@nawah/client"
 import type { Bot } from "@nawah/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { onForgetAccount } from "../../../session/account.ts"
 import { useSession } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
 import { useToast } from "../../../ui/index.ts"
@@ -101,6 +102,7 @@ export const useSaveBot = (bot: Bot) => {
 
 /** What is typed and not saved yet, by field. It outlives the screen, so a failed save never loses it. */
 const drafts = new Map<string, { text: string; sending: Promise<boolean> | null }>()
+onForgetAccount(() => drafts.clear())
 
 export const draftText = (key: string) => drafts.get(key)?.text
 export const setDraftText = (key: string, text: string) => void drafts.set(key, { text, sending: null })

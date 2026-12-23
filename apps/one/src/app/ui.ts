@@ -7,6 +7,7 @@ import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/con
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
+import { onForgetAccount } from "../session/account.ts"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
@@ -392,6 +393,9 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   feedFolderId: ["feedFolder", (v) => v],
 }
 
+/** The state of an account that has done nothing here yet. */
+const initial = state
+
 const listeners = new Set<() => void>()
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
@@ -408,6 +412,13 @@ export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => {
   state = next
   listeners.forEach((l) => l())
 }
+
+// Everything the last account left in memory goes; what is kept on this device stays.
+onForgetAccount(() => {
+  const { celebrate, joined } = state // set by the sign-in or sign-up that is under way
+  const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
+  setUi({ ...initial, ...device, celebrate, joined })
+})
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))

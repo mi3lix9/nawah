@@ -29,6 +29,7 @@ import {
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
+import { onForgetAccount } from "../../../session/account.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { AlertDialog, Button, cn, Icon, Input, Select, Textarea, useToast } from "../../../ui/index.ts"
 import { deviceZone, draftOf, loadRuns, saveAutomation, useLoad } from "../../agents/data.ts"
@@ -113,6 +114,7 @@ const hint = "text-[12.5px] text-[var(--muted)]"
  * leaves the editor, and what was typed is there again when it is opened.
  */
 const unfinished = new Map<string, { draft: AutomationDraft; savedId: string | null; from: string | null }>()
+onForgetAccount(() => unfinished.clear())
 /** A saved task's text to compare, without its switch: the list turns that on and off. */
 const snapshot = (a: Automation | undefined) => (a ? JSON.stringify({ ...draftOf(a), enabled: true }) : null)
 
