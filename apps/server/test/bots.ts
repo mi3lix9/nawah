@@ -1,4 +1,5 @@
 import {
+  CAPABILITY_RESUME,
   DEFAULT_GATES,
   RUNTIME_MODES,
   type BotId,
@@ -44,13 +45,21 @@ export const until = <A>(read: () => A, ok: (a: A) => boolean) => waitFor(Effect
  * A connector without a socket: it registers with the real registry and answers commands like the real
  * one does (every command gets exactly one result; a StartTurn reports the T3 thread).
  */
-export const fakeConnector = (connectorId: ConnectorId) =>
+export const fakeConnector = (connectorId: ConnectorId, holds?: ReadonlyArray<string> | null) =>
   Effect.gen(function* () {
     const registry = yield* ConnectorRegistry
+    yield* setCapabilities(connectorId, holds === undefined ? [] : [CAPABILITY_RESUME])
     const session = yield* goOnline(connectorId)
     const commands: Array<ConnectorCommand> = []
     const config = {
       answerStart: true,
+      /** Off: a Stop is taken but never answered. */
+      answerStop: true,
+      /**
+       * The requests T3 still holds when a turn is resumed; null: T3 doesn't have the turn. Left undefined: a connector
+       * from before `ResumeTurn`, whose StartTurn doesn't say the message either.
+       */
+      holds,
       startError: null as string | null,
       model: "claude-opus-5-5",
       /** The skills on this computer; one without files can't be read. */
@@ -105,7 +114,14 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             ok: true,
             error: null,
             t3ThreadId: (cmd.t3ThreadId ?? `t3-thread-${++threads}`) as T3ThreadId,
+            ...(config.holds === undefined ? {} : { t3MessageId: `msg-${cmd.turnId}` }),
           }
+        case "ResumeTurn":
+          return config.holds == null
+            ? { commandId: cmd.commandId, ok: false, error: "T3 doesn't have this turn any more." }
+            : { commandId: cmd.commandId, ok: true, error: null, openRequests: config.holds as never }
+        case "Stop":
+          return config.answerStop ? { commandId: cmd.commandId, ok: true, error: null } : null
         default:
           return { commandId: cmd.commandId, ok: true, error: null }
       }

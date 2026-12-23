@@ -14,6 +14,7 @@ import {
   type RuntimeMode,
   standInLimit,
   supportedMode,
+  CommandResult,
   TurnEvent,
   turnMode,
   type TurnModeInput,
@@ -318,5 +319,21 @@ describe("supportedMode and effectiveGates", () => {
     expect(levels("auto")).toEqual(["unsure", "unsure"])
     expect(levels("full-access")).toEqual(["never", "never"])
     expect(levels("full-access", false)).toEqual(["always", "always"])
+  })
+  it("an older connector's results and requests, without what resuming and Nawah's own tools need, still decode", () => {
+    const started = { commandId: "c_1", ok: true, error: null, t3ThreadId: "th_1" }
+    expect(decode(CommandResult, started)).toEqual(started)
+    const asked = {
+      _tag: "ApprovalRequested",
+      turnId: "t_1",
+      requestId: "r_1",
+      tool: "command",
+      summary: "ls",
+      detail: null,
+    }
+    expect(decode(TurnEvent, asked)).toEqual(asked)
+    // And one of ours keeps the call's arguments as they are.
+    const ours = { ...asked, nawahTool: { name: "wake_done", input: { notify: false } } }
+    expect(decode(TurnEvent, encode(TurnEvent, ours as never))).toEqual(ours)
   })
 })

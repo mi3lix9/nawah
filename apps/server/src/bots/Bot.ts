@@ -9,6 +9,7 @@ import {
   ApprovalId,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_MODE_CAP,
+  CAPABILITY_RESUME,
   Conflict,
   ConversationId,
   DEFAULT_GATES,
@@ -39,7 +40,7 @@ import {
   type T3RequestId,
   type T3ThreadId,
 } from "@nawah/contracts"
-import { Cause, Effect, Schema, Semaphore } from "effect"
+import { Cause, Effect, Schedule, Schema, Semaphore } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
@@ -155,8 +156,12 @@ export const Bot = Entity.make("Bot", [
   Rpc.make("PlacesChanged"),
   /** The Bot's computer came up (or went down). */
   Rpc.make("ConnectorUp", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
-  Rpc.make("ConnectorDown", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
-  Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
+  /** `forGood`: its owner removed the computer. */
+  Rpc.make("ConnectorDown", {
+    payload: { connectorId: Schema.optionalKey(ConnectorIdSchema), forGood: Schema.optionalKey(Schema.Boolean) },
+  }),
+  /** `noCard`: the event asks approval for a call of Nawah's own tools that needs none (mcp/cards.ts). */
+  Rpc.make("TurnEvent", { payload: { event: TurnEvent, noCard: Schema.optionalKey(Schema.Boolean) } }),
 ])
 
 /** Why a turn didn't run, or a held post can't go out, after the Bot left. */
@@ -273,6 +278,8 @@ interface Run extends Queued {
   threadRootId: MessageId | null
   anchored: boolean
   t3ThreadId: T3ThreadId | null
+  /** T3's id of the message that started it. null: its connector can't pick the turn up after a restart. */
+  t3MessageId: string | null
   machine: Machine
   /** The reply text so far (T3 sends the whole text each time). */
   text: string
@@ -281,6 +288,9 @@ interface Run extends Queued {
   /** T3 request id -> the whole text of what it asked, when that is certain: what "Always allow" keeps. */
   readonly texts: Map<string, string>
 }
+
+/** What `bot_turns.waiting` keeps of a run that waits for an Approval; the rest is read from its approvals. */
+type Waiting = Omit<Run, "machine" | "seen" | "texts">
 
 export const BotEntityLayer = Bot.toLayer(
   Effect.gen(function* () {
@@ -309,6 +319,9 @@ export const BotEntityLayer = Bot.toLayer(
 
     const queue: Array<Queued> = []
     let current: Run | null = null
+    /** The running turn, while its computer was away and it still waits to be picked up; and the one being picked up. */
+    let suspended: Run | null = null
+    let resuming: Run | null = null
     let online = false
     /** The computer the Bot runs on. */
     let home = "" as ConnectorId
@@ -354,6 +367,63 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** A turn of a team ended, or won't come: the Bots that waited for it hear it. */
     const turnEnded = (turnId: TurnId, reason?: Reason) => teams.turnEnded(turnId, reason).pipe(Effect.flatMap(wake))
+
+    /** Turns that are over here while T3 may still run them: no other turn starts before T3 was told to stop. */
+    const owed = new Map<TurnId, { readonly connectorId: ConnectorId; readonly t3ThreadId: T3ThreadId }>()
+    const stopping = new Set<TurnId>()
+    const stopOwedHere = () => [...owed.values()].some((o) => o.connectorId === home)
+
+    /**
+     * Stops T3's run of a turn that is over, if its computer is there; else `ConnectorUp` tries again. T3 that refuses
+     * for a minute won't be asked again, but no turn goes on in that T3 thread.
+     */
+    const settleStop = (turnId: TurnId): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const { connectorId, t3ThreadId } = owed.get(turnId)!
+        const outcome = yield* registry
+          .send(connectorId, (commandId) => ({ _tag: "Stop", commandId, turnId, t3ThreadId }), "20 seconds")
+          .pipe(
+            Effect.flatMap((r) => (r.ok ? Effect.succeed("stopped" as const) : Effect.fail(r))),
+            Effect.catchTag("ConnectorOffline", () => Effect.succeed("away" as const)),
+            Effect.retry(Schedule.spaced("3 seconds")),
+            Effect.timeoutOrElse({ duration: "60 seconds", orElse: () => Effect.succeed("refused" as const) }),
+          )
+        stopping.delete(turnId)
+        if (outcome === "away") {
+          // Back already: its `ConnectorUp` saw this one under way.
+          return (yield* registry.isOnline(connectorId)) ? yield* settleStops : undefined
+        }
+        yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* sql`UPDATE bot_turns SET stop_owed = false WHERE id = ${turnId}`
+            if (outcome === "refused")
+              yield* sql`UPDATE bot_turns SET moved_away = true WHERE bot_id = ${botId} AND t3_thread_id = ${t3ThreadId}`
+            owed.delete(turnId)
+            yield* pump
+          }),
+        )
+      }).pipe(
+        Effect.catchCause((cause) => {
+          stopping.delete(turnId)
+          return Effect.logError(`bot ${botId} couldn't stop turn ${turnId}`, cause)
+        }),
+      )
+    const settleStops: Effect.Effect<void> = Effect.suspend(() =>
+      Effect.forEach(
+        [...owed.keys()].filter((id) => !stopping.has(id)),
+        (id) => {
+          stopping.add(id)
+          return settleStop(id).pipe(Effect.forkIn(scope))
+        },
+        { discard: true },
+      ),
+    )
+    /** T3's run of this turn must end, now or when its computer is back. */
+    const oweStop = Effect.fnUntraced(function* (turnId: TurnId, connectorId: ConnectorId, t3ThreadId: T3ThreadId) {
+      yield* sql`UPDATE bot_turns SET stop_owed = true WHERE id = ${turnId}`
+      owed.set(turnId, { connectorId, t3ThreadId })
+      yield* settleStops
+    }, Effect.orDie)
 
     /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
     const sendQuietly = (connectorId: ConnectorId, build: Parameters<typeof registry.send>[1]) =>
@@ -456,14 +526,7 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** The turn needed an Approval nobody can give: it ends here, on its computer too. */
     const refuse = Effect.fnUntraced(function* (run: Run) {
-      const t3ThreadId = run.t3ThreadId
-      if (t3ThreadId !== null)
-        yield* sendQuietly(run.connectorId, (commandId) => ({
-          _tag: "Stop",
-          commandId,
-          turnId: run.turnId,
-          t3ThreadId,
-        }))
+      if (run.t3ThreadId !== null) yield* oweStop(run.turnId, run.connectorId, run.t3ThreadId)
       yield* apply(run, { _tag: "Failed", reason: NO_CARD })
     })
 
@@ -1140,6 +1203,7 @@ export const BotEntityLayer = Bot.toLayer(
                 .pipe(
                   Effect.map((r) => ({
                     thread: r.t3ThreadId ?? null,
+                    message: r.t3MessageId ?? null,
                     event: (r.ok && r.t3ThreadId
                       ? { _tag: "Started", t3ThreadId: r.t3ThreadId }
                       : { _tag: "StartFailed", error: r.error ?? "T3 didn't start the turn" }) as Event,
@@ -1148,6 +1212,7 @@ export const BotEntityLayer = Bot.toLayer(
                     CommandTimeout: () =>
                       Effect.succeed({
                         thread: null,
+                        message: null,
                         event: { _tag: "StartFailed", error: "Your computer didn't answer in time" } as Event,
                       }),
                     // The socket dropped: `ConnectorDown` decides what happens to the turn.
@@ -1160,17 +1225,11 @@ export const BotEntityLayer = Bot.toLayer(
                   if (outcome.thread) yield* saveThread(run, outcome.thread as T3ThreadId)
                   if (outcome.event._tag === "Started")
                     yield* sql`UPDATE bot_turns SET place_instructions = ${digest} WHERE id = ${run.turnId}`
+                  run.t3MessageId = outcome.message
                   if (current === run) return yield* step(run, outcome.event)
                   // The turn was stopped while T3 was still starting it: stop what started.
-                  if (outcome.event._tag === "Started") {
-                    const t3ThreadId = outcome.event.t3ThreadId
-                    yield* sendQuietly(run.connectorId, (commandId) => ({
-                      _tag: "Stop",
-                      commandId,
-                      turnId: run.turnId,
-                      t3ThreadId,
-                    }))
-                  }
+                  if (outcome.event._tag === "Started")
+                    yield* oweStop(run.turnId, run.connectorId, outcome.event.t3ThreadId)
                 }),
               )
             }).pipe(Effect.ignoreCause, Effect.forkIn(scope))
@@ -1275,16 +1334,9 @@ export const BotEntityLayer = Bot.toLayer(
           })
 
         case "SendStop":
-          return Effect.suspend(() => {
-            const t3ThreadId = run.t3ThreadId
-            if (t3ThreadId === null) return Effect.void
-            return sendQuietly(run.connectorId, (commandId) => ({
-              _tag: "Stop",
-              commandId,
-              turnId: run.turnId,
-              t3ThreadId,
-            }))
-          })
+          return Effect.suspend(() =>
+            run.t3ThreadId === null ? Effect.void : oweStop(run.turnId, run.connectorId, run.t3ThreadId),
+          )
 
         case "Finalize":
           return Effect.suspend(() => {
@@ -1324,6 +1376,7 @@ export const BotEntityLayer = Bot.toLayer(
               anchored: run.anchored,
             })
             run.t3ThreadId = null
+            run.t3MessageId = null
             run.text = ""
             run.seen.clear()
             current = null
@@ -1348,6 +1401,10 @@ export const BotEntityLayer = Bot.toLayer(
         run.machine = next.machine
         if (changed) yield* sql`UPDATE bot_turns SET state = ${next.machine.state} WHERE id = ${run.turnId}`
         for (const eff of next.effects) yield* runEffect(run, eff)
+        if (run.machine.state === "awaiting-approval") {
+          const { machine: _, seen: __, texts: ___, ...kept } = run
+          yield* sql`UPDATE bot_turns SET waiting = ${JSON.stringify(kept satisfies Waiting)}::jsonb WHERE id = ${run.turnId}`
+        }
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logError(`bot ${botId} turn ${run.turnId} broke: ${Cause.pretty(cause)}`).pipe(
@@ -1432,7 +1489,7 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** Starts queued turns while the Bot is free and its computer is up. */
     const pump: Effect.Effect<void> = Effect.gen(function* () {
-      while (current === null && queue.length > 0 && (yield* registry.isOnline(home))) {
+      while (current === null && !stopOwedHere() && queue.length > 0 && (yield* registry.isOnline(home))) {
         // Turns wait while the Bot's owner is out of the workspace.
         if (bot0 && !(yield* workspace.allowed(bot0.ownerId))) break
         const next = queue.shift()!
@@ -1482,6 +1539,7 @@ export const BotEntityLayer = Bot.toLayer(
           asks: "mode",
           rules: "none",
           t3ThreadId: null,
+          t3MessageId: null,
           machine: initial,
           text: "",
           seen: new Set(),
@@ -1502,16 +1560,87 @@ export const BotEntityLayer = Bot.toLayer(
 
     const step = (run: Run, event: Event) => apply(run, event).pipe(Effect.andThen(pump))
 
+    /**
+     * The computer is back, and the running turn waits for an Approval: its connector follows it again and says which
+     * requests T3 still holds. The others are closed: answered in T3, or gone. T3 gives each request an id of its own and
+     * takes one answer for it, so a card never answers another request.
+     */
+    const resume = (run: Run): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        resuming = run
+        const { connectorId, turnId, t3ThreadId, t3MessageId } = run
+        const [computer] = yield* sql<{ resumes: boolean }>`
+        SELECT capabilities ? ${CAPABILITY_RESUME} AS resumes FROM connectors WHERE id = ${connectorId}`
+        const before = yield* approvals.requestsOf(turnId)
+        const open =
+          t3ThreadId === null || t3MessageId === null || !computer?.resumes
+            ? null
+            : yield* registry
+                .send(
+                  connectorId,
+                  (commandId) => ({ _tag: "ResumeTurn", commandId, turnId, t3ThreadId, t3MessageId }),
+                  "30 seconds",
+                )
+                .pipe(
+                  Effect.map((r) => (r.ok ? (r.openRequests ?? []) : null)),
+                  Effect.catchTags({
+                    CommandTimeout: () => Effect.succeed(null),
+                    // Away again: the next `ConnectorUp` asks.
+                    ConnectorOffline: () => Effect.succeed("away" as const),
+                  }),
+                )
+        resuming = null
+        if (open === "away") return (yield* registry.isOnline(connectorId)) ? yield* resume(run) : undefined
+        suspended = null
+        yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            if (current !== run) return
+            if (open === null) return yield* step(run, { _tag: "ConnectorLost", resumable: false })
+            // One asked since is in neither list, and waits.
+            const { pending } = yield* approvals.requestsOf(turnId)
+            const held = pending.filter((id) => open.includes(id) || !before.pending.includes(id))
+            for (const gone of yield* approvals.expireForTurn(turnId, held)) {
+              yield* closeApproval(gone, "Expired")
+              yield* apply(run, { _tag: "Decided" })
+            }
+            yield* pump
+          }),
+        )
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => void (resuming === run && (resuming = null)))),
+        Effect.catchCause((cause) => Effect.logError(`bot ${botId} couldn't pick up turn ${run.turnId}`, cause)),
+      )
+
     // ---- start: pick up where the last activation left off -------------------
     const bot0 = yield* bots.load(botId)
     if (bot0) home = bot0.connectorId
     online = yield* registry.isOnline(home)
     const t0 = yield* now
-    // In-flight turns lost their follower with the previous activation.
+    // In-flight turns lost their follower with the previous activation. One that waits for an Approval goes on once its
+    // computer says that T3 still holds the request; T3's run of any other is stopped.
+    const [kept] = yield* sql<{ waiting: Waiting }>`
+      SELECT waiting FROM bot_turns
+      WHERE bot_id = ${botId} AND state = 'awaiting-approval' AND connector_id = ${home}
+        AND waiting ->> 't3ThreadId' IS NOT NULL AND waiting ->> 't3MessageId' IS NOT NULL
+      ORDER BY id DESC LIMIT 1`
+    if (kept) {
+      const { all, pending } = yield* approvals.requestsOf(kept.waiting.turnId)
+      if (pending.length > 0)
+        current = {
+          ...kept.waiting,
+          machine: { state: "awaiting-approval", pending: pending.length, hasThread: true },
+          seen: new Set(all),
+          texts: new Map(),
+        }
+    }
     const lost = yield* sql<{ id: string; replyMessageId: string | null; automationRunId: string | null }>`
-      UPDATE bot_turns SET state = 'interrupted', ended_at = ${t0}
+      UPDATE bot_turns SET state = 'interrupted', ended_at = ${t0}, stop_owed = t3_thread_id IS NOT NULL
       WHERE bot_id = ${botId} AND state IN ('starting', 'running', 'awaiting-approval')
+        AND id IS DISTINCT FROM ${current?.turnId ?? null}
       RETURNING id, reply_message_id, automation_run_id`
+    for (const o of yield* sql<{ id: TurnId; connectorId: ConnectorId; t3ThreadId: T3ThreadId }>`
+      SELECT id, connector_id, t3_thread_id FROM bot_turns WHERE bot_id = ${botId} AND stop_owed`)
+      owed.set(o.id, o)
     for (const turn of lost) {
       for (const a of yield* approvals.expireForTurn(turn.id as TurnId)) yield* closeApproval(a, "Expired")
       if (turn.replyMessageId)
@@ -1583,6 +1712,9 @@ export const BotEntityLayer = Bot.toLayer(
         anchored: true,
       })
     }
+    yield* settleStops
+    suspended = current
+    if (suspended !== null && online) yield* Effect.forkIn(resume(suspended), scope)
     yield* pump
 
     /** `approvals_request`: an Approval of the running turn, outside T3's own requests. */
@@ -2024,9 +2156,12 @@ export const BotEntityLayer = Bot.toLayer(
       ConnectorUp: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            // A computer the Bot has since left says nothing about it.
+            yield* settleStops
+            // A computer the Bot has since left says nothing else about it.
             if (payload.connectorId !== undefined && payload.connectorId !== home) return
             online = true
+            if (suspended !== null && suspended === current && resuming !== current)
+              yield* Effect.forkIn(resume(suspended), scope)
             yield* pump
           }),
         ),
@@ -2036,12 +2171,17 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             if (payload.connectorId !== undefined && payload.connectorId !== home) return
             online = false
-            if (current) yield* step(current, { _tag: "ConnectorLost" })
-            else yield* refreshStatus
+            if (current) {
+              yield* step(current, {
+                _tag: "ConnectorLost",
+                resumable: payload.forGood !== true && current.t3MessageId !== null,
+              })
+              suspended = current
+            } else yield* refreshStatus
           }),
         ),
 
-      TurnEvent: ({ payload: { event } }) =>
+      TurnEvent: ({ payload: { event, noCard } }) =>
         locked(
           Effect.gen(function* () {
             // T3 names a thread up to ~45 s after the run: the title may come once the turn is over.
@@ -2060,10 +2200,12 @@ export const BotEntityLayer = Bot.toLayer(
             if (!run || run.turnId !== event.turnId) return
             switch (event._tag) {
               case "ApprovalRequested": {
-                if (run.seen.has(event.requestId)) return
-                run.seen.add(event.requestId)
+                if (noCard) return yield* step(run, { _tag: "ToolAllowed", requestId: event.requestId })
+                // Asked again after a restart, it brings the text this server never had.
                 const text = wholeText(event)
                 if (text !== null) run.texts.set(event.requestId, text)
+                if (run.seen.has(event.requestId)) return
+                run.seen.add(event.requestId)
                 const similar = run.rules === "all" ? prefixOf(event) : null
                 const allowed = yield* approvals.isAllowed(botId, {
                   tool: event.tool,

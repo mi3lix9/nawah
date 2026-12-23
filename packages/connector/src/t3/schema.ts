@@ -35,6 +35,8 @@ export const T3_METHODS = {
   refreshProviders: "server.refreshProviders",
   /** `server.updateSettings`: a settings patch; `mcpServers` entries merge by name (T3 asks the `providers:manage` scope). */
   updateSettings: "server.updateSettings",
+  /** `server.getSettings`: only the names and commands of `mcpServers` are read. */
+  getSettings: "server.getSettings",
 } as const
 
 /** `ProviderApprovalDecision` also has `acceptForSession` and `cancel`; the connector sends these three. */
@@ -182,6 +184,10 @@ export const T3TurnItem = Schema.Struct({
   type: Schema.String,
   status: Schema.String,
   title: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The provider's own id: a tool call and the approval it waits for have the same one. */
+  nativeItemRef: Schema.optional(
+    Schema.NullOr(Schema.Struct({ nativeId: Schema.optional(Schema.NullOr(Schema.String)), strength: Schema.String })),
+  ),
   // command_execution
   input: Schema.optional(Schema.Unknown),
   output: Schema.optional(Schema.Unknown),
@@ -235,6 +241,7 @@ export const T3Projection = Schema.Struct({
   messages: Schema.optional(Schema.Array(T3Message)),
   turnItems: Schema.optional(Schema.Array(T3TurnItem)),
 })
+export type T3Projection = typeof T3Projection.Type
 
 export const T3ThreadItem = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("snapshot"), projection: T3Projection }),
@@ -301,6 +308,11 @@ export const T3McpServer = Schema.Struct({
 })
 export type T3McpServer = typeof T3McpServer.Type
 
+/** The part of `server.getSettings` the connector reads. */
+export const T3McpSettings = Schema.Struct({
+  mcpServers: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+})
+
 /** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
 export const T3RpcError = Schema.Unknown
 
@@ -320,12 +332,14 @@ export const T3Rpcs = RpcGroup.make(
   }),
   Rpc.make(T3_METHODS.updateSettings, {
     payload: Schema.Struct({
-      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, T3McpServer) }),
+      /** null removes the server. */
+      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, Schema.NullOr(T3McpServer)) }),
       sparseResult: Schema.Boolean,
     }),
     success: Schema.Unknown,
     error: T3RpcError,
   }),
+  Rpc.make(T3_METHODS.getSettings, { payload: Schema.Struct({}), success: T3McpSettings, error: T3RpcError }),
   Rpc.make(T3_METHODS.subscribeShell, {
     payload: Schema.Struct({
       afterSequence: Schema.optionalKey(Schema.Number),

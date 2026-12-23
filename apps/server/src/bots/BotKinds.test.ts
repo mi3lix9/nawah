@@ -115,6 +115,13 @@ const world = Effect.gen(function* () {
     })
   const finish = (bot: Bot, text = "ok") =>
     Effect.gen(function* () {
+      // The turn that runs, once its start reached the computer: it may still wait for the last one's Stop.
+      const sql = yield* SqlClient.SqlClient
+      yield* waitFor(
+        sql<{ id: string }>`
+          SELECT id FROM bot_turns WHERE bot_id = ${bot.id} AND state IN ('starting', 'running', 'awaiting-approval')`,
+        (r) => r.length === 1 && w.fake.starts().at(-1)?.turnId === r[0]!.id,
+      )
       yield* w.fake.emit(bot.id, done(text))
       yield* waitFor(turnStates(bot.id), (s) => s.at(-1) === "completed")
     })

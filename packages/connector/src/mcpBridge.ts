@@ -2,6 +2,7 @@ import { MAX_MEDIA_BYTES } from "@nawah/contracts"
 import { constants } from "node:fs"
 import { open, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, relative, sep } from "node:path"
+import { Schema } from "effect"
 import type { T3McpServer } from "./t3/schema.ts"
 
 /**
@@ -11,8 +12,14 @@ import type { T3McpServer } from "./t3/schema.ts"
  * live on the Nawah server; this is only a pipe. An agent in any other T3 thread gets no tools.
  */
 
-/** The name of the entry in T3's `settings.mcpServers`; its tools show up as `mcp__nawah__*`. */
-export const MCP_SERVER_NAME = "nawah"
+/**
+ * The name of the entry in T3's `settings.mcpServers`: `nawah_` and 12 random hex digits, made once per link and kept in
+ * the connector's config. An agent's tools are known by their server's name alone (`mcp__<name>__<tool>`), and some of
+ * ours run without an approval, so nobody else may have the name: a repository's `.mcp.json` can't guess it.
+ */
+export const newMcpServerName = () => `nawah_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`
+
+const CONFIG_ENV = "NAWAH_CONNECTOR_CONFIG"
 
 /** The header Nawah reads the T3 thread from (apps/server/src/mcp/routes.ts). */
 const THREAD_HEADER = "x-nawah-t3-thread"
@@ -227,6 +234,30 @@ export const runBridge = async (
   await Promise.all(pending)
 }
 
+/** An entry an earlier `start` with the same config wrote: under "nawah" before each link had its own name. */
+const isOldEntry = Schema.is(
+  Schema.Struct({
+    transport: Schema.Struct({
+      type: Schema.Literal("stdio"),
+      args: Schema.Tuple([Schema.String.check(Schema.isPattern(/nawah|connector/)), Schema.Literal("mcp")]),
+      env: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String }))),
+    }),
+  }),
+)
+export const oldMcpServers = (
+  servers: Readonly<Record<string, unknown>>,
+  name: string,
+  configPath: string | undefined,
+): ReadonlyArray<string> =>
+  Object.entries(servers).flatMap(([other, entry]) =>
+    other !== name &&
+    /^nawah(_[0-9a-f]{12})?$/.test(other) &&
+    isOldEntry(entry) &&
+    entry.transport.env?.find((v) => v.name === CONFIG_ENV)?.value === configPath
+      ? [other]
+      : [],
+  )
+
 /**
  * The entry `start` writes into T3's settings: T3 runs `<bun> <bin.ts> mcp` for each agent. A custom
  * config path travels along, so the bridge reads the same link as the connector that wrote it.
@@ -237,6 +268,6 @@ export const mcpServerEntry = (spec: { bun: string; script: string; configPath?:
     type: "stdio",
     command: spec.bun,
     args: [spec.script, "mcp"],
-    env: spec.configPath === undefined ? [] : [{ name: "NAWAH_CONNECTOR_CONFIG", value: spec.configPath }],
+    env: spec.configPath === undefined ? [] : [{ name: CONFIG_ENV, value: spec.configPath }],
   },
 })

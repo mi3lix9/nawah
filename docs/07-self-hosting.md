@@ -16,6 +16,7 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `PUBLIC_URL` | `http://localhost:4410` | The address connectors dial. It is shown in the connect command |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for Group photos. Set all four. Without them, Groups work but setting a photo fails with "Group photos need a bucket (S3_*)" |
 | `S3_REGION` | `auto` | The bucket's region |
+| `WEB_CHAT_SECRET` | kept in the database | Signs the tokens web chat visitors come back to their chat with. Unset, the server makes one at the first visitor and keeps it in the database (`server_state.web_chat_secret`), so a restart changes nothing. Set it to keep it out of the database, for example 32 random bytes from `openssl rand -base64 32`. Changing, setting or removing it later starts every open web chat anew |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The app shows it in its server sheet; unset shows the host |
 
 ## 🏢 Owner settings

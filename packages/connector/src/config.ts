@@ -10,6 +10,8 @@ export const ConnectorConfig = Schema.Struct({
   t3Token: Schema.String,
   /** Lets `forget` revoke the T3 session this connector issued. Absent when the user pasted a token. */
   t3SessionId: Schema.optional(Schema.String),
+  /** The name of Nawah's MCP server in this T3 (`newMcpServerName`); absent until the first `start`. */
+  mcpServer: Schema.optional(Schema.String),
 })
 export type ConnectorConfig = typeof ConnectorConfig.Type
 

@@ -117,7 +117,8 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
   },
 }
 
-export const isAgentTool = (name: string): boolean => name in AGENT_TOOLS
+export const AGENT_TOOL_NAMES: ReadonlyArray<string> = Object.keys(AGENT_TOOLS)
+export const isAgentTool = (name: string): boolean => AGENT_TOOL_NAMES.includes(name)
 
 const offered = (thread: BotThread, tool: AgentTool) =>
   (!tool.ownerOnly || thread.ownerAsked) &&

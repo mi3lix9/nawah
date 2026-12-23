@@ -70,8 +70,8 @@ These are not errors on the wire. They show in the Bot's reply.
 | Outcome | Why | What to do |
 |---|---|---|
 | `failed` | T3 refused to start or run the turn, for example a brand-new T3 project with no model to use. The error text becomes the reply | Fix it in T3 and send again |
-| `interrupted` | The connector dropped, or the server restarted, in the middle of a turn | Send the message again |
+| `interrupted` | The connector dropped, or the server restarted, while the Bot worked. A turn that waits for an Approval goes on instead | Send the message again |
 | `stopped` | Someone pressed **Stop** | Nothing |
-| Approval `expired` | The turn ended or was stopped while the approval waited | Send the message again |
+| Approval `expired` | The turn ended or was stopped while the approval waited, or it was answered in T3 | Send the message again |
 
 Next: [Security](11-security.md)

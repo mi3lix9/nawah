@@ -12,6 +12,7 @@ import {
 } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
+import type { Fragment } from "effect/sql/Statement"
 import { readableFor, subjectOf } from "../connections/received.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
@@ -25,10 +26,12 @@ import {
   botTools,
   byTool,
   callBotTool,
+  decodes,
   GROUP_ENDPOINTS,
   type BotEndpoint,
   type McpTool,
 } from "./tools.ts"
+import { cardOf } from "./cards.ts"
 import { readsInternal, type Origin } from "../bots/threads.ts"
 import { agentTools, callAgentTool, isAgentTool, sawPrivate } from "./agentTools.ts"
 
@@ -81,9 +84,16 @@ export interface BotThread {
  * computer is told; one with a new thread, once its start result arrives. A Nawah thread may have several T3 threads
  * (bots/threads.ts), so another one's turn is never answered for.
  */
-export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
+export const findBotThread = (connectorId: ConnectorId, t3ThreadId: string) =>
+  botThread(connectorId, (sql) => sql`t.t3_thread_id = ${t3ThreadId}`)
+
+/** The same for one turn, whose T3 thread may not be known yet. */
+export const botThreadOfTurn = (connectorId: ConnectorId, turnId: TurnId) =>
+  botThread(connectorId, (sql) => sql`t.id = ${turnId}`)
+
+const botThread = Effect.fn("BotMcp.botThread")(function* (
   connectorId: ConnectorId,
-  t3ThreadId: string,
+  which: (sql: SqlClient.SqlClient) => Fragment,
 ) {
   const sql = yield* SqlClient.SqlClient
   const workspace = yield* Workspace
@@ -118,7 +128,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
-    WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
+    WHERE ${which(sql)} AND t.connector_id = ${connectorId}
       AND ${workspace.isMember(sql`b.owner_id`)}
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
@@ -455,6 +465,23 @@ const askerRefusal = Effect.fn("BotMcp.askerRefusal")(function* (
   return null
 })
 
+/**
+ * This read stays where the turn answers: in the owner's own Bot Chat, which has nobody else, or on nothing but this
+ * turn's conversation and its Group.
+ */
+export const readsHere = Effect.fn("BotMcp.readsHere")(function* (thread: BotThread, tool: string, args: unknown) {
+  const tag = byTool.get(tool)
+  if (tag && unavailable(thread, yield* groupFlagsOf(thread), tool) !== null) return false
+  const sql = yield* SqlClient.SqlClient
+  const [own] = yield* sql`
+    SELECT 1 FROM conversations c JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${thread.ownerId}
+    WHERE c.id = ${thread.conversationId} AND c.kind = 'bot-chat'`.pipe(Effect.orDie)
+  if (thread.ownerAsked && own) return true
+  // Neither names a place: they read across all of them.
+  if (!tag || tag === "home.list" || !decodes(tool, args)) return false
+  return (yield* refuse({ ...thread, ownerAsked: false }, tool, args)) === null
+})
+
 // ---- MCP (JSON-RPC 2.0), the subset a tools-only server needs ---------------
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
@@ -475,6 +502,8 @@ const instructionsFor = (thread: BotThread) =>
     "When someone other than your owner calls you, you may act only in that conversation and its Group.",
     ...(thread.outside ? ["This turn answers an outside person: you may act only in their Thread."] : []),
   ].join(" ")
+
+const NO_CARD_HINTS = { destructiveHint: false, openWorldHint: false }
 
 const JsonRpcRequest = Schema.Struct({
   id: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
@@ -520,13 +549,15 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
     case "tools/list": {
       if (!thread) return reply(req.id, { tools: [] })
       const flags = yield* groupFlagsOf(thread)
+      const tools = [
+        CONTEXT_TOOL,
+        ...botTools().filter((t) => unavailable(thread, flags, t.name) === null),
+        ...TEAM_TOOLS.filter((t) => teamUnavailable(thread, t.name) === null),
+        ...(yield* agentTools(thread)),
+      ]
+      // Codex asks by what a server says of its tools: it doesn't for these. One that must ask says nothing.
       return reply(req.id, {
-        tools: [
-          CONTEXT_TOOL,
-          ...botTools().filter((t) => unavailable(thread, flags, t.name) === null),
-          ...TEAM_TOOLS.filter((t) => teamUnavailable(thread, t.name) === null),
-          ...(yield* agentTools(thread)),
-        ],
+        tools: tools.map((t) => (cardOf(t.name) === "none" ? { ...t, annotations: NO_CARD_HINTS } : t)),
       })
     }
     case "tools/call": {

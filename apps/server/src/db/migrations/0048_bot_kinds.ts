@@ -60,6 +60,14 @@ export const botKinds = Effect.gen(function* () {
       ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text,
       ADD COLUMN contact_id text`
   yield* sql`ALTER TABLE team_runs ADD COLUMN origin text NOT NULL DEFAULT 'person', ADD COLUMN contact_id text`
+  // Signs web chat visitors' tokens when WEB_CHAT_SECRET is unset, made at the first visitor.
+  yield* sql`ALTER TABLE server_state ADD COLUMN web_chat_secret text`
+
+  // What a restart needs of a turn that waits for an Approval (bots/Bot.ts `Waiting`), and whether T3's run of a turn that
+  // is over must still be stopped, once the computer is back.
+  yield* sql`ALTER TABLE bot_turns ADD COLUMN waiting jsonb, ADD COLUMN stop_owed boolean NOT NULL DEFAULT false`
+  yield* sql`CREATE INDEX bot_turns_stop_owed ON bot_turns (connector_id) WHERE stop_owed`
+
   // What one Bot asks another for an outside person (teams/requestMachine.ts). `asked_in`: the turn that asked;
   // `parent_id`: the request that turn worked on itself; `told_at`: the asker has the outcome, or nobody needs it.
   yield* sql`

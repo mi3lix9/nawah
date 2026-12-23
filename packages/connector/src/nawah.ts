@@ -5,6 +5,7 @@ import {
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_MODE_CAP,
+  CAPABILITY_RESUME,
   CAPABILITY_SKILLS,
   ClaimResponse,
   ConnectorRevoked,
@@ -40,6 +41,8 @@ export interface SessionInfo {
   readonly machineName: string
   readonly t3Version: string
   readonly connectorVersion: string
+  /** The name of Nawah's MCP server in T3 (`registerMcpServer`); left out: it has none there. */
+  readonly mcpServer?: string | null
 }
 
 /** One socket to Nawah: hello, then commands until the stream or socket ends. Followers end with it. */
@@ -63,10 +66,16 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
         t3Version: info.t3Version,
         connectorVersion: info.connectorVersion,
         // Nawah only lets a person run a Bot on this computer when it says it can put a recipe in place.
-        capabilities: [CAPABILITY_BOT_RECIPES, CAPABILITY_SKILLS, CAPABILITY_MODE_CAP, CAPABILITY_BOT_SKILLS],
+        capabilities: [
+          CAPABILITY_BOT_RECIPES,
+          CAPABILITY_SKILLS,
+          CAPABILITY_MODE_CAP,
+          CAPABILITY_BOT_SKILLS,
+          CAPABILITY_RESUME,
+        ],
       })
       yield* onHello
-      const runner = yield* makeRunner(turns)
+      const runner = yield* makeRunner(turns, undefined, undefined, info.mcpServer)
       const sink = {
         result: (result: Parameters<(typeof client)["connector.result"]>[0]) => client["connector.result"](result),
         turnEvent: (event: Parameters<(typeof client)["connector.turnEvent"]>[0]["event"]) =>

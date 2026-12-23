@@ -93,6 +93,27 @@ describe("runner", () => {
       }),
     )
 
+  it.live("ListProjects gives each project once, and no Bot's own folder", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const t3 = new FakeT3State()
+        const port = freePort()
+        const t3Scope = yield* launch(t3Server(t3, port))
+        yield* Effect.addFinalizer(() => Scope.close(t3Scope, Exit.void))
+        const runner = yield* makeRunner(new Map(), undefined, "/home/ann/.nawah/bots").pipe(
+          Effect.provide(T3Client.layer({ url: `http://127.0.0.1:${port}`, token: T3_TOKEN })),
+        )
+        const near = { id: "p-near", title: "Near", workspaceRoot: "/home/ann/.nawah/bots-site" }
+        t3.extraProjects.push(near, { id: "p-bot", title: "helper", workspaceRoot: "/home/ann/.nawah/bots/helper" })
+        // T3 sends the folders without a git remote a second time.
+        t3.resent.push(near)
+        const s = session()
+        yield* runner.handle({ _tag: "ListProjects", commandId: "c1" } as unknown as ConnectorCommand, s.sink)
+        expect(s.results[0]?.projects?.map((p) => p.id)).toEqual([PROJECT.id, "p-near"])
+      }),
+    ),
+  )
+
   it.live("Answer dispatches runtime-request.respond with the answers and no decision", () =>
     withRunner((t3, runner) =>
       Effect.gen(function* () {

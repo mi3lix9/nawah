@@ -128,6 +128,65 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       }),
   )
 
+  it.effect("a Nawah tool that needs no card is allowed at once and silently; the same words alone get a card", () =>
+    Effect.gen(function* () {
+      const url = yield* baseUrl
+      const ann = yield* person("ann")
+      const { res } = yield* claimOverHttp(url, ann.id)
+      const { connectorId, token } = res.json as { connectorId: ConnectorId; token: string }
+      const client = yield* connectorClient(url, token)
+      const seen: Array<ConnectorCommand> = []
+      const h = yield* as(ann.id)
+      yield* client["connector.hello"](hello)
+      yield* serve(client, seen)
+      const bot = yield* h["bots.create"]({
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: "cardbot",
+        displayName: "Card",
+        replyIn: "mention",
+        runtimeMode: "approval-required",
+        model: null,
+      })
+      const chat = yield* h["bots.openChat"]({ botId: bot.id })
+      yield* send(ann.id, chat.id, "ping")
+      const start = yield* until(
+        () => seen.find((c) => c._tag === "StartTurn"),
+        (c) => c !== undefined,
+      )
+      if (start?._tag !== "StartTurn") return
+      yield* client["connector.turnEvent"]({ event: { _tag: "Text", turnId: start.turnId, text: "po" } })
+      const ask = (requestId: string, more: object) =>
+        client["connector.turnEvent"]({
+          event: {
+            _tag: "ApprovalRequested",
+            turnId: start.turnId,
+            requestId: requestId as never,
+            tool: "command",
+            summary: "mcp__nawah__home_list: {}",
+            detail: null,
+            text: "mcp__nawah__home_list: {}",
+            ...more,
+          },
+        })
+      yield* ask("r1", { nawahTool: { name: "home_list", input: {} } })
+      const answered = yield* until(
+        () => seen.filter((c) => c._tag === "Respond"),
+        (c) => c.length === 1,
+      )
+      expect(answered).toMatchObject([{ requestId: "r1", decision: "accept" }])
+      const shown = () => Effect.map(everything(ann, chat.id), (all) => all.map((m) => m.kind))
+      expect(yield* shown()).toEqual(["text", "bot-reply"])
+
+      // The words of the request count for nothing: a shell command can say the same.
+      yield* ask("r2", {})
+      yield* ask("r3", { nawahTool: { name: "messages_send", input: { conversationId: chat.id } } })
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "awaiting-approval")
+      expect((yield* shown()).filter((k) => k === "approval")).toHaveLength(2)
+      expect(seen.filter((c) => c._tag === "Respond")).toHaveLength(1)
+    }),
+  )
+
   it.effect("end to end over the socket: hello, projects, a turn, revoke", () =>
     Effect.gen(function* () {
       const url = yield* baseUrl
