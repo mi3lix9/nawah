@@ -118,16 +118,16 @@ it.effect(
 
         // Who may go on in an old T3 thread: closed where it isn't known what the thread holds.
         const turns = yield* sql<{ t: string }>`
-          SELECT concat_ws(' ', id, origin, saw_private) AS t FROM bot_turns WHERE id >= 't_a' ORDER BY id`
+          SELECT concat_ws(' ', id, origin, saw_private, contact_id) AS t FROM bot_turns WHERE id >= 't_a' ORDER BY id`
         expect(turns.map((r) => r.t)).toEqual([
           "t_a person t",
           "t_b person f",
-          "t_b2 unknown f",
+          "t_b2 unknown f x_unknown",
           "t_c webhook t",
           "t_d automation t",
-          "t_e outside f",
-          "t_f unknown t",
-          "t_g unknown f",
+          "t_e outside f x_1",
+          "t_f unknown t x_unknown",
+          "t_g unknown f x_unknown",
           "t_h person f",
         ])
         expect(yield* sql`SELECT id, origin FROM team_runs ORDER BY id`).toEqual([

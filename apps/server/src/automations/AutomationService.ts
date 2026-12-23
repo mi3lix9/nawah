@@ -682,13 +682,13 @@ export class AutomationService extends Context.Service<
       ) {
         if (done.scratch !== undefined && done.scratch.length > MAX_SCRATCH_LENGTH)
           return yield* new Invalid({ message: `scratch can be at most ${MAX_SCRATCH_LENGTH} characters` })
-        const [run] = yield* sql<{ automationId: string; origin: Origin | null }>`
-          UPDATE automation_runs r SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, summary)
-          WHERE id = ${runId} AND bot_id = ${botId} AND ended_at IS NULL RETURNING automation_id,
-            (SELECT t.origin FROM bot_turns t WHERE t.id = r.turn_id) AS origin`.pipe(Effect.orDie)
+        const [run] = yield* sql<{ automationId: string; origin: Origin; contactId: string | null }>`
+          UPDATE automation_runs r SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, r.summary)
+          FROM bot_turns t WHERE r.id = ${runId} AND r.bot_id = ${botId} AND r.ended_at IS NULL AND t.id = r.turn_id
+          RETURNING r.automation_id, t.origin, t.contact_id`.pipe(Effect.orDie)
         if (!run) return yield* new NotFound({ what: "run", id: runId })
         // What a run with someone else's words keeps never reaches a run of the owner's, nor one visitor's another's.
-        const kept = run.origin === null ? null : scratchOf(run.origin)
+        const kept = scratchOf(run)
         if (done.scratch !== undefined && kept !== null)
           yield* sql`UPDATE automations SET ${sql(kept)} = ${done.scratch} WHERE id = ${run.automationId}`.pipe(
             Effect.orDie,

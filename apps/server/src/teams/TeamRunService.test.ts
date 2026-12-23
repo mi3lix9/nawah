@@ -120,6 +120,7 @@ it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
           askerId: w.owner.id,
           teamRunId: null,
           origin,
+          contactId: null,
         })
       expect((yield* handoff("person", "owner"))[0]!.team).toMatchObject({ runId: open!.id, level: "owner" })
       const [theirs] = yield* handoff("webhook", "user")

@@ -45,7 +45,7 @@ import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
 import { asksForOutside, BotGates } from "../connections/BotGates.ts"
 import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
-import { receivedBy } from "../connections/received.ts"
+import { readableFor, UNKNOWN_CONTACT } from "../connections/received.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { buildFollowUpPrompt, buildWakePrompt } from "../automations/prompt.ts"
 import { SKIP_WORDS, skipReason } from "../automations/schedule.ts"
@@ -66,7 +66,7 @@ import { BotRequests } from "./BotRequests.ts"
 import { BotService, type BotRow } from "./BotService.ts"
 import { NO_CARD, postCards, tellOwner } from "./cards.ts"
 import { allowedIn, defaultRoom } from "./kinds.ts"
-import { contactOf, isThirdParty, Origin, readsInternal, scratchOf, threadFor, type ThreadSource } from "./threads.ts"
+import { isThirdParty, Origin, readsInternal, scratchOf, threadFor, type ThreadSource } from "./threads.ts"
 import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterOfTurn } from "../teams/roster.ts"
@@ -98,6 +98,7 @@ export const Bot = Entity.make("Bot", [
           level: Schema.Literals(["owner", "trusted", "user"]),
           askerId: PersonId,
           origin: Origin,
+          contactId: Schema.NullOr(Schema.String),
         }),
       ),
     },
@@ -183,6 +184,11 @@ interface Queued {
   readonly askerId: PersonId
   /** Whose words it acts on. A third party's (`isThirdParty`) runs at level `user`, scoped to where it runs. */
   readonly origin: Origin
+  /**
+   * The outside person it answers (`UNKNOWN_CONTACT`: nobody can say who); null: it answers members. Whatever such a turn
+   * reads, its prompt, T3 thread, title and tools, is held to them. What follows from a turn keeps it.
+   */
+  readonly contactId: string | null
   /** The team run this turn is a step of, and the Bot whose mention woke it (its reply's "asked by"). */
   readonly teamRunId: TeamRunId | null
   readonly askedBy: BotId | null
@@ -220,7 +226,7 @@ interface WakeInfo {
 /** What a follow-up turn needs of the turn whose Approval was decided. */
 interface FollowedTurn extends Pick<
   Queued,
-  "turnId" | "triggerMessageId" | "threadRootId" | "guest" | "level" | "askerId" | "origin"
+  "turnId" | "triggerMessageId" | "threadRootId" | "guest" | "level" | "askerId" | "origin" | "contactId"
 > {
   readonly state: string
   readonly summary: string
@@ -443,20 +449,11 @@ export const BotEntityLayer = Bot.toLayer(
       yield* apply(run, { _tag: "Failed", reason: NO_CARD })
     })
 
-    /** `contactOf` a turn, and which messages `m` it may read. */
-    const readerOf = Effect.fnUntraced(function* (run: Run) {
-      const [root] = isThirdParty(run.origin)
-        ? yield* sql<{ authorId: string }>`
-            SELECT author_id FROM messages WHERE id = ${run.threadRootId ?? run.wake?.placeRoot ?? null}`
-        : []
-      const contactId = contactOf({ ...run, rootAuthorId: root?.authorId ?? null })
-      const readable =
-        contactId === null
-          ? sql`(${readsInternal(run.origin)} OR m.visibility <> 'internal')`
-          : receivedBy(sql, contactId)
-      return { contactId, readable }
-    })
-    type Reader = Effect.Success<ReturnType<typeof readerOf>>
+    /** Of a message `m`: this turn may read it. */
+    const readable = ({ origin, contactId }: Run) =>
+      contactId === null
+        ? sql`(${readsInternal(origin)} OR m.visibility <> 'internal')`
+        : readableFor(sql, botId, contactId)
 
     /**
      * The prompt of a wake turn: "Woken by: …", the automation's prompt, scratch, notes and payload. The notes are the
@@ -466,15 +463,14 @@ export const BotEntityLayer = Bot.toLayer(
       const bot = yield* requireBot()
       const wake = run.wake!
       const title = `Nawah · ${wake.name}`
-      const reader = yield* readerOf(run)
       if (wake.automationId === null || wake.runId === null) {
         const root = wake.follows?.threadRootId ?? null
-        const thread = yield* threadOf(run, reader.contactId, {
+        const thread = yield* threadOf(run, {
           threadRootId: root,
           follows: wake.follows?.turnId ?? null,
         })
         const [anchor] = yield* sql<{ seq: number }>`SELECT seq FROM messages WHERE id = ${run.triggerMessageId}`
-        const context = run.guest ? [] : yield* missed(run, reader, root, thread, thread === null, anchor?.seq ?? 0)
+        const context = run.guest ? [] : yield* missed(run, root, thread, thread === null, anchor?.seq ?? 0)
         return {
           bot,
           handle: bot.handle,
@@ -489,9 +485,9 @@ export const BotEntityLayer = Bot.toLayer(
       }
       const thread = wake.fresh
         ? null
-        : yield* threadOf(run, reader.contactId, { threadRootId: wake.placeRoot, automationId: wake.automationId })
+        : yield* threadOf(run, { threadRootId: wake.placeRoot, automationId: wake.automationId })
       const own = run.origin === "automation"
-      const kept = scratchOf(run.origin)
+      const kept = scratchOf(run)
       const [a] = yield* sql<{ prompt: string; scratch: string | null; notes: string | null }>`
         SELECT au.prompt, ${kept === null ? sql`NULL` : sql(`au.${kept}`)} AS scratch,
                CASE WHEN NOT ${own} THEN NULL WHEN c.kind = 'bot-chat' THEN b.notes ELSE bp.notes END AS notes
@@ -557,6 +553,8 @@ export const BotEntityLayer = Bot.toLayer(
                   askerId: run.askerId,
                   teamRunId: run.teamRunId,
                   origin: run.origin,
+                  contactId: run.contactId,
+                  finished: true,
                 })
                 .pipe(Effect.flatMap(wake)),
         ),
@@ -618,7 +616,7 @@ export const BotEntityLayer = Bot.toLayer(
       conversationId: ConversationId,
       wake: WakeInfo,
       /** Whose words it carries, at what level. */
-      who: Pick<Queued, "level" | "askerId" | "origin" | "guest">,
+      who: Pick<Queued, "level" | "askerId" | "origin" | "contactId" | "guest">,
       /** A follow-up: the Approval it goes on from, and the trigger of a `quiet` turn, which posts no anchor of its own. */
       follows: {
         readonly approvalId: ApprovalId
@@ -656,9 +654,10 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT ${wake.quiet} AND kind <> 'bot-chat' AS in_room FROM conversations WHERE id = ${conversationId}`
       yield* sql`
         INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
-                               level, asker_id, connector_id, started_at, automation_run_id, origin, quiet, approval_id)
+                               level, asker_id, connector_id, started_at, automation_run_id, origin, contact_id,
+                               quiet, approval_id)
         VALUES (${turnId}, ${botId}, ${conversationId}, ${triggerMessageId}, ${threadRootId}, false, ${who.guest}, 'queued',
-                ${who.level}, ${who.askerId}, ${home}, ${t}, ${wake.runId}, ${who.origin}, ${quiet?.inRoom === true},
+                ${who.level}, ${who.askerId}, ${home}, ${t}, ${wake.runId}, ${who.origin}, ${who.contactId}, ${quiet?.inRoom === true},
                 ${follows?.approvalId ?? null})`
       queue.push({
         turnId,
@@ -670,6 +669,7 @@ export const BotEntityLayer = Bot.toLayer(
         level: who.level,
         askerId: who.askerId,
         origin: who.origin,
+        contactId: who.contactId,
         // A wake turn isn't a team step; a Bot it mentions starts a run with its asker as the starter.
         teamRunId: null,
         askedBy: null,
@@ -684,7 +684,7 @@ export const BotEntityLayer = Bot.toLayer(
     const followedBy = (approvalId: string) =>
       sql<FollowedTurn>`
         SELECT a.state, a.summary, a.wake_on_decide, t.id AS turn_id, t.trigger_message_id, t.thread_root_id, t.quiet, t.guest, t.level,
-               COALESCE(t.asker_id, b.owner_id) AS asker_id, t.origin,
+               COALESCE(t.asker_id, b.owner_id) AS asker_id, t.origin, t.contact_id,
                EXISTS (SELECT 1 FROM messages m JOIN rooms r ON r.conversation_id = m.conversation_id
                          JOIN connections c ON c.room_id = r.id
                        WHERE m.id = t.trigger_message_id AND m.visibility = 'internal') AS internal
@@ -814,14 +814,10 @@ export const BotEntityLayer = Bot.toLayer(
         return found.map((r): Line => ({ name: r.name, text: texts.get(r.id)! }))
       }).pipe(Effect.orDie)
 
-    const threadOf = (
-      run: Run,
-      contactId: string | null,
-      from: Pick<ThreadSource, "threadRootId"> & Partial<ThreadSource>,
-    ) =>
+    const threadOf = (run: Run, from: Pick<ThreadSource, "threadRootId"> & Partial<ThreadSource>) =>
       threadFor(
         sql,
-        { botId, connectorId: run.connectorId, level: run.level, origin: run.origin, contactId },
+        { botId, connectorId: run.connectorId, level: run.level, origin: run.origin, contactId: run.contactId },
         { conversationId: run.conversationId, follows: null, automationId: null, ...from },
       )
 
@@ -831,7 +827,6 @@ export const BotEntityLayer = Bot.toLayer(
      */
     const missed = Effect.fnUntraced(function* (
       run: Run,
-      { readable }: Reader,
       root: MessageId | null,
       thread: { readonly t3ThreadId: T3ThreadId } | null,
       carry: boolean,
@@ -852,7 +847,7 @@ export const BotEntityLayer = Bot.toLayer(
           AND (CASE WHEN ${root !== null} THEN m.id = ${root} OR m.thread_root_id = ${root}
                     ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
           AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND (m.body <> '' OR m.content IS NOT NULL)
-          AND ${readable}
+          AND ${readable(run)}
           -- A Bot Chat's T3 thread has all but what went on in another one; a room's Bot also misses what others said.
           AND (${carry} OR (${conv?.botChat !== true} AND m.author_id <> ${botId}) OR EXISTS (
             SELECT 1 FROM bot_turns o WHERE o.bot_id = ${botId} AND o.conversation_id = m.conversation_id
@@ -885,8 +880,6 @@ export const BotEntityLayer = Bot.toLayer(
       // Content messages reach the Bot as their one-line summary, then the caption.
       const trigger = triggerRow && { ...triggerRow, body: (yield* textOf(sql, [triggerRow])).get(triggerRow.id)! }
       const botChat = conv?.kind === "bot-chat"
-      const reader = yield* readerOf(run)
-      const { contactId, readable } = reader
       // A guest sends T3 nothing beyond the trigger and its quote: not the thread root, not the room's name.
       const [root] = run.guest
         ? [trigger]
@@ -900,9 +893,9 @@ export const BotEntityLayer = Bot.toLayer(
           SELECT m.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
           FROM messages t JOIN messages m ON m.id = t.reply_to_id LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
           WHERE t.id = ${run.triggerMessageId} AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND (m.body <> '' OR m.content IS NOT NULL)
-            AND ${readable}`)
+            AND ${readable(run)}`)
       }
-      const thread = yield* threadOf(run, contactId, { threadRootId: run.threadRootId })
+      const thread = yield* threadOf(run, { threadRootId: run.threadRootId })
       // Not allowed on in this conversation's T3 thread: the new one gets what was said here.
       const [before] = yield* sql<{ any: boolean }>`
         SELECT CASE WHEN ${run.threadRootId === null} THEN c.bot_t3_thread_id IS NOT NULL ELSE EXISTS (
@@ -912,12 +905,13 @@ export const BotEntityLayer = Bot.toLayer(
       const carry = thread === null && before?.any === true
       if (!run.guest && trigger) {
         // A message in the main flow starts its own Thread: it follows on from the flow, which no outside person reads.
-        const root = contactId === null && run.threadRootId === run.triggerMessageId && !carry ? null : run.threadRootId
-        context = yield* missed(run, reader, root, thread, carry, trigger.seq)
+        const root =
+          run.contactId === null && run.threadRootId === run.triggerMessageId && !carry ? null : run.threadRootId
+        context = yield* missed(run, root, thread, carry, trigger.seq)
       }
       // The flow's shared pins ride along as standing context. A turn started in the main flow runs in a new thread
       // of its trigger, but the conversation it answers is the main flow. A guest sees nothing beyond its trigger.
-      const pinFlow = contactId === null && run.threadRootId === run.triggerMessageId ? null : run.threadRootId
+      const pinFlow = run.contactId === null && run.threadRootId === run.triggerMessageId ? null : run.threadRootId
       const pins = run.guest
         ? []
         : yield* lines(sql<LineRow>`
@@ -926,10 +920,10 @@ export const BotEntityLayer = Bot.toLayer(
             WHERE mp.conversation_id = ${run.conversationId} AND mp.member_id IS NULL
               AND mp.thread_root_id IS NOT DISTINCT FROM ${pinFlow}::text
               AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply')
-              AND ${readable}
+              AND ${readable(run)}
             ORDER BY mp.pinned_at DESC, m.id DESC LIMIT ${PIN_LIMIT}`)
       // An outside person's turn isn't told where in the Group they landed.
-      const where = conv?.roomName && !run.guest && contactId === null ? `#${conv.roomName} · ` : ""
+      const where = conv?.roomName && !run.guest && run.contactId === null ? `#${conv.roomName} · ` : ""
       // Bots it may hand work to here; a guest and a bot-chat have none.
       const roster =
         run.guest || botChat
@@ -1298,6 +1292,7 @@ export const BotEntityLayer = Bot.toLayer(
               level: run.level,
               askerId: run.askerId,
               origin: run.origin,
+              contactId: run.contactId,
               teamRunId: run.teamRunId,
               askedBy: run.askedBy,
               wake: run.wake,
@@ -1522,11 +1517,12 @@ export const BotEntityLayer = Bot.toLayer(
       level: TurnLevel
       askerId: string | null
       origin: Origin
+      contactId: string | null
       approvalId: string | null
       teamRunId: string | null
       askedBy: string | null
     }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest, t.level, t.asker_id,
-              t.origin, t.approval_id, t.team_run_id,
+              t.origin, t.contact_id, t.approval_id, t.team_run_id,
               CASE WHEN t.team_run_id IS NOT NULL AND m.author_id LIKE 'b\\_%' THEN m.author_id END AS asked_by,
               CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
@@ -1542,6 +1538,7 @@ export const BotEntityLayer = Bot.toLayer(
         level: q.level,
         askerId: (q.askerId ?? bot0?.ownerId) as PersonId,
         origin: q.origin,
+        contactId: q.contactId,
         teamRunId: q.teamRunId as TeamRunId | null,
         askedBy: q.askedBy as BotId | null,
         wake: followed && followUpOf(followed),
@@ -1660,13 +1657,14 @@ export const BotEntityLayer = Bot.toLayer(
             if (queue.length >= MAX_QUEUE) return yield* notice(`${bot.displayName} is busy; try again later`)
             const turnId = newId("t") as TurnId
             const origin: Origin = team?.origin ?? (isOutsideMember(askerId) ? "outside" : "person")
+            const contactId = team ? team.contactId : isOutsideMember(askerId) ? askerId : null
             const t = yield* now
             yield* sql`
               INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
-                                     level, asker_id, connector_id, started_at, team_run_id, origin)
+                                     level, asker_id, connector_id, started_at, team_run_id, origin, contact_id)
               VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
                       ${trigger.guest}, 'queued', ${level}, ${askerId}, ${home}, ${t},
-                      ${team?.runId ?? null}, ${origin})`
+                      ${team?.runId ?? null}, ${origin}, ${contactId})`
             if (team) {
               attached = true
               // The run was stopped (or ended) while this Bot was being woken: the turn never runs.
@@ -1685,6 +1683,7 @@ export const BotEntityLayer = Bot.toLayer(
               level,
               askerId: askerId as PersonId,
               origin,
+              contactId,
               teamRunId: team?.runId ?? null,
               askedBy: team?.askedBy ?? null,
               wake: null,
@@ -1804,6 +1803,17 @@ export const BotEntityLayer = Bot.toLayer(
               run.reason !== "Run now" && (when === "event" || when === "webhook" || when === "connection")
                 ? when
                 : "automation"
+            // A Connection's run answers whoever wrote, wherever it runs or posts; an event's only when it answers in
+            // place, in an outside person's Thread.
+            const [place] = yield* sql<{ authorId: string }>`
+              SELECT author_id FROM messages WHERE id = ${run.placeThreadRootId}`
+            const theirs = place && isOutsideMember(place.authorId) ? place.authorId : null
+            const contactId =
+              origin === "connection"
+                ? (theirs ?? UNKNOWN_CONTACT)
+                : origin !== "automation" && target._tag === "in-place"
+                  ? theirs
+                  : null
             const info: WakeInfo = {
               runId,
               automationId: automation.id,
@@ -1822,6 +1832,7 @@ export const BotEntityLayer = Bot.toLayer(
               level: origin === "automation" ? "owner" : "user",
               askerId: bot.ownerId,
               origin,
+              contactId,
               guest: false,
             })
           }),
@@ -1967,9 +1978,14 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             // T3 names a thread up to ~45 s after the run: the title may come once the turn is over.
             if (event._tag === "ThreadTitled") {
-              const [turn] = yield* sql<{ threadRootId: string | null }>`
-                SELECT thread_root_id FROM bot_turns WHERE id = ${event.turnId} AND bot_id = ${botId} AND NOT in_flow`
-              if (turn?.threadRootId) yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
+              // An outside person's Thread takes its name only from a turn that answers them: another one's may say what
+              // the members wrote about them.
+              const [turn] = yield* sql<{ threadRootId: string }>`
+                SELECT t.thread_root_id FROM bot_turns t JOIN messages r ON r.id = t.thread_root_id
+                WHERE t.id = ${event.turnId} AND t.bot_id = ${botId} AND NOT t.in_flow
+                  AND (r.author_id NOT LIKE 'x\\_%' OR r.author_id = t.contact_id)`
+              if (!turn) return
+              yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
               return
             }
             const run = current

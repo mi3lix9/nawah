@@ -250,6 +250,7 @@ it.layer(TestApp, { timeout: 120_000 })("an Approval decided after the wait", (i
         askerId: w.owner.id,
         teamRunId: null,
         origin: "person",
+        contactId: null,
       })
       expect(step!.team.level).toBe("user")
     }),

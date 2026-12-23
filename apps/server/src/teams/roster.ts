@@ -1,7 +1,6 @@
 import { findMentionTokens, type BotId, type ConversationId, type RosterEntry } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
-import { contactOf, type Origin } from "../bots/threads.ts"
 
 /**
  * The Bots `botId` may ask (hand work to by @mention), with their roles: its roster (SPEC bot-platform §4).
@@ -45,21 +44,26 @@ export const rosterOfTurn = Effect.fn("Teams.rosterOfTurn")(function* (turnId: s
   const [turn] = yield* sql<{
     botId: BotId
     conversationId: ConversationId
-    origin: Origin
-    askerId: string | null
-    rootAuthorId: string | null
+    contactId: string | null
     words: string
   }>`
-    SELECT t.bot_id, t.conversation_id, t.origin, t.asker_id, r.author_id AS root_author_id,
-           concat_ws(E'\\n', b.soul, b.instructions, bp.instructions, au.prompt) AS words
+    -- What it goes on from: the turn whose Approval was decided, the Bot's own earlier steps of the team run.
+    WITH RECURSIVE chain AS (
+      SELECT id, bot_id, team_run_id, approval_id, automation_run_id FROM bot_turns WHERE id = ${turnId}
+      UNION
+      SELECT p.id, p.bot_id, p.team_run_id, p.approval_id, p.automation_run_id
+      FROM chain x LEFT JOIN approvals a ON a.id = x.approval_id
+        JOIN bot_turns p ON p.bot_id = x.bot_id AND (p.id = a.turn_id OR p.team_run_id = x.team_run_id))
+    SELECT t.bot_id, t.conversation_id, t.contact_id,
+           concat_ws(E'\\n', b.soul, b.instructions, bp.instructions, (
+             SELECT string_agg(au.prompt, E'\\n') FROM chain JOIN automation_runs ar ON ar.id = chain.automation_run_id
+               JOIN automations au ON au.id = ar.automation_id)) AS words
     FROM bot_turns t JOIN bots b ON b.id = t.bot_id JOIN conversations c ON c.id = t.conversation_id
       LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
-      LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id LEFT JOIN automations au ON au.id = ar.automation_id
-      LEFT JOIN messages r ON r.id = COALESCE(t.thread_root_id, ar.place_thread_root_id)
     WHERE t.id = ${turnId}`.pipe(Effect.orDie)
   if (!turn) return []
   const roster = yield* rosterFor(turn.botId, turn.conversationId)
-  if (contactOf(turn) === null) return roster
+  if (turn.contactId === null) return roster
   const named = new Set(findMentionTokens(turn.words).map((m) => m.handle))
   return roster
     .filter((e) => named.has(e.handle.toLowerCase()))

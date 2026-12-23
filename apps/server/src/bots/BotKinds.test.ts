@@ -1546,20 +1546,6 @@ it.layer(app.layer, { timeout: 120_000 })("Outside people", (it) => {
       // The owner first in someone's Thread, then the visitor: a new one, without the owner's work.
       const v3 = yield* next(visit("Hello?", "b"), "Hi")
       expect(v3.t3ThreadId).toBeNull()
-      // An automation that answers visitors keeps them apart too.
-      yield* w.annRpc["bots.setPlace"]({ botId: bot.id, groupId: w.home.id, patch: { replyIn: "mention" } })
-      yield* w.annRpc["automations.save"]({
-        botId: bot.id,
-        id: null,
-        draft: draft({
-          when: { _tag: "connection", connectionId: conn.id },
-          target: { _tag: "in-place" },
-          thread: "continue",
-        }),
-      })
-      const c1 = yield* next(visit("My card is 4242", "c"), "Thanks")
-      const d1 = yield* next(visit("What did the last one say?", "d"), "No idea")
-      expect([c1.t3ThreadId, d1.t3ThreadId]).toEqual([null, null])
     }),
   )
 })

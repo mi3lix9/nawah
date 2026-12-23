@@ -19,7 +19,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { dedupe, newId, now } from "../util.ts"
 import type { Origin } from "../bots/threads.ts"
-import { admit, minLevel, type StepRow, type TurnLevel } from "./limits.ts"
+import { admit, minLevel, owedBy, type StepRow, type TurnLevel } from "./limits.ts"
 import { rosterOfTurn } from "./roster.ts"
 
 /** A Bot's reply (or `bots_ask` message) that may hand work on: the message, and the turn that wrote it. */
@@ -37,6 +37,10 @@ export interface HandoffInput {
   readonly teamRunId: TeamRunId | null
   /** Whose words the author's turn acts on: so does every step after it. */
   readonly origin: Origin
+  /** The outside person the author's turn answers; null: members. */
+  readonly contactId: string | null
+  /** The message is the turn's finished reply: for an outside person, it goes back to the Bot that asked for it. */
+  readonly finished?: boolean
 }
 
 /** One Bot to wake for a run: `Bot.Trigger` with `team`. */
@@ -54,6 +58,7 @@ export interface TeamWake {
     /** The starter: the turn's asker, for caps, approvals and who may stop it. */
     readonly askerId: PersonId
     readonly origin: Origin
+    readonly contactId: string | null
   }
 }
 
@@ -71,6 +76,7 @@ interface RunRow {
   readonly starterId: string
   readonly starterLevel: TurnLevel
   readonly origin: Origin
+  readonly contactId: string | null
   readonly firstBotId: string
   readonly state: TeamRunState
   readonly limits: TeamLimits
@@ -127,7 +133,7 @@ export class TeamRunService extends Context.Service<
       const messages = yield* MessageService
 
       const RUN_COLUMNS = sql.unsafe(
-        "id, conversation_id, root_message_id, starter_id, starter_level, origin, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
+        "id, conversation_id, root_message_id, starter_id, starter_level, origin, contact_id, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
       )
 
       const row = (runId: string) =>
@@ -137,7 +143,9 @@ export class TeamRunService extends Context.Service<
         )
 
       const stepRows = (runId: string) =>
-        sql<StepRow>`SELECT position, bot_id, asked_by FROM team_steps WHERE run_id = ${runId} ORDER BY position`.pipe(
+        sql<
+          StepRow & { turnId: string | null }
+        >`SELECT position, bot_id, asked_by, answers, turn_id FROM team_steps WHERE run_id = ${runId} ORDER BY position`.pipe(
           Effect.orDie,
         )
 
@@ -194,16 +202,14 @@ export class TeamRunService extends Context.Service<
         author: BotId,
         messageId: MessageId,
         targets: ReadonlyArray<string>,
+        /** The request `targets[0]` made that the message answers: it ends work, so no limit holds it back. */
+        answers: number | null = null,
       ) {
         const steps = yield* stepRows(r.id)
-        const { admitted, held, hit } = admit({
-          author,
-          targets,
-          steps,
-          limits: r.limits,
-          maxSteps: r.maxSteps,
-          pairFloor: r.pairFloor,
-        })
+        const { admitted, held, hit } =
+          answers !== null
+            ? { admitted: targets, held: [], hit: null }
+            : admit({ author, targets, steps, limits: r.limits, maxSteps: r.maxSteps, pairFloor: r.pairFloor })
         // What a Bot hands on goes no higher than its own turns in the run did: another person's Bot, asked by the
         // owner's, has the owner's level nowhere.
         const own = yield* sql<{ level: TurnLevel }>`
@@ -222,11 +228,12 @@ export class TeamRunService extends Context.Service<
             level,
             askerId: r.starterId as PersonId,
             origin: r.origin,
+            contactId: r.contactId,
           },
         }))
         for (const w of wakes)
-          yield* sql`INSERT INTO team_steps (run_id, position, bot_id, turn_id, asked_by, started_at)
-                     VALUES (${r.id}, ${w.team.step}, ${w.botId}, NULL, ${author}, ${t})`
+          yield* sql`INSERT INTO team_steps (run_id, position, bot_id, turn_id, asked_by, answers, started_at)
+                     VALUES (${r.id}, ${w.team.step}, ${w.botId}, NULL, ${author}, ${answers}, ${t})`
         if (hit !== null) {
           const pending = { messageId, authorBotId: author, botIds: held }
           yield* sql`UPDATE team_runs SET state = 'limit', pending = ${JSON.stringify(pending)}::jsonb WHERE id = ${r.id}`
@@ -263,13 +270,15 @@ export class TeamRunService extends Context.Service<
             .map((m) => m.memberId)
             .filter((id) => id.startsWith("b_") && id !== input.authorBotId),
         )
-        if (mentioned.length === 0) return []
+        // A member reads the answer in the Thread; an outside person gets only what the Bot that asked makes of it.
+        const answering = input.finished === true && input.contactId !== null && input.teamRunId !== null
+        if (mentioned.length === 0 && !answering) return []
         // Members of the conversation whose askAccess lets the author ask them (the author's roster).
         const askable = new Set(
           (yield* rosterOfTurn(input.turnId).pipe(Effect.provideService(SqlClient.SqlClient, sql))).map((e) => e.botId),
         )
         const targets = mentioned.filter((id) => askable.has(id as BotId))
-        if (targets.length === 0) return []
+        if (targets.length === 0 && !answering) return []
 
         const outcome = yield* sql.withTransaction(
           Effect.gen(function* () {
@@ -278,6 +287,11 @@ export class TeamRunService extends Context.Service<
             // A stopped run, or one waiting at its limit, hands nothing on.
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
+            const owed = r && answering ? owedBy(yield* stepRows(r.id), input.authorBotId, input.turnId) : null
+            const others = targets.filter((id) => id !== owed?.askedBy)
+            if (r && owed && others.length === 0)
+              return { r, ...(yield* admitInto(r, input.authorBotId, input.messageId, [owed.askedBy!], owed.position)) }
+            if (targets.length === 0) return null
             if (!r) {
               // Two Bots answering the same person's message join one run, never one above this turn's level or with other
               // words in it.
@@ -285,6 +299,7 @@ export class TeamRunService extends Context.Service<
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
                   AND starter_id = ${input.askerId} AND origin = ${input.origin}
+                  AND contact_id IS NOT DISTINCT FROM ${input.contactId}
                   AND (starter_level = ${input.level} OR starter_level = 'user')
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null
@@ -296,9 +311,9 @@ export class TeamRunService extends Context.Service<
               if (!author) return null
               const id = newId("tr")
               const [created] = yield* sql<RunRow>`
-                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, origin, first_bot_id, state,
+                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, origin, contact_id, first_bot_id, state,
                                        limits, max_steps, started_at)
-                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.origin}, ${input.authorBotId},
+                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.origin}, ${input.contactId}, ${input.authorBotId},
                         'running', ${JSON.stringify(author.teamLimits)}::jsonb, ${author.teamLimits.steps}, ${t})
                 RETURNING ${RUN_COLUMNS}`
               r = created!
@@ -329,7 +344,9 @@ export class TeamRunService extends Context.Service<
           UPDATE team_runs r SET state = 'done', ended_at = ${t}
           WHERE r.id = ${runId} AND r.state = 'running'
             AND NOT EXISTS (SELECT 1 FROM team_steps s WHERE s.run_id = r.id AND s.turn_id IS NULL)
-            AND NOT EXISTS (SELECT 1 FROM bot_turns bt WHERE bt.team_run_id = r.id AND bt.state IN ${sql.in(IN_FLIGHT)})
+            AND NOT EXISTS (SELECT 1 FROM bot_turns bt WHERE bt.team_run_id = r.id
+                              -- Its state moves on before what it hands on is decided.
+                              AND (bt.state IN ${sql.in(IN_FLIGHT)} OR bt.ended_at IS NULL))
           RETURNING id`
         if (ended.length > 0) yield* announce(runId)
         return ended.length > 0

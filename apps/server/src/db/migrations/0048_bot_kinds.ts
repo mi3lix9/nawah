@@ -57,8 +57,11 @@ export const botKinds = Effect.gen(function* () {
   // follow-up turn goes on from.
   yield* sql`
     ALTER TABLE bot_turns ADD COLUMN origin text NOT NULL DEFAULT 'person', ADD COLUMN saw_private boolean NOT NULL DEFAULT false,
-      ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text`
-  yield* sql`ALTER TABLE team_runs ADD COLUMN origin text NOT NULL DEFAULT 'person'`
+      ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text,
+      ADD COLUMN contact_id text`
+  yield* sql`ALTER TABLE team_runs ADD COLUMN origin text NOT NULL DEFAULT 'person', ADD COLUMN contact_id text`
+  // The step brings the answer to the request at this position back to the Bot that made it.
+  yield* sql`ALTER TABLE team_steps ADD COLUMN answers integer`
   // Only a wake with someone else's payload ran below its owner's level. A follow-up after an Approval is a wake without
   // a run: nothing says what the turn before it was.
   yield* sql`
@@ -81,12 +84,29 @@ export const botKinds = Effect.gen(function* () {
   yield* sql`
     UPDATE bot_turns t SET origin = 'unknown' FROM team_runs r
     WHERE r.id = t.team_run_id AND r.origin = 'unknown' AND t.origin = 'person'`
+  // The outside person a turn answers: whoever asked, else whose Thread it was in or started from. Where nothing says that
+  // it answered members, someone unknown.
+  yield* sql`
+    UPDATE bot_turns t SET contact_id = COALESCE(
+      CASE WHEN t.asker_id LIKE 'x\\_%' THEN t.asker_id END,
+      (SELECT r.author_id FROM messages r WHERE r.id = t.thread_root_id AND r.author_id LIKE 'x\\_%'),
+      (SELECT p.author_id FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id
+         JOIN messages p ON p.id = ar.place_thread_root_id AND p.author_id LIKE 'x\\_%'
+       WHERE ar.id = t.automation_run_id AND (t.origin = 'connection' OR a.target_json ->> '_tag' = 'in-place')),
+      CASE WHEN t.origin IN ('connection', 'outside', 'unknown') THEN 'x_unknown' END)
+    WHERE t.origin NOT IN ('person', 'automation')`
+  yield* sql`
+    UPDATE team_runs r SET contact_id = COALESCE(
+      (SELECT m.author_id FROM messages m WHERE m.id = r.root_message_id AND m.author_id LIKE 'x\\_%'), 'x_unknown')
+    WHERE r.origin <> 'person'`
   // Which turns used the owner's own wasn't kept: every one that could. Wakes had the notes in their prompt.
   yield* sql`UPDATE bot_turns SET saw_private = true WHERE level = 'owner' OR automation_run_id IS NOT NULL`
   yield* sql`CREATE INDEX bot_turns_automation_run ON bot_turns (automation_run_id) WHERE automation_run_id IS NOT NULL`
   // Says from the index alone who may go on in a T3 thread, however long it is.
   yield* sql`DROP INDEX bot_turns_connector_thread`
-  yield* sql`CREATE INDEX bot_turns_connector_thread ON bot_turns (connector_id, t3_thread_id) INCLUDE (origin, saw_private, moved_away)`
+  yield* sql`CREATE INDEX bot_turns_connector_thread ON bot_turns (connector_id, t3_thread_id) INCLUDE (origin, saw_private, moved_away, contact_id)`
+  // An automation's earlier turns for one outside person.
+  yield* sql`CREATE INDEX bot_turns_contact ON bot_turns (bot_id, contact_id, id DESC) WHERE contact_id IS NOT NULL`
 
   // A run with someone else's words keeps a scratch of its own; what such an automation has now may be theirs. One that
   // answers outside people keeps none: it would carry one person's words to the next.
