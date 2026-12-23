@@ -62,9 +62,7 @@ export const ActionDetails = ({ action }: { action: ApprovalAction }) => {
       ) : null}
       {facts.map(({ label, value }, i) => (
         <div key={i} className="flex flex-col gap-1">
-          <p dir="auto" className="text-xs font-medium text-[var(--muted)]">
-            {label}
-          </p>
+          <p className="text-xs font-medium text-[var(--muted)]">{label}</p>
           {"code" in value ? (
             <Lines text={value.code} code />
           ) : "text" in value ? (

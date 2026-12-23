@@ -64,8 +64,9 @@ export const AutomationPill = ({
   const inside = (
     <>
       <span aria-hidden="true">{quiet ? "✓" : "⏰"}</span>
-      {/* Our own line, so the page's direction: in the name's, Android also cuts it with room to spare. */}
-      <span className="truncate">{words}</span>
+      {/* Our own line, so the page's direction. The space at its end: Android measures Arabic beside Latin a little too
+          narrow, and would cut the last word with room to spare. */}
+      <span className="truncate">{`${words}\u00a0`}</span>
     </>
   )
   const reply = opens ? runPost(store, m) : null

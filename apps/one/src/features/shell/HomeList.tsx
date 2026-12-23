@@ -251,7 +251,8 @@ export const Row = ({
                         : "text-[var(--muted)]",
                   )}
                 >
-                  {p.text}
+                  {/* The space: see AutomationPill. */}
+                  {p.tone === "warn" ? `${p.text}\u00a0` : p.text}
                 </span>
                 <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
                   {row.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}
