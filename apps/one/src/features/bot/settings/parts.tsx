@@ -236,17 +236,20 @@ export const RadioRows = <V extends string>({
   )
 }
 
-/** One of two, each with a drawing of what it does. */
+/** One of two or three, each with a drawing of what it does. Three stand under each other on a phone. */
 export const PictureCards = <V extends string>({
   label,
   value,
   options,
   pick,
+  disabled = false,
 }: {
   label: string
-  value: V
+  /** null: nothing picked yet. */
+  value: V | null
   options: ReadonlyArray<Choice<V> & { readonly art: ReactNode }>
   pick: (value: V) => void
+  disabled?: boolean
 }) => {
   const radio = useRadios(
     options.map((o) => o.value),
@@ -254,17 +257,22 @@ export const PictureCards = <V extends string>({
     pick,
   )
   return (
-    <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-2.5">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn("grid gap-2.5", options.length > 2 ? "grid-cols-3 max-md:grid-cols-1" : "grid-cols-2")}
+    >
       {options.map((o, i) => (
         <button
           key={o.value}
           {...radio(i)}
+          disabled={disabled}
           data-choice={o.value}
           className={cn(
-            "flex flex-col gap-2 rounded-xl border p-2.5 text-start transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]",
+            "flex flex-col gap-2 rounded-xl border p-2.5 text-start transition-colors outline-none disabled:opacity-60 focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]",
             o.value === value
               ? "border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
-              : "border-[var(--rule)] hover:bg-[var(--hover)]",
+              : "border-[var(--rule)] enabled:hover:bg-[var(--hover)]",
           )}
         >
           <span aria-hidden="true" className="flex h-[76px] w-full rounded-lg bg-[var(--surface-2)] p-2.5">
