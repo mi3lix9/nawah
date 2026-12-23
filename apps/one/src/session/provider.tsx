@@ -4,6 +4,7 @@ import { type AuthFailed, NawahClient, type NawahClientShape, type SignIn, type 
 import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
 import { enterAccount, leaveAccount } from "./account.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
@@ -11,7 +12,7 @@ import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
 import { applyServerLook, followServerLanguage } from "./serverLook.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
-import { writeToken } from "./storage.ts"
+import { readPref, writePref, writeToken } from "./storage.ts"
 
 type Runtime = ManagedRuntime.ManagedRuntime<never, never>
 export type Boot = "checking" | "signed-out" | "signed-in"
@@ -119,8 +120,10 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         accountId: "me",
         runtime: rt,
         onEnded: () => signedOut(t("fail.session")),
+        visible: isVisible,
         info: knownInfo(server),
         onInfo: learned,
+        prefs: { read: readPref, write: writePref },
       })
       current.current = session
       setState((s) => ({ ...s, boot: "signed-in", session, ended: null }))

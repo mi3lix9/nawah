@@ -108,6 +108,7 @@ export const ownerSettings = Effect.gen(function* () {
     createBots: yield* oneOf("NAWAH_CREATE_BOTS", ["everyone", "admins", "off"], base.createBots),
     botMaxAccess: yield* oneOf("NAWAH_BOT_MAX_ACCESS", RUNTIME_MODES, base.botMaxAccess),
     connections: yield* onOff("NAWAH_CONNECTIONS", base.connections),
+    summaries: yield* oneOf("NAWAH_SUMMARIES", ["on", "groups", "off"], base.summaries),
     logoUrl: yield* matching("NAWAH_LOGO_URL", "an https address", isHttpsUrl),
     accent: yield* matching("NAWAH_ACCENT", "a color like #2a77c5", (v) => /^#[0-9a-f]{6}$/i.test(v)),
     language: yield* oneOf("NAWAH_LANGUAGE", ["system", "en", "ar"], base.language),

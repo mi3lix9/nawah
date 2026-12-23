@@ -14,6 +14,7 @@ import { dbLayer } from "./db/Db.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { MediaRoutes } from "./media/routes.ts"
 import { MediaStore } from "./media/MediaStore.ts"
+import { pushKeys } from "./push/settings.ts"
 import { RpcRoute } from "./rpc/route.ts"
 
 const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
@@ -49,6 +50,7 @@ const Server = Layer.unwrap(
           resendApiKey: config.resendApiKey,
           templates: config.templates,
           owner: config.owner,
+          push: yield* pushKeys,
           inbound: {
             trustProxy: config.trustProxy,
             ...(config.webChatSecret ? { visitorSecret: config.webChatSecret } : {}),

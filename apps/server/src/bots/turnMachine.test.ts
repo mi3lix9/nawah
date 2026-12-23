@@ -181,6 +181,9 @@ describe("turnMachine: scenarios", () => {
     const requeued = transition(machineIn("starting"), events.ConnectorLost!)
     expect(requeued.machine).toMatchObject({ state: "queued", pending: 0 })
     expect(requeued.effects.map((x) => x._tag)).toEqual(["ExpirePending", "Requeue"])
+    const lost = transition(machineIn("starting"), { _tag: "ConnectorLost", resumable: false, forGood: true })
+    expect(lost.machine.state).toBe("interrupted")
+    expect(lost.effects.map((e) => e._tag)).toEqual(["Finalize", "ExpirePending", "EndTurn"])
     const interrupted = transition(machineIn("running"), events.ConnectorLost!)
     expect(interrupted.machine.state).toBe("interrupted")
     // T3 still runs it: it is told to stop.

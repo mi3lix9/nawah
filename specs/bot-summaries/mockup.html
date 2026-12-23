@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--font-sans,system-ui),sans-serif;color:var(--foreground);font-size:14px;line-height:1.5}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;text-align:start}
+:focus-visible{outline:2px solid #2a77c5;outline-offset:2px}
+h1{font-size:22px;line-height:1.25}.sub{color:var(--muted-foreground);font-size:13px;margin:4px 0 14px}
+.nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px 14px;margin-bottom:16px}
+.nav h5{font-size:12px;color:var(--muted-foreground);font-weight:500;margin-bottom:4px}
+.nav div div{display:flex;flex-wrap:wrap;gap:5px}
+.nav button{min-width:36px;height:34px;padding:0 9px;border-radius:8px;border:1px solid var(--border);font-size:13px;text-align:center}
+.nav button[aria-pressed=true]{background:var(--foreground);color:var(--background)}
+.nav button.y::after{content:" ✓";color:var(--success)}.nav button.n::after{content:" ✎";color:var(--warning)}
+.main{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.side{flex:1;min-width:270px}
+.side h2{font-size:18px;margin-bottom:6px;line-height:1.3}.side .rel{font-size:12px;color:var(--muted-foreground)}
+.side ul{padding-inline-start:18px;margin:10px 0 14px}.side li{margin-bottom:6px}
+.try{background:var(--muted);border-radius:var(--radius);padding:9px 12px;font-size:13px;margin-bottom:14px}
+.ab{display:flex;gap:8px;flex-wrap:wrap}.ab button{height:38px;padding:0 14px;border-radius:9px;border:1px solid var(--border);font-weight:600;font-size:13px}
+.ab .p{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.side textarea{width:100%;margin-top:10px;font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid var(--border);border-radius:9px;padding:8px 10px;min-height:60px}
+.end{margin-top:22px;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+.end pre{white-space:pre-wrap;font:inherit;font-size:13px;background:var(--muted);border-radius:8px;padding:10px 12px;margin:8px 0;user-select:all}
+/* phone, the app's own light theme */
+.ph{--bg:#fff;--s2:#f4f4f5;--ink:#09090b;--ink2:#3f3f46;--m:#66666e;--r:#e4e4e7;--a:#2a77c5;--as:#eaf1f9;--w:#b45309;--ws:#fdf3e2;--ok:#16a34a;--okb:#e6f6ec;--bot:#4f46e5;--bs:#ecebfd;
+width:348px;max-width:100%;height:690px;flex:none;border-radius:34px;border:7px solid #1c1c1f;background:var(--bg);color:var(--ink);overflow:hidden;position:relative;display:flex;flex-direction:column;font-family:Inter,"IBM Plex Sans Arabic",system-ui,sans-serif;font-size:14px;line-height:1.4}
+.sb{height:28px;padding:7px 20px 0;font-size:11.5px;color:var(--ink2);flex:none;position:relative;z-index:2}
+.scroll{flex:1;overflow:auto;scrollbar-width:none;min-height:0}
+.ti{display:flex;align-items:center;padding:8px 14px}.ti b{font-size:24px;color:var(--a);flex:1}
+.se{margin:0 14px 10px;height:38px;border-radius:99px;background:var(--s2);display:flex;align-items:center;padding:0 14px;color:var(--m)}
+.rings{display:flex;gap:12px;padding:0 14px 10px}.rings button,.rings div{width:54px;text-align:center;font-size:11px;color:var(--m)}
+.rg{width:52px;height:52px;border-radius:50%;padding:2.5px;background:var(--a);margin-bottom:3px}.rg span{width:100%;height:100%;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;color:#fff;font-weight:600;font-size:14px}
+.rg.day{background:conic-gradient(#f59e0b,#4f46e5,#2a77c5,#16a34a,#f59e0b)}.rg.day span{background:#fff;font-size:22px}
+.tabs{display:flex;gap:4px;padding:0 10px 6px;font-size:13px}.tabs span{padding:5px 12px;border-radius:99px;color:var(--m)}.tabs .on{background:var(--as);color:var(--a);font-weight:600}
+.cr{display:flex;gap:11px;align-items:center;padding:8px 14px;width:100%}.cr .x{flex:1;min-width:0}.cr .x b{display:flex;font-weight:600}.cr .x b i{margin-inline-start:auto;font-style:normal;font-weight:400;font-size:11.5px;color:var(--m)}
+.cr .l{display:flex;gap:6px;color:var(--m);font-size:13px}.cr .l span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now{color:var(--ink)!important}.now em{font-style:normal;color:var(--bot)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;font-size:14px;flex:none}.av.s{width:28px;height:28px;font-size:10.5px}
+.bd{background:var(--a);color:#fff;border-radius:99px;font-size:11px;padding:1px 7px;font-weight:600;height:18px;flex:none!important}
+.bd.g{background:#d4d4d8;color:var(--ink2)}
+.tg{font-size:11.5px;font-weight:600;border-radius:99px;padding:2px 9px;white-space:nowrap;flex:none}
+.need{color:var(--w);background:var(--ws)}.dec{color:var(--a);background:var(--as)}.com{color:var(--bot);background:var(--bs)}.don{color:var(--ok);background:var(--okb)}
+.bar{display:flex;margin:0 10px 12px;height:58px;border-radius:99px;background:#fffffff2;box-shadow:0 4px 20px #0002,0 0 0 1px #0001;align-items:center;justify-content:space-around;font-size:11px;color:var(--ink2);flex:none}.bar .on{color:var(--a);font-weight:600}
+.room{background:linear-gradient(150deg,#b9d8b4,#c9dca2 60%,#a9cfae)}
+.hd{display:flex;gap:8px;align-items:center;padding:4px 10px 8px;flex:none}.hd .bk,.hd .cap{background:#fffffff0;border-radius:99px;height:44px;box-shadow:0 1px 5px #0001}.hd .bk{width:44px;display:grid;place-items:center;font-size:18px}.hd .cap{flex:1;display:flex;align-items:center;gap:9px;padding:0 14px 0 8px;min-width:0}.hd .cap small{display:block;color:var(--m);font-size:11.5px;line-height:1.2}.hd .cap b{line-height:1.25;display:block}
+.msgs{padding:4px 10px 10px}
+.mr{display:flex;gap:6px;align-items:flex-end;margin-bottom:8px}.bu{background:#fff;border-radius:16px;padding:7px 11px;max-width:250px;transition:box-shadow .3s}.bu b{display:block;font-size:12.5px;color:var(--c,#2a77c5)}.bu small{color:var(--m);font-size:10.5px;float:inline-end;margin:5px 0 0 8px}
+.mr.me{justify-content:flex-end}.mr.me .bu{background:#effdde}
+.hit .bu{box-shadow:0 0 0 3px #2a77c5}
+.dv{text-align:center;margin:8px 0}.dv span{background:#fffffff0;color:var(--a);border-radius:99px;padding:3px 12px;font-size:12px;font-weight:600}
+.pv{background:#fff;border:1.5px dashed #a5a0ee;border-radius:18px;padding:10px 12px;margin-bottom:10px}
+.pvh{display:flex;align-items:center;gap:7px;margin-bottom:4px}.pvh b{color:var(--bot);font-size:13px}.pvh small{color:var(--m);flex:1}
+.pvh button{width:30px;height:30px;text-align:center;color:var(--m)}
+.tp{display:flex;gap:8px;align-items:center;width:100%;padding:8px 0;border-top:1px solid var(--r)}.tp span:first-child{flex:1}.tp small{display:block;color:var(--m)}
+.cb{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.cb button,.cb span{background:var(--s2);border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:600}.cb .go{background:var(--a);color:#fff}
+.co{margin:6px 10px 12px;display:flex;gap:8px;flex:none}.co div{flex:1;height:44px;border-radius:99px;background:#fffffff5;display:flex;align-items:center;padding:0 16px;color:var(--m)}.co i{width:44px;height:44px;border-radius:50%;background:var(--a);color:#fff;display:grid;place-items:center;font-style:normal}
+.sh{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--r);flex:none}.sh b{font-size:16px;flex:1}.sh small{color:var(--ok)}
+.pg{padding:14px}.pg h4{font-size:13px;color:var(--m);font-weight:500;margin:16px 4px 6px}.pg h4:first-child{margin-top:0}
+.li{border:1px solid var(--r);border-radius:14px;padding:0 12px}.ro{display:flex;gap:10px;align-items:center;padding:10px 0;width:100%}.ro+.ro{border-top:1px solid var(--r)}.ro .x{flex:1;min-width:0}.ro small{display:block;color:var(--m);font-size:12px}.ro .v{color:var(--m);font-size:13px}
+.ro .new,.new{font-size:10.5px;color:var(--bot);background:var(--bs);border-radius:99px;padding:1px 7px;font-weight:600;margin-inline-start:4px}
+.sw{width:42px;height:25px;border-radius:99px;background:#d4d4d8;padding:3px;flex:none;display:flex}.sw::before{content:"";width:19px;height:19px;border-radius:50%;background:#fff}.sw[aria-checked=true]{background:var(--a);justify-content:flex-end}
+.no{background:var(--s2);border-radius:12px;padding:9px 12px;font-size:12.5px;color:var(--ink2);margin-top:10px}.no.w{background:var(--ws)}
+.tx{border:1px solid var(--r);border-radius:14px;padding:10px 12px;font-size:13.5px}
+.ic{width:28px;height:28px;border-radius:8px;background:var(--s2);display:grid;place-items:center;flex:none}
+.st{position:absolute;inset:0;color:#fff;padding:36px 16px 16px;display:flex;flex-direction:column}.pb{display:flex;gap:4px;margin-bottom:12px}.pb i{flex:1;height:3px;border-radius:3px;background:#fff5}.pb i.f{background:#fff}
+.st h3{font-size:24px;line-height:1.25;margin:26px 0 10px}.st .k{background:#ffffff1f;border-radius:14px;padding:10px 12px;margin-bottom:8px}.st .k small{display:block;opacity:.8}
+.tap{position:absolute;top:90px;bottom:80px;width:50%}
+.lock{position:absolute;inset:0;background:linear-gradient(#20344b,#4b5f73);color:#fff;padding:70px 14px;text-align:center}.lock h3{font-size:54px;font-weight:300;line-height:1}.nt{background:#ffffffee;color:var(--ink);border-radius:18px;padding:11px 13px;text-align:start;margin-top:34px}.nt small{color:var(--m);display:block}
+[hidden]{display:none!important}
+</style></head><body>
+<h1>Bot summaries: every screen, ready to approve</h1>
+<p class="sub">Tap a number. The phone is clickable. Mark each screen, then copy your answers at the bottom.</p>
+<div class="nav" id="nav"></div>
+<div class="main"><div class="ph" id="ph"></div><div class="side" id="side"></div></div>
+<div class="end"><b id="cnt"></b><pre id="out"></pre><div class="ab"><button class="p" id="copy">Copy my answers</button></div></div>
+<script>
+const av=(t,c,s='')=>`<span class="av ${s}" style="background:${c}">${t}</span>`
+const sw=on=>`<button class="sw" role="switch" aria-checked="${on}" aria-label="Switch"></button>`
+const SB='<div class="sb">9:41</div>'
+const ro=(t,s,e='',i='')=>`<div class="ro">${i?`<span class="ic">${i}</span>`:''}<div class="x">${t}${s?`<small>${s}</small>`:''}</div>${e}</div>`
+const v=t=>`<span class="v">${t} ›</span>`
+const set=(t,b)=>`${SB}<div class="sh"><span>←</span><b>${t}</b><small>✓ Saved</small></div><div class="scroll"><div class="pg">${b}</div></div>`
+const msg=(i,n,c,t,h,id='')=>`<div class="mr" ${id?`id="${id}"`:''}>${av(i,c,'s')}<div class="bu" style="--c:${c}"><b>${n}</b>${t}<small>${h}</small></div></div>`
+const me=(t,h)=>`<div class="mr me"><div class="bu">${t}<small>${h}</small></div></div>`
+const room=(i,c,n,s,b,f='',ph='Message')=>`<div class="room" style="position:absolute;inset:0;display:flex;flex-direction:column">${SB}<div class="hd"><span class="bk">←</span><div class="cap">${av(i,c,'s')}<div><b>${n}</b><small>${s}</small></div></div></div><div class="scroll"><div class="msgs">${b}</div></div>${f}<div class="co"><div>${ph}</div><i>🎤</i></div></div>`
+const cr=(i,c,n,h,l,e='',now=0)=>`<div class="cr">${av(i,c)}<div class="x"><b>${n}<i>${h}</i></b><div class="l"><span class="${now?'now':''}">${now?'<em>✦</em> ':''}${l}</span>${e}</div></div></div>`
+const pvh=(n='Team Bot',x=1)=>`<div class="pvh">${av(n=='Nawah'?'N':'TB',n=='Nawah'?'#2a77c5':'#4f46e5','s')}<b>${n}</b><small>Only you see this</small>${x?'<button data-close aria-label="Close">✕</button>':''}</div>`
+const L='#a83a5e',O='#b45f1c',S='#6d5bd0',G='#1c8577'
+const list=ring=>`${SB}<div class="scroll"><div class="ti"><b>Chats</b><span>✎</span></div><div class="se">Search</div><div class="rings">${ring}<div><div class="rg"><span style="background:${L}">ZA</span></div>Zahraa</div><div><div class="rg" style="background:#d4d4d8"><span style="background:${O}">OH</span></div>Omar</div></div><div class="tabs"><span class="on">All</span><span>Work</span><span>Family</span></div>
+${cr('PT',G,'Product team','9:32','Login fix waits for your review','<span class="tg need">You</span><span class="bd">47</span>',1)}${cr('OH',O,'Omar','9:20','Demo moved to 4 pm','<span class="bd">34</span>',1)}${cr('ZA',L,'Zahraa','9:02','ok, see you then','<span class="bd">1</span>')}${cr('DS','#2f7d32','Design','Mon','Hassan: new frames are up')}${cr('HK',S,'Hassan','Mon','You: thanks!')}</div><div class="bar"><span class="on">Chats</span><span>Feed</span><span>Contacts</span><span>Settings</span></div>`
+const DAY='<div><div class="rg day"><span>☀️</span></div>Your day</div>'
+const place=(kind,extra,ins)=>set(kind,extra+`<h4>Extra instructions here</h4><div class="tx">${ins}</div>`)
+const STORY={
+day:['linear-gradient(160deg,#1e3a5f,#4f46e5)','☀️ Your day · only you see this',[
+ '<h3>Two people wait on you</h3><div class="k">Review the login fix<small>Lina · before 2 pm</small></div><div class="k">Send Zahraa the logo<small>You promised yesterday</small></div>',
+ '<h3>Today</h3><div class="k">Acme demo, 4 pm<small>Omar presents</small></div><div class="k">Free tier stays at 3 Bots<small>Decided in Product team</small></div>',
+ '<h3>From channels you follow</h3><div class="k">Version 0.9 is out<small>Release notes</small></div><div class="k">New colors for charts<small>Design weekly</small></div>']],
+ch:['linear-gradient(160deg,#134e4a,#1c8577)','📢 Release notes · Made by Editor Bot',[
+ '<h3>Version 0.9 is out</h3><p>Folders, a calmer Feed, and faster search.</p><div class="cb" style="margin-top:18px"><span style="color:#09090b">Open the post</span></div>',
+ '<h3>Folders sit under search</h3><p>Group your chats the way you work. Pin up to five in each.</p><div class="cb" style="margin-top:18px"><span style="color:#09090b">Open the post</span></div>',
+ '<h3>Next: Bots you can share</h3><p>Templates arrive in the next version.</p><div class="cb" style="margin-top:18px"><span style="color:#09090b">Open the post</span></div>']]}
+let page=0
+const story=k=>{const[b,t,p]=STORY[k];return`<div class="st" style="background:${b}"><div class="pb">${p.map((_,i)=>`<i class="${i<=page?'f':''}"></i>`).join('')}</div><small>${t}</small>${p[page]}<button class="tap" style="left:0" data-pg="-1" aria-label="Back"></button><button class="tap" style="right:0" data-pg="1" aria-label="Next"></button><div style="margin-top:auto;border:1px solid #fff6;border-radius:99px;padding:11px 16px">${k=='day'?'Ask about your day…':'Reply…'}</div></div>`}
+let reads=[['💬','All DMs','New ones too'],['💼','Work folder','4 channels · 3 Groups skipped']],never=[['🏠','Family folder','5 DMs'],['S','Sami','']]
+const pick=(a,k)=>`<div class="li">${a.map(([i,t,s],n)=>ro(t,s,`<button data-rm="${k}${n}" aria-label="Remove ${t}" style="width:32px;height:32px;text-align:center;color:var(--m)">✕</button>`,i)).join('')}<button class="ro" style="color:var(--a);font-weight:600" data-add="${k}">＋ Add chats, folders or channels</button></div>`
+const R=['1 · Group summaries','2 · Your Bot reads for you','3 · Quiet until','4 · Loose ends, daily story','5 · Channel stories','6 · Ripple']
+const X=[
+[0,'Status in the chat list',()=>list(''),['Busy chats show where things stand, marked ✦.','Quiet chats keep the last message, as today.','“You” means someone waits on you.'],''],
+[0,'Topics when you open a busy chat',()=>room('PT',G,'general','Product team',`${msg('HK','Hassan',S,'Morning all','8:10')}<div class="dv"><span>47 new messages</span></div><div class="pv">${pvh()}${[['Login fix','Fixed, waits for your review','need','Needs you','t1'],['Free tier','Stays at 3 Bots','dec','Decided','t2'],['Acme demo','Omar presents','com','4 pm','t3']].map(([a,b,c,d,i])=>`<button class="tp" data-to="${i}"><span>${a}<small>${b}</small></span><span class="tg ${c}">${d}</span></button>`).join('')}<div class="cb"><button data-go="2">Ask about this</button><button data-go="4">Settings</button></div></div>${msg('LN','Lina',L,'Pushed a fix for the login problem. @ali can you review before 2?','8:31','t1')}${msg('HK','Hassan',S,'Tested on web, works','8:40')}${msg('OH','Omar',O,'Free tier: we keep 3 Bots. Final.','8:52','t2')}${msg('HK','Hassan',S,'👍','8:53')}${msg('OH','Omar',O,'Acme demo moved to 4 pm, I will present','9:32','t3')}`),['It sits at the unread line. Nobody else sees it or knows about it.','Shows when you have 30 or more unread.','✕ closes it.'],'Tap a topic: the phone jumps to its message.'],
+[0,'Ask a follow-up, privately',()=>room('PT',G,'general','Product team',`<div class="pv">${pvh()}<div class="no" style="margin:0 0 8px">Omar runs this Bot and can see what you ask it.</div><div class="mr me"><div class="bu">What broke the login?<small>9:42</small></div></div><p style="font-size:13.5px">The sign-in token wasn't renewed on Android. Lina fixed it at 8:31 and Hassan tested it on web. Nobody has tested Android yet.</p><div class="cb"><span>Lina, 8:31</span><span>Hassan, 8:40</span></div></div>${msg('OH','Omar',O,'Acme demo moved to 4 pm, I will present','9:32')}`,'','Ask Team Bot, only you see it'),['Your question and the answer stay between you and the Bot.','The first time, it says who runs the Bot, because they can see your questions.','The Bot can answer here, but can’t run commands.'],''],
+[0,'The Bot owner’s settings for a Group',()=>place('Team Bot in Product team',`<h4>Permissions</h4><div class="li">${ro('When I ask','Same as Bot',v('Auto'))}${ro('When members ask','Same as Bot',v('Ask'))}${ro('Who can use it','Same as Bot',v('Members'))}</div><h4>Summaries <span class="new">New</span></h4><div class="li">${ro('Summarize this Group','Uses your AI plan',sw(true))}${ro('Start after','',v('30 messages'))}${ro('At most','',v('10 a day'))}${ro('Members can ask follow-ups','',sw(true))}</div>`,'Decisions matter most. Write in Arabic.'),['Added to the “In each Group” page from the Bot redesign.','Off until the owner turns it on.','A Group admin can turn it off, never on.'],'The switches work.'],
+[0,'Your settings for a Group',()=>set('Summaries in Product team',`<h4>Team Bot reads this Group. Only you see your summaries.</h4><div class="li">${ro('Topics when I open the chat','',sw(true))}${ro('Status in the chat list','',sw(true))}${ro('In my daily story','',sw(true))}</div>`),['Opens from the summary itself or the chat’s menu.','On for every member once the Bot’s owner turns summaries on.'],'The switches work.'],
+[1,'What your Bot reads for you',()=>set('What it reads for me',`<h4 style="color:var(--ok)">Reads</h4>${pick(reads,'r')}<h4 style="color:#dc2626">Never reads</h4>${pick(never,'n')}<div class="no"><b>${reads.length?'“Never reads” always wins.':'Your Bot reads nothing now.'}</b><br>Groups are read only by a Bot that is in them.</div>`),['Add everything, single chats, folders or channels, and exclude the same way.','Starts empty: nothing is read until you add it.','A chat you later add to a folder is included.'],'Tap ✕ to remove, or ＋ to add an example.'],
+[1,'What the other person in a DM sees',()=>`${SB}<div class="sh"><span>←</span><b>Info</b></div><div class="pg" style="text-align:center">${av('AS',G).replace('class="av "','class="av" ').replace('style="','style="width:84px;height:84px;font-size:28px;margin:10px auto;')}<b style="font-size:19px">Ali</b><div style="color:var(--m)">@ali</div><div class="no" style="text-align:start;margin-top:22px;background:var(--bs)">✦ Ali's Bot reads this chat for summaries. Only Ali sees them.</div><div class="li" style="margin-top:14px;text-align:start">${ro('Notifications','',v('On'))}${ro('Photos and files','',v('24'))}</div></div>`,['Honest, but quiet: a line in the chat’s info, no message in the chat.','It disappears when you exclude the chat.'],''],
+[2,'Mute a Group, with exceptions',()=>set('Mute Product team',`<h4>Muted for</h4><div class="li">${ro('Forever','',v('Change'))}</div><h4>Still notify me when <span class="new">New</span></h4><div class="li">${ro('Someone mentions or replies to me','',sw(true))}${ro('It’s about me','Someone waits on me, without a mention',sw(true))}</div><h4>Or, in your own words</h4><div class="tx">the demo time changes</div><div class="no">Team Bot checks this. Omar runs it and can read what you write here.</div>`),['The Group stays muted. Only these get through.','Mentions and replies need no AI.'],'The switches work.'],
+[2,'The notification',()=>`<div class="lock"><h3>9:41</h3><div style="margin-top:6px">Wednesday</div><div class="nt"><div style="display:flex;gap:8px;align-items:center">${av('PT',G,'s')}<b>Product team</b></div><div style="margin:6px 0 2px">Lina can't ship until you review the login fix</div><small>Muted, but it's about you</small><div class="cb"><span class="go">Open</span><span>Not useful</span></div></div></div>`,['It says why it came through the mute.','“Not useful” turns that exception off.','Nawah has no push notifications yet. We build them first.'],''],
+[3,'A loose end',()=>room('ZA',L,'Zahraa','last seen 9:02',`${msg('ZA','Zahraa',L,'Can you send me the logo?','Yesterday')}${me('Sure, tomorrow','Yesterday')}${msg('ZA','Zahraa',L,'ok, see you then','9:02')}`,`<div class="pv" style="margin:0 10px 0;border-radius:16px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px"><span style="color:var(--bot)">✦</span><span style="flex:1">You promised Zahraa the logo</span><button data-close aria-label="Remove" style="width:32px;height:32px;text-align:center;color:var(--m)">✕</button></div>`),['Appears the next day, above the message box. Only you see it.','Send the logo and it goes away by itself.','✕ removes a wrong one for good.'],'Tap ✕.'],
+[3,'Your day in the story row',()=>list(DAY),['One ring of your own, first in the row.','Where Stories are off, it is a line at the top of the list.','No news, no ring.'],''],
+[3,'The daily story',()=>story('day'),['Morning plan and evening recap, at times you choose.','Covers Groups with a reading Bot, plus the DMs and channels you picked.','Each line opens its message.'],'Tap the right side for the next page.'],
+[4,'Channel settings, same as Groups',()=>place('Editor Bot in Release notes',`<h4>Permissions</h4><div class="li">${ro('When I ask','Same as Bot',v('Auto'))}${ro('When other admins ask','Same as Bot',v('Ask'))}</div><h4>What it may do here <span class="new">New</span></h4><div class="li">${ro('Write posts','',sw(true))}${ro('Publish stories','',sw(true))}${ro('Ask me before it publishes','Same as Bot',sw(false))}</div><h4>Scheduled</h4><div class="li">${ro('Daily story','Every day at 18:00',v('Edit'),'🕕')}</div>`,'Every evening, turn today’s posts into a story. Lead with what changed for users. Skip small fixes.'),['The same page a Bot has for each Group. No special channel panel.','Its permissions decide if it may publish, and whether it asks you first.','Its instructions decide what goes in the story.'],'The switches work.'],
+[4,'The channel story',()=>story('ch'),['Published as the channel, marked with the Bot’s name.','Posts only, never comments. Each page opens its post.','An admin can delete it at any time.'],'Tap the right side for the next page.'],
+[5,'Ripple',()=>room('PT',G,'general','Product team',`${msg('LN','Lina',L,'What about the Acme demo?','9:30')}${me('Moved to 4 pm','9:32')}<div class="pv">${pvh('Nawah')}<b>You told Zahraa 2 pm yesterday</b><p style="color:var(--m);font-size:13px">“see you at 2 for the demo”</p><div class="cb"><button class="go" data-close>Tell Zahraa it's 4 pm</button><button data-close>Ignore</button></div></div>`),['Dates and times only. Only you see it.','It comes from Nawah, because no Bot may see two chats at once.','Nothing is sent until you tap.','Built last, and only if the summaries prove accurate.'],'']]
+const S0=X.map(()=>({d:'',n:''}));let cur=0
+const $=i=>document.getElementById(i)
+function phone(){$('ph').innerHTML=X[cur][2]()}
+function out(){const y=[],n=[];S0.forEach((s,i)=>{if(s.d=='y')y.push(i+1);if(s.d=='n')n.push(`${i+1} (${X[i][1]}): ${s.n.trim()||'change this'}`)})
+$('cnt').textContent=`${y.length} of ${X.length} approved`+(n.length?`, ${n.length} to change`:'')
+$('out').textContent=(y.length==X.length?'Approved: all screens.':y.length?'Approved: '+y.join(', ')+'.':'Nothing marked yet.')+(n.length?'\nChange:\n'+n.map(x=>'- '+x).join('\n'):'')}
+function nav(){$('nav').innerHTML=R.map((r,k)=>`<div><h5>${r}</h5><div>${X.map((x,i)=>x[0]==k?`<button data-go="${i}" aria-pressed="${i==cur}" class="${S0[i].d}" title="${x[1]}" aria-label="${i+1}, ${x[1]}">${i+1}</button>`:'').join('')}</div></div>`).join('')}
+function side(){const x=X[cur],s=S0[cur];$('side').innerHTML=`<div class="rel">Release ${R[x[0]]}</div><h2>${cur+1}. ${x[1]}</h2><ul>${x[3].map(t=>`<li>${t}</li>`).join('')}</ul>${x[4]?`<div class="try">👆 ${x[4]}</div>`:''}<div class="ab"><button class="p" data-d="y">${s.d=='y'?'✓ Approved':'Approve'}${cur<X.length-1?', next':''}</button><button data-d="n">Change this</button></div>${s.d=='n'?`<textarea id="note" placeholder="What should change?" aria-label="What should change?">${s.n.replace(/</g,'&lt;')}</textarea>`:''}`}
+function go(i){cur=i;page=0;phone();side();nav();out()}
+document.addEventListener('input',e=>{if(e.target.id=='note'){S0[cur].n=e.target.value;out()}})
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset
+if(d.go!=null)go(+d.go)
+else if(b.classList.contains('sw'))b.setAttribute('aria-checked',b.getAttribute('aria-checked')!='true')
+else if(d.close!=null)b.closest('.pv').remove()
+else if(d.to){const m=$(d.to),s=m.closest('.scroll');s.scrollTo({top:m.offsetTop-s.offsetTop-120,behavior:'smooth'});document.querySelectorAll('.hit').forEach(x=>x.classList.remove('hit'));m.classList.add('hit')}
+else if(d.pg){const k=cur==11?'day':'ch';page=Math.max(0,Math.min(STORY[k][2].length-1,page+ +d.pg));phone()}
+else if(d.rm){(d.rm[0]=='r'?reads:never).splice(+d.rm.slice(1),1);phone()}
+else if(d.add){d.add=='r'?reads.push(['📢','Design weekly','Channel']):never.push(['O','Omar','']);phone()}
+else if(d.d){S0[cur].d=d.d;if(d.d=='y'&&cur<X.length-1)go(cur+1);else{side();nav();out();if(d.d=='n')$('note').focus()}}
+else if(b.id=='copy'){const t=$('out'),ok=()=>{b.textContent='Copied. Paste it in the chat'},sel=()=>{const r=document.createRange();r.selectNodeContents(t);const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected. Copy it, then paste it in the chat'};try{navigator.clipboard.writeText(t.textContent).then(ok,sel)}catch{sel()}}})
+go(+(new URLSearchParams(location.search).get('s')||0))
+</script></body></html>

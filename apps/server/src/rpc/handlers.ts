@@ -30,6 +30,7 @@ import { Presence } from "../presence/Presence.ts"
 import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
+import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
 
@@ -66,6 +67,8 @@ export const handlers = Effect.gen(function* () {
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
   const settle = yield* makeSettleBots
+  /** Who came or went sees, or no longer sees, the Group's summaries. */
+  const tellSummaries = (yield* SummaryChanges).drain.pipe(Effect.ignoreCause)
   const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.
@@ -200,20 +203,32 @@ export const handlers = Effect.gen(function* () {
       groups.createInvite(me, groupId, expiresInMs, maxUses),
     "groups.previewInvite": ({ code }) => groups.previewInvite(code),
     // Joining and leaving move the Group's sticker packs in and out of a person's Stickers tab.
-    "groups.join": ({ code }) => groups.join(me, code).pipe(Effect.tap((group) => stickers.memberMoved(group.id, me))),
+    "groups.join": ({ code }) =>
+      groups.join(me, code).pipe(
+        Effect.tap((group) => stickers.memberMoved(group.id, me)),
+        Effect.tap(tellSummaries),
+      ),
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) =>
       groups
         .removeMember(me, groupId, memberId)
-        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, memberId)), Effect.asVoid),
+        .pipe(
+          Effect.flatMap(settle),
+          Effect.andThen(stickers.memberMoved(groupId, memberId)),
+          Effect.andThen(tellSummaries),
+        ),
     "groups.leave": ({ groupId }) =>
       groups
         .leave(me, groupId)
-        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, me)), Effect.asVoid),
+        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, me)), Effect.andThen(tellSummaries)),
     "groups.ban": ({ groupId, memberId, reason }) =>
       bans
         .ban(me, groupId, memberId, reason)
-        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, memberId)), Effect.asVoid),
+        .pipe(
+          Effect.flatMap(settle),
+          Effect.andThen(stickers.memberMoved(groupId, memberId)),
+          Effect.andThen(tellSummaries),
+        ),
     "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
     "groups.transferOwnership": ({ groupId, personId }) =>

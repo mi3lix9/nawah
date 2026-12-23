@@ -63,8 +63,11 @@ export type Event =
   | { readonly _tag: "Stopped" }
   /** Someone pressed Stop. */
   | { readonly _tag: "StopRequested" }
-  /** `resumable`: T3 can be asked about this turn again when the computer is back. */
-  | { readonly _tag: "ConnectorLost"; readonly resumable: boolean }
+  /**
+   * `resumable`: T3 can be asked about this turn again when the computer is back. `forGood`: end the turn even when T3
+   * never confirmed it, instead of sending it again.
+   */
+  | { readonly _tag: "ConnectorLost"; readonly resumable: boolean; readonly forGood?: boolean }
 
 export type Outcome = "completed" | "failed" | "stopped" | "interrupted"
 
@@ -133,14 +136,20 @@ export const transition = (m: Machine, e: Event): Step => {
 
     case "ConnectorLost":
       if (m.state === "queued") return same(m)
-      if (!m.hasThread)
+      if (!m.hasThread && e.forGood !== true)
         return {
           machine: { ...m, state: "queued", pending: 0 },
           effects: [{ _tag: "ExpirePending" }, { _tag: "Requeue" }],
         }
       // T3 keeps an Approval open while Nawah is away, so its answer can wait.
       if (e.resumable && m.state === "awaiting-approval") return same(m)
-      return end(m, "interrupted", null, "Interrupted: your computer went offline.", [{ _tag: "SendStop" }])
+      return end(
+        m,
+        "interrupted",
+        null,
+        "Interrupted: your computer went offline.",
+        m.hasThread ? [{ _tag: "SendStop" }] : [],
+      )
 
     default:
       break

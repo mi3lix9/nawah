@@ -38,6 +38,7 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 | `NAWAH_EMAIL_FROM` | an email address | | The sender of codes. Email also needs `RESEND_API_KEY` |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | | Who may make a Bot. Bots that exist keep running |
 | `NAWAH_BOT_MAX_ACCESS` | `full-access`, `auto`, `auto-accept-edits`, `approval-required` | | The highest permission mode any Bot turn runs in. A Bot owner's "Always allow" rules don't answer in a turn at this limit |
+| `NAWAH_SUMMARIES` | `on`, `groups`, `off` | | Bot summaries. `groups`: only in Groups. Even when on, a Group has none until a Bot's owner turns them on there |
 | `NAWAH_CONNECTIONS` | `on`, `off` | | Connections: Bots answering people outside by webhook, email, Telegram or web chat |
 | `NAWAH_SERVER_NAME` | text | | The server's name, also the first name of the workspace's Group |
 | `NAWAH_LOGO_URL` | an https image | | The logo shown before sign-in and in a workspace |

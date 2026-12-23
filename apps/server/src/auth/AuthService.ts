@@ -1,6 +1,7 @@
 import {
   Invalid,
   isReservedHandle,
+  SUMMARY_HANDLE_PREFIX,
   NotFound,
   Unauthenticated,
   type GroupMember,
@@ -172,7 +173,9 @@ export class AuthService extends Context.Service<
                   Effect.map((r) => r.length === 0),
                 )
           if (yield* emailTaken) return yield* new Taken({ field: "email" })
-          const base = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
+          const slug = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
+          // No number after it would free a reserved prefix.
+          const base = slug.startsWith(SUMMARY_HANDLE_PREFIX) ? "user" : slug
           /** The first free of `base`, then `base_1234`s. */
           const pickHandle = Effect.gen(function* () {
             let h = base

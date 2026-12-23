@@ -41,8 +41,8 @@ const caller = Effect.gen(function* () {
   if (connectorId === null) return null
   const thread = request.headers[T3_THREAD_HEADER]?.trim() || null
   const bot = yield* resolveThread(connectorId, thread, false)
-  // Like the MCP tools: a Bot uploads only while Nawah runs a turn of it in this thread.
-  return bot?.inFlight ? bot.botId : null
+  // Like the MCP tools: a Bot uploads only while Nawah runs a turn of it in this thread, and never in a summary turn.
+  return bot?.inFlight && !bot.summary ? bot.botId : null
 })
 
 /** `POST /api/media`: raw bytes in, `Media` out (201), at most `maxFileMb` (`NAWAH_MAX_FILE_MB`). */

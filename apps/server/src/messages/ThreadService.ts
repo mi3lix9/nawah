@@ -263,10 +263,10 @@ export class ThreadService extends Context.Service<
       const markRead = Effect.fn("ThreadService.markRead")(function* (me: PersonId, rootId: MessageId) {
         const { row } = yield* loadThread(me, rootId)
         yield* sql`
-          INSERT INTO thread_reads (root_id, member_id, read_seq) VALUES (${rootId}, ${me}, ${row.lastReplySeq ?? 0})
-          ON CONFLICT (root_id, member_id) DO UPDATE SET read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`.pipe(
-          Effect.orDie,
-        )
+          INSERT INTO thread_reads (root_id, member_id, read_seq, read_at)
+          VALUES (${rootId}, ${me}, ${row.lastReplySeq ?? 0}, ${yield* now})
+          ON CONFLICT (root_id, member_id) DO UPDATE SET read_at = EXCLUDED.read_at,
+            read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`.pipe(Effect.orDie)
       })
 
       const subscribe = Effect.fn("ThreadService.subscribe")(function* (me: PersonId, rootId: MessageId, on: boolean) {

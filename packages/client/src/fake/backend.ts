@@ -9,10 +9,19 @@ import {
   NotFound,
   type LiveEvent,
   type Media,
+  type SummaryEvent,
+  SummaryRpcs,
 } from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
-import { AuthFailed, type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
+import {
+  AuthFailed,
+  type Call,
+  guardSummaries,
+  NawahClient,
+  type NawahClientShape,
+  type SummarySignal,
+} from "../NawahClient.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
@@ -415,6 +424,45 @@ export const fakeAgentHandlers = (db: FakeDb) =>
     }),
   )
 
+/** SummaryRpcs (specs/bot-summaries/SPEC.md) over the same FakeDb: fake/summaries.ts. */
+export const fakeSummaryHandlers = (db: FakeDb) => {
+  const s = db.summaries
+  return SummaryRpcs.toLayer(
+    SummaryRpcs.of({
+      "summaries.subscribe": () =>
+        Stream.callback<SummaryEvent>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => s.listen((e) => Queue.offerUnsafe(queue, e))),
+            (off) => Effect.sync(off),
+          ),
+        ),
+      "summaries.nowLines": () => run(() => s.nowLines()),
+      "privateMessages.list": ({ conversationId }) => run(() => s.list(conversationId)),
+      "privateMessages.close": ({ id }) => run(() => s.close(id)),
+      "privateMessages.ask": ({ conversationId, botId, clientId, text }) =>
+        run(() => s.ask(conversationId, botId, clientId, text)),
+      "summaries.groupSettings": ({ botId }) => run(() => s.groupSettings(botId)),
+      "summaries.setGroupSettings": ({ botId, groupId, patch }) => run(() => s.setGroupSettings(botId, groupId, patch)),
+      "summaries.mine": ({ groupId }) => run(() => s.mine(groupId)),
+      "summaries.setMine": ({ groupId, patch }) => run(() => s.setMine(groupId, patch)),
+      "readsForMe.get": () => run(() => s.readsForMe()),
+      "readsForMe.set": (rule) => run(() => s.setReadsForMe(rule)),
+      "readsForMe.readers": ({ conversationId }) => run(() => s.readers(conversationId)),
+      "muteExceptions.get": ({ chat }) => run(() => s.muteExceptions(chat)),
+      "muteExceptions.set": (exceptions) => run(() => s.setMuteExceptions(exceptions)),
+      "dailyStory.get": () => run(() => s.dailyStory()),
+      "dailyStory.viewed": () => run(() => s.viewDailyStory()),
+      "dailyStory.settings": () => run(() => s.dailyStorySettings()),
+      "dailyStory.setSettings": (settings) => run(() => s.setDailyStorySettings(settings)),
+      "bots.channelPlaces": ({ botId }) => run(() => s.botChannelPlaces(botId)),
+      "bots.setChannelPlace": ({ botId, channelId, patch }) => run(() => s.setBotChannelPlace(botId, channelId, patch)),
+      "channelStories.list": () => run(() => s.channelStories()),
+      "channelStories.viewed": ({ id }) => run(() => s.viewChannelStory(id)),
+      "channelStories.delete": ({ id }) => run(() => s.deleteChannelStory(id)),
+    }),
+  )
+}
+
 export { FakeDb }
 
 /** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
@@ -422,8 +470,8 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
-        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db))),
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
+        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db))),
       )
       let signedIn = db.options.signedOut !== true
       let needsSetup = db.options.needsSetup === true
@@ -454,6 +502,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         }),
       )
       const me = () => db.people.get(db.meId)!
+      const summariesOn = () => db.serverRules.summaries !== "off"
       return {
         mode: "fake",
         serverUrl: "http://localhost:4410",
@@ -476,7 +525,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: client as unknown as Call,
+        call: guardSummaries(summariesOn, client as unknown as Call),
         upload: (file, meta, onProgress) =>
           Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
             Effect.flatMap((url) =>
@@ -498,6 +547,17 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             ),
             Stream.orDie,
           ),
+        ),
+        summaries: Stream.suspend(() =>
+          summariesOn()
+            ? Stream.merge(
+                Stream.succeed<SummarySignal>({ _tag: "Subscribed" }),
+                client("summaries.subscribe", undefined).pipe(
+                  Stream.map((event): SummarySignal => ({ _tag: "Event", event })),
+                  Stream.orDie,
+                ),
+              )
+            : Stream.empty,
         ),
       } satisfies NawahClientShape
     }),

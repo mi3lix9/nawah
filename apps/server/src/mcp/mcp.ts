@@ -73,6 +73,8 @@ export interface BotThread {
   readonly contactId: string | null
   /** It answers one: every tool is held to its Thread and to what they may know, and no Group tool is offered. */
   readonly outside: boolean
+  /** A turn nobody sees, a reading or a private follow-up (specs/bot-summaries/SPEC.md §2): it has no tools at all. */
+  readonly summary?: boolean
 }
 
 /**
@@ -116,11 +118,12 @@ const botThread = Effect.fn("BotMcp.botThread")(function* (
     origin: Origin
     keepsNotes: boolean
     contactId: string | null
+    summary: boolean
   }>`
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id,
-           t.origin, t.contact_id,
+           t.origin, t.contact_id, t.summary_kind IS NOT NULL AS summary,
            NOT t.guest AND (c.kind = 'bot-chat' OR EXISTS (
              SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.member_id = b.id)) AS keeps_notes,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
@@ -157,6 +160,7 @@ const botThread = Effect.fn("BotMcp.botThread")(function* (
     automationRunId: row.automationRunId,
     contactId: row.contactId,
     outside: row.contactId !== null,
+    summary: row.summary,
   } satisfies BotThread
 })
 
@@ -541,13 +545,13 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
         protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "nawah", version: "0.1.0" },
-        ...(thread ? { instructions: instructionsFor(thread) } : {}),
+        ...(thread && !thread.summary ? { instructions: instructionsFor(thread) } : {}),
       })
     }
     case "ping":
       return reply(req.id, {})
     case "tools/list": {
-      if (!thread) return reply(req.id, { tools: [] })
+      if (!thread || thread.summary) return reply(req.id, { tools: [] })
       const flags = yield* groupFlagsOf(thread)
       const tools = [
         CONTEXT_TOOL,
@@ -566,6 +570,7 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       if (!thread) return reply(req.id, text("This T3 thread is not a Nawah Bot's, so it has no Nawah tools.", true))
       if (!thread.inFlight)
         return reply(req.id, text("Nawah tools work only while Nawah runs a turn of this Bot in this thread.", true))
+      if (thread.summary) return reply(req.id, text("This turn has no tools.", true))
       if (name === CONTEXT_TOOL.name)
         return reply(
           req.id,

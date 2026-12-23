@@ -87,6 +87,8 @@ export type Sheet =
       readonly groupId: string
       readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers" | "bots"
     }
+  /** My own settings for a Group's summaries. */
+  | { readonly _tag: "MySummaries"; readonly groupId: string }
   /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks", `move` (its move to
    *  another computer or folder) with "general", `groupId` (its settings in one Group) and there `memory` with "groups". */
   | {

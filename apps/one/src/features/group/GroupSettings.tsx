@@ -53,6 +53,7 @@ import { TemplatesTab } from "../agents/Templates.tsx"
 import { GroupStickersTab } from "../stickers/StickersPage.tsx"
 import { RolesTab } from "./roles/RolesTab.tsx"
 import { useRoles } from "./roles/useRoles.ts"
+import { GroupReader } from "../summaries/GroupReader.tsx"
 
 export type Tab =
   | "general"
@@ -489,7 +490,10 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
         ) : shownTab === "members" ? (
           <Members view={view} members={members} query={query} setQuery={setQuery} />
         ) : shownTab === "bots" ? (
-          <GroupBotsTab view={view} />
+          <>
+            <GroupBotsTab view={view} />
+            {members ? <GroupReader view={view} bots={members.bots} /> : null}
+          </>
         ) : shownTab === "roles" ? (
           <RolesTab view={view} members={members} />
         ) : shownTab === "bans" ? (
@@ -612,6 +616,7 @@ const Members = ({
           ))}
         </SettingsGroup>
       ) : null}
+      {q === "" ? <GroupReader view={view} bots={members.bots} /> : null}
       {/* Leaving is about membership, so it closes the member list (WhatsApp's "Exit group"). Owners can't leave, and
           in a workspace nobody does. */}
       {view.me.role !== "owner" && !isWorkspace(store) ? (

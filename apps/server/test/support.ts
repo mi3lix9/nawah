@@ -28,6 +28,8 @@ import { LiveEvents } from "../src/events/LiveEvents.ts"
 import { GroupService } from "../src/groups/GroupService.ts"
 import { PhotoStore } from "../src/groups/PhotoStore.ts"
 import { GroupPermissions } from "../src/permissions/GroupPermissions.ts"
+import type { PushHttp } from "../src/push/PushHttp.ts"
+import type { PushKeys } from "../src/push/settings.ts"
 import { Remote, RemoteError } from "../src/media/Remote.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
@@ -52,6 +54,8 @@ export const testAppOn = (
     readonly inbound?: Partial<Inbound>
     readonly templates?: NonNullable<Parameters<typeof makeAppLayer>[1]>["templates"]
     readonly owner?: OwnerSettings
+    readonly push?: PushKeys
+    readonly pushHttp?: Layer.Layer<PushHttp>
   } = {},
 ) =>
   // By the TestClock, a jump of an hour would close and open every idle connection 60 times: enough of them to run the
@@ -75,6 +79,8 @@ export const testAppOn = (
     ...(extra.inbound ? { inbound: extra.inbound } : {}),
     ...(extra.templates ? { templates: extra.templates } : {}),
     ...(extra.owner ? { owner: extra.owner } : {}),
+    ...(extra.push ? { push: extra.push } : {}),
+    ...(extra.pushHttp ? { pushHttp: extra.pushHttp } : {}),
     // No clock jump may reach a shard lock refresh: its SQL takes real time but its deadline is on the TestClock, so a
     // jump past both drops every shard, and the frozen clock never gets to the retry (every entity call hangs).
     shardingConfig: { shardLockRefreshInterval: "365 days", shardLockExpiration: "3650 days" },
@@ -94,7 +100,7 @@ let counter = 0
 export const signedUp = (name: string) =>
   Effect.gen(function* () {
     const auth = yield* AuthService
-    const handle = `${name}_${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`
+    const handle = `${name.toLowerCase()}_${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`
     return yield* auth.signUp({
       email: `${handle}@test.dev`,
       password: "correct horse",

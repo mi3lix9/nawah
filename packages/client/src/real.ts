@@ -9,6 +9,8 @@ import {
   PageMeta,
   ServerInfo,
   SessionResponse,
+  SummariesRule,
+  SummaryRpcs,
   TicketResponse,
   Unauthenticated,
 } from "@nawah/contracts"
@@ -33,11 +35,13 @@ import {
   type Call,
   SignUpField,
   type ClientFailure,
+  guardSummaries,
   NawahClient,
   type NawahClientShape,
   Offline,
   ServerOutdated,
   type LiveSignal,
+  type SummarySignal,
   type TokenStore,
 } from "./NawahClient.ts"
 
@@ -103,6 +107,25 @@ const getPublic = <A, I>(url: string, schema: Schema.Codec<A, I>) =>
     Effect.mapError((e) => (e._tag === "Offline" ? e : new Offline({ message: tClient("fail.unexpected") }))),
   )
 
+/**
+ * What the server itself says about summaries. A server from before `rules` reads as `OPEN_RULES`, which has them on,
+ * but it knows nothing of them: only a rule it really sent counts.
+ */
+const SentRule = Schema.Struct({ rules: Schema.Struct({ summaries: SummariesRule }) })
+const infoOf = (json: unknown) =>
+  Schema.decodeUnknownEffect(ServerInfo)(json).pipe(
+    Effect.map((info): ServerInfo =>
+      Schema.is(SentRule)(json) ? info : { ...info, rules: { ...info.rules, summaries: "off" } },
+    ),
+    Effect.mapError(() => new Offline({ message: tClient("fail.unexpected") })),
+  )
+
+/** 1 s, 2 s, 4 s … 30 s, jittered: how both streams wait before they try again. */
+const backoff = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30)))),
+  Schedule.jittered,
+)
+
 const wsUrl = (base: string) => base.replace(/^http/, "ws")
 
 export const layerReal = (baseUrl: string, tokens: TokenStore) =>
@@ -114,6 +137,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
       const current = yield* SynchronizedRef.make(Option.none<{ client: Client; scope: Scope.Closeable }>())
       /** The server refused the stored session (401 on ws-ticket). Cleared by the next sign-in. */
       const ended = yield* Ref.make(false)
+      /** The server said (`info`) that it has summaries: until then none of their RPCs is sent. */
+      let summariesOn = false
 
       const ticket = tokens.get.pipe(
         Effect.flatMap((token) => post(api("ws-ticket"), {}, token)),
@@ -146,10 +171,12 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
             Effect.provideContext(ctx),
             Scope.provide(scope),
           )
+          // Dropped before it ever opened (a refused session): nobody waits for this socket any more.
+          yield* Scope.addFinalizer(scope, Deferred.die(opened, "closed"))
           return { rpc, opened }
         })
 
@@ -175,7 +202,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
       yield* Effect.addFinalizer(() => drop)
 
       const isApiError = Schema.is(ApiError)
-      const call = ((tag: string, payload: unknown) =>
+      const send = ((tag: string, payload: unknown) =>
         client.pipe(
           Effect.flatMap(({ rpc }) =>
             (rpc as unknown as (t: string, p: unknown) => Effect.Effect<unknown, unknown>)(tag, payload),
@@ -195,6 +222,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ),
           ),
         )) as unknown as Call
+      const call = guardSummaries(() => summariesOn, send)
 
       const tickets = ticketCache(call("media.ticket", {}))
 
@@ -245,19 +273,46 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ),
           ),
         ),
-        Stream.retry(
-          Schedule.exponential("1 second").pipe(
-            Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30)))),
-            Schedule.jittered,
-          ),
-        ),
+        Stream.retry(backoff),
         Stream.orDie,
       )
+
+      // On the same socket as `live`, but it only ever waits for one: it never drops the client, and any end of it
+      // (an error, a defect, an event this app can't read, the socket going) is a quiet retry.
+      const summariesOnce = Stream.unwrap(
+        client.pipe(
+          Effect.tap(({ opened }) => Deferred.await(opened)),
+          Effect.map(({ rpc }) =>
+            Stream.merge(
+              Stream.succeed<SummarySignal>({ _tag: "Subscribed" }),
+              rpc("summaries.subscribe", undefined).pipe(
+                Stream.map((event): SummarySignal => ({ _tag: "Event", event })),
+              ),
+            ),
+          ),
+        ),
+      )
+      const summaries: Stream.Stream<SummarySignal> = Stream.unwrap(
+        Ref.get(ended).pipe(
+          Effect.map((gone) =>
+            gone || !summariesOn
+              ? Stream.empty
+              : summariesOnce.pipe(
+                  Stream.catchCause(() => Stream.empty),
+                  // However it ended, ask again; a refused session or summaries turned off stop that above.
+                  Stream.concat(Stream.fail("retry")),
+                ),
+          ),
+        ),
+      ).pipe(Stream.retry(backoff), Stream.orDie)
 
       return {
         mode: "real",
         serverUrl: baseUrl,
-        info: getPublic(`${baseUrl}/api/info`, ServerInfo),
+        info: getPublic(`${baseUrl}/api/info`, Schema.Unknown).pipe(
+          Effect.flatMap(infoOf),
+          Effect.tap((info) => Effect.sync(() => (summariesOn = info.rules.summaries !== "off"))),
+        ),
         restore: tokens.get.pipe(
           Effect.flatMap((token) =>
             token === null
@@ -289,6 +344,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         mediaUrl: (id) =>
           tickets.get.pipe(Effect.map((ticket) => `${baseUrl}/api/media/${id}?ticket=${encodeURIComponent(ticket)}`)),
         live,
+        summaries,
       } satisfies NawahClientShape
     }),
   )

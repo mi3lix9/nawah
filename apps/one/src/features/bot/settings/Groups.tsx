@@ -17,6 +17,7 @@ import { useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
 import { Button, cn, Textarea } from "../../../ui/index.ts"
 import { loadGroupNotes, useLoad } from "../../agents/data.ts"
+import { GroupSummariesBlock } from "../../summaries/GroupSummariesBlock.tsx"
 import { modeOptions, modeWord, OpenWarning, useAskToOpen } from "./modes.tsx"
 import { Heading, KeptNote, LinkRow, List, NoRows, Note, Page, PageHead, type PageProps, PickRow } from "./parts.tsx"
 import { useSavedText, useSavePlace } from "./save.ts"
@@ -195,6 +196,7 @@ const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) =
         group={place.groupName}
         back={() => void save({ memberMode: "approval-required" })}
       />
+      <GroupSummariesBlock botId={bot.id} groupId={place.groupId} />
       <Heading>{t("bs.placeText")}</Heading>
       <PlaceText place={place} />
       <Heading>{t("bs.placeMemory")}</Heading>

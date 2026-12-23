@@ -29,7 +29,10 @@ export const newId = (
     | "cn"
     | "eo"
     | "au"
-    | "ar",
+    | "ar"
+    | "rd"
+    | "ri"
+    | "pm",
 ): string => `${prefix}_${Bun.randomUUIDv7()}`
 
 export const now = Clock.currentTimeMillis

@@ -6,7 +6,12 @@ export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
 export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase()
 /** Handles no account may take: they are Group mentions (`@everyone`, `@room`). Accounts that already hold one keep it. */
 export const RESERVED_HANDLES: ReadonlySet<string> = new Set(["everyone", "room"])
-export const isReservedHandle = (handle: string) => RESERVED_HANDLES.has(normalizeHandle(handle))
+/** Folders of Bot summaries on an owner's computer are named like handles that start with this; no account or channel is. */
+export const SUMMARY_HANDLE_PREFIX = "nawah_sum_"
+export const isReservedHandle = (value: string) => {
+  const handle = normalizeHandle(value)
+  return RESERVED_HANDLES.has(handle) || handle.startsWith(SUMMARY_HANDLE_PREFIX)
+}
 export const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60))
 
 /** My own name for someone I added to my Contacts (Telegram-style), at most this long. */

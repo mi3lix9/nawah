@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
 import { Duration, Effect, Exit, Scope } from "effect"
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -110,6 +111,62 @@ describe("runner", () => {
         const s = session()
         yield* runner.handle({ _tag: "ListProjects", commandId: "c1" } as unknown as ConnectorCommand, s.sink)
         expect(s.results[0]?.projects?.map((p) => p.id)).toEqual([PROJECT.id, "p-near"])
+      }),
+    ),
+  )
+
+  it.live("DeleteThread deletes a summary's thread, and refuses every other whatever the server says", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const t3 = new FakeT3State()
+        const port = freePort()
+        const t3Scope = yield* launch(t3Server(t3, port))
+        yield* Effect.addFinalizer(() => Scope.close(t3Scope, Exit.void))
+        const root = "/home/ann/.nawah/bots"
+        const claude = mkdtempSync(join(tmpdir(), "nawah-claude-"))
+        yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(claude, { recursive: true, force: true })))
+        const ours = join(claude, "-home-ann--nawah-bots-nawah-sum-1")
+        const others = ["-home-ann-work", "-home-ann--nawah-bots-nawah-sum-12"].map((n) => join(claude, n))
+        for (const dir of [ours, ...others]) mkdirSync(dir)
+        const runner = yield* makeRunner(new Map(), undefined, root, null, claude).pipe(
+          Effect.provide(T3Client.layer({ url: `http://127.0.0.1:${port}`, token: T3_TOKEN })),
+        )
+        const folders = {
+          mine: "/home/ann/work",
+          bot: `${root}/helper`,
+          inside: `${root}/helper/nawah_sum_1`,
+          elsewhere: "/tmp/nawah_sum_1",
+          summary: `${root}/nawah_sum_1`,
+        }
+        for (const [name, workspaceRoot] of Object.entries(folders)) {
+          t3.extraProjects.push({ id: `p-${name}`, title: name, workspaceRoot })
+          t3.extraThreads.push({ id: `th-${name}`, projectId: `p-${name}` })
+        }
+        t3.extraThreads.push({ id: "th-lost", projectId: "p-unknown" }, { id: "th-summary-2", projectId: "p-summary" })
+        const ask = (t3ThreadId: string) =>
+          Effect.gen(function* () {
+            const s = session()
+            yield* runner.handle(
+              { _tag: "DeleteThread", commandId: "c1", t3ThreadId } as unknown as ConnectorCommand,
+              s.sink,
+            )
+            return s.results[0]?.ok
+          })
+        for (const name of ["mine", "bot", "inside", "elsewhere", "lost"]) expect(yield* ask(`th-${name}`)).toBe(false)
+        expect(t3.commands).toEqual([])
+        expect(yield* ask("th-summary")).toBe(true)
+        expect(t3.commands).toMatchObject([{ type: "thread.delete", threadId: "th-summary" }])
+        // Claude's transcripts of the folder go with its last thread, and no others.
+        expect(existsSync(ours)).toBe(true)
+        t3.extraThreads.splice(
+          t3.extraThreads.findIndex((t) => t.id === "th-summary"),
+          1,
+        )
+        expect(yield* ask("th-summary-2")).toBe(true)
+        expect(existsSync(ours)).toBe(false)
+        expect(others.every((dir) => existsSync(dir))).toBe(true)
+        // Gone already.
+        expect(yield* ask("th-nobody")).toBe(true)
       }),
     ),
   )

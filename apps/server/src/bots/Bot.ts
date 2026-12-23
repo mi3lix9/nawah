@@ -23,7 +23,9 @@ import {
   MessageId,
   NotFound,
   PersonId,
+  PrivateMessageId,
   RateLimited,
+  ReadingId,
   standInLimit,
   T3Decision,
   T3ProjectId as T3ProjectIdSchema,
@@ -36,6 +38,7 @@ import {
   type AutomationId,
   type AutomationRunId,
   type BotId,
+  type ConnectorCommand,
   type ConnectorId,
   type Gates,
   type Initiative,
@@ -61,6 +64,10 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
+import { PrivateMessages } from "../summaries/PrivateMessages.ts"
+import { ReadingService } from "../summaries/ReadingService.ts"
+import { SummaryThreads } from "../summaries/SummaryThreads.ts"
+import { SUMMARY_CAPABILITIES, summaryFolder } from "../summaries/shared.ts"
 import { readSkillsRow } from "../templates/source.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, asPerson, newId, now, sha256 } from "../util.ts"
@@ -123,6 +130,13 @@ export const Bot = Entity.make("Bot", [
       payload: Schema.optionalKey(Schema.String),
     },
   }),
+  /**
+   * A reading is due (specs/bot-summaries/SPEC.md §2). It joins the FIFO as a turn nobody sees: it posts nothing, and
+   * the first tool it uses or approval it asks for ends it.
+   */
+  Rpc.make("Read", { payload: { readingId: ReadingId } }),
+  /** A person's private follow-up (§1), run the same way, at their level and within their hourly limit. */
+  Rpc.make("PrivateAsk", { payload: { id: PrivateMessageId }, error: ApiError }),
   /** `approvals_request` from the running turn: an Approval for the owner that isn't one of T3's own requests. */
   Rpc.make("Ask", {
     payload: { turnId: TurnId, kind: Schema.String, summary: Schema.String },
@@ -180,6 +194,29 @@ const HIDDEN = FAILURES["group-hidden"]
 
 type PlaceHere = Effect.Success<ReturnType<BotPlaces["Service"]["at"]>>
 
+/** What a turn nobody sees works for (specs/bot-summaries/SPEC.md §1–2). */
+type SummaryTask =
+  | {
+      readonly kind: "reading"
+      readonly id: ReadingId
+      /** Set on the second try, after a reply that was no `ReadingDraft`: the T3 thread to go on in. */
+      readonly retry?: { readonly t3ThreadId: T3ThreadId; readonly connectorId: ConnectorId }
+    }
+  | { readonly kind: "ask"; readonly id: PrivateMessageId }
+
+/** A summary turn nobody watches is stopped after this long, so it can't hold up the people waiting for the Bot. */
+const SUMMARY_TURN_LIMIT = "10 minutes"
+
+/**
+ * The agent did more than write. What a summary turn reads was written by other people, and a read that needs no
+ * approval shows only as its step: whatever the turn says after one can't be trusted (specs/bot-summaries/SPEC.md §2).
+ */
+const actedOn = (event: TurnEvent): boolean =>
+  (event._tag === "Step" && event.step.kind !== "error") ||
+  event._tag === "ApprovalRequested" ||
+  event._tag === "QuestionAsked" ||
+  event._tag === "Html"
+
 /** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
 export const MAX_QUEUE = 50
 
@@ -217,6 +254,8 @@ interface Queued {
   readonly wake: WakeInfo | null
   /** The trigger message exists. A deferred wake turn posts its anchor only once it has something to show. */
   readonly anchored: boolean
+  /** Set on a reading or a private follow-up: nothing of the turn ever reaches `messages`, the Inbox or an Approval. */
+  readonly summary: SummaryTask | null
 }
 
 /** What a wake turn needs beyond a normal one (specs/bot-platform/SPEC.md §3). */
@@ -297,6 +336,8 @@ interface Run extends Queued {
   readonly seen: Set<string>
   /** T3 request id -> the whole text of what it asked, when that is certain: what "Always allow" keeps. */
   readonly texts: Map<string, string>
+  /** Its Bot moved to another computer: cut short, not wrong. */
+  moved?: true
 }
 
 /** What `bot_turns.waiting` keeps of a run that waits for an Approval; the rest is read from its approvals. */
@@ -324,6 +365,9 @@ export const BotEntityLayer = Bot.toLayer(
     const gates = yield* BotGates
     const outbox = yield* OutsideOutbox
     const automations = yield* AutomationService
+    const readings = yield* ReadingService
+    const privateMessages = yield* PrivateMessages
+    const summaryThreads = yield* SummaryThreads
     const scope = yield* Effect.scope
     const lock = Semaphore.makeUnsafe(1)
 
@@ -438,6 +482,150 @@ export const BotEntityLayer = Bot.toLayer(
     /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
     const sendQuietly = (connectorId: ConnectorId, build: Parameters<typeof registry.send>[1]) =>
       registry.send(connectorId, build, "20 seconds").pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
+
+    // ---- summary turns (readings and private follow-ups) ----------------------
+
+    const maySummarize = (task: SummaryTask) =>
+      task.kind === "reading" ? readings.mayRun(botId, task.id) : privateMessages.mayRun(botId, task.id)
+
+    /** `Lost`: the turn was cut short, not wrong. */
+    const endSummary = (task: SummaryTask, how: "Failed" | "Lost") =>
+      task.kind === "reading" ? readings.end(botId, task.id, how) : privateMessages.end(botId, task.id, null)
+
+    /** May this turn run in its conversation now? */
+    const mayRun = (q: Queued) =>
+      Effect.gen(function* () {
+        return (
+          (yield* allowedIn(sql, botId, q.conversationId)) && (q.summary === null || (yield* maySummarize(q.summary)))
+        )
+      })
+
+    /**
+     * Starts a summary turn: always asking, with no notes and no recipe, in a folder that holds nothing of any other chat.
+     */
+    const startSummary = Effect.fnUntraced(function* (run: Run, task: SummaryTask) {
+      const bot = yield* requireBot()
+      const folder = summaryFolder(botId, run.conversationId, task.kind === "ask" ? run.askerId : null)
+      // Asked again here: the turn may have waited while the computer went back to an older connector. And a Bot from
+      // before such handles were reserved may hold this one: then the folder is its own, never ours.
+      const [able] = yield* sql`
+        SELECT 1 FROM connectors WHERE id = ${run.connectorId} AND capabilities @> ${SUMMARY_CAPABILITIES}::jsonb
+          AND NOT EXISTS (SELECT 1 FROM accounts WHERE handle = ${folder})`
+      const begun = !able
+        ? null
+        : task.kind === "ask"
+          ? yield* privateMessages.begin(botId, task.id, { id: run.turnId, connectorId: run.connectorId })
+          : task.retry === undefined
+            ? yield* readings.begin(botId, task.id)
+            : task.retry.connectorId === run.connectorId
+              ? yield* readings.beginAgain(botId, task.id, task.retry.t3ThreadId)
+              : null
+      yield* sql`UPDATE bot_turns SET runtime_mode = 'approval-required', t3_thread_id = ${begun?.t3ThreadId ?? null}
+                 WHERE id = ${run.turnId}`
+      if (begun === null) return yield* Effect.forkIn(startFailed(run, NOT_THERE), scope).pipe(Effect.asVoid)
+      yield* launch(
+        run,
+        {
+          projectId: null,
+          botHandle: folder,
+          t3ThreadId: begun.t3ThreadId as T3ThreadId | null,
+          // Other people wrote it: nothing in it may name a file for the agent to read in.
+          title: inertImports(begun.title),
+          text: inertImports(begun.text),
+          runtimeMode: "approval-required",
+          model: bot.model,
+        },
+        Effect.void,
+      )
+      yield* Effect.sleep(SUMMARY_TURN_LIMIT).pipe(
+        Effect.andThen(
+          lock.withPermits(1)(
+            Effect.suspend(() => (current === run ? step(run, { _tag: "StopRequested" }) : Effect.void)),
+          ),
+        ),
+        Effect.forkIn(scope),
+      )
+    })
+
+    /** Puts a summary turn in the queue. It has no trigger message, so its row gets an id that names none. */
+    const queueSummary = Effect.fnUntraced(function* (
+      task: SummaryTask,
+      turn: Pick<Queued, "conversationId" | "askerId" | "level">,
+      where: "first" | "last",
+    ) {
+      const turnId = newId("t") as TurnId
+      const triggerMessageId = newId("m") as MessageId
+      // Nobody asked for a reading: it works on what others wrote.
+      const origin: Origin = task.kind === "reading" ? "event" : "person"
+      yield* sql`
+        INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, in_flow, guest, state, level, asker_id,
+                               connector_id, started_at, summary_kind, summary_id, origin)
+        VALUES (${turnId}, ${botId}, ${turn.conversationId}, ${triggerMessageId}, false, false, 'queued', ${turn.level},
+                ${turn.askerId}, ${home}, ${yield* now}, ${task.kind}, ${task.id}, ${origin})`
+      const queued: Queued = {
+        turnId,
+        conversationId: turn.conversationId,
+        triggerMessageId,
+        threadRootId: null,
+        guest: false,
+        replyId: null,
+        level: turn.level,
+        askerId: turn.askerId,
+        origin,
+        contactId: null,
+        teamRunId: null,
+        askedBy: null,
+        requestId: null,
+        answers: null,
+        wake: null,
+        anchored: false,
+        summary: task,
+      }
+      if (where === "first") queue.unshift(queued)
+      else queue.push(queued)
+    })
+
+    /** The reply of a summary turn that ran to its end without using anything. */
+    const finishSummary = Effect.fnUntraced(function* (run: Run, task: SummaryTask, text: string) {
+      if (task.kind === "ask") return yield* privateMessages.end(botId, task.id, text)
+      const kept = yield* readings.finish(botId, task.id, text, task.retry === undefined && run.t3ThreadId !== null)
+      if (kept === "again")
+        // It runs next, once this turn has ended.
+        yield* queueSummary(
+          { kind: "reading", id: task.id, retry: { t3ThreadId: run.t3ThreadId!, connectorId: run.connectorId } },
+          run,
+          "first",
+        )
+    })
+
+    /** What a summary turn does with an effect of the machine; null: what every turn does. */
+    const summaryEffect = (run: Run, task: SummaryTask, eff: MachineEffect): Effect.Effect<void, unknown> | null => {
+      switch (eff._tag) {
+        case "SendStart":
+          return startSummary(run, task)
+        case "Finalize":
+          return Effect.suspend(() =>
+            eff.outcome === "completed"
+              ? finishSummary(run, task, eff.text ?? "")
+              : endSummary(task, eff.outcome === "interrupted" || run.moved ? "Lost" : "Failed"),
+          )
+        case "CreateReply":
+        case "SetReplyText":
+        // Never reached: `actedOn` ends the turn first.
+        case "PostStep":
+        case "PostHtml":
+        case "CreateApproval":
+        case "AutoRespond":
+          return Effect.void
+        case "SaveThread":
+        case "SendStop":
+        case "ExpirePending":
+        case "EndTurn":
+        // Never reached: a lost computer ends the turn (`ConnectorDown`).
+        case "Requeue":
+          return null
+      }
+    }
 
     // ---- wake turns (automations) ---------------------------------------------
 
@@ -659,7 +847,7 @@ export const BotEntityLayer = Bot.toLayer(
       const text =
         eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
       if (eff.outcome !== "completed") {
-        if (run.replyId !== null) yield* messages.setBody(run.replyId, text, false)
+        if (run.replyId !== null) yield* messages.setBody(run.replyId, text, false, eff.outcome !== "failed")
         // The computer went away mid-run: not the automation's failure, so it doesn't count toward turning it off.
         return yield* automations.finishRun(runId, {
           outcome: eff.outcome === "interrupted" ? "skipped" : "failed",
@@ -769,6 +957,7 @@ export const BotEntityLayer = Bot.toLayer(
         answers: null,
         wake,
         anchored: anchor !== null,
+        summary: null,
       })
       if (wake.runId !== null) yield* automations.startRun(wake.runId, turnId)
       yield* pump
@@ -1133,11 +1322,65 @@ export const BotEntityLayer = Bot.toLayer(
     const saveThread = (run: Run, t3ThreadId: T3ThreadId) =>
       Effect.gen(function* () {
         yield* sql`UPDATE bot_turns SET t3_thread_id = ${t3ThreadId} WHERE id = ${run.turnId}`
-        if (run.wake === null && run.threadRootId === null)
+        if (run.summary !== null) yield* summaryThreads.remember(run.connectorId, t3ThreadId)
+        if (run.wake === null && run.summary === null && run.threadRootId === null)
           yield* sql`UPDATE conversations SET bot_t3_thread_id = ${t3ThreadId} WHERE id = ${run.conversationId}`
       })
 
+    /** The turn couldn't start; for a fiber of its own, since the caller holds the lock. */
+    const startFailed = (run: Run, error: string) =>
+      lock.withPermits(1)(
+        Effect.suspend(() => (current === run ? step(run, { _tag: "StartFailed", error }) : Effect.void)),
+      )
+
+    /** Sends StartTurn. The connector answers once; the answer (or its absence) comes back as an event. */
+    const launch = (
+      run: Run,
+      command: Omit<Extract<ConnectorCommand, { _tag: "StartTurn" }>, "_tag" | "commandId" | "turnId">,
+      started: Effect.Effect<unknown, unknown>,
+    ) =>
+      Effect.gen(function* () {
+        const outcome = yield* registry
+          .send(
+            run.connectorId,
+            (commandId) => ({ _tag: "StartTurn", commandId, turnId: run.turnId, ...command }),
+            "60 seconds",
+          )
+          .pipe(
+            Effect.map((r) => ({
+              thread: r.t3ThreadId ?? null,
+              message: r.t3MessageId ?? null,
+              event: (r.ok && r.t3ThreadId
+                ? { _tag: "Started", t3ThreadId: r.t3ThreadId }
+                : { _tag: "StartFailed", error: r.error ?? "T3 didn't start the turn" }) as Event,
+            })),
+            Effect.catchTags({
+              CommandTimeout: () =>
+                Effect.succeed({
+                  thread: null,
+                  message: null,
+                  event: { _tag: "StartFailed", error: "Your computer didn't answer in time" } as Event,
+                }),
+              // The socket dropped: `ConnectorDown` decides what happens to the turn.
+              ConnectorOffline: () => Effect.succeed(null),
+            }),
+          )
+        if (outcome === null) return
+        yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            if (outcome.thread) yield* saveThread(run, outcome.thread as T3ThreadId)
+            if (outcome.event._tag === "Started") yield* started
+            run.t3MessageId = outcome.message
+            if (current === run) return yield* step(run, outcome.event)
+            // The turn was stopped while T3 was still starting it: stop what started.
+            if (outcome.event._tag === "Started") yield* oweStop(run.turnId, run.connectorId, outcome.event.t3ThreadId)
+          }),
+        )
+      }).pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
+
     const runEffect = (run: Run, eff: MachineEffect): Effect.Effect<void, unknown> => {
+      const own = run.summary === null ? null : summaryEffect(run, run.summary, eff)
+      if (own !== null) return own
       switch (eff._tag) {
         case "CreateReply":
           return Effect.gen(function* () {
@@ -1188,62 +1431,23 @@ export const BotEntityLayer = Bot.toLayer(
               { gates: botGates, gatesFollowMode: p.bot.gatesFollowMode },
               mode,
             )
-            // The connector answers once; the answer (or its absence) comes back as an event.
-            yield* Effect.gen(function* () {
-              const outcome = yield* registry
-                .send(
-                  run.connectorId,
-                  (commandId) => ({
-                    _tag: "StartTurn",
-                    commandId,
-                    turnId: run.turnId,
-                    projectId,
-                    // Its own folder is named by the Bot's handle.
-                    ...(projectId === null ? { botHandle: p.handle } : {}),
-                    ...(recipe ? { recipe } : {}),
-                    t3ThreadId: p.t3ThreadId,
-                    title: inertImports(p.title),
-                    ...(p.titleSeed ? { titleSeed: inertImports(p.titleSeed) } : {}),
-                    text,
-                    runtimeMode: mode,
-                    ...(maxRuntimeMode ? { maxRuntimeMode } : {}),
-                    model: p.bot.model,
-                  }),
-                  "60 seconds",
-                )
-                .pipe(
-                  Effect.map((r) => ({
-                    thread: r.t3ThreadId ?? null,
-                    message: r.t3MessageId ?? null,
-                    event: (r.ok && r.t3ThreadId
-                      ? { _tag: "Started", t3ThreadId: r.t3ThreadId }
-                      : { _tag: "StartFailed", error: r.error ?? "T3 didn't start the turn" }) as Event,
-                  })),
-                  Effect.catchTags({
-                    CommandTimeout: () =>
-                      Effect.succeed({
-                        thread: null,
-                        message: null,
-                        event: { _tag: "StartFailed", error: "Your computer didn't answer in time" } as Event,
-                      }),
-                    // The socket dropped: `ConnectorDown` decides what happens to the turn.
-                    ConnectorOffline: () => Effect.succeed(null),
-                  }),
-                )
-              if (outcome === null) return
-              yield* lock.withPermits(1)(
-                Effect.gen(function* () {
-                  if (outcome.thread) yield* saveThread(run, outcome.thread as T3ThreadId)
-                  if (outcome.event._tag === "Started")
-                    yield* sql`UPDATE bot_turns SET place_instructions = ${digest} WHERE id = ${run.turnId}`
-                  run.t3MessageId = outcome.message
-                  if (current === run) return yield* step(run, outcome.event)
-                  // The turn was stopped while T3 was still starting it: stop what started.
-                  if (outcome.event._tag === "Started")
-                    yield* oweStop(run.turnId, run.connectorId, outcome.event.t3ThreadId)
-                }),
-              )
-            }).pipe(Effect.ignoreCause, Effect.forkIn(scope))
+            yield* launch(
+              run,
+              {
+                projectId,
+                // Its own folder is named by the Bot's handle.
+                ...(projectId === null ? { botHandle: p.handle } : {}),
+                ...(recipe ? { recipe } : {}),
+                t3ThreadId: p.t3ThreadId,
+                title: inertImports(p.title),
+                ...(p.titleSeed ? { titleSeed: inertImports(p.titleSeed) } : {}),
+                text,
+                runtimeMode: mode,
+                ...(maxRuntimeMode ? { maxRuntimeMode } : {}),
+                model: p.bot.model,
+              },
+              sql`UPDATE bot_turns SET place_instructions = ${digest} WHERE id = ${run.turnId}`,
+            )
           })
 
         case "SaveThread":
@@ -1357,9 +1561,12 @@ export const BotEntityLayer = Bot.toLayer(
             const body =
               eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
             const replyId = run.replyId
-            return messages
-              .setBody(replyId, body, false)
-              .pipe(Effect.andThen(eff.outcome === "completed" ? afterReply(run, replyId) : Effect.void))
+            return (
+              messages
+                // Only an answer or a failure notifies. A computer going offline is also how a server restart looks here.
+                .setBody(replyId, body, false, eff.outcome === "stopped" || eff.outcome === "interrupted")
+                .pipe(Effect.andThen(eff.outcome === "completed" ? afterReply(run, replyId) : Effect.void))
+            )
           })
 
         case "ExpirePending":
@@ -1386,6 +1593,7 @@ export const BotEntityLayer = Bot.toLayer(
               answers: run.answers,
               wake: run.wake,
               anchored: run.anchored,
+              summary: run.summary,
             })
             run.t3ThreadId = null
             run.t3MessageId = null
@@ -1433,6 +1641,7 @@ export const BotEntityLayer = Bot.toLayer(
                   )
                 if (run.wake?.runId)
                   yield* automations.finishRun(run.wake.runId, { outcome: "failed", summary: "Something went wrong." })
+                if (run.summary) yield* endSummary(run.summary, "Failed")
                 if (current === run) current = null
                 yield* turnEnded(run.turnId)
               }).pipe(Effect.ignoreCause),
@@ -1445,9 +1654,10 @@ export const BotEntityLayer = Bot.toLayer(
     const drop = Effect.fnUntraced(function* (q: Queued, why: string, reason: Reason = "unavailable") {
       const t = yield* now
       yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${q.turnId}`.pipe(Effect.orDie)
-      if (q.replyId !== null) yield* messages.setBody(q.replyId, "Stopped.", false).pipe(Effect.ignoreCause)
+      if (q.replyId !== null) yield* messages.setBody(q.replyId, "Stopped.", false, true).pipe(Effect.ignoreCause)
       yield* turnEnded(q.turnId, reason)
       if (q.wake?.runId) yield* automations.finishRun(q.wake.runId, { outcome: "skipped", summary: why })
+      if (q.summary) yield* endSummary(q.summary, "Lost")
     })
 
     /**
@@ -1456,6 +1666,14 @@ export const BotEntityLayer = Bot.toLayer(
      */
     const levelNow = Effect.fnUntraced(function* (q: Queued) {
       const bot = yield* requireBot()
+      if (q.summary !== null) {
+        // Nobody else may learn of it, so it never says why it didn't run. `mayRun` asked the rest.
+        if (q.summary.kind === "reading") return q.level
+        const [conv] = yield* sql<{ groupId: string | null }>`
+          SELECT group_id FROM conversations WHERE id = ${q.conversationId}`
+        const own = yield* access.levelOf(botId, q.askerId, "member", conv?.groupId ?? null)
+        return own === "none" || own === "blocked" ? null : minLevel(q.level, own)
+      }
       // An automation's run, and whatever else stands for the owner.
       if (q.askerId === bot.ownerId && (q.wake !== null || q.teamRunId !== null))
         return q.level !== "owner" && bot.paused ? null : q.level
@@ -1521,8 +1739,8 @@ export const BotEntityLayer = Bot.toLayer(
           yield* drop(next, "Nobody waits for it any more")
           continue
         }
-        // Its kind may have changed, or it left the Group, while the turn waited.
-        if (!(yield* allowedIn(sql, botId, next.conversationId))) {
+        // Its kind may have changed, or it left the Group, while the turn waited; summaries may be off by now.
+        if (!(yield* mayRun(next))) {
           yield* drop(next, NOT_THERE)
           continue
         }
@@ -1656,7 +1874,7 @@ export const BotEntityLayer = Bot.toLayer(
     for (const turn of lost) {
       for (const a of yield* approvals.expireForTurn(turn.id as TurnId)) yield* closeApproval(a, "Expired")
       if (turn.replyMessageId)
-        yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false)
+        yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false, true)
       // A restart isn't the automation's failure: it doesn't count toward turning it off.
       if (turn.automationRunId)
         yield* automations.finishRun(turn.automationRunId as AutomationRunId, {
@@ -1665,6 +1883,18 @@ export const BotEntityLayer = Bot.toLayer(
         })
     }
     for (const turn of lost) yield* turnEnded(turn.id as TurnId)
+    // A summary turn isn't taken up again: a reading is due anew, and who asked a question is told it failed.
+    yield* sql`
+      UPDATE bot_turns SET state = 'stopped', ended_at = ${t0}
+      WHERE bot_id = ${botId} AND state = 'queued' AND summary_kind IS NOT NULL`
+    for (const task of yield* sql<SummaryTask>`
+      SELECT 'reading' AS kind, id FROM readings WHERE bot_id = ${botId} AND (state = 'running' OR EXISTS (
+        SELECT 1 FROM bot_turns t WHERE t.bot_id = ${botId} AND t.summary_id = readings.id AND readings.state = 'queued'))
+      UNION ALL
+      SELECT 'ask' AS kind, p.id FROM private_messages p JOIN bot_turns t ON t.summary_id = p.id AND t.bot_id = p.bot_id
+      WHERE p.bot_id = ${botId} AND p.kind = 'answer' AND p.closed_at IS NULL AND p.content ->> 'answer' IS NULL
+        AND p.content ->> 'failed' = 'false'`)
+      yield* endSummary(task, "Lost")
     // A wake turn still waiting is handed back to the scheduler, which wakes the Bot for it again.
     const waking = yield* sql<{ automationRunId: string }>`
       UPDATE bot_turns SET state = 'stopped', ended_at = ${t0}
@@ -1722,6 +1952,7 @@ export const BotEntityLayer = Bot.toLayer(
         answers: q.answers,
         wake: followed && followUpOf(followed),
         anchored: true,
+        summary: null,
       })
     }
     yield* settleStops
@@ -1737,7 +1968,7 @@ export const BotEntityLayer = Bot.toLayer(
     ): Effect.Effect<ApprovalId, Conflict | NotFound | Forbidden | Invalid | RateLimited> =>
       Effect.gen(function* () {
         const run = current
-        if (!run || run.turnId !== turnId)
+        if (!run || run.turnId !== turnId || run.summary !== null)
           return yield* new Conflict({ message: "Approvals can be asked only during a running turn" })
         yield* ensureAnchor(run)
         const approval = yield* askOwner(run, {
@@ -1895,6 +2126,7 @@ export const BotEntityLayer = Bot.toLayer(
               answers,
               wake: null,
               anchored: true,
+              summary: null,
             })
             yield* pump
           }),
@@ -2049,6 +2281,62 @@ export const BotEntityLayer = Bot.toLayer(
           }),
         ).pipe(Effect.orDie, Effect.asVoid),
 
+      Read: ({ payload: { readingId } }) =>
+        locked(
+          Effect.gen(function* () {
+            // Handed on twice: it is here already.
+            if ([current, ...queue].some((q) => q?.summary?.id === readingId)) return
+            const reading = yield* readings.queued(readingId)
+            if (!reading) return
+            const task = { kind: "reading", id: readingId } as const
+            if (queue.length >= MAX_QUEUE || !(yield* maySummarize(task)))
+              return yield* readings.end(botId, readingId, "Lost")
+            // Other people wrote all it reads: never above level `user`, whoever owns the Bot.
+            yield* queueSummary(
+              task,
+              { conversationId: reading.conversationId, askerId: reading.ownerId, level: "user" },
+              "last",
+            )
+            yield* pump
+          }),
+        ).pipe(Effect.orDie),
+
+      PrivateAsk: ({ payload: { id } }) =>
+        locked(
+          Effect.gen(function* () {
+            const bot = yield* requireBot()
+            const asked = yield* privateMessages.asked(id)
+            const task = { kind: "ask", id } as const
+            if (!asked || !(yield* maySummarize(task))) return yield* new NotFound({ what: "private message", id })
+            const level = yield* access.levelOf(botId, asked.personId, "member", asked.groupId)
+            if (level === "none" || level === "blocked")
+              return yield* new Forbidden({ message: "You can't use this Bot here" })
+            // An answer is waited for, so nothing queues for a computer that is off.
+            const [computer] = yield* sql<{ able: boolean }>`
+              SELECT capabilities @> ${SUMMARY_CAPABILITIES}::jsonb AS able FROM connectors WHERE id = ${home}`
+            if (!(yield* registry.isOnline(home)))
+              return yield* new Invalid({ message: `${bot.displayName}'s computer is off. Try again later` })
+            if (!computer?.able)
+              return yield* new Invalid({
+                message: `${bot.displayName} can't answer yet: its owner has to update nawah-connector on their computer`,
+              })
+            if (queue.length >= MAX_QUEUE)
+              return yield* new Invalid({ message: `${bot.displayName} is busy; try again later` })
+            if (level !== "owner") {
+              const t = yield* now
+              const limit = bot.levelCaps[level].turnsPerHour
+              const recent = yield* sql<{ startedAt: number }>`
+                SELECT started_at FROM bot_turns
+                WHERE bot_id = ${botId} AND asker_id = ${asked.personId} AND started_at > ${t - 3_600_000}
+                ORDER BY started_at DESC LIMIT ${Math.max(1, limit)}`
+              if (recent.length >= limit)
+                return yield* new RateLimited({ retryAfterMs: (recent.at(-1)?.startedAt ?? t) + 3_600_000 - t })
+            }
+            yield* queueSummary(task, { conversationId: asked.conversationId, askerId: asked.personId, level }, "last")
+            yield* pump
+          }),
+        ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),
+
       Ask: ({ payload }) => locked(askFromTool(payload.turnId, payload.kind, payload.summary)),
 
       NewConversation: ({ payload }) =>
@@ -2097,6 +2385,7 @@ export const BotEntityLayer = Bot.toLayer(
                 run.replyId,
                 [run.text, "Stopped: the Bot was deleted."].filter((x) => x).join("\n\n"),
                 false,
+                true,
               )
             if (run.t3ThreadId === null) return
             const t3ThreadId = run.t3ThreadId
@@ -2131,8 +2420,10 @@ export const BotEntityLayer = Bot.toLayer(
             home = connectorId
             online = yield* registry.isOnline(home)
             // The running turn is stopped on the computer it started on; the next one starts on the new one.
-            if (current) yield* step(current, { _tag: "StopRequested" })
-            else yield* pump
+            if (current) {
+              current.moved = true
+              yield* step(current, { _tag: "StopRequested" })
+            } else yield* pump
             return removed.length
           }),
         ).pipe(Effect.orDie),
@@ -2141,10 +2432,9 @@ export const BotEntityLayer = Bot.toLayer(
         locked(
           Effect.gen(function* () {
             for (const q of queue.splice(0))
-              if (yield* allowedIn(sql, botId, q.conversationId)) queue.push(q)
+              if (yield* mayRun(q)) queue.push(q)
               else yield* drop(q, NOT_THERE)
-            if (current && !(yield* allowedIn(sql, botId, current.conversationId)))
-              yield* step(current, { _tag: "StopRequested" })
+            if (current && !(yield* mayRun(current))) yield* step(current, { _tag: "StopRequested" })
             else yield* pump
             // A held post may still go out though the Bot Chat with its card closed: its owner gets another card.
             const unseen = yield* sql<{ id: ApprovalId; ownerId: PersonId }>`
@@ -2183,9 +2473,13 @@ export const BotEntityLayer = Bot.toLayer(
             if (payload.connectorId !== undefined && payload.connectorId !== home) return
             online = false
             if (current) {
+              // A summary turn is neither sent again nor picked up: the first may still run there, and what it was given
+              // may be deleted by the time the computer is back. It ends as lost, and what comes next is a new turn.
+              const forGood = payload.forGood === true || current.summary !== null
               yield* step(current, {
                 _tag: "ConnectorLost",
-                resumable: payload.forGood !== true && current.t3MessageId !== null,
+                resumable: !forGood && current.t3MessageId !== null,
+                forGood: current.summary !== null,
               })
               suspended = current
             } else yield* refreshStatus
@@ -2211,6 +2505,8 @@ export const BotEntityLayer = Bot.toLayer(
             }
             const run = current
             if (!run || run.turnId !== event.turnId) return
+            // Stopping also withdraws what it asked for: no Approval, no card, no Always-allow rule.
+            if (run.summary !== null && actedOn(event)) return yield* step(run, { _tag: "StopRequested" })
             switch (event._tag) {
               case "ApprovalRequested": {
                 if (noCard) return yield* step(run, { _tag: "ToolAllowed", requestId: event.requestId })
@@ -2293,6 +2589,7 @@ export const BotEntityLayer = Bot.toLayer(
             yield* turnEnded(payload.turnId)
             if (stopped?.wake?.runId)
               yield* automations.finishRun(stopped.wake.runId, { outcome: "failed", summary: "Stopped." })
+            if (stopped?.summary) yield* endSummary(stopped.summary, "Failed")
             yield* refreshStatus
           }),
         ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),

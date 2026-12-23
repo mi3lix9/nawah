@@ -20,6 +20,7 @@ import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
 import { MessageHooks } from "../messages/MessageHooks.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
+import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 import { ConversationService, toConversation } from "./ConversationService.ts"
 
 const rpc = <const Tag extends string, P extends Schema.Struct.Fields, S extends Schema.Top>(
@@ -102,6 +103,9 @@ export const ConversationEntityLayer = Conversation.toLayer(
     const hooks = yield* MessageHooks
     const threads = yield* ThreadService
     const outbox = yield* OutsideOutbox
+    const summaries = yield* SummaryChanges
+    /** What summaries said about a message goes with it: whoever saw it is told now. */
+    const forget = summaries.drain.pipe(Effect.ignoreCause)
     // After the commit: tell the Bot logic (round 2). A failing hook never fails the send.
     const afterSend = (message: Message) =>
       conversations.require(message.conversationId, message.authorId).pipe(
@@ -124,11 +128,12 @@ export const ConversationEntityLayer = Conversation.toLayer(
         messages
           .forward(payload.actor, payload.messageIds, payload.toConversationId, payload.hideSender, payload.clientId)
           .pipe(Effect.tap(Effect.forEach(afterSend, { discard: true }))),
-      Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body, payload.stickers),
-      Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
+      Edit: ({ payload }) =>
+        messages.edit(payload.actor, payload.messageId, payload.body, payload.stickers).pipe(Effect.tap(forget)),
+      Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId).pipe(Effect.tap(forget)),
       React: ({ payload }) =>
         messages.react(payload.actor, payload.messageId, payload.emoji, payload.on, payload.stickerId),
-      DeleteThread: ({ payload }) => threads.delete(payload.actor, payload.rootMessageId),
+      DeleteThread: ({ payload }) => threads.delete(payload.actor, payload.rootMessageId).pipe(Effect.tap(forget)),
       MarkRead: ({ payload }) => conversations.markRead(payload.actor, payload.conversationId, payload.seq),
       MarkDelivered: ({ payload }) =>
         conversations.markDelivered(payload.actor, [{ conversationId: payload.conversationId, seq: payload.seq }]),

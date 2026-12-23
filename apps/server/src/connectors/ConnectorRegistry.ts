@@ -29,6 +29,8 @@ export class ConnectorRegistry extends Context.Service<
     /** The socket closed. True when this was the connector's current session, i.e. it just went offline. */
     unregister(session: ConnectorSession): Effect.Effect<boolean>
     isOnline(connectorId: ConnectorId): Effect.Effect<boolean>
+    /** Every connector that is online now. */
+    readonly online: Effect.Effect<ReadonlyArray<ConnectorId>>
     /** False once the session was replaced, closed or revoked. */
     isCurrent(session: ConnectorSession): Effect.Effect<boolean>
     /** Queues the command and waits for its one result. Offline connectors fail at once. */
@@ -83,6 +85,7 @@ export class ConnectorRegistry extends Context.Service<
         return true
       }),
       isOnline: (connectorId) => Effect.sync(() => sessions.has(connectorId)),
+      online: Effect.sync(() => [...sessions.values()].map((s) => s.connectorId)),
       isCurrent: (session) => Effect.sync(() => sessions.get(session.connectorId) === session),
       send: Effect.fn("ConnectorRegistry.send")(function* (connectorId, build, timeout = "30 seconds") {
         const session = sessions.get(connectorId)

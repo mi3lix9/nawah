@@ -38,6 +38,13 @@ export const CAPABILITY_MODE_CAP = "mode-cap"
 export const CAPABILITY_BOT_SKILLS = "bot-skills"
 /** A connector that answers `ResumeTurn`: a turn that waits for an Approval outlives a restart of either side. */
 export const CAPABILITY_RESUME = "resume-turn"
+/**
+ * A connector that sends a `Step` for everything an agent does, subagents and tools it doesn't know included. Older ones
+ * leave those out, so a turn that must not use tools (Bot summaries) never runs there.
+ */
+export const CAPABILITY_ALL_STEPS = "all-steps"
+/** A connector that answers `DeleteThread`. */
+export const CAPABILITY_DELETE_THREAD = "delete-thread"
 
 /** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
 export const Recipe = Schema.Struct({
@@ -153,6 +160,11 @@ export const ConnectorCommand = Schema.Union([
     /** What the turn's `StartTurn` answered. */
     t3MessageId: Schema.String,
   }),
+  /**
+   * Deletes the T3 thread of a Bot summary for good. Only a thread in one of the summaries' own folders: the connector
+   * refuses any other, whatever the server says. One that is gone already is fine. Needs `CAPABILITY_DELETE_THREAD`.
+   */
+  Schema.TaggedStruct("DeleteThread", { commandId: CommandId, t3ThreadId: T3ThreadId }),
 ])
 export type ConnectorCommand = typeof ConnectorCommand.Type
 

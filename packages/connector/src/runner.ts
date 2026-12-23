@@ -1,7 +1,15 @@
 import { join } from "node:path"
-import { Duration, Effect, Fiber, Stream } from "effect"
+import { Duration, Effect, Fiber, Semaphore, Stream } from "effect"
 import type { CommandResult, ConnectorCommand, T3RequestId, TurnEvent } from "@nawah/contracts"
-import { botFolder, defaultBotsRoot, promptWithRecipe, writeBotFolder } from "./recipe.ts"
+import {
+  botFolder,
+  claudeProjects,
+  defaultBotsRoot,
+  forgetInClaude,
+  isSummaryFolder,
+  promptWithRecipe,
+  writeBotFolder,
+} from "./recipe.ts"
 import { readSkill, skillPlace } from "./skills.ts"
 import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
 import { T3Client } from "./t3/T3Client.ts"
@@ -45,12 +53,15 @@ export const makeRunner = (
   botsRoot: string = defaultBotsRoot(),
   /** The name this connector gave Nawah's MCP server in T3; null: it has none there. */
   mcpServer: string | null = null,
+  /** Where Claude Code keeps its transcripts. */
+  claudeRoot: string = claudeProjects(),
 ) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
     const scope = yield* Effect.scope
     /** The follower of each turn followed now. */
     const live = new Map<string, Fiber.Fiber<void>>()
+    const deleting = Semaphore.makeUnsafe(1)
     /** One title watcher per T3 thread; a newer one replaces the older. */
     const watching = new Map<string, Fiber.Fiber<void>>()
 
@@ -245,6 +256,19 @@ export const makeRunner = (
             Effect.map((openRequests): CommandResult => ({ ...ok, openRequests })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
+        case "DeleteThread":
+          // One at a time: two of one folder would each see the other there, and neither would be the last.
+          return deleting
+            .withPermits(1)(t3.deleteThread(cmd.t3ThreadId, (folder) => isSummaryFolder(botsRoot, folder)))
+            .pipe(
+              Effect.tap((empty) =>
+                empty === null
+                  ? Effect.void
+                  : Effect.tryPromise({ try: () => forgetInClaude(claudeRoot, empty), catch: (e) => e }),
+              ),
+              Effect.as<CommandResult>(ok),
+              Effect.catch((e) => Effect.succeed(failed(e))),
+            )
         case "Stop":
           return t3.stop(cmd.t3ThreadId).pipe(
             Effect.as<CommandResult>(ok),

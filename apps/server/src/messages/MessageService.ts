@@ -44,6 +44,7 @@ import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
+import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
@@ -202,7 +203,13 @@ export class MessageService extends Context.Service<
     /** Where a message lives, so the RPC layer can address its Conversation entity. */
     conversationOf(messageId: MessageId): Effect.Effect<ConversationId, NotFound>
     /** Replaces the body of a Bot message (a streaming reply, an approval card) and tells the conversation. */
-    setBody(messageId: MessageId, body: string, streaming: boolean): Effect.Effect<void>
+    setBody(
+      messageId: MessageId,
+      body: string,
+      streaming: boolean,
+      /** The end of a reply that notifies nobody: someone stopped it, or it was interrupted. */
+      quiet?: boolean,
+    ): Effect.Effect<void>
     /** Takes a message's link preview away for good (its author only). */
     removeLinkPreview(actor: PersonId, messageId: MessageId): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     /** Tells the conversation a message changed after a direct write (its owner, its `via`); answers it as stored. */
@@ -222,6 +229,7 @@ export class MessageService extends Context.Service<
       const privacy = yield* Privacy
       const botAccess = yield* BotAccess
       const linkPreviews = yield* LinkPreviews
+      const pushQueue = yield* PushQueue
       const scope = yield* Effect.scope
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
@@ -739,8 +747,9 @@ export class MessageService extends Context.Service<
                            WHERE id = ${input.threadRootId}`
                 // My own reply is never unread for me.
                 if (isPerson)
-                  yield* sql`INSERT INTO thread_reads (root_id, member_id, read_seq) VALUES (${input.threadRootId}, ${input.authorId}, ${seq})
-                             ON CONFLICT (root_id, member_id) DO UPDATE SET read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`
+                  yield* sql`INSERT INTO thread_reads (root_id, member_id, read_seq, read_at) VALUES (${input.threadRootId}, ${input.authorId}, ${seq}, ${t})
+                             ON CONFLICT (root_id, member_id) DO UPDATE SET read_at = EXCLUDED.read_at,
+                               read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`
               }
               // Discord-style following: who replies, who is @mentioned in a reply, and the root's author when the
               // thread starts. Following again after leaving is the point, so only new rows are announced.
@@ -798,6 +807,8 @@ export class MessageService extends Context.Service<
                     preview,
                   })
               const created = yield* inbox.create(items)
+              // A reply that is still being written notifies when it is finished (`setBody`).
+              if (!input.streaming) yield* pushQueue.message(id, kind)
               // Sending catches the author up (read and delivered), which others see as their messages read.
               const moved = mainFlow
                 ? yield* conversations.moveMarks(input.authorId, input.conversationId, { readSeq: seq })
@@ -1325,14 +1336,31 @@ export class MessageService extends Context.Service<
         messageId: MessageId,
         body: string,
         streaming: boolean,
+        quiet = false,
       ) {
         // A deleted message stays blank, and nothing is published for a write that changed nothing.
         // A finished Bot reply previews its first link.
         const finalLink = streaming ? null : (findLinks(body)[0] ?? null)
-        const changed = yield* sql<{ authorId: string; linkUrl: string | null; kind: string; conversationId: string }>`
-          UPDATE messages SET body = ${body}, streaming = ${streaming},
-            link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
-          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id`
+        const t = yield* now
+        const changed = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [before] = yield* sql<{ streaming: boolean }>`
+              SELECT streaming FROM messages WHERE id = ${messageId} FOR UPDATE`
+            const finished = before?.streaming === true && !streaming
+            const rows = yield* sql<{
+              authorId: string
+              linkUrl: string | null
+              kind: string
+              conversationId: string
+            }>`
+              UPDATE messages SET body = ${body}, streaming = ${streaming},
+                finished_at = CASE WHEN ${finished} THEN ${t}::float8 ELSE finished_at END,
+                link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
+              WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id`
+            if (finished && !quiet && rows.length > 0) yield* pushQueue.message(messageId, rows[0]!.kind)
+            return rows
+          }),
+        )
         if (changed.length === 0) return
         // A finished Bot reply mentions who it names (a team handoff reads these), as a sent message would.
         const done = changed[0]!

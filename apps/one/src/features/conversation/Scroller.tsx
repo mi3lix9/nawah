@@ -1,10 +1,11 @@
 // The message list's scroll area on Android/iOS: one/ui's VirtualList, starting at the end and following it, with the
 // day floating over it while it scrolls.
 import * as UI from "one/ui"
-import { type ReactNode, useRef } from "react"
+import { type ReactNode, useEffect, useRef } from "react"
 import { cn } from "../../ui/index.ts"
 import { DayFloat, useFloatingDay } from "./DayFloat.tsx"
 import type { Row } from "./MessageList.tsx"
+import { mountList } from "./reveal.ts"
 
 export const Scroller = (o: {
   rows: ReadonlyArray<Row>
@@ -21,6 +22,10 @@ export const Scroller = (o: {
   // Each row's top in the list, by key: rows shift when older ones load, and their frames come again.
   const tops = useRef(new Map<string, number>())
   const day = useFloatingDay()
+  const handle = useRef<UI.VirtualListHandle>(null)
+  const rows = useRef(o.rows)
+  rows.current = o.rows
+  useEffect(() => mountList({ rows: () => rows.current, handle: () => handle.current }), [])
   // The topmost message under the chip: the last measured row starting above it.
   const topAt = (offset: number) => {
     let at: number | undefined
@@ -36,6 +41,7 @@ export const Scroller = (o: {
   // `.glass-scroll`), with spacers keeping the first and last message clear at rest, and fades out under both.
   const list = (
     <UI.VirtualList
+      ref={handle}
       items={o.rows}
       itemKey={(r) => r.key}
       renderItem={(r) => r.node}

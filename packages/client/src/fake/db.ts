@@ -121,6 +121,7 @@ import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 import type { BotEdit, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
+import { FakeSummaries } from "./summaries.ts"
 import { FakeTemplates } from "./templates.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
@@ -273,6 +274,8 @@ export class FakeDb {
   readonly channels: FakeChannels = new FakeChannels(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
   readonly storyBook: FakeStories = new FakeStories(this)
+  /** Bot summaries: readings, private messages, their settings (fake/summaries.ts). */
+  readonly summaries: FakeSummaries
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -318,6 +321,8 @@ export class FakeDb {
     this.seedFolders()
     this.agents.seed()
     this.templates.seed()
+    this.summaries = new FakeSummaries(this)
+    this.summaries.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]

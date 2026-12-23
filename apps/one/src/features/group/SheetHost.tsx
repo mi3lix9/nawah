@@ -2,7 +2,7 @@
 // Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
 import { useWindowSize } from "one"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
 import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/BotSettings.tsx"
@@ -50,6 +50,7 @@ import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.t
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
 import { NewStickerPackSheet } from "../stickers/StickersPage.tsx"
 import { PinMessageConfirm, UnpinAllConfirm } from "../conversation/pins/Pins.tsx"
+import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
 const close = () => openSheet(null)
 
@@ -132,6 +133,10 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("share.back")
     case "TemplateUpdate":
       return t("upd.title")
+    case "MySummaries": {
+      const row = store.home.find((r) => r.type === "group" && r.group.id === s.groupId)
+      return row?.type === "group" ? t("sum.titleIn", { group: iso(row.group.name) }) : t("sum.title")
+    }
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     case "EditConnection":
@@ -219,6 +224,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <RemoveMember s={s} />
     case "AddRoom":
       return <AddRoom s={s} />
+    case "MySummaries":
+      return <MySummariesSheet key={s.groupId} groupId={s.groupId} />
     case "GroupSettings":
       return <GroupSettings key={s.groupId} groupId={s.groupId} tab={s.tab} />
     default:
@@ -367,6 +374,7 @@ export const SheetHost = () => {
           (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
             "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
+          s?._tag === "MySummaries" && "md:max-w-[440px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",
           (s?._tag === "AddStatusRules" ||
             s?._tag === "NewStatusRules" ||

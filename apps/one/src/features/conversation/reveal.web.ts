@@ -19,7 +19,10 @@ export const scrollToUnread = () =>
     const d = document.getElementById("unread-divider")
     const list = d?.closest<HTMLElement>(".glass-scroll-body")
     // The list alone scrolls: scrollIntoView would also move the page under the shell.
-    if (d && list) list.scrollTop += d.getBoundingClientRect().top - list.getBoundingClientRect().top - 8
+    if (!d || !list) return
+    // Clear of the top bar, which floats over the list (app.css).
+    const gap = parseFloat(getComputedStyle(d).scrollMarginTop) || 0
+    list.scrollTop += d.getBoundingClientRect().top - list.getBoundingClientRect().top - gap
   })
 
 /** Scrolls an element (an approval card: `approval-<id>`) to the middle of its list. */

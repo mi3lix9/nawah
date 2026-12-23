@@ -66,6 +66,18 @@ Steps and approval cards sit in the same thread as the reply.
 | The connector or the server restarts while the Bot works | The turn ends as interrupted, and the reply says so. T3's run is stopped before the next turn starts |
 | T3 refuses to start the turn | T3's error text becomes the Bot's reply, and the turn fails |
 
+## 📝 Summaries
+
+A Bot in a Group can read busy rooms for its members. Its owner turns that on in Bot settings › In each Group; it uses the owner's AI plan, within a daily limit.
+
+| What | Who sees it |
+|---|---|
+| **Topics** at the "new messages" line: what needs you, what was decided, what is coming. A tap opens the message it comes from | Only you |
+| **Status line** in the chat list, marked ✦ | Each member |
+| **Ask about this**: a question to the Bot and its answer | You, and the Bot's owner on their computer |
+
+Each member turns their own Topics and status line off under Topics › Settings, and an admin turns summaries off for the Group in Group settings › Bots. A reading uses no tools: the first one it tries throws the whole reading away. Its T3 thread, and Claude's own transcript of it, are deleted from the owner's computer once nothing needs them. Forum rooms aren't read. The computer needs an up-to-date `nawah-connector`.
+
 ## 🔐 Who can trigger a Bot
 
 In v0, any member of a conversation the Bot is in can trigger it with an `@mention`. Approvals still go to the owner. A real permission system comes later: [Roadmap](12-roadmap.md).

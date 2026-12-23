@@ -21,6 +21,7 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 | `NAWAH_EMAIL_FROM` | the sender address; email also needs `RESEND_API_KEY` | |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | |
 | `NAWAH_BOT_MAX_ACCESS` | `full-access`, `auto`, `auto-accept-edits`, `approval-required` | |
+| `NAWAH_SUMMARIES` | `on`, `groups`, `off` (specs/bot-summaries/SPEC.md) | |
 | `NAWAH_CONNECTIONS` | `on`, `off` | |
 | `NAWAH_SERVER_NAME` | text; also the first name of the workspace's Group | |
 | `NAWAH_LOGO_URL` | an https image | |

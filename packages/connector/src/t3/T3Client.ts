@@ -160,6 +160,14 @@ export class T3Client extends Context.Service<
      * `providers:manage`).
      */
     readonly setMcpServers: (servers: Readonly<Record<string, T3McpServer | null>>) => Effect.Effect<void, T3Error>
+    /**
+     * Deletes a thread for good, if it is in a project whose folder `mayDelete`; one T3 doesn't have is fine. Answers that
+     * folder when T3 has no other thread in it, else null.
+     */
+    readonly deleteThread: (
+      threadId: string,
+      mayDelete: (folder: string) => boolean,
+    ) => Effect.Effect<string | null, T3Error>
     /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
     readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
   }
@@ -449,6 +457,16 @@ const make = (config: T3Config): T3Client["Service"] => {
       withClient((c) => c[T3_METHODS.updateSettings]({ patch: { mcpServers: servers }, sparseResult: true })).pipe(
         Effect.asVoid,
       ),
+    deleteThread: Effect.fnUntraced(function* (threadId, mayDelete) {
+      const { projects, threads } = yield* shell
+      const thread = threads.find((t) => t.id === threadId)
+      if (!thread) return null
+      const folder = projects.find((p) => p.id === thread.projectId)?.workspaceRoot
+      if (folder === undefined || !mayDelete(folder))
+        return yield* new T3Error({ message: "This T3 thread isn't a Bot summary's." })
+      yield* dispatch({ type: "thread.delete", commandId: newId("nawah-cmd"), threadId })
+      return threads.some((t) => t.id !== threadId && t.projectId === thread.projectId) ? null : folder
+    }),
     archive: (threadId) => dispatch({ type: "thread.archive", commandId: newId("nawah-cmd"), threadId }),
   }
 }

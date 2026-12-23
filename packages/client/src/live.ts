@@ -10,6 +10,7 @@ import {
 import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"
+import { forgetFollowUps, forgetGroupSummaries, forgetSummaries } from "./summaries.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -144,6 +145,8 @@ const forgetConversation = (store: Store, conversationId: string): Store => {
     botThreads: without(store.botThreads, gone),
     typing: without(store.typing, (k) => k === conversationId || roots.has(k)),
     inbox: store.inbox.filter((i) => i.conversationId !== conversationId),
+    summaries: forgetSummaries(store.summaries, conversationId),
+    followUps: forgetFollowUps(store.followUps, conversationId),
   }
 }
 
@@ -311,6 +314,7 @@ export const forgetGroup = (store: Store, groupId: string): Store => {
   return [...rooms].reduce(forgetConversation, {
     ...store,
     groups,
+    summaries: forgetGroupSummaries(store.summaries, groupId),
     home: store.home.filter((row) =>
       row.type === "group" ? row.group.id !== groupId : !rooms.has(row.conversation.id),
     ),

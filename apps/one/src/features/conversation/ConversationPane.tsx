@@ -12,8 +12,8 @@ import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { Composer } from "./Composer.tsx"
 import { Doodles } from "./Doodles.tsx"
 import { ConversationHeader } from "./Header.tsx"
-import { loadOlder, useOpenConversation } from "./load.ts"
-import { messageRows, useTailRows } from "./MessageList.tsx"
+import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
+import { messageRows, shownMessages, useTailRows } from "./MessageList.tsx"
 import { NativeHeader } from "./NativeHeader.tsx"
 import { PinCapsule } from "./pins/Pins.tsx"
 import { NextCapsule } from "../agents/NextCapsule.tsx"
@@ -21,6 +21,8 @@ import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
+import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
+import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -77,6 +79,25 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const onTop = useLoadOlder(conversationId)
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
+  const { box, closed } = store.followUps
+  const asking = box?.conversationId === conversationId ? box : null
+  const divider =
+    unread && list
+      ? // What arrives while I'm here isn't new to me: the count stays as it opened.
+        firstUnread(
+          list.filter((m) => m.seq <= unread.until),
+          unread.seq,
+          store.me?.person.id ?? null,
+        )
+      : null
+  const own = usePrivateRows(
+    store,
+    conversationId,
+    shownMessages(store, list ?? []),
+    divider && unread ? { ...divider, readSeq: unread.seq } : null,
+    // A full page, so there may be more above it.
+    (list ?? []).length >= PAGE,
+  )
   if (!view || !list)
     return (
       <div role="status" className="flex flex-1 items-center justify-center text-sm text-[var(--muted)]">
@@ -136,19 +157,17 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             ...messageRows(store, list, {
               conversationId,
               context: "main",
-              unread: unread
-                ? // What arrives while I'm here isn't new to me: the count stays as it opened.
-                  firstUnread(
-                    list.filter((m) => m.seq <= unread.until),
-                    unread.seq,
-                    store.me?.person.id ?? null,
-                  )
-                : null,
+              unread: divider,
+              above: own.above,
             }),
+            ...own.end,
             ...tail,
           ]}
         />
-        {blockedWith ? (
+        {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
+        {asking ? (
+          <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
+        ) : blockedWith ? (
           <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
         ) : (
           <Composer conversationId={conversationId} threadRootId={null} />
