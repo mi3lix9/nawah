@@ -137,8 +137,10 @@ export const canUseTemplate = (template: TemplatePreview): boolean =>
   template.status.blocked === null && templateErrors(template.findings).length === 0
 
 /** Whether the template's Bot can work on this computer: skills need a connector that writes them. */
-export const computerFits = (template: TemplatePreview, computer: Pick<Connector, "capabilities">): boolean =>
-  !template.needsOwnFolder || computer.capabilities.includes(CAPABILITY_BOT_SKILLS)
+export const computerFits = (
+  template: Pick<TemplatePreview, "needsOwnFolder">,
+  computer: Pick<Connector, "capabilities">,
+): boolean => !template.needsOwnFolder || computer.capabilities.includes(CAPABILITY_BOT_SKILLS)
 
 /**
  * What New Bot starts with. `create` goes into `bots.create` beside the owner's own choices, without a soul or
@@ -166,6 +168,10 @@ export const templateTakenDown = (bot: Pick<Bot, "template">): boolean => (bot.t
 
 /** A Bot with a template's skills stays in its own folder: the Move screen offers no project. */
 export const keepsOwnFolder = (bot: Pick<Bot, "template">): boolean => (bot.template?.skills.length ?? 0) > 0
+
+/** The Bot can move to this computer: its template's skills have to be written there. */
+export const mayMoveTo = (bot: Pick<Bot, "template">, computer: Pick<Connector, "capabilities">): boolean =>
+  computerFits({ needsOwnFolder: keepsOwnFolder(bot) }, computer)
 
 // ---- sharing my Bot ------------------------------------------------------------------------------------
 

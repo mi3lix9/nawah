@@ -14,6 +14,7 @@ import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { Kind } from "./Kind.tsx"
+import { useAskToOpen } from "./modes.tsx"
 import {
   ComputerName,
   KeptNote,
@@ -129,6 +130,7 @@ export const General = ({
   const { store } = useSessionState()
   const toast = useToast()
   const save = useSaveBot(bot)
+  const { guard, dialog } = useAskToOpen(bot.id)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const connectorId = bot.connectorId
@@ -315,7 +317,11 @@ export const General = ({
               { value: "default", label: t("model.projectDefault") },
               ...models.map((x) => ({ value: modelKey(x.selection), label: `${x.label} · ${x.provider}` })),
             ]}
-            pick={(v) => void save(runSetting(store, connectorId, "model", v))}
+            pick={(v) => {
+              // Another model's provider may do for others what this one always asked about.
+              const patch = runSetting(store, connectorId, "model", v)
+              guard({ bot: patch }, () => void save(patch))
+            }}
           />
         </li>
       </List>
@@ -324,6 +330,7 @@ export const General = ({
         <Icon name="trash" size={15} />
         {t("botSettings.delete")}
       </Button>
+      {dialog}
       <AlertDialog
         open={deleting}
         onOpenChange={setDeleting}

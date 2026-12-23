@@ -1,32 +1,35 @@
 // Bot settings save each change at once. Every save answers with the whole Bot, and an older server takes only whole
 // ones, so two saves in flight would put each other's old values back. This sends one Bot's changes one after the
-// other, each built on the Bot the server last answered with, while the screen shows them all.
+// other, each built on the Bot the server last answered with, while the screen shows them all. A Bot's settings in one
+// Group are saved the same way, in a line of their own.
 import type { Bot } from "@nawah/contracts"
 
-/** A change, or how to make it from the Bot as it is by then (for one key of a nested setting). */
-export type BotPatch = Partial<Bot> | ((bot: Bot) => Partial<Bot>)
+/** A change, or how to make it from the saved thing as it is by then (for one key of a nested setting). */
+export type Patch<A> = Partial<A> | ((now: A) => Partial<A>)
+export type BotPatch = Patch<Bot>
 
 /** Shown at once. Resolves when saved; rejects when not, with this change (only) taken back. */
-export type SaveBot = (
-  patch: BotPatch,
-  /** Another call that answers with the Bot (its photo), in the same line. */
-  send?: () => Promise<Bot>,
-) => Promise<Bot>
+export type Save<A> = (
+  patch: Patch<A>,
+  /** Another call that answers with the whole thing (a Bot's photo), in the same line. */
+  send?: () => Promise<A>,
+) => Promise<A>
+export type SaveBot = Save<Bot>
 
-export const makeBotSaver = (o: {
-  /** The Bot on screen now. */
-  readonly read: () => Bot
-  readonly show: (bot: Bot) => void
-  /** Sends `patch`; `base` is the Bot as the server has it, for the fields an older server always takes. */
-  readonly send: (base: Bot, patch: Partial<Bot>) => Promise<Bot>
-}): SaveBot => {
-  let saved: Bot | null = null
-  let waiting: ReadonlyArray<{ readonly patch: BotPatch }> = []
+export const makeSaver = <A extends object>(o: {
+  /** What is on screen now. */
+  readonly read: () => A
+  readonly show: (next: A) => void
+  /** Sends `patch`; `base` is what the server has, for the fields an older server always takes. */
+  readonly send: (base: A, patch: Partial<A>) => Promise<A>
+}): Save<A> => {
+  let saved: A | null = null
+  let waiting: ReadonlyArray<{ readonly patch: Patch<A> }> = []
   let tail: Promise<unknown> = Promise.resolve()
 
-  const made = (bot: Bot, patch: BotPatch) => (typeof patch === "function" ? patch(bot) : patch)
+  const made = (now: A, patch: Patch<A>) => (typeof patch === "function" ? patch(now) : patch)
   const show = () => {
-    if (saved) o.show(waiting.reduce((bot: Bot, w) => ({ ...bot, ...made(bot, w.patch) }), saved))
+    if (saved) o.show(waiting.reduce((now: A, w) => ({ ...now, ...made(now, w.patch) }), saved))
   }
 
   return (patch, send) => {

@@ -1,5 +1,14 @@
 // Bot settings › General › Move: which of my computers the Bot runs on, and its own folder or a project there.
-import { isHome, moveBot, type MoveTarget, onlyChoice, recipeCapableConnectors, rulesEndedBy } from "@nawah/client"
+import {
+  isHome,
+  keepsOwnFolder,
+  mayMoveTo,
+  moveBot,
+  type MoveTarget,
+  onlyChoice,
+  recipeCapableConnectors,
+  rulesEndedBy,
+} from "@nawah/client"
 import type { ConnectorId, T3ProjectId } from "@nawah/contracts"
 import { useState } from "react"
 import { iso, t } from "../../../i18n.ts"
@@ -23,6 +32,9 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
   const load = useLoad(place === "project" && computer ? connectorId : null, loadProjects)
   const projects = store.projects[connectorId]
   const project = projects?.find((p) => p.id === projectId) ?? (projects ? onlyChoice(projects) : null)
+  // A template's skills live in its own folder, and need a computer that can write them.
+  const skilled = keepsOwnFolder(bot)
+  const computers = store.connectors.filter((c) => c.id === bot.connectorId || mayMoveTo(bot, c))
   const capable = recipeCapableConnectors(store).some((c) => c.id === connectorId)
 
   const to: MoveTarget | null =
@@ -90,7 +102,7 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
         <RadioRows
           label={t("bs.computer")}
           value={connectorId}
-          options={store.connectors.map((c) => ({
+          options={computers.map((c) => ({
             value: c.id as string,
             title: <ComputerName name={c.name} online={c.online} />,
             sub: t(c.online ? "bs.online" : "bs.offline"),
@@ -98,6 +110,9 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
           pick={pickComputer}
         />
       )}
+      {computers.length < store.connectors.length ? (
+        <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.moveSkillsComputer")}</p>
+      ) : null}
       {computer ? (
         <>
           <Heading>{t("bs.placeThere")}</Heading>
@@ -106,10 +121,11 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
             value={place}
             options={[
               ...(capable ? [{ value: "folder", title: t("bs.folder"), sub: t("bs.folderHint") }] : []),
-              { value: "project", title: t("bs.project"), sub: t("bs.projectHint") },
+              ...(skilled ? [] : [{ value: "project", title: t("bs.project"), sub: t("bs.projectHint") }]),
             ]}
             pick={(v) => setPlace(v as "folder" | "project")}
           />
+          {skilled ? <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.moveSkillsFolder")}</p> : null}
           {capable ? null : <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.updateConnector")}</p>}
           {place === "project" ? (
             <div className="mt-2.5">

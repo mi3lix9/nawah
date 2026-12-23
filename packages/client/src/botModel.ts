@@ -229,6 +229,14 @@ export const loadPlaces = (call: Call, botId: BotId): Effect.Effect<StoreUpdate,
         withPlaces(s, botId, places),
   )
 
+/** Answers with the Bot's settings there as saved. */
+export const savePlaceEdit = (
+  call: Call,
+  botId: BotId,
+  groupId: GroupId,
+  patch: PlacePatch,
+): Effect.Effect<BotGroupPlace, ClientFailure> => call("bots.setPlace", { botId, groupId, patch })
+
 export const setPlace = (
   call: Call,
   botId: BotId,
@@ -236,7 +244,7 @@ export const setPlace = (
   patch: PlacePatch,
 ): Effect.Effect<StoreUpdate, ClientFailure> =>
   Effect.map(
-    call("bots.setPlace", { botId, groupId, patch }),
+    savePlaceEdit(call, botId, groupId, patch),
     (place): StoreUpdate =>
       (s) =>
         withPlace(s, place),
@@ -248,11 +256,47 @@ export const opensToMembers = (place: BotGroupPlace, memberMode: RuntimeMode | n
   memberMode !== "approval-required" &&
   (place.memberMode === null || place.memberMode === "approval-required")
 
-/** The change would let members do things without asking, also once a limit that holds them back now is lifted. */
-export const raisesMembers = (store: Store, bot: Bot, place: BotGroupPlace, patch: PlacePatch): boolean => {
-  if (patch.memberMode !== undefined && opensToMembers(place, patch.memberMode)) return true
-  const asks = (p: BotGroupPlace) => modesHere(store, bot, p).others === "approval-required"
-  return asks(place) && !asks({ ...place, ...patch })
+/** Where a change lets others do things without asking; `group` null: wherever they can use it. */
+export interface Opening {
+  readonly group: string | null
+  /** What their turns run in there from now on. */
+  readonly mode: RuntimeMode
+}
+
+/**
+ * The places where a change to the Bot (`bot`) or to its settings in one Group (`place`) takes others from always
+ * asking to anything more; empty: nothing to confirm. A Group's limit is left out, since its admins may lift it without
+ * the owner; so is the owner's own mode for a members' mode picked by hand.
+ */
+export const opensToOthers = (
+  store: Store,
+  bot: Bot,
+  change: {
+    readonly bot?: Partial<Bot>
+    readonly place?: { readonly groupId: string; readonly patch: PlacePatch }
+  },
+): ReadonlyArray<Opening> => {
+  if (bot.kind === "me") return []
+  const next: Bot = { ...bot, ...change.bot }
+  const others = (b: Bot, p: BotGroupPlace | null) => modesHere(store, b, p && { ...p, limitMode: null }).others
+  const opened = (
+    group: string | null,
+    before: BotGroupPlace | null,
+    after: BotGroupPlace | null,
+  ): ReadonlyArray<Opening> => {
+    const mode = others(next, after)
+    return others(bot, before) === "approval-required" && mode !== "approval-required" ? [{ group, mode }] : []
+  }
+  return [
+    ...(bot.kind === "everywhere" ? opened(null, null, null) : []),
+    ...(placesOf(store, bot.id) ?? []).flatMap((p) => {
+      if (change.place && !sameId(change.place.groupId, p.groupId)) return []
+      const patch = change.place?.patch ?? {}
+      return patch.memberMode && opensToMembers(p, patch.memberMode)
+        ? [{ group: p.groupName, mode: patch.memberMode }]
+        : opened(p.groupName, p, { ...p, ...patch })
+    }),
+  ]
 }
 
 export type PlaceSetting = "permissions" | "access" | "replies" | "instructions"

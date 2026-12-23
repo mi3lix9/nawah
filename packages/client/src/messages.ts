@@ -1491,7 +1491,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "access.capsHint": "ما تطلبه أنت لا يُقيَّد أبدًا.",
   "access.mode": "الأذونات",
   "access.botsMode": "أذونات البوت نفسه",
-  "access.tools": "ما يمكنه فعله في نوة",
+  "access.tools": "ما يمكنه فعله في Nawah",
   "tool.read": "القراءة",
   "tool.send": "الإرسال",
   "tool.threads": "السلاسل",

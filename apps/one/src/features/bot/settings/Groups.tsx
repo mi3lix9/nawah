@@ -9,17 +9,15 @@ import {
   type PlacePatch,
   placesOf,
   type PlaceSetting,
-  raisesMembers,
 } from "@nawah/client"
 import { type Bot, type BotGroupPlace, MAX_PLACE_INSTRUCTIONS, type RuntimeMode } from "@nawah/contracts"
-import { useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
-import { AlertDialog, Button, cn, Textarea } from "../../../ui/index.ts"
+import { Button, cn, Textarea } from "../../../ui/index.ts"
 import { loadGroupNotes, useLoad } from "../../agents/data.ts"
-import { modeOptions, modeWord, OpenWarning, openWords } from "./modes.tsx"
+import { modeOptions, modeWord, OpenWarning, useAskToOpen } from "./modes.tsx"
 import { Heading, KeptNote, LinkRow, List, NoRows, Note, Page, PageHead, type PageProps, PickRow } from "./parts.tsx"
 import { useSavedText, useSavePlace } from "./save.ts"
 
@@ -96,10 +94,10 @@ export const OnePlace = ({
 const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) => {
   const { store } = useSessionState()
   const save = useSavePlace(place)
-  const [raising, setRaising] = useState<PlacePatch | null>(null)
+  const { guard, dialog } = useAskToOpen(bot.id)
   useLoad(`${bot.id} ${place.groupId}`, loadGroupNotes)
   const now = modesHere(store, bot, place)
-  const change = (patch: PlacePatch) => (raisesMembers(store, bot, place, patch) ? setRaising(patch) : void save(patch))
+  const change = (patch: PlacePatch) => guard({ place: { groupId: place.groupId, patch } }, () => void save(patch))
   const modes = modeOptions(store, bot)
   const membersMode = bot.levelCaps.user.runtimeMode ?? bot.runtimeMode
 
@@ -201,25 +199,7 @@ const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) =
       <PlaceText place={place} />
       <Heading>{t("bs.placeMemory")}</Heading>
       <MemoryRow bot={bot} groupId={place.groupId} />
-      <AlertDialog
-        open={raising !== null}
-        onOpenChange={(open) => {
-          if (!open) setRaising(null)
-        }}
-        title={t("bs.open.ask")}
-        description={
-          raising
-            ? openWords(modesHere(store, bot, { ...place, limitMode: null, ...raising }).others, place.groupName)
-            : ""
-        }
-        confirmLabel={t("bs.open.allow")}
-        cancelLabel={t("common.cancel")}
-        danger
-        onConfirm={() => {
-          if (raising) void save(raising)
-          setRaising(null)
-        }}
-      />
+      {dialog}
     </Page>
   )
 }

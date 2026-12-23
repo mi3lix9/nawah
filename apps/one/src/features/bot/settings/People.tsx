@@ -33,6 +33,7 @@ import { useLoad } from "../../agents/data.ts"
 import { GroupAvatar, PersonAvatar } from "../../shell/avatars.tsx"
 import { modeLimitNote } from "../../new/BotFields.tsx"
 import { RequestCard } from "../access.tsx"
+import { useAskToOpen } from "./modes.tsx"
 import {
   KeptNote,
   focusRing,
@@ -314,6 +315,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
   const modes = allowedModes(store)
   const limit = modeLimitNote(store, "bs.mode")
   const cap = bot.levelCaps[level]
+  const { guard, dialog } = useAskToOpen(bot.id)
   const set = (change: (cap: Cap) => Partial<Cap>) =>
     save((b) => ({ levelCaps: { ...b.levelCaps, [level]: { ...b.levelCaps[level], ...change(b.levelCaps[level]) } } }))
   const turns = useSavedText({
@@ -331,6 +333,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
         <Icon name={LEVEL_ICONS[level]} size={15} className="text-[var(--accent)]" />
         {t(`level.${level}`)}
       </h5>
+      {dialog}
       <KeptNote field={turns} />
       <PickRow
         title={t("access.mode")}
@@ -340,7 +343,11 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
           { value: "bot", label: t("access.botsMode") },
           ...modes.map((m) => ({ value: m, label: t(`bs.mode.${m}`) })),
         ]}
-        pick={(v) => void set(() => ({ runtimeMode: modes.find((m) => m === v) ?? null }))}
+        pick={(v) => {
+          const runtimeMode = modes.find((m) => m === v) ?? null
+          const levelCaps = { ...bot.levelCaps, [level]: { ...cap, runtimeMode } }
+          guard({ bot: { levelCaps } }, () => void set(() => ({ runtimeMode })))
+        }}
       />
       {limit ? <p className="px-3.5 pb-2.5 text-xs text-[var(--muted)]">{limit}</p> : null}
       <div className="flex flex-col gap-2 border-t border-[var(--rule)] px-3.5 py-2.5">

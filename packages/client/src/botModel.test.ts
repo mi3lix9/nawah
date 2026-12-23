@@ -1,5 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DEFAULT_GATES, OPEN_RULES, type Bot, type BotGroupPlace, type T3Model } from "@nawah/contracts"
+import {
+  DEFAULT_GATES,
+  DEFAULT_LEVEL_CAPS,
+  OPEN_RULES,
+  type Bot,
+  type BotGroupPlace,
+  type RuntimeMode,
+  type T3Model,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import {
   approvalChoices,
@@ -15,8 +23,8 @@ import {
   offeredModes,
   onlyChoice,
   opensToMembers,
+  opensToOthers,
   placesOf,
-  raisesMembers,
   rulesEndedBy,
   setPlace,
   updateBot,
@@ -223,7 +231,7 @@ describe("Bot model in the client", () => {
     assert.isTrue(isHome(own, { ...here, t3ProjectId: null }))
   })
 
-  it("the modes a Group's turns really run in, and what counts as opening the Bot to members", () => {
+  it("the modes a Group's turns really run in", () => {
     const { bot: atlas, store } = world()
     const bot = { ...atlas, runtimeMode: "full-access" as const }
     assert.deepStrictEqual(modesHere(store, bot, null), { mine: "full-access", others: "approval-required" })
@@ -233,15 +241,6 @@ describe("Bot model in the client", () => {
     // Members never get more than the owner.
     const asks = { ...bot, runtimeMode: "approval-required" as const }
     assert.strictEqual(modesHere(store, asks, place({ memberMode: "full-access" })).others, "approval-required")
-
-    assert.isTrue(raisesMembers(store, bot, place(), { memberMode: "auto" }))
-    assert.isFalse(raisesMembers(store, bot, place(), { memberMode: "approval-required" }))
-    assert.isFalse(raisesMembers(store, bot, place({ memberMode: "auto" }), { memberMode: "full-access" }))
-    // Held at Ask by a limit now, open the moment it is lifted.
-    assert.isTrue(raisesMembers(store, bot, place({ limitMode: "approval-required" }), { memberMode: "auto" }))
-    // Raising my own mode lets go of members who were held by it.
-    assert.isTrue(raisesMembers(store, asks, place({ memberMode: "full-access" }), { mode: "auto" }))
-    assert.isFalse(raisesMembers(store, bot, place(), { replyIn: "mention" }))
   })
 
   it("what is custom in a Group: never the admins' limit, nor blank instructions", () => {
@@ -265,5 +264,89 @@ describe("Bot model in the client", () => {
     assert.deepStrictEqual(approvalSetting("gate", TEAM), { tab: "permissions" })
     for (const reason of ["server-limit", "question", "provider", null] as const)
       assert.isNull(approvalSetting(reason, TEAM))
+  })
+
+  describe("what lets others go without asking, and where", () => {
+    const ask = "approval-required"
+    const caps = (user: RuntimeMode | null) => ({
+      levelCaps: { ...DEFAULT_LEVEL_CAPS, user: { ...DEFAULT_LEVEL_CAPS.user, runtimeMode: user } },
+    })
+    const CODEX = { instanceId: "codex", model: "gpt-sol" }
+    type Case = readonly [string, Partial<Bot>, object, Parameters<typeof opensToOthers>[2], ReadonlyArray<string>]
+    const here = (patch: object) => ({ place: { groupId: TEAM, patch } })
+    const cases: ReadonlyArray<Case> = [
+      ["others: Same as when I ask", { runtimeMode: "auto" }, {}, { bot: caps(null) }, ["*:auto", "Team:auto"]],
+      ["others: Same as when I ask, and I ask too", { runtimeMode: ask }, {}, { bot: caps(null) }, []],
+      ["others: a mode", {}, {}, { bot: caps("auto-accept-edits") }, ["*:auto-accept-edits", "Team:auto-accept-edits"]],
+      ["others: not where the Group has its own", {}, { memberMode: ask }, { bot: caps("auto") }, ["*:auto"]],
+      ["others: lowered", caps("auto"), {}, { bot: caps(ask) }, []],
+      ["others: up again from what was allowed", caps("auto-accept-edits"), {}, { bot: caps("auto") }, []],
+      [
+        "mine, theirs is mine",
+        { runtimeMode: ask, ...caps(null) },
+        {},
+        { bot: { runtimeMode: "auto" } },
+        ["*:auto", "Team:auto"],
+      ],
+      ["mine, theirs is Ask", { runtimeMode: ask }, {}, { bot: { runtimeMode: "full-access" } }, []],
+      [
+        "mine, held a Group's members back",
+        { runtimeMode: ask },
+        { memberMode: "auto" },
+        { bot: { runtimeMode: "auto" } },
+        ["Team:auto"],
+      ],
+      ["a Group: members", {}, {}, here({ memberMode: "auto" }), ["Team:auto"]],
+      [
+        "a Group: members, held by mine until I raise it",
+        { runtimeMode: ask },
+        {},
+        here({ memberMode: "auto" }),
+        ["Team:auto"],
+      ],
+      [
+        "a Group: members, held by a limit until it is lifted",
+        {},
+        { limitMode: ask },
+        here({ memberMode: "auto" }),
+        ["Team:auto"],
+      ],
+      [
+        "a Group: mine lets members go",
+        { runtimeMode: ask },
+        { memberMode: "auto" },
+        here({ mode: "full-access" }),
+        ["Team:auto"],
+      ],
+      [
+        "a Group: back to the Bot's, which is open",
+        caps("auto"),
+        { memberMode: ask },
+        here({ memberMode: null }),
+        ["Team:auto"],
+      ],
+      ["a Group: higher than already allowed", {}, { memberMode: "auto" }, here({ memberMode: "full-access" }), []],
+      ["a Group: something else", {}, {}, here({ replyIn: "mention" }), []],
+      [
+        "a model whose provider has Auto",
+        { model: CODEX as never, ...caps("auto") },
+        {},
+        { bot: { model: null } },
+        ["*:auto", "Team:auto"],
+      ],
+      ["a Bot of one Group has only that place", { kind: "group" }, {}, { bot: caps("auto") }, ["Team:auto"]],
+      ["a Bot only for me has no others", { kind: "me" }, {}, { bot: caps("auto") }, []],
+    ]
+    for (const [name, has, group, change, expected] of cases)
+      it(name, () => {
+        const { db, bot: atlas, store } = world()
+        const bot = { ...atlas, runtimeMode: "full-access" as const, ...has }
+        const models = { [bot.connectorId]: db.models(bot.connectorId) }
+        const s = { ...store, models, botPlaces: { [ATLAS]: [place(group)] } }
+        assert.deepStrictEqual(
+          opensToOthers(s, bot, change).map((o) => `${o.group ?? "*"}:${o.mode}`),
+          expected,
+        )
+      })
   })
 })

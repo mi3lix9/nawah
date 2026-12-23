@@ -3,14 +3,13 @@
 // specs/bot-platform §5), and what I told it to always allow.
 import { cappedMode, gatePatch, modelOf, modesHere, modeThatRuns, placesOf } from "@nawah/client"
 import { type Bot, effectiveGates, type GateLevel, type Gates, type RuntimeMode } from "@nawah/contracts"
-import { useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
-import { AlertDialog, cn, useRadios, useToast } from "../../../ui/index.ts"
+import { cn, useRadios, useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
 import { openPlace } from "./Groups.tsx"
-import { ModeNotes, modeOptions, modeWord, OpenWarning, openWords } from "./modes.tsx"
+import { ModeNotes, modeOptions, modeWord, OpenWarning, useAskToOpen } from "./modes.tsx"
 import {
   Heading,
   LinkRow,
@@ -62,24 +61,23 @@ const GateLevels = ({ label, value, pick }: { label: string; value: GateLevel; p
 const BOTS = "bot"
 
 /** "When others ask": what holds everywhere, then each Group that differs. A Bot of one Group has only that one. */
-const Others = ({ bot, load }: { bot: Bot; load: ReturnType<typeof useLoad> }) => {
+const Others = ({
+  bot,
+  load,
+  guard,
+}: {
+  bot: Bot
+  load: ReturnType<typeof useLoad>
+  guard: ReturnType<typeof useAskToOpen>["guard"]
+}) => {
   const { store } = useSessionState()
   const save = useSaveBot(bot)
-  const [raising, setRaising] = useState<RuntimeMode | null>(null)
   const places = placesOf(store, bot.id)
   const cap = bot.levelCaps.user.runtimeMode
   const others = modesHere(store, bot, null).others
-  const set = (runtimeMode: RuntimeMode | null) =>
-    void save((b) => ({ levelCaps: { ...b.levelCaps, user: { ...b.levelCaps.user, runtimeMode } } }))
-  const pick = (v: string) => {
-    const next = v === BOTS ? null : (v as RuntimeMode)
-    const opens = modesHere(
-      store,
-      { ...bot, levelCaps: { ...bot.levelCaps, user: { ...bot.levelCaps.user, runtimeMode: next } } },
-      null,
-    ).others
-    if (next !== null && others === "approval-required" && opens !== "approval-required") setRaising(next)
-    else set(next)
+  const set = (runtimeMode: RuntimeMode | null) => {
+    const patch = (b: Bot) => ({ levelCaps: { ...b.levelCaps, user: { ...b.levelCaps.user, runtimeMode } } })
+    guard({ bot: patch(bot) }, () => void save(patch))
   }
   if (bot.kind === "me") return <p className="px-1 text-[13px] text-[var(--muted)]">{t("bs.othersMe")}</p>
   const only = bot.kind === "group"
@@ -99,7 +97,7 @@ const Others = ({ bot, load }: { bot: Bot; load: ReturnType<typeof useLoad> }) =
                 value={cap ?? BOTS}
                 shown={t("bs.change")}
                 options={[...modeOptions(store, bot), { value: BOTS, label: t("bs.othersSame"), separated: true }]}
-                pick={pick}
+                pick={(v) => set(v === BOTS ? null : (v as RuntimeMode))}
               />
             </li>
           )}
@@ -118,21 +116,6 @@ const Others = ({ bot, load }: { bot: Bot; load: ReturnType<typeof useLoad> }) =
         </List>
       )}
       {only ? null : <OpenWarning mode={others} group={null} back={() => set("approval-required")} />}
-      <AlertDialog
-        open={raising !== null}
-        onOpenChange={(open) => {
-          if (!open) setRaising(null)
-        }}
-        title={t("bs.open.ask")}
-        description={raising ? openWords(raising, null) : ""}
-        confirmLabel={t("bs.open.allow")}
-        cancelLabel={t("common.cancel")}
-        danger
-        onConfirm={() => {
-          if (raising) set(raising)
-          setRaising(null)
-        }}
-      />
     </>
   )
 }
@@ -142,6 +125,7 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
   const { store } = useSessionState()
   const toast = useToast()
   const save = useSaveBot(bot)
+  const { guard, dialog } = useAskToOpen(bot.id)
   const load = useLoad(bot.id, loadRules)
   const rules = store.rules[bot.id]
   const mode = cappedMode(store, bot.runtimeMode)
@@ -161,11 +145,11 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
             value === "full-access" && bot.gatesFollowMode ? "bs.fullFollows" : `bs.mode.${value as RuntimeMode}Hint`,
           ),
         }))}
-        pick={(runtimeMode) => void save({ runtimeMode })}
+        pick={(runtimeMode) => guard({ bot: { runtimeMode } }, () => void save({ runtimeMode }))}
       />
       <ModeNotes store={store} bot={bot} />
       <Heading>{t("bs.whenOthers")}</Heading>
-      <Others bot={bot} load={places} />
+      <Others bot={bot} load={places} guard={guard} />
       <Heading>{t("bs.gates")}</Heading>
       <List label={t("bs.gates")}>
         {GATES.map((key) => (
@@ -224,6 +208,7 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
           ))}
         </List>
       )}
+      {dialog}
     </Page>
   )
 }
