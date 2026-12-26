@@ -787,7 +787,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.transferOwnership", { groupId: GroupId, personId: PersonId }, Group),
   /**
    * Adds people at once. Needs `CreateInvites`. The rule of `groups.create`: whoever doesn't let me add them comes back
-   * in `skipped`, and so does a banned person. Pushes MemberChanged and posts an `added` notice for each.
+   * in `skipped`, and so does a banned person, or one who left by themselves (an invite link brings them back). Pushes MemberChanged and posts an `added` notice for each.
    */
   rpc(
     "groups.addPeople",

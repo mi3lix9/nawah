@@ -3,12 +3,14 @@ import type { GroupId, MemberCursor, Person, PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
+import { botWorld } from "../../test/bots.ts"
 import { groupWith, listen, person, TestApp } from "../../test/support.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { BlocksService } from "../people/BlocksService.ts"
 import { ContactsService } from "../people/ContactsService.ts"
 import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { BanService } from "./BanService.ts"
+import { GroupDeletion } from "./GroupDeletion.ts"
 import { GroupPeople } from "./GroupPeople.ts"
 import { GroupService } from "./GroupService.ts"
 import { RoleService } from "./RoleService.ts"
@@ -73,6 +75,58 @@ it.layer(TestApp, { timeout: 120_000 })("GroupPeople", (it) => {
       // Who is in the Group already is in neither list, also when they'd refuse now.
       yield* (yield* PrivacySettingsService).set(shy.id, "groupAdds", { base: "nobody", allow: [], deny: [] })
       expect(yield* add(ben!.id, group.id, [shy.id, ok.id, ben!.id])).toEqual({ added: [], skipped: [] })
+    }),
+  )
+
+  it.effect(
+    "who left by themselves isn't added back; they return by an invite link. Who was removed can be added",
+    () =>
+      Effect.gen(function* () {
+        const add = (yield* GroupPeople).add
+        const groups = yield* GroupService
+        const {
+          people: [ann, ben, cy],
+          group,
+        } = yield* groupWith(["ann", "ben", "cy"])
+        const added = (who: Person) =>
+          add(ann!.id, group.id, [who.id]).pipe(Effect.map((d) => [d.added.length, d.skipped.length]))
+        yield* groups.leave(ben!.id, group.id)
+        yield* groups.removeMember(ann!.id, group.id, cy!.id as never)
+        expect(yield* added(cy!)).toEqual([1, 0])
+        expect(yield* added(ben!)).toEqual([0, 1])
+        expect(yield* added(ben!)).toEqual([0, 1])
+        yield* groups.join(ben!.id, (yield* groups.createInvite(ann!.id, group.id, 3_600_000, null)).code)
+        // Coming back took it away: removed now, they can be added.
+        yield* groups.removeMember(ann!.id, group.id, ben!.id as never)
+        expect(yield* added(ben!)).toEqual([1, 0])
+        // Another Group has nothing to do with it.
+        yield* groups.leave(ben!.id, group.id)
+        const other = yield* groups.create(ann!.id, "Other", "general", [ben!.id])
+        expect(other.skipped).toEqual([])
+      }),
+  )
+
+  it.effect("who added a member is kept: on create, on adding, for a Bot; nobody for the owner and by a link", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const { owner, bot } = yield* botWorld()
+      const [ben, cy, dan] = [yield* person("ben"), yield* person("cy"), yield* person("dan")]
+      const { group } = yield* groups.create(owner.id, "Team", "general", [ben.id])
+      yield* (yield* GroupPeople).add(ben.id, group.id, [cy.id])
+      yield* groups.join(dan.id, (yield* groups.createInvite(owner.id, group.id, 3_600_000, null)).code)
+      yield* groups.addBot(owner.id, group.id, bot.id)
+      const kept = Effect.map(
+        sql<{ memberId: string; addedBy: string | null }>`
+          SELECT member_id, added_by FROM group_members WHERE group_id = ${group.id}`,
+        (rows) => Object.fromEntries(rows.map((m) => [m.memberId, m.addedBy])),
+      )
+      const all = { [owner.id]: null, [ben.id]: owner.id, [cy.id]: ben.id, [dan.id]: null, [bot.id]: owner.id }
+      expect(yield* kept).toEqual(all)
+      const deletion = yield* GroupDeletion
+      yield* deletion.remove(owner.id, group.id)
+      yield* deletion.restore(owner.id, group.id)
+      expect(yield* kept).toEqual(all)
     }),
   )
 

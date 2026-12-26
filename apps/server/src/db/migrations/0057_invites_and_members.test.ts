@@ -40,6 +40,8 @@ it.effect(
 
         expect(yield* sql`SELECT code FROM invites WHERE stopped_at IS NULL`).toHaveLength(1)
         expect(yield* sql`SELECT 1 FROM deleted_groups`).toHaveLength(0)
+        // Nobody knows any more who added them: that reads as nobody.
+        expect(yield* sql`SELECT added_by FROM group_members`).toEqual([{ added_by: null }])
         yield* sql`DELETE FROM group_members WHERE member_id = 'p_1'`
         expect(yield* sql`SELECT 1 FROM summary_choices`).toHaveLength(0)
       }).pipe(Effect.provide(db(url)))
