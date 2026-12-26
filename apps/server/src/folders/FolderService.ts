@@ -14,6 +14,8 @@ import {
   MAX_PINNED,
   MUTE_FOREVER,
   NotFound,
+  type GroupId,
+  type NotifyLevel,
   type PersonId,
   sameChat,
 } from "@nawah/contracts"
@@ -40,6 +42,12 @@ interface FolderRow {
 /** jsonb is read as text: the client's camelCase transform must not touch `_tag`. */
 const FOLDER_COLUMNS = `id, name, emoji, types::text AS types, include::text AS include, exclude::text AS exclude,
   pinned::text AS pinned, exclude_read, exclude_muted, channels::text AS channels`
+
+/** A mute ends in the future, or never (`MUTE_FOREVER`); null unmutes. */
+export const requireMuteTime = Effect.fnUntraced(function* (until: number | null) {
+  if (until !== null && until !== MUTE_FOREVER && !(until > (yield* now)))
+    return yield* new Invalid({ message: "Mute until a time in the future" })
+})
 
 const uniq = (chats: ReadonlyArray<ChatRef>): Array<ChatRef> => {
   const seen = new Set<string>()
@@ -91,8 +99,10 @@ export class FolderService extends Context.Service<
       folderId: FolderId | null,
       chats: ReadonlyArray<ChatRef>,
     ): Effect.Effect<FolderState, Invalid | NotFound>
-    /** `until` null unmutes. Pushes my updated home row. */
+    /** `until` null unmutes. A Room too, by its conversation. Pushes my updated home row (a Room: its Group's). */
     mute(me: PersonId, chat: ChatRef, until: number | null): Effect.Effect<void, Invalid>
+    /** How much a chat, Group or Room tells me; null: a Room follows its Group, anything else is `all`. Pushes as `mute`. */
+    setLevel(me: PersonId, chat: ChatRef, level: NotifyLevel | null): Effect.Effect<void, Invalid>
   }
 >()("@nawah/server/folders/FolderService") {
   static readonly layer = Layer.effect(
@@ -249,11 +259,18 @@ export class FolderService extends Context.Service<
           channels = ${JSON.stringify(d.channels)}::jsonb
         WHERE id = ${id}`
 
-      /** The Groups in a stored list that the workspace hides: a rewrite keeps them, so they come back with an open server. */
-      const hiddenIn = (chats: ReadonlyArray<ChatRef>) =>
-        Effect.map(workspace.homeGroupId, (home) =>
-          home === null ? [] : chats.filter((c) => c._tag === "Group" && c.id !== home),
-        )
+      /**
+       * The Groups in a stored list that the workspace hides or that are deleted: a rewrite keeps them, so they come back
+       * with an open server, or with the Group.
+       */
+      const hiddenIn = Effect.fnUntraced(function* (chats: ReadonlyArray<ChatRef>) {
+        const ids = chats.flatMap((c) => (c._tag === "Group" ? [c.id as string] : []))
+        if (ids.length === 0) return []
+        const rows = yield* sql<{ id: string }>`
+          SELECT g.id FROM groups g WHERE ${sql.in("g.id", ids)} AND NOT ${workspace.groupShown(sql`g.id`)}`
+        const hidden = new Set(rows.map((r) => r.id))
+        return chats.filter((c) => c._tag === "Group" && hidden.has(c.id))
+      })
 
       const create = Effect.fn("FolderService.create")(function* (me: PersonId, draft: FolderDraft) {
         const folder = yield* locked(
@@ -439,10 +456,46 @@ export class FolderService extends Context.Service<
         return yield* publish(me)
       })
 
-      const mute = Effect.fn("FolderService.mute")(function* (me: PersonId, chat: ChatRef, until: number | null) {
-        if (until !== null && until !== MUTE_FOREVER && !(until > (yield* now)))
-          return yield* new Invalid({ message: "Mute until a time in the future" })
+      /** A chat on my home list or a Room I can see, and the Group whose row shows it. */
+      const requireNotifying = Effect.fnUntraced(function* (me: PersonId, chat: ChatRef) {
+        if (chat._tag === "Conversation") {
+          const [room] = yield* sql<{ groupId: GroupId }>`
+            SELECT c.group_id FROM participants p JOIN conversations c ON c.id = p.conversation_id
+            WHERE p.member_id = ${me} AND c.id = ${chat.id} AND c.kind = 'room'
+              AND ${workspace.groupShown(sql`c.group_id`)}`.pipe(Effect.orDie)
+          if (room) return room.groupId
+        }
         yield* requireVisible(me, [chat])
+        return chat._tag === "Group" ? chat.id : null
+      })
+
+      const publishRow = Effect.fnUntraced(function* (me: PersonId, chat: ChatRef, groupId: GroupId | null) {
+        const row =
+          groupId !== null
+            ? yield* conversations.groupRow(me, groupId)
+            : yield* conversations.conversationRow(me, chat.id as ConversationId)
+        if (row) yield* events.publish([me], { _tag: "HomeRowUpserted", row })
+      })
+
+      const setLevel = Effect.fn("FolderService.setLevel")(function* (
+        me: PersonId,
+        chat: ChatRef,
+        level: NotifyLevel | null,
+      ) {
+        const groupId = yield* requireNotifying(me, chat)
+        const column = sql(chat._tag === "Group" ? "group_id" : "conversation_id")
+        yield* (
+          level === null
+            ? sql`DELETE FROM chat_levels WHERE person_id = ${me} AND ${column} = ${chat.id}`
+            : sql`INSERT INTO chat_levels (person_id, ${column}, level) VALUES (${me}, ${chat.id}, ${level})
+                  ON CONFLICT (person_id, ${column}) DO UPDATE SET level = EXCLUDED.level`
+        ).pipe(Effect.orDie)
+        yield* publishRow(me, chat, groupId)
+      })
+
+      const mute = Effect.fn("FolderService.mute")(function* (me: PersonId, chat: ChatRef, until: number | null) {
+        yield* requireMuteTime(until)
+        const shownIn = yield* requireNotifying(me, chat)
         const [conversationId, groupId] = chat._tag === "Group" ? [null, chat.id] : [chat.id, null]
         if (until === null) {
           yield* (
@@ -461,14 +514,10 @@ export class FolderService extends Context.Service<
             Effect.orDie,
           )
         }
-        const row =
-          chat._tag === "Group"
-            ? yield* conversations.groupRow(me, chat.id)
-            : yield* conversations.conversationRow(me, chat.id as ConversationId)
-        if (row) yield* events.publish([me], { _tag: "HomeRowUpserted", row })
+        yield* publishRow(me, chat, shownIn)
       })
 
-      return FolderService.of({ get, create, update, remove, reorder, setChat, pin, reorderPins, mute })
+      return FolderService.of({ get, create, update, remove, reorder, setChat, pin, reorderPins, mute, setLevel })
     }),
   )
 }

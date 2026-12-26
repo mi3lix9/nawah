@@ -84,7 +84,7 @@ it.layer(TestApp, { timeout: 120_000 })("LiveEvents", (it) => {
       const [ann, ben, cy] = yield* Effect.all([person("ann"), person("ben"), person("cy")])
       const benSees = yield* listen(ben.id)
       const cySees = yield* listen(cy.id)
-      yield* conversations.openChat(ann.id, ben.id)
+      yield* conversations.openInvitedChat(ann.id, ben.id)
       yield* flush
       expect(tags(benSees)).toEqual(["HomeRowUpserted"])
       expect(cySees).toEqual([])

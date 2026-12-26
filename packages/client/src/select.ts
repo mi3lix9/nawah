@@ -2,7 +2,6 @@
 import { perStore } from "./perStore.ts"
 import {
   type Channel,
-  isMuted,
   type BotWithStatus,
   type CustomStatus,
   type HomeRow,
@@ -19,6 +18,7 @@ import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
 import { shownName } from "./contacts.ts"
 import { messageText } from "./html.ts"
+import { rowCounts } from "./notify.ts"
 import { sameId } from "./live.ts"
 import { groupOfConversation, type GroupView, type Store } from "./store.ts"
 
@@ -196,9 +196,9 @@ export const timeLabel = (t: number) =>
 export const rowTime = (t: number, now: number) =>
   sameDay(t, now) ? timeLabel(t) : new Date(t).toLocaleDateString(intlTag(), { month: "short", day: "numeric" })
 
-/** Rows with anything unread: conversations count once, Groups once (SPEC §6); muted ones don't count. */
+/** Rows with anything unread: conversations count once, Groups once (SPEC §6), at their level; muted ones don't count. */
 export const unreadConversations = (store: Store, now: number = Date.now()) =>
-  store.home.filter((r) => (r.type === "group" ? r.unreadRooms > 0 : r.unread) && !isMuted(r.mutedUntil, now)).length
+  store.home.filter((r) => rowCounts(store, r, now)).length
 
 /** A Bot chat's last active thread: the root with the newest reply, or the newest root. */
 export const lastActiveRoot = (messages: ReadonlyArray<Message>) =>

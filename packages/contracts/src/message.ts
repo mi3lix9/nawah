@@ -3,6 +3,7 @@ import { MessageAgentFields } from "./agents.ts"
 import { Content } from "./content.ts"
 import { LinkPreview } from "./link.ts"
 import { MAX_POST_TAGS } from "./group.ts"
+import { MutedUntil } from "./folders.ts"
 import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 import { PageImage } from "./pageImages.ts"
 import { MessageStoryField } from "./story.ts"
@@ -125,6 +126,11 @@ export const Message = Schema.Struct({
    */
   pinnedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   pinnedBy: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * I deleted it only for me (`messages.hide`): take it off every list. Sent to my own devices alone, already emptied and
+   * with `deletedAt` set, so an app that doesn't know this field drops it like any deleted message. False from older servers.
+   */
+  hidden: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** Visibility, Connections, team handoffs, automations, Thread owner (specs/bot-platform/SPEC.md). */
   ...MessageAgentFields,
 })
@@ -135,7 +141,13 @@ export type Message = typeof Message.Type
  * and whether I follow it (Discord-style: posting in it or being @mentioned there follows it; only followed
  * threads show in the sidebar and count as unread).
  */
-export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean, subscribed: Schema.Boolean })
+export const ThreadSummary = Schema.Struct({
+  root: Message,
+  unread: Schema.Boolean,
+  subscribed: Schema.Boolean,
+  /** This thread muted for me until then (`chats.mute`); null when not muted. */
+  mutedUntil: MutedUntil,
+})
 export type ThreadSummary = typeof ThreadSummary.Type
 
 /** A forum Post's title and tags, sent with its root message. */
@@ -157,7 +169,7 @@ export const GROUP_EVENT_REF = "group-event"
 export const GroupEvent = Schema.Union([
   /** By an invite link. */
   Schema.Struct({ type: Schema.Literal("joined"), member: MemberId }),
-  /** A Bot added by its owner. */
+  /** A Bot added by its owner, or a person added by a member (`groups.addPeople`). */
   Schema.Struct({ type: Schema.Literal("added"), actor: MemberId, member: MemberId }),
   Schema.Struct({ type: Schema.Literal("left"), member: MemberId }),
   /** `actor` is left out for whoever the Group's "Show who removed someone" hides it from. */
@@ -184,6 +196,13 @@ export const GroupEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("pinned"), actor: MemberId, message: MessageId, excerpt: Schema.String }),
 ])
 export type GroupEvent = typeof GroupEvent.Type
+
+/**
+ * What a chat holds, by kind (`messages.shared`): "photos" are images and videos, "files" files and audio, "links" the
+ * https links people and Bots wrote (`findLinks` of the body), "voice" voice messages.
+ */
+export const SharedKind = Schema.Literals(["photos", "files", "links", "voice"])
+export type SharedKind = typeof SharedKind.Type
 
 /** Pins per flow (a conversation's main flow, or one thread): shared ones, and separately my own "for me only" ones. */
 export const MAX_PINS = 100

@@ -12,6 +12,7 @@ import {
 } from "@nawah/contracts"
 import type { SqlClient } from "effect/sql"
 import { sha256 } from "../util.ts"
+import { notHidden } from "../messages/hides.ts"
 
 type Sql = SqlClient.SqlClient
 
@@ -39,11 +40,11 @@ export const readerJoins = (sql: Sql) => sql`
 export const said = (sql: Sql) => sql`m.kind IN ('text', 'bot-reply') AND m.deleted_at IS NULL AND NOT m.streaming`
 
 /**
- * Message `m` is unread for `me`, whose mark in the conversation is `readSeq`: past the mark, not their own, and not in
+ * Message `m` is unread for `me`, whose mark in the conversation is `readSeq`: past the mark, not their own, not hidden, and not in
  * a thread they read further than that.
  */
 export const unreadFor = (sql: Sql, me: PersonId, readSeq: number) => sql`
-  m.seq > ${readSeq} AND m.author_id <> ${me}
+  m.seq > ${readSeq} AND m.author_id <> ${me} AND ${notHidden(sql, me)}
   AND (m.thread_root_id IS NULL OR m.also_sent_to_room OR m.seq > COALESCE((
     SELECT tr.read_seq FROM thread_reads tr WHERE tr.root_id = m.thread_root_id AND tr.member_id = ${me}), 0))`
 
