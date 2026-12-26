@@ -6,7 +6,7 @@
  * Sources, all in `packages/contracts/src/` at tag v0.1.16:
  * - `project.ts`: `ProjectCreatePayload` (`workspaceRoot`, `createWorkspaceRootIfMissing`)
  * - `orchestrationV2.ts`: `ORCHESTRATION_V2_WS_METHODS`, `OrchestrationV2Command` (thread.create,
- *   message.dispatch, runtime-request.respond, thread.stop, thread.archive, thread.delete),
+ *   message.dispatch, runtime-request.respond, thread.metadata.update, thread.stop, thread.archive, thread.delete),
  *   `OrchestrationV2DispatchCommandResult`, `OrchestrationV2ShellStreamItem`,
  *   `OrchestrationV2ThreadStreamItem`, `OrchestrationV2Run`, `OrchestrationV2TurnItem`,
  *   `OrchestrationV2ConversationMessage`
@@ -114,6 +114,14 @@ export const T3Command = Schema.Union([
     commandId: Schema.String,
     threadId: Schema.String,
     modelSelection: T3ModelSelection,
+  }),
+  /** With `regenerateTitle`, T3 writes a title from the thread's first message; `title` shows until it does. */
+  Schema.Struct({
+    type: Schema.Literal("thread.metadata.update"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+    title: Schema.String,
+    regenerateTitle: Schema.Literal(true),
   }),
   Schema.Struct({ type: Schema.Literal("thread.stop"), commandId: Schema.String, threadId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("thread.archive"), commandId: Schema.String, threadId: Schema.String }),

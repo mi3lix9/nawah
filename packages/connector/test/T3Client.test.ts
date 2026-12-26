@@ -1,17 +1,24 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Scope, Stream } from "effect"
 import { T3Client, T3Error } from "../src/t3/T3Client.ts"
+import { readSent, ThreadSendFailed, ThreadSendUnavailable, type ThreadSend } from "../src/t3/threadSend.ts"
 import { FakeT3State, freePort, launch, PROJECT, startProxy, T3_TOKEN, t3Server } from "./fakes.ts"
 
 /** A fake T3 behind a proxy, plus a client for it. `drop` cuts every connection and refuses new ones until `restore`. */
-const harness = Effect.fnUntraced(function* (options: { token?: string } = {}) {
+const harness = Effect.fnUntraced(function* (options: { token?: string; threadSend?: ThreadSend } = {}) {
   const state = new FakeT3State()
   const server = freePort()
   const scope = yield* launch(t3Server(state, server))
   const proxy = startProxy(server)
   yield* Effect.addFinalizer(() => Effect.sync(() => proxy.stop()).pipe(Effect.andThen(Scope.close(scope, Exit.void))))
   const t3 = yield* T3Client.pipe(
-    Effect.provide(T3Client.layer({ url: `http://127.0.0.1:${proxy.port}`, token: options.token ?? T3_TOKEN })),
+    Effect.provide(
+      T3Client.layer({
+        url: `http://127.0.0.1:${proxy.port}`,
+        token: options.token ?? T3_TOKEN,
+        threadSend: options.threadSend,
+      }),
+    ),
   )
   return {
     t3,
@@ -113,6 +120,106 @@ describe("T3Client against a fake T3 server", () => {
       }),
     ),
   )
+
+  describe("through T3's MCP tools", () => {
+    const recording = (result: (call: number) => Effect.Effect<string, ThreadSendUnavailable | ThreadSendFailed>) => {
+      const calls: Array<{ threadId: string; text: string }> = []
+      const send: ThreadSend = (threadId, text) => {
+        calls.push({ threadId, text })
+        return result(calls.length)
+      }
+      return { calls, send }
+    }
+
+    it.live("sends the message there, not on the socket, and answers the id T3 gave it", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = recording(() => Effect.succeed("message:mcp:1"))
+          const { t3, state } = yield* harness({ threadSend: mcp.send })
+          expect(yield* t3.sendMessage("th-1", "Reply with exactly: pong")).toBe("message:mcp:1")
+          expect(mcp.calls).toEqual([{ threadId: "th-1", text: "Reply with exactly: pong" }])
+          expect(state.commands).toEqual([])
+        }),
+      ),
+    )
+
+    it.live("asks T3 to name the thread, showing the seed until it has", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = recording(() => Effect.succeed("message:mcp:1"))
+          const { t3, state } = yield* harness({ threadSend: mcp.send })
+          yield* t3.sendMessage("th-1", "long prompt", "deploy failed")
+          expect(state.commands).toMatchObject([
+            { type: "thread.metadata.update", threadId: "th-1", title: "deploy failed", regenerateTitle: true },
+          ])
+        }),
+      ),
+    )
+
+    it.live("still answers the message when T3 refuses the title", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = recording(() => Effect.succeed("message:mcp:1"))
+          const { t3, state } = yield* harness({ threadSend: mcp.send })
+          state.failDispatch = "busy"
+          expect(yield* t3.sendMessage("th-1", "long prompt", "deploy failed")).toBe("message:mcp:1")
+        }),
+      ),
+    )
+
+    it.live("falls back to the socket, seed and all, when there is no t3 CLI that can", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = recording(() => Effect.fail(new ThreadSendUnavailable({ message: "no t3" })))
+          const { t3, state } = yield* harness({ threadSend: mcp.send })
+          const messageId = yield* t3.sendMessage("th-1", "long prompt", "deploy failed")
+          yield* t3.sendMessage("th-1", "again")
+          expect(mcp.calls).toHaveLength(2)
+          expect(state.commands).toMatchObject([
+            { type: "message.dispatch", threadId: "th-1", messageId, text: "long prompt", titleSeed: "deploy failed" },
+            { type: "message.dispatch", threadId: "th-1", text: "again" },
+          ])
+        }),
+      ),
+    )
+
+    it.live("fails with T3's reason, and sends nothing else, when T3 refuses the message", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const mcp = recording(() => Effect.fail(new ThreadSendFailed({ message: "T3 refused the message: gone" })))
+          const { t3, state } = yield* harness({ threadSend: mcp.send })
+          const error = yield* Effect.flip(t3.sendMessage("th-1", "hi", "hi"))
+          expect(error).toBeInstanceOf(T3Error)
+          expect(error.message).toBe("T3 refused the message: gone")
+          expect(state.commands).toEqual([])
+        }),
+      ),
+    )
+
+    it.effect("reads the message id from `t3 thread send --json`", () =>
+      Effect.gen(function* () {
+        const out = JSON.stringify({
+          threadId: "th-1",
+          messageId: "message:mcp:7",
+          runId: "r",
+          status: "starting",
+          delivery: "started",
+        })
+        expect(yield* readSent(out)).toBe("message:mcp:7")
+      }),
+    )
+
+    it.effect("says so when T3 took the message as an answer, or printed something else", () =>
+      Effect.gen(function* () {
+        const answered = yield* Effect.flip(
+          readSent(JSON.stringify({ threadId: "th-1", requestId: "q", delivery: "answered" })),
+        )
+        expect(answered.message).toContain("answer to a question")
+        const junk = yield* Effect.flip(readSent("Sent."))
+        expect(junk.message).toContain("unexpected")
+      }),
+    )
+  })
 
   it.live.each(["accept", "acceptAlways", "decline"] as const)("answers an approval with %s", (decision) =>
     Effect.scoped(

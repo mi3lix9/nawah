@@ -26,6 +26,7 @@ import {
   type T3Skill,
   type T3ThreadShell,
 } from "./schema.ts"
+import type { ThreadSend } from "./threadSend.ts"
 
 export class T3Error extends Schema.TaggedError<T3Error>()("T3Error", { message: Schema.String }) {}
 
@@ -34,6 +35,11 @@ export interface T3Config {
   readonly url: string
   /** A T3 bearer session with orchestration:read and orchestration:operate. */
   readonly token: string
+  /**
+   * How messages reach a thread: through T3's MCP tools, so its agent reads them as coming from another agent and not
+   * its user typing. Left out, or unavailable (no `t3` CLI): a `message.dispatch` on the socket.
+   */
+  readonly threadSend?: ThreadSend | undefined
 }
 
 /** How many times a thread follower reconnects before it gives up and fails the turn. */
@@ -123,7 +129,10 @@ export class T3Client extends Context.Service<
       runtime: TurnRuntime,
       model: ModelSelection | null,
     ) => Effect.Effect<void, T3Error>
-    /** Returns the id of the message it dispatched; pass it to `followThread`. */
+    /**
+     * Returns the id of the message it sent; pass it to `followThread`. `titleSeed` is what T3 shows as the title until
+     * it has written one from the message.
+     */
     readonly sendMessage: (threadId: string, text: string, titleSeed?: string) => Effect.Effect<string, T3Error>
     /**
      * Events for the run that answers `messageId`. Ends after Completed, Failed or Stopped. A dropped
@@ -177,6 +186,7 @@ export class T3Client extends Context.Service<
 
 const make = (config: T3Config): T3Client["Service"] => {
   const origin = config.url.replace(/\/+$/, "")
+  let warnedNoMcp = false
 
   const mintTicket = Effect.tryPromise({
     try: async () => {
@@ -366,6 +376,31 @@ const make = (config: T3Config): T3Client["Service"] => {
     }),
 
     sendMessage: Effect.fn("T3Client.sendMessage")(function* (threadId, text, titleSeed) {
+      const viaMcp = config.threadSend
+        ? yield* config.threadSend(threadId, text).pipe(
+            Effect.catchTag("ThreadSendUnavailable", (e) => {
+              const warn = !warnedNoMcp
+              warnedNoMcp = true
+              return (
+                warn ? Effect.logWarning(`${e.message} Messages go to T3 as typed by its user.`) : Effect.void
+              ).pipe(Effect.as(null))
+            }),
+            Effect.mapError((e) => new T3Error({ message: e.message })),
+          )
+        : null
+      if (viaMcp !== null) {
+        // A message.dispatch carries the seed; T3 names a thread from an MCP message only when asked to. A lost title is
+        // not worth failing the turn.
+        if (titleSeed)
+          yield* dispatch({
+            type: "thread.metadata.update",
+            commandId: newId("nawah-cmd"),
+            threadId,
+            title: titleSeed,
+            regenerateTitle: true,
+          }).pipe(Effect.ignore)
+        return viaMcp
+      }
       const messageId = newId("nawah-msg")
       yield* dispatch({
         type: "message.dispatch",
