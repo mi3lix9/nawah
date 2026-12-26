@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { ChannelId, ConversationId, GroupId, Millis } from "./ids.ts"
+import { ChannelId, ConversationId, GroupId, MessageId, Millis } from "./ids.ts"
 
 // Chat folders, pinned chats and mute, after Telegram's dialog filters (core.telegram.org/api/folders).
 // They belong to my account: every app of mine sees the same ones, and `FoldersChanged` keeps them in step.
@@ -102,3 +102,36 @@ export const isMuted = (mutedUntil: number | null, now: number): boolean => mute
 
 /** Home rows from a server before mute send no key: not muted. */
 export const MutedUntil = Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
+
+/** What `chats.mute` takes: a home row's chat, a Room (by its conversation), or one thread (by its root message). */
+export const MuteRef = Schema.Union([...ChatRef.members, Schema.TaggedStruct("Thread", { id: MessageId })])
+export type MuteRef = typeof MuteRef.Type
+
+/**
+ * How much a chat tells me, until I change it. A Room without a level of its own follows its Group.
+ * - `all`: every message notifies me. Badge: it counts while anything is unread.
+ * - `mentions`: only @mentions of me (`@everyone`, `@room` and my roles too) and replies to me. Badge: it counts only
+ *   while one of those is unread.
+ * - `nothing`: nothing notifies me but Approvals. Badge: it never counts; new mentions and replies are still listed in
+ *   my Inbox, already read, so they don't count there either.
+ *
+ * `unread`, `mentioned` and `unreadRooms` stay true to what I haven't read at every level, so a row can still show it
+ * quietly; what counts is `countsUnread`. A timed mute goes on top: while it runs, a message has to pass both (what a
+ * mute lets through never passes `nothing`), and the chat doesn't count.
+ */
+export const NotifyLevel = Schema.Literals(["all", "mentions", "nothing"])
+export type NotifyLevel = typeof NotifyLevel.Type
+
+/** A chat's level as a field; older servers send no key: `all`. */
+export const NotifyLevelField = NotifyLevel.pipe(Schema.withDecodingDefaultKey(Effect.succeed<NotifyLevel>("all")))
+/** A Room's own level as a field; null (also from older servers): it follows its Group. */
+export const RoomLevelField = Schema.NullOr(NotifyLevel).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
+
+/** Does a chat (or Room) with this level and mute count in a badge now? */
+export const countsUnread = (
+  state: { readonly unread: boolean; readonly mentioned: boolean },
+  level: NotifyLevel,
+  mutedUntil: number | null,
+  now: number,
+): boolean =>
+  !isMuted(mutedUntil, now) && (level === "all" ? state.unread : level === "mentions" ? state.mentioned : false)

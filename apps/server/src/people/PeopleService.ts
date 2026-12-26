@@ -29,8 +29,8 @@ export interface StatusRow {
 
 /**
  * What others see: DND wins over online/away, and a custom status past its `until` is gone. `exact: false` is the
- * view of someone who may not see their presence: always offline and never in "do not disturb", with the time of
- * `lastSeen` rounded (SPEC permissions §B).
+ * view of someone who may not see their presence: always offline and never in "do not disturb", without the custom
+ * status (it says where they are and what they do), with the time of `lastSeen` rounded (SPEC permissions §B).
  */
 export const toStatus = (r: StatusRow, t: number, exact = true): Status => {
   const custom = r.custom && !(r.custom.until !== undefined && r.custom.until <= t) ? r.custom : null
@@ -50,7 +50,7 @@ export const toStatus = (r: StatusRow, t: number, exact = true): Status => {
     personId: r.personId as PersonId,
     presence: "offline",
     dnd: false,
-    custom,
+    custom: null,
     lastSeen: online ? { approx: "recently" } : lastSeenAt === null ? null : { approx: roundLastSeen(lastSeenAt, t) },
   }
 }

@@ -15,6 +15,7 @@ import {
   type GroupRole,
   type Invite,
   type InvitePreview,
+  type NotifyLevel,
   type MemberId,
   type PermissionSet,
   type PrivateRoom,
@@ -32,7 +33,7 @@ import { SqlClient } from "effect/sql"
 import { AuthService } from "../auth/AuthService.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { Workspace } from "../workspace/Workspace.ts"
-import { ConversationService } from "../conversations/ConversationService.ts"
+import { activeMute, ConversationService } from "../conversations/ConversationService.ts"
 import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { lockBots, requireEverywhere, sendHome } from "../bots/kinds.ts"
@@ -477,14 +478,20 @@ export class GroupService extends Context.Service<
         yield* permissions.requireMember(groupId, me)
         const group = yield* loadGroup(groupId)
         const perms = yield* permissions.overview(groupId, me)
+        const at = yield* now
         const sections =
           yield* sql<SectionRow>`SELECT id, group_id, name, position FROM sections WHERE group_id = ${groupId} ORDER BY position`.pipe(
             Effect.orDie,
           )
-        const rooms = yield* sql<RoomRow & { unread: boolean; mentioned: boolean }>`
-          SELECT ${sql.unsafe(ROOM_COLUMNS)}, (c.last_main_seq > p.last_read_seq) AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned
+        const rooms = yield* sql<
+          RoomRow & { unread: boolean; mentioned: boolean; level: NotifyLevel | null; mutedUntil: number | null }
+        >`
+          SELECT ${sql.unsafe(ROOM_COLUMNS)}, (c.last_main_seq > p.last_read_seq) AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned,
+                 cl.level, mu.muted_until
           FROM rooms r JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${me}
+          LEFT JOIN chat_levels cl ON cl.person_id = p.member_id AND cl.conversation_id = c.id
+          LEFT JOIN chat_mutes mu ON mu.person_id = p.member_id AND mu.conversation_id = c.id
           WHERE r.group_id = ${groupId} ORDER BY r.position`.pipe(Effect.orDie)
         const members = yield* sql<MemberRow>`
           SELECT ${sql.unsafe(MEMBER_COLUMNS)} FROM group_members gm WHERE gm.group_id = ${groupId}
@@ -503,6 +510,8 @@ export class GroupService extends Context.Service<
             unread: r.unread,
             mentioned: r.mentioned,
             myPermissions: perms.rooms.get(r.id as RoomId) ?? [],
+            level: r.level,
+            mutedUntil: activeMute(r.mutedUntil, at),
           })),
           members: members.map(toMember),
           me: toMember(mine),

@@ -87,7 +87,7 @@ import {
   TeamRun,
   TeamRunId,
 } from "./agents.ts"
-import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS } from "./folders.ts"
+import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS, MutedUntil, MuteRef } from "./folders.ts"
 import {
   Group,
   GroupMember,
@@ -527,8 +527,13 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("folders.pin", { folderId: Schema.NullOr(FolderId), chat: ChatRef, pinned: Schema.Boolean }, FolderState),
   /** The pinned chats of a folder (or All chats), all of them, in the new order. */
   rpc("folders.reorderPins", { folderId: Schema.NullOr(FolderId), chats: Schema.Array(ChatRef) }, FolderState),
-  /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
-  rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
+  /**
+   * Mutes a chat, a whole Group, one Room or one thread for me until `until` (MUTE_FOREVER for Forever), or unmutes it
+   * (null). What still gets through is `muteExceptions`: a Room's and its threads' are the Group's. A muted thread's
+   * replies stay quiet, except those also sent to the Room. Pushes HomeRowUpserted (a Room: its Group's row), or
+   * ThreadSubscribed for a thread. An older server answers Invalid for a Room and can't read a thread.
+   */
+  rpc("chats.mute", { chat: MuteRef, until: Schema.NullOr(Millis) }, Schema.Void),
 
   // stickers (specs/stickers/SPEC.md)
   rpc("stickers.library", {}, StickerLibrary),
@@ -1109,8 +1114,13 @@ export class NawahRpcs extends RpcGroup.make(
   rpc(
     "threads.list",
     { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
-    /** `subscribed`: I joined the thread. */
-    Schema.Struct({ root: Message, replies: Schema.Array(Message), subscribed: Schema.Boolean }),
+    /** `subscribed`: I joined the thread. `mutedUntil`: I muted it until then. */
+    Schema.Struct({
+      root: Message,
+      replies: Schema.Array(Message),
+      subscribed: Schema.Boolean,
+      mutedUntil: MutedUntil,
+    }),
   ),
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
