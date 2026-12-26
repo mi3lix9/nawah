@@ -5,6 +5,7 @@ import { backToChats } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { cn, IconButton } from "../../ui/index.ts"
+import { SearchButton } from "./SearchButton.tsx"
 
 /** The strip of photos: all there is of a closed list, or beside an open Group's Rooms. */
 export type Rail = "closed" | "rooms" | null
@@ -52,6 +53,8 @@ export const TabHeader = ({
       <div className={cn("flex min-w-0 items-center gap-2", rail && "hidden")}>
         {lead}
         {children || <h1 className="m-0 min-h-hit min-w-0 flex-1 truncate px-1 py-2 text-title font-bold">{title}</h1>}
+        {/* A tab without a search field still leads to the search. */}
+        {children || rail || menu ? null : <SearchButton />}
         {stacked ? null : menu}
         {stacked ? null : action}
       </div>

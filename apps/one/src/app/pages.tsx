@@ -8,6 +8,7 @@ import { ChannelPane } from "../features/channels/ChannelPane.tsx"
 import { FeedPane } from "../features/channels/Feed.tsx"
 import { ChannelInvitePane } from "../features/channels/sheets.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
+import { SearchButton } from "../features/shell/SearchButton.tsx"
 import { InboxPage } from "../features/shell/InboxPage.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
@@ -102,7 +103,7 @@ const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 /** An invite's page has no top bar of its own: with one pane it needs the way back. */
 const invited = (single: boolean, node: ReactNode) => (
   <>
-    {single ? <PageHeader title="" onBack={back} /> : null}
+    {single ? <PageHeader title="" onBack={back} end={<SearchButton />} /> : null}
     {node}
   </>
 )

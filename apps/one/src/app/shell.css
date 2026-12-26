@@ -33,6 +33,16 @@
 .pane-resize {
   background: transparent;
 }
+/* Its handle: there to be found, clearer under a pointer. */
+.pane-grip {
+  background: var(--control);
+  opacity: 0.6;
+}
+.pane-resize:hover > .pane-grip,
+.pane-resize:focus-visible > .pane-grip,
+.pane-resize[data-on] > .pane-grip {
+  opacity: 1;
+}
 .pane-resize:hover,
 .pane-resize[data-on] {
   background: var(--accent-soft);

@@ -424,3 +424,23 @@ test(
   },
   LONG,
 )
+
+test(
+  "the list's width can be set without dragging",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.read("document.querySelector('[aria-label=\"Resize the chat list\"]').focus()")
+    await app.key("Enter")
+    await app.tap("Wide")
+    await comes(async () => (await app.box("list")).w, 420)
+    await app.key("Escape")
+    await sleep(SLIDE)
+    // The keyboard is back on the gap; a drag doesn't open the choice.
+    await comes(() => focused(app), "Resize the chat list")
+    await app.drag([432, 300], -30)
+    await sleep(SLIDE)
+    await comes(() => app.has("Wide"), false)
+    await comes(async () => (await app.box("list")).w, 390)
+  },
+  LONG,
+)
