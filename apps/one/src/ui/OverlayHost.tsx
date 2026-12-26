@@ -1,6 +1,4 @@
-// Android draws menus and confirms in overlays (./Floating.android.tsx); elsewhere they present themselves.
-import type { ReactNode } from "react"
+import { PortalHost } from "one/ui"
 
-export const OverlayHost = () => null
-
-export const OverlayScope = ({ children }: { children: ReactNode }) => children
+/** Where every overlay draws (./Layer.tsx). Once, last in the root layout. */
+export const OverlayHost = () => <PortalHost name="overlay" style={{ position: "absolute", inset: 0 }} />

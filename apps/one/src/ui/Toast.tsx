@@ -1,72 +1,82 @@
-import { tUi } from "@nawah/ui/messages"
-import { Toast } from "one/ui"
-import type { ReactNode } from "react"
+import { One } from "one"
+import { type ReactNode, useEffect, useSyncExternalStore } from "react"
+import { haptic } from "../motion/index.ts"
+import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
-import { useThemeScope } from "./theme.ts"
+import { press } from "./press.ts"
+import { type Held, type ToastAction, toasts } from "./toasts.ts"
+import { word } from "./words.ts"
 
-/** Mount once near the root; `useToast()` below it shows a toast. Drawn like the web's dark pill. */
+/** Mount once near the root: the toasts draw over everything, sheets too. */
 export function ToastHost({ children }: { children: ReactNode }) {
+  const shown = useSyncExternalStore(toasts.subscribe, toasts.shown, toasts.shown)
+  // Leaving the app: what waits behind an Undo happens now, not never.
+  useEffect(() => One.AppState.subscribe((s) => s === "background" && toasts.flush()), [])
+  useEffect(() => {
+    if (shown.length === 0) toasts.pause(false)
+  }, [shown.length])
   return (
-    <Toast.Provider position="bottom-center">
+    <>
       {children}
-      <Toasts />
-    </Toast.Provider>
-  )
-}
-
-// Our own pills in one/ui's viewport (top layer, live region, timeouts): `Toast.List` always draws its own card.
-function Toasts() {
-  const manager = Toast.useToastManager()
-  // Native draws the viewport outside the app's root: the theme and direction come along.
-  const theme = useThemeScope()
-  return (
-    <Toast.Viewport
-      unstyled
-      className="fixed inset-x-0 top-auto bottom-24 m-0 flex w-full flex-col items-center gap-2 border-0 bg-transparent p-0"
-    >
-      {manager.toasts
-        .filter((t) => t.transitionStatus !== "ending")
-        .map((t) => (
+      <div
+        data-over=""
+        role="status"
+        aria-live="polite"
+        aria-label={word("notices")}
+        className="pointer-events-none fixed inset-x-0 bottom-23 flex animate-none! flex-col items-center gap-2 px-3"
+        style={{ zIndex: 60, marginBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {shown.map((t) => (
           <div
             key={t.id}
-            {...theme.attrs}
-            style={theme.style}
-            className="flex items-center gap-3 rounded-lg bg-[var(--ink)] px-4 py-2 text-sm text-[var(--bg)] shadow-[var(--shadow)]"
+            className="pointer-events-auto flex min-h-12 w-fit max-w-110 items-center gap-1 rounded-card bg-ink ps-4 pe-1 text-sub text-bg shadow-(--shadow)"
+            onPointerEnter={() => toasts.pause(true)}
+            onPointerLeave={() => toasts.pause(false)}
+            onFocus={() => toasts.pause(true)}
+            onBlur={() => toasts.pause(false)}
           >
-            <span>{t.title}</span>
-            {t.actionProps?.onClick ? (
+            <span className="min-w-0 flex-1 py-2 wrap-anywhere">{t.text}</span>
+            {t.action ? (
               <button
                 type="button"
-                className="shrink-0 font-semibold whitespace-nowrap underline-offset-2 hover:underline"
+                className={cn(
+                  "min-h-hit shrink-0 rounded-pill px-3 font-bold underline underline-offset-3 focus-visible:-outline-offset-4 focus-visible:outline-bg",
+                  press,
+                )}
                 onClick={() => {
-                  t.actionProps?.onClick?.()
-                  manager.close(t.id)
+                  haptic("select")
+                  t.action?.onClick()
+                  toasts.close(t.id)
                 }}
               >
-                {(t.data as { label?: string } | undefined)?.label}
+                {t.action.label}
               </button>
             ) : null}
             <button
               type="button"
-              aria-label={tUi("dismiss")}
-              className="-my-3 -me-4 flex h-11 w-11 shrink-0 items-center justify-center text-[var(--bg)] opacity-70 hover:opacity-100"
-              onClick={() => manager.close(t.id)}
+              aria-label={word("close")}
+              className={cn(
+                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill focus-visible:-outline-offset-4 focus-visible:outline-bg",
+                press,
+              )}
+              onClick={() => toasts.close(t.id)}
             >
-              <Icon name="close" size={14} />
+              <Icon name="close" size={18} />
             </button>
           </div>
         ))}
-    </Toast.Viewport>
+      </div>
+    </>
   )
 }
 
-/** `toast("Copied")`; with `action`, a button in the toast (it then stays until dismissed). */
-export function useToast() {
-  const manager = Toast.useToastManager()
-  return (text: string, action?: { readonly label: string; readonly onClick: () => void }) =>
-    manager.add(
-      action
-        ? { title: text, timeout: 0, data: { label: action.label }, actionProps: { onClick: action.onClick } }
-        : { title: text },
-    )
-}
+const say = (text: string, action?: ToastAction) => toasts.show(text, action)
+
+/**
+ * For what can be taken back: change the screen at once, and give the real call as `commit`. It runs when the toast goes
+ * (its time is up, it is closed, or the app is left), wherever the person is by then; Undo runs `undo` instead.
+ */
+say.undo = (text: string, held: Held) => toasts.hold(text, word("undo"), held)
+
+/** `toast("Copied")`; with `action`, a button in it (it then stays until closed); `toast.undo(...)`. */
+export const useToast = () => say

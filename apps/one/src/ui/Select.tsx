@@ -1,19 +1,20 @@
-import { Select as OneSelect } from "one/ui"
+import { useRef, useState } from "react"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
+import { MenuSurface } from "./Menu.tsx"
+import { press } from "./press.ts"
 
 export interface SelectOption {
   readonly value: string
   readonly label: string
 }
 
-/** shadcn's Select: a trigger drawn like an input with its label above, a list below it. `field`: the taller form-field look (the old web's native `<select>` in Group sheets). */
+/** One of many behind one button; the choices open as a menu. `field` is the older, taller look: they are one now. */
 export function Select({
   label,
   value,
   options,
   onPick,
-  field,
 }: {
   label: string
   value: string
@@ -21,43 +22,44 @@ export function Select({
   onPick: (value: string) => void
   field?: boolean
 }) {
+  const el = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState<false | "press" | "key">(false)
+  const current = options.find((o) => o.value === value)?.label ?? ""
   return (
-    <OneSelect.Root items={options} value={value} onValueChange={(v) => v !== null && onPick(v)}>
-      <div className="flex flex-col gap-1.5 text-sm font-medium">
-        <OneSelect.Label>{label}</OneSelect.Label>
-        <OneSelect.Trigger
-          className={cn(
-            "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--rule)] bg-transparent px-3 text-start text-sm font-normal text-[var(--ink)] shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] data-[popup-open]:border-[var(--accent)]",
-            field && "h-10 border-[var(--rule-strong)] bg-[var(--bg)] text-[15px] font-medium shadow-none",
-          )}
-        >
-          <OneSelect.Value className="min-w-0 truncate" />
-          <OneSelect.Icon className="flex shrink-0 text-[var(--muted)]">
-            <Icon name="chevronDown" size={16} />
-          </OneSelect.Icon>
-        </OneSelect.Trigger>
-      </div>
-      <OneSelect.Popup
-        sideOffset={4}
-        alignItemWithTrigger={false}
-        // `[position-try-order:normal]!`: One's inline "most-height" flips the list above whenever there's more room
-        // there; the old web always opened below (and flipped only when it didn't fit).
-        className="z-50 [position-try-order:normal]! max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none"
+    <div className="flex flex-col gap-1.5">
+      <span aria-hidden="true" className="px-1 text-sub font-semibold text-ink">
+        {label}
+      </span>
+      <button
+        ref={el}
+        type="button"
+        aria-label={`${label}: ${current}`}
+        aria-haspopup="menu"
+        aria-expanded={open !== false}
+        className={cn(
+          "flex min-h-12 w-full items-center justify-between gap-2 rounded-control border border-control bg-bubble px-4 text-start text-body text-ink",
+          press,
+        )}
+        onClick={(e) => setOpen((e as unknown as { detail: number }).detail === 0 ? "key" : "press")}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+          e.preventDefault()
+          setOpen("key")
+        }}
       >
-        {options.map((o) => (
-          <OneSelect.Item
-            key={o.value}
-            value={o.value}
-            label={o.label}
-            className="relative flex cursor-default items-center rounded-md py-1.5 ps-2 pe-8 outline-none select-none data-[highlighted]:bg-[var(--hover)]"
-          >
-            <OneSelect.ItemText className="min-w-0 truncate">{o.label}</OneSelect.ItemText>
-            <OneSelect.ItemIndicator className="absolute end-2 flex text-[var(--ink)]">
-              <Icon name="check" size={15} />
-            </OneSelect.ItemIndicator>
-          </OneSelect.Item>
-        ))}
-      </OneSelect.Popup>
-    </OneSelect.Root>
+        <span className="min-w-0 flex-1 truncate">{current}</span>
+        <Icon name="chevronDown" size={18} className="text-muted" />
+      </button>
+      <MenuSurface
+        label={label}
+        items={options.map((o) => ({ ...o, checked: o.value === value }))}
+        onPick={onPick}
+        open={open !== false}
+        onClose={() => setOpen(false)}
+        anchor={el}
+        align="start"
+        byKey={open === "key"}
+      />
+    </div>
   )
 }
