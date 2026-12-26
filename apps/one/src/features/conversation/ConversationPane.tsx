@@ -1,47 +1,71 @@
-// Port of ConversationPane (apps/web/src/features/conversation/view.ts): the top bar (or the selection bar), the
-// messages over the wallpaper with the "N new messages" divider, typing and pending rows, and the composer. A
-// threads-mode Bot chat shows its Bot page instead. The wallpaper and the system bars are the shell's.
-import { blockedPartner, firstUnread, roomOfConversation, shownName } from "@nawah/client"
-import { openSheet } from "../../app/ui.ts"
-import { useRef } from "react"
+// A conversation: its top bar (or the selection's), its messages, and the composer or what stands in its place.
+import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
+import { useEffect, useMemo, useRef } from "react"
+import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { Button, Empty, Failed, useToast } from "../../ui/index.ts"
+import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
-import { Composer } from "./Composer.tsx"
-import { ConversationHeader } from "./Header.tsx"
-import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
-import { messageRows, shownMessages, useTailRows } from "./MessageList.tsx"
-import { NextCapsule } from "../agents/NextCapsule.tsx"
-import { Scroller } from "./Scroller.tsx"
-import { SelectBar, useSelected } from "./select.tsx"
-import { BackPill } from "./topbar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
-import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
+import { privateRows } from "../summaries/PrivateMessages.tsx"
+import { Composer } from "./Composer.tsx"
+import { retrySend } from "./composer/send.ts"
+import { ConversationHeader } from "./Header.tsx"
+import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
+import { messageRows, shownMessages, useSentCount, useTailRows } from "./MessageList.tsx"
+import { TalkSkeleton } from "./TalkSkeleton.tsx"
+import { Scroller } from "./Scroller.tsx"
+import { SelectBar, SelectTools, useSelected } from "./select.tsx"
+import { Talk, TalkSpace } from "./Talk.tsx"
+import { BackPill } from "./topbar.tsx"
 
-/** In a Chat with someone I blocked, the composer gives way to this (Telegram). */
+/** In place of the composer, in a chat with someone I blocked. */
 const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
-  <div
-    data-blocked-bar=""
-    className="m-2 flex items-center justify-center gap-3 rounded-2xl border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] px-4 py-3 text-sm shadow-xs backdrop-blur-md"
-  >
-    <span className="text-[var(--muted)]">{t("blocked.you")}</span>
-    <button
-      type="button"
-      className="font-semibold text-[var(--accent)] hover:underline"
+  <div data-blocked-bar="" className="glass mx-2 mb-2 flex flex-col items-center gap-2 rounded-card p-4 text-center">
+    <h2 className="m-0 text-name font-semibold wrap-anywhere">{t("talk.blockedTitle", { name })}</h2>
+    <p className="m-0 text-sub text-ink-2">{t("talk.blockedText")}</p>
+    <Button
+      variant="main"
       onClick={() => openSheet({ _tag: "ConfirmBlock", personId, name, block: false })}
     >
       {t("blocked.unblock")}
-    </button>
+    </Button>
   </div>
 )
+
+/** Over the composer while the connection is gone; what couldn't be sent goes by itself once it is back. */
+export const OfflineNote = () => {
+  const session = useSession()
+  const { connection } = useSessionState()
+  const toast = useToast()
+  const offline = connection === "offline"
+  const was = useRef(offline)
+  const pending = useRef(useUi((u) => u.pending))
+  pending.current = useUi((u) => u.pending)
+  useEffect(() => {
+    if (was.current && connection === "online")
+      for (const p of Object.values(pending.current)) if (p.failed) retrySend(session, p.clientId, toast)
+    if (connection !== "connecting") was.current = offline
+  }, [connection])
+  if (!offline) return null
+  return (
+    <div role="status" className="glass mx-3 mb-2 flex min-h-13 items-center gap-3 rounded-card px-4 py-2">
+      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-warn" />
+      <span className="flex min-w-0 flex-1 flex-col text-sub">
+        <b className="font-semibold">{t("talk.offlineTitle")}</b>
+        <span className="text-ink-2">{t("talk.offlineText")}</span>
+      </span>
+    </div>
+  )
+}
 
 /** Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. */
 const useLoadOlder = (conversationId: string) => {
   const session = useSession()
-  const state = useRef({ id: conversationId, busy: false, done: false })
-  if (state.current.id !== conversationId) state.current = { id: conversationId, busy: false, done: false }
+  const state = useRef({ busy: false, done: false })
   return () => {
     const s = state.current
     const first = session.getState().store.messages[conversationId]?.[0]
@@ -54,94 +78,141 @@ const useLoadOlder = (conversationId: string) => {
   }
 }
 
+/** Nothing said yet: a Group with only me in it needs people first. */
+const Nothing = ({ conversationId }: { conversationId: string }) => {
+  const { store } = useSessionState()
+  const view = store.conversations[conversationId]
+  const groupId = view?.conversation.groupId
+  const alone = groupId && view.members.people.length <= 1 && !isWorkspace(store)
+  return (
+    <div className="glass m-auto rounded-sheet">
+      <Empty
+        icon="chat"
+        title={t("talk.emptyTitle")}
+        text={t(alone ? "talk.emptyGroup" : "talk.emptyText")}
+        action={
+          alone ? (
+            <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId })}>
+              {t("talk.invite")}
+            </Button>
+          ) : null
+        }
+      />
+    </div>
+  )
+}
+
 export const ConversationPane = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
-  const unread = useOpenConversation(conversationId)
+  const { unread, ready, failed, retry } = useOpenConversation(conversationId)
   const selected = useSelected("main", conversationId)
   const tail = useTailRows(conversationId, null)
+  const sent = useSentCount(conversationId, null)
+  const gone = useUi((u) => u.goneIds)
   const onTop = useLoadOlder(conversationId)
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
-  const { box, closed } = store.followUps
-  const asking = box?.conversationId === conversationId ? box : null
-  const divider =
-    unread && list
-      ? // What arrives while I'm here isn't new to me: the count stays as it opened.
-        firstUnread(
-          list.filter((m) => m.seq <= unread.until),
-          unread.seq,
-          store.me?.person.id ?? null,
-        )
-      : null
-  const own = usePrivateRows(
-    store,
-    conversationId,
-    shownMessages(store, list ?? []),
-    divider && unread ? { ...divider, readSeq: unread.seq } : null,
-    // A full page, so there may be more above it.
-    (list ?? []).length >= PAGE,
-  )
-  if (!view || !list)
-    return (
-      <div role="status" className="flex flex-1 items-center justify-center text-sm text-[var(--muted)]">
-        {t("common.loading")}
-      </div>
+  const me = store.me?.person.id ?? null
+  const { approvals, followUps } = store
+  const only = store.summaries.privateMessages[conversationId]
+  // Every live event draws this again; the rows only when what they show has changed.
+  const rows = useMemo(() => {
+    if (!list || !unread) return []
+    const shown = shownMessages(store, list, gone)
+    // What arrives while I'm here isn't new to me: the count stays as it opened.
+    const until = list.filter((m) => m.seq <= unread.until)
+    const divider = firstUnread(until, unread.seq, me)
+    const own = privateRows(
+      store,
+      conversationId,
+      shown,
+      divider && { ...divider, readSeq: unread.seq },
+      // A full page, so there may be more above it.
+      list.length >= PAGE,
     )
-  const bot = view.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
+    return [
+      ...messageRows(shown, {
+        conversationId,
+        context: "main",
+        me,
+        unread: divider,
+        readSeq: unread.seq,
+        above: own.above,
+      }),
+      ...own.end,
+    ]
+  }, [conversationId, list, unread, gone, me, approvals, followUps, only])
+
   if (isBotThreads(store, conversationId)) return <BotThreadsPage conversationId={conversationId} />
-  // A forum shows its Posts in place of the message stream and the composer.
-  if (roomOfConversation(store, conversationId)?.kind === "forum")
-    return (
-      <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
-        <ConversationHeader view={view} />
-        <PostsList conversationId={conversationId} />
-      </section>
-    )
-  const blockedWith = blockedPartner(store, view.conversation.kind, view.members.people)
-  const header = selected ? (
-    <SelectBar list={selected} glass />
-  ) : bot ? (
-    <BotChatHeader conversationId={conversationId} back={<BackPill />} />
-  ) : (
-    <ConversationHeader view={view} />
-  )
+  const bot = view?.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
+  const forum = roomOfConversation(store, conversationId)?.kind === "forum"
+  const blocked = view ? blockedPartner(store, view.conversation.kind, view.members.people) : null
+  const { box, closed } = followUps
+  const asking = box?.conversationId === conversationId ? box : null
   return (
-    <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
-      {header}
-      {bot ? <NeedsYouStrip bot={bot} /> : null}
-      {bot ? <NextCapsule bot={bot.bot} /> : null}
-      <Scroller
-        glass
-        keepScrollOn={selected !== null}
-        label={t("body.messages")}
-        listClassName="pt-4 pb-2"
-        onTop={onTop}
-        empty={
-          list.length === 0 ? (
-            <li className="px-6 py-16 text-center text-sm text-[var(--muted)]">
-              <span className="rounded-md bg-[var(--bg)] px-3 py-1">{t("body.empty")}</span>
-            </li>
-          ) : null
-        }
-        rows={[
-          ...messageRows(store, list, {
-            conversationId,
-            context: "main",
-            unread: divider,
-            above: own.above,
-          }),
-          ...own.end,
-          ...tail,
-        ]}
-      />
-      {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
-      {asking ? (
-        <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
-      ) : blockedWith ? (
-        <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
-      ) : (
-        <Composer conversationId={conversationId} threadRootId={null} />
-      )}
-    </section>
+    <Talk
+      label={t("conversation")}
+      head={
+        selected ? (
+          <SelectBar count={selected.length} />
+        ) : !view ? (
+          <TalkSkeleton.Bar conversationId={conversationId} />
+        ) : bot ? (
+          <>
+            <BotChatHeader conversationId={conversationId} back={<BackPill />} />
+            <NeedsYouStrip bot={bot} />
+            <NextCapsule bot={bot.bot} />
+          </>
+        ) : (
+          <ConversationHeader view={view} />
+        )
+      }
+      foot={
+        selected ? (
+          <SelectTools list={selected} />
+        ) : forum || !view ? null : (
+          <>
+            {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
+            {blocked ? (
+              <BlockedBar personId={blocked.person.id} name={shownName(blocked.person)} />
+            ) : asking ? (
+              <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
+            ) : (
+              <>
+                <OfflineNote />
+                <Composer conversationId={conversationId} threadRootId={null} />
+              </>
+            )}
+          </>
+        )
+      }
+    >
+      {(insets) =>
+        failed ? (
+          <TalkSpace insets={insets}>
+            <div className="glass m-auto rounded-sheet">
+              <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={retry} />
+            </div>
+          </TalkSpace>
+        ) : !ready || !view ? (
+          <TalkSkeleton insets={insets} />
+        ) : forum ? (
+          <PostsList conversationId={conversationId} insets={insets} />
+        ) : rows.length + tail.length === 0 ? (
+          <TalkSpace insets={insets}>
+            <Nothing conversationId={conversationId} />
+          </TalkSpace>
+        ) : (
+          <Scroller
+            pane="main"
+            insets={insets}
+            label={t("body.messages")}
+            rows={tail.length > 0 ? [...rows, ...tail] : rows}
+            sent={sent}
+            onTop={onTop}
+          />
+        )
+      }
+    </Talk>
   )
 }

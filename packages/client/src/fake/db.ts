@@ -308,9 +308,12 @@ export class FakeDb {
       readonly signedOut?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** A Chat with Zahraa of this many messages, the last 40 unread. */
+      readonly longChat?: number
     } = {},
   ) {
     this.seed()
+    if (options.longChat) this.seedLongChat(options.longChat)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
     // An invite to try the signed-out screens with: /join/welcome.
     if (options.signedOut)
@@ -2800,6 +2803,29 @@ export class FakeDb {
 
   // ---- seed --------------------------------------------------------------------
 
+  /** Two people who never stop: short and long messages, runs, several days, Arabic, reactions and answers. */
+  private seedLongChat(count: number) {
+    const them = "p_zahraa"
+    const chat = this.addConversation("chat", { createdAt: this.now() - 400 * DAY })
+    const list: Array<Message> = []
+    this.messages.set(chat.id, list)
+    for (let i = 0; i < count; i++) {
+      const author = i % 7 < 4 || i >= count - 40 ? them : this.meId
+      const m = this.insertMessage({
+        conversationId: chat.id,
+        authorId: author,
+        body: `${LONG_LINES[(i * 7) % LONG_LINES.length]!} (${i + 1})`,
+        createdAt: this.now() - (count - i) * 9 * MIN,
+      })
+      if (i % 11 === 0) list[i] = { ...m, reactions: [{ emoji: "👍", memberIds: [id(this.meId)], sticker: null }] }
+      if (i % 17 === 5) this.replyToIds.set(m.id, list[i - 3]!.id)
+    }
+    this.participants
+      .get(chat.id)!
+      .set(this.meId, list.at(-41)?.seq ?? 0)
+      .set(them, list.at(-1)?.seq ?? 0)
+  }
+
   private seed() {
     const t0 = this.now()
     const person = (
@@ -3424,6 +3450,19 @@ export class FakeDb {
     void omar
   }
 }
+
+const LONG_LINES = [
+  "Morning!",
+  "Can you send me the photos from Friday?",
+  "The train is ten minutes late again, so I will walk from the old station and meet everyone at the corner.",
+  "Yes",
+  "هل وصلت الرسالة؟ سأكون هناك بعد الظهر إن شاء الله",
+  "I read the whole thing twice. The first part is good, the second part needs an example, and the last page can go: nobody will miss it, and the text gets easier to read without it.",
+  "Ok 👍",
+  "Dinner at eight?",
+  "تمام",
+  "Two things:\n- bring the charger\n- call Mama",
+] as const
 
 const activity = (row: HomeRow) =>
   row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)

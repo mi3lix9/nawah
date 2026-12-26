@@ -15,7 +15,7 @@ import { Composer } from "../conversation/Composer.tsx"
 import { useOpenConversation } from "../conversation/load.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
 import { Scroller } from "../conversation/Scroller.tsx"
-import { SearchField } from "../conversation/Search.tsx"
+import { Talk } from "../conversation/Talk.tsx"
 import { BackPill, ChatTitle, TopBar } from "../conversation/topbar.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { absoluteHref } from "../shell/platform.ts"
@@ -139,9 +139,9 @@ const ChannelHeader = ({
           onClick={() => openSheet({ _tag: "ChannelSettings", channelId: channel.id })}
         />
       }
+      search={{ conversationId, label: t("channel.search", { name: channel.name }) }}
       actions={
         <>
-          <SearchField conversationId={conversationId} label={t("channel.search", { name: channel.name })} />
           {row?.membership ? (
             <IconButton
               label={muted ? t("channel.unmute") : t("channel.mute")}
@@ -282,54 +282,55 @@ const LoadedChannel = ({ channel, row }: { channel: Channel; row: ChannelRow | n
   const posts = postsInTopic(postsOf(store, conversationId), shownTopic)
   const unread = (seq: number) => row?.membership != null && seq > row.lastReadSeq
   return (
-    <section
-      aria-label={channel.name}
+    <Talk
+      label={channel.name}
       data-channel={channel.id}
-      className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col"
+      head={
+        <>
+          <ChannelHeader channel={channel} row={row} conversationId={conversationId} />
+          <TopicTabs
+            channel={channel}
+            row={row}
+            value={shownTopic}
+            onChange={(id) => setUi((u) => ({ channelTopic: { ...u.channelTopic, [conversationId]: id } }))}
+          />
+        </>
+      }
+      foot={<BottomBar channel={channel} row={row} conversationId={conversationId} />}
     >
-      <ChannelHeader channel={channel} row={row} conversationId={conversationId} />
-      <TopicTabs
-        channel={channel}
-        row={row}
-        value={shownTopic}
-        onChange={(id) => setUi((u) => ({ channelTopic: { ...u.channelTopic, [conversationId]: id } }))}
-      />
-      {!loaded ? (
-        <div role="status" className="flex flex-1 items-center justify-center text-sm text-[var(--muted)]">
-          {t("common.loading")}
-        </div>
-      ) : (
-        <Scroller
-          glass
-          label={t("channel.posts")}
-          listClassName="pt-3 pb-2"
-          empty={
-            posts.length === 0 ? (
-              <li className="px-6 py-16 text-center text-sm">
-                <span className="glass rounded-full px-3 py-1.5 text-[var(--muted)]">
-                  {shownTopic ? t("channel.noPostsTopic") : t("channel.noPosts")}
-                </span>
-              </li>
-            ) : null
-          }
-          rows={[
-            ...posts.map((m) => ({
-              key: m.id,
-              at: m.createdAt,
-              node: (
-                <li className="px-3 py-1.5">
-                  <div className="mx-auto w-full max-w-[640px]">
+      {(insets) =>
+        !loaded ? (
+          <div role="status" className="flex flex-1 items-center justify-center text-sub text-muted">
+            {t("common.loading")}
+          </div>
+        ) : posts.length + tail.length === 0 ? (
+          <p className="m-auto px-6 text-center text-sub">
+            <span className="glass rounded-pill px-3 py-1.5 text-muted">
+              {shownTopic ? t("channel.noPostsTopic") : t("channel.noPosts")}
+            </span>
+          </p>
+        ) : (
+          <Scroller
+            pane="main"
+            insets={insets}
+            label={t("channel.posts")}
+            rows={[
+              ...posts.map((m) => ({
+                key: m.id,
+                id: m.id,
+                at: m.createdAt,
+                node: (
+                  <div className="mx-auto w-full max-w-160 px-3 py-1.5">
                     <PostCard m={m} channel={channel} unread={unread(m.seq)} />
                   </div>
-                </li>
-              ),
-            })),
-            ...tail,
-          ]}
-        />
-      )}
-      <BottomBar channel={channel} row={row} conversationId={conversationId} />
-    </section>
+                ),
+              })),
+              ...tail,
+            ]}
+          />
+        )
+      }
+    </Talk>
   )
 }
 

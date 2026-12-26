@@ -27,7 +27,7 @@ export const MentionButton = ({ id, label }: { id: string; label: string }) => (
     dir="ltr"
     data-mention={id}
     aria-label={t("members.profileOf", { name: label })}
-    className="mention inline cursor-pointer rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)] transition hover:bg-[color-mix(in_srgb,var(--mention)_24%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--mention)]"
+    className="mention inline cursor-pointer rounded-tight font-semibold text-mention hover:underline"
     onClick={() => openMemberProfile(id)}
     {...(process.env.ONE_PLATFORM === "web"
       ? {

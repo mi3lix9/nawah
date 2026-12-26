@@ -75,8 +75,18 @@ export const botWho = (b: BotWithStatus): Who => ({
   avatar: b.bot.avatar,
 })
 
-/** Everyone the store knows about, by member id. */
+const directories = new WeakMap<Store, ReadonlyMap<string, Who>>()
+
+/** Everyone the store knows about, by member id. Made once for a store: every message on screen asks for it. */
 export const directory = (store: Store): ReadonlyMap<string, Who> => {
+  const made = directories.get(store)
+  if (made) return made
+  const now = everyone(store)
+  directories.set(store, now)
+  return now
+}
+
+const everyone = (store: Store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {

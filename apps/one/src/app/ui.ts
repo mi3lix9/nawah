@@ -164,6 +164,8 @@ export type Sheet =
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   | { readonly _tag: "HtmlPage"; readonly messageId: string; readonly title: string }
   | { readonly _tag: "DeleteMessages"; readonly ids: ReadonlyArray<string> }
+  /** Who read my message, and whom it only reached. */
+  | { readonly _tag: "ReadBy"; readonly messageId: string }
   /** "Pin this message?" with its one checkbox by chat type. */
   | { readonly _tag: "PinMessage"; readonly messageId: string }
   /** "Unpin all", asked once, for a flow (a thread's when `threadRootId` is set). */
@@ -243,7 +245,8 @@ export interface Ui {
   /** The open Thread's root message. The address says it (`?thread=`, ./nav.ts) and the shell keeps it here for whoever
    *  reads one slice; in a threads-mode Bot chat, whose open Thread is the page itself, it lives only here. */
   readonly threadRootId: string | null
-  /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked, in pick order. */
+  /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked (nothing yet: `[]`), in pick
+   *  order. */
   readonly selecting: {
     readonly pane: "main" | "thread"
     readonly where: string
@@ -285,12 +288,17 @@ export interface Ui {
   readonly replyingTo: Readonly<Record<string, string>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
-  /** The message being edited in place, and its text so far. */
-  readonly editing: { readonly messageId: string; readonly body: string; readonly picks: StickerPicks } | null
+  /** The message being edited, and the composer (its draft key) that edits it. Its text is the draft under
+   *  `editKey(messageId)`, so what was being written there before is still there after. */
+  readonly editing: { readonly messageId: string; readonly key: string } | null
+  /** Messages deleted here whose Undo is still open: gone from every list, not yet from the server. */
+  readonly goneIds: ReadonlyArray<string>
   /** The new account's name while its celebration plays (right after sign-up), else null. */
   readonly celebrate: string | null
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
   readonly pending: Readonly<Record<string, Pending>>
+  /** How many messages I sent in each conversation or Thread since the app started: its list goes to each one. */
+  readonly sentCounts: Readonly<Record<string, number>>
   /** The thread composer's "Also send to room". */
   readonly alsoSendToRoom: boolean
   /** Composers set to "Internal note" (a Room with a Connection), by draft key; absent: Reply, which goes out. */
@@ -392,8 +400,10 @@ let state: Ui = {
   replyingTo: {},
   linkDismissed: {},
   editing: null,
+  goneIds: [],
   celebrate: null,
   pending: {},
+  sentCounts: {},
   alsoSendToRoom: false,
   internalNote: {},
   teamRunPanel: null,

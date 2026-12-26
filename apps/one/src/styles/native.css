@@ -55,11 +55,6 @@
   box-shadow: none !important;
 }
 
-/* The top bar floats over the messages, which run under it (Scroller.tsx). */
-.glass-top {
-  z-index: 10;
-}
-
 /* Long-press menus: the screen behind dims in, the card grows out of the press (Telegram). */
 @keyframes scrim-in {
   from {

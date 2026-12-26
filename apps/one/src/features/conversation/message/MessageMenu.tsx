@@ -1,72 +1,93 @@
-// The message's menu (Telegram's): quick reactions, who read it, and the actions. A right click, a long press or the
-// Menu key opens it.
+// A message's one menu: reactions on top, what is used most, and the rest under More. A press on the message (touch),
+// Enter on it, its visible buttons, a right click, a long press and the Menu key all open this same one.
 import {
   bigStickerOf,
   canIn,
-  directory,
   isSaved,
   messageReceipt,
   pinAction,
   pinOf,
-  QUICK_REACTIONS as QUICK,
-  readByLabel,
-  receiptWords,
+  QUICK_REACTIONS,
+  reactedWith,
   selectable,
   type Store,
-  whoOf,
 } from "@nawah/client"
-import type { Message, MessageReceipt, Sticker } from "@nawah/contracts"
-import { type ReactNode, useState } from "react"
-import { t } from "../../../i18n.ts"
-import { cn, ContextMenu, type ContextMenuItem, Icon, IconButton, press } from "../../../ui/index.ts"
-import type { MessageActions, Pane } from "./actions.ts"
+import type { Message, Sticker } from "@nawah/contracts"
+import { Gestures, useGesture } from "one/gestures"
+import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useMobile } from "../../../app/layout.ts"
 import { openSheet } from "../../../app/ui.ts"
+import { t } from "../../../i18n.ts"
+import { haptic, useRefs } from "../../../motion/index.ts"
+import { cn, IconButton, type MenuItem, press } from "../../../ui/index.ts"
+import { MenuSurface } from "../../../ui/Menu.tsx"
+import type { Anchor } from "../../../ui/place.ts"
+import { useChannelActions } from "../../channels/data.ts"
 import { EmojiPanel } from "../../stickers/EmojiPanel.tsx"
 import { sourcesOf } from "../../stickers/source.ts"
-import { Glyph, WhoAvatar } from "./parts.tsx"
 import { usePinActions } from "../pins/actions.ts"
-import { useChannelActions } from "../../channels/data.ts"
+import type { MessageActions, Pane } from "./actions.ts"
 
-/** Who has my message: a chat says when; a room, how many read. Opens to the list. */
-const ReadBy = ({ store, m, list }: { store: Store; m: Message; list: ReadonlyArray<MessageReceipt> | null }) => {
-  const [open, setOpen] = useState(false)
-  const dir = directory(store)
+/** Two presses this close are one double press. */
+const DOUBLE = 260
+
+/** The first five; the others are behind +. */
+const QUICK = QUICK_REACTIONS.slice(0, 5)
+
+/** What I may do with a message, in the menu's order; the less used ones are in More. */
+const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyArray<MenuItem> => {
+  const inThread = pane === "thread"
+  const c = m.conversationId
+  const may = (what: Parameters<typeof canIn>[2]) => canIn(store, c, what)
+  const pin = pinAction(store, m)
+  const saved = isSaved(store, m.id)
+  const receipts = store.conversations[c]?.receipts ?? []
+  const room = store.conversations[c]?.conversation.kind === "room"
+  const more = (
+    [
+      selectable(m) ? { value: "forward", label: t("select.forward"), icon: "forward" } : null,
+      pin === "pin" ? { value: "pin", label: t("pins.pin"), icon: "pin" } : null,
+      pin === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
+      selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
+      // Only in the main flow, on my messages.
+      !inThread && messageReceipt(store, c, m) !== null
+        ? {
+            value: "readBy",
+            label: room
+              ? `${t("receipt.readBy")} · ${t("talk.ofCount", {
+                  a: receipts.filter((r) => r.readSeq >= m.seq).length,
+                  b: receipts.length,
+                })}`
+              : t("receipt.readBy"),
+            icon: "eye",
+          }
+        : null,
+      m.channelId !== null && m.threadRootId === null && store.savedPosts !== null
+        ? { value: "save", label: t(saved ? "post.unsave" : "post.save"), icon: saved ? "bookmarkOn" : "bookmark" }
+        : null,
+      bigStickerOf(m) ? { value: "pack", label: t("stickers.viewPack"), icon: "sticker" } : null,
+      store.stickers !== null && sourcesOf(m).length > 0
+        ? { value: "sticker", label: t("stickers.addFrom"), icon: "sticker" }
+        : null,
+      mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
+    ] satisfies ReadonlyArray<MenuItem | null>
+  ).filter((i) => i !== null)
   return (
-    <div data-read-by="" className="border-b border-[var(--rule)] pb-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-2 text-start outline-none hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)]"
-        onClick={() => setOpen(!open)}
-      >
-        <Glyph state="read" />
-        <span className="flex-1">{readByLabel(store, m, list)}</span>
-        <span className="flex rtl:-scale-x-100">
-          <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
-        </span>
-      </button>
-      {open ? (
-        <div role="group" aria-label={t("receipt.readBy")} className="max-h-56 overflow-y-auto">
-          {list === null ? (
-            <p role="status" className="px-3 py-2 text-[var(--muted)]">
-              {t("common.loading")}
-            </p>
-          ) : (
-            list.map((r) => {
-              const w = whoOf(dir, r.memberId)
-              return (
-                <div key={r.memberId} role="presentation" className="flex items-center gap-2 px-3 py-1.5">
-                  <WhoAvatar who={w} size={24} />
-                  <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                  <span className="text-xs text-[var(--muted)] tabular-nums">{receiptWords(r)}</span>
-                </div>
-              )
-            })
-          )}
-        </div>
-      ) : null}
-    </div>
-  )
+    [
+      may(inThread ? "SendInThreads" : "SendMessages")
+        ? { value: "reply", label: t("body.reply"), icon: "reply", shortcut: "R" }
+        : null,
+      !inThread && may(m.replyCount > 0 ? "SendInThreads" : "CreateThreads")
+        ? { value: "thread", label: t("body.replyInThread"), icon: "thread", shortcut: "T" }
+        : null,
+      m.body !== "" ? { value: "copy", label: t("talk.copy"), icon: "copy", shortcut: "C" } : null,
+      mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit", shortcut: "E" } : null,
+      more.length > 0 ? { value: "more", label: t("talk.more"), icon: "more", children: more } : null,
+      mine || may("ManageMessages")
+        ? { value: "delete", label: t("talk.delete"), icon: "trash", danger: true, shortcut: "⌫" }
+        : null,
+    ] satisfies ReadonlyArray<MenuItem | null>
+  ).filter((i) => i !== null)
 }
 
 export const MessageMenu = ({
@@ -76,6 +97,8 @@ export const MessageMenu = ({
   mine,
   act,
   className,
+  onDouble,
+  beside,
   children,
 }: {
   m: Message
@@ -83,82 +106,97 @@ export const MessageMenu = ({
   pane: Pane
   mine: boolean
   act: MessageActions
-  /** The trigger box's class: it is the row's flex item, so the bubble column's width limit goes on it. */
+  /** The box around the message. */
   className?: string
-  children: ReactNode
+  /** Two quick presses; `touch`: with a finger. */
+  onDouble?: (touch: boolean) => void
+  /** The visible buttons, next to the message; `open` takes the pressed one. */
+  beside?: (open: (from: unknown) => void) => ReactNode
+  /** The message; as a function it gets the same `open`. */
+  children: ReactNode | ((open: (from: unknown) => void) => ReactNode)
 }) => {
-  const inThread = pane === "thread"
-  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement | null>(null)
+  const [at, setAt] = useState<{ anchor: unknown; byKey: boolean } | null>(null)
+  const [shown, setShown] = useState(false)
   const [picking, setPicking] = useState(false)
-  const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
+  const lifts = useMobile()
+  /** Its copy stands over the page: its place is empty until the copy is back. */
+  const [away, setAway] = useState(false)
   const pins = usePinActions()
   const channels = useChannelActions()
-  const saved = isSaved(store, m.id)
-  // Pin or Unpin: a pinnable message and the right to pin here, or a pin only I see (SPEC decision 15).
-  const pinning = pinAction(store, m)
-  // Who read it shows only in the main flow's menu, on my messages.
-  const readBy = !inThread && messageReceipt(store, m.conversationId, m) !== null
-  const loadReceipts = () => {
-    setReceipts(null)
-    act.readBy(m.id).then(setReceipts, () => {})
+
+  const show = (anchor: unknown, byKey = false) => {
+    if (shown) return
+    setAt({ anchor, byKey })
+    setShown(true)
+    setAway(lifts)
   }
-  // Room permissions: deleting others' messages, reacting, starting a Thread, replying in the main flow.
-  const mod = canIn(store, m.conversationId, "ManageMessages")
-  const reactOk = canIn(store, m.conversationId, "React")
-  const threadOk =
-    m.replyCount > 0 ? canIn(store, m.conversationId, "SendInThreads") : canIn(store, m.conversationId, "CreateThreads")
-  const replyOk = canIn(store, m.conversationId, inThread ? "SendInThreads" : "SendMessages")
-  const big = bigStickerOf(m)
-  const sources = store.stickers === null ? [] : sourcesOf(m)
-  const items = (
-    [
-      replyOk ? { value: "reply", label: t("body.reply"), icon: "reply" } : null,
-      inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
-      m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
-      big ? { value: "pack", label: t("stickers.viewPack"), icon: "sticker" } : null,
-      sources.length > 0 ? { value: "sticker", label: t("stickers.addFrom"), icon: "sticker" } : null,
-      selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
-      m.channelId !== null && m.threadRootId === null && m.deletedAt === null && store.savedPosts !== null
-        ? { value: "save", label: t(saved ? "post.unsave" : "post.save"), icon: saved ? "bookmarkOn" : "bookmark" }
-        : null,
-      pinning === "pin" ? { value: "pin", label: t("pins.pin"), icon: "pin" } : null,
-      pinning === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
-      selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
-      mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
-      mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
-      mine || mod ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
-  ).filter((i) => i !== null)
   const close = () => {
-    setOpen(false)
+    setShown(false)
     setPicking(false)
   }
-  const react = (emoji: string, picked = false) => {
-    close()
-    act.react(m.id, emoji, true, picked)
+
+  /** The finger that opened it is still down: letting go picks nothing from the menu that is now under it. */
+  const held = useRef(false)
+  const gesture = useGesture(
+    Gestures.longPress({
+      cancelsTouchesInView: true,
+      onStart: (e) => {
+        // A mouse has its right button.
+        if (e.source !== "touch") return
+        held.current = true
+        show(box)
+      },
+      onFinalize: () => {
+        // The browser's click comes after the finger is up.
+        setTimeout(() => {
+          held.current = false
+        }, 60)
+      },
+    }),
+  )
+  const ref = useRefs(box, gesture)
+
+  const touch = useRef(process.env.ONE_PLATFORM !== "web")
+  const once = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(once.current), [])
+  const pressed = (e: { target: unknown; currentTarget: unknown }) => {
+    const target = e.target as { closest?: (s: string) => unknown }
+    const own = e.currentTarget as { contains?: (n: unknown) => boolean }
+    // Not a press on a link or a button in it, nor one in the menu itself, which React brings here too.
+    if (held.current || own.contains?.(e.target) === false) return
+    if (target.closest?.("button, a, input, textarea, video, audio, [role=button], [role=slider]")) return
+    if (once.current !== undefined) {
+      clearTimeout(once.current)
+      once.current = undefined
+      return onDouble?.(touch.current)
+    }
+    once.current = setTimeout(() => {
+      once.current = undefined
+      // A mouse selects text by pressing: it has the buttons beside the message.
+      if (touch.current) show(box)
+    }, DOUBLE)
   }
-  const reactSticker = (sticker: Sticker) => {
+
+  const may = canIn(store, m.conversationId, "React")
+  const react = (emoji: string, on: boolean, picked = false) => {
     close()
-    act.reactSticker(m.id, sticker, true, true)
+    haptic("select")
+    act.react(m.id, emoji, on, picked)
   }
-  const panel = <EmojiPanel onEmoji={(c) => react(c, true)} onSticker={reactSticker} />
   const pick = (v: string) => {
     close()
     switch (v) {
-      case "pack":
-        return big ? act.openSticker(big) : undefined
-      case "sticker":
-        return openSheet({ _tag: "StickerEditor", sources, sticker: null, packId: null, groupId: null })
       case "reply":
-        return act.reply(m, inThread)
+        return act.reply(m, pane === "thread")
       case "thread":
-        return act.openThread(m.id)
+        return act.openThread(m.id, true)
       case "copy":
         return void act.copy(m.body)
+      case "edit":
+        return act.edit(m, pane === "thread")
       case "forward":
         return act.forward([m.id])
-      case "save":
-        return void channels.setSaved(m.id, !saved)
       case "pin":
         return pins.ask(m)
       case "unpin": {
@@ -167,56 +205,115 @@ export const MessageMenu = ({
       }
       case "select":
         return act.select(m, pane)
-      case "edit":
-        return act.edit(m)
+      case "readBy":
+        return openSheet({ _tag: "ReadBy", messageId: m.id })
+      case "save":
+        return void channels.setSaved(m.id, !isSaved(store, m.id))
+      case "pack": {
+        const big = bigStickerOf(m)
+        return big ? act.openSticker(big) : undefined
+      }
+      case "sticker":
+        return openSheet({
+          _tag: "StickerEditor",
+          sources: sourcesOf(m),
+          sticker: null,
+          packId: null,
+          groupId: null,
+        })
       case "removePreview":
         return act.removeLinkPreview(m.id)
       case "delete":
-        return void act.delete(m.id)
+        return openSheet({ _tag: "DeleteMessages", ids: [m.id] })
     }
   }
-  const quick = (
-    <div className="flex items-center justify-between px-1 pb-2">
-      {QUICK.map((e) => (
-        <button
-          key={e}
-          type="button"
-          aria-label={t("body.react", { emoji: e })}
-          className={cn("flex h-hit min-w-0 flex-1 items-center justify-center rounded-pill text-page", press)}
-          onClick={() => react(e)}
-        >
-          {e}
-        </button>
-      ))}
-      <IconButton label={t("moreReactions")} icon="plus" className="bg-field" onClick={() => setPicking(true)} />
+  const above = !may ? null : picking ? (
+    <div role="group" aria-label={t("moreReactions")} className="flex h-96 flex-col">
+      <EmojiPanel
+        onEmoji={(c) => react(c, true, true)}
+        onSticker={(sticker: Sticker) => {
+          close()
+          act.reactSticker(m.id, sticker, true, true)
+        }}
+      />
+    </div>
+  ) : (
+    <div role="group" aria-label={t("quickReactions")} className="flex items-center justify-between gap-1 px-1 pb-2">
+      {QUICK.map((e) => {
+        const on = reactedWith(store, m, e)
+        return (
+          <button
+            key={e}
+            type="button"
+            aria-pressed={on}
+            aria-label={t("body.react", { emoji: e })}
+            className={cn(
+              "flex h-12 w-12 min-w-0 items-center justify-center rounded-pill text-page",
+              on ? "bg-accent" : "bg-field",
+              press,
+            )}
+            onClick={() => react(e, !on)}
+          >
+            {e}
+          </button>
+        )
+      })}
+      <IconButton label={t("moreReactions")} icon="plus" className="h-12 w-12 bg-field" onClick={() => setPicking(true)} />
     </div>
   )
+  const open = (from: unknown) => show(from ?? box)
+  const content = typeof children === "function" ? children(open) : children
   return (
-    <ContextMenu
-      lift
-      label={t("body.actions")}
-      className={className}
-      open={open}
-      onOpenChange={(o) => {
-        if (o && readBy) loadReceipts()
-        if (o) setOpen(true)
-        else close()
-      }}
-      items={picking ? [] : items}
-      onPick={pick}
-      header={readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
-      // Telegram: the reactions over the actions; + opens every emoji in their place.
-      above={
-        !reactOk ? null : picking ? (
-          <div role="group" aria-label={t("moreReactions")} className="flex h-96 flex-col">
-            {panel}
-          </div>
-        ) : (
-          quick
-        )
-      }
-    >
-      {children}
-    </ContextMenu>
+    <>
+      <div
+        ref={ref}
+        className={className}
+        style={away && lifts ? { opacity: 0 } : undefined}
+        onPointerDown={(e) => {
+          touch.current = process.env.ONE_PLATFORM !== "web" || e.pointerType !== "mouse"
+        }}
+        // The finger that held a name or a link opened this menu, not the link.
+        onClickCapture={(e) => {
+          if (!held.current) return
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onClick={pressed}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const p = e as unknown as { clientX: number; clientY: number; button: number }
+          if (p.button === 2) show({ x: p.clientX, y: p.clientY, w: 0, h: 0 } satisfies Anchor)
+        }}
+        onKeyDown={(e) => {
+          const onIt = (e.target as { dataset?: { stop?: string } }).dataset?.stop !== undefined
+          const menuKey = e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)
+          if (!menuKey && !(onIt && (e.key === "Enter" || e.key === " "))) return
+          e.preventDefault()
+          e.stopPropagation()
+          show(box, true)
+        }}
+      >
+        {content}
+      </div>
+      {beside?.(open)}
+      <MenuSurface
+        label={t("body.actions")}
+        items={picking ? [] : itemsOf(store, m, pane, mine)}
+        onPick={pick}
+        open={shown}
+        still={() => held.current}
+        opener={box}
+        lift={lifts ? content : undefined}
+        onGone={() => setAway(false)}
+        onClose={() => {
+          if (!held.current) close()
+        }}
+        anchor={at?.anchor ?? box}
+        align={mine ? "end" : "start"}
+        byKey={at?.byKey ?? false}
+        above={above}
+      />
+    </>
   )
 }

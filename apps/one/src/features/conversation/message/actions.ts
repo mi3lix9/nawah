@@ -1,4 +1,4 @@
-// A message's actions, as apps/web/src/app/App.ts + commands.ts run them (React, Edit, Delete, Copy, Decide, …).
+// What a message can do.
 import { type Approval, type ApprovalDecision, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
 import {
   applyLive,
@@ -15,20 +15,40 @@ import { getUi, openSheet, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
-import { reloadStickers, replyTo } from "../composer/send.ts"
+import { editKey, focusComposer, reloadStickers, replyTo, threadKey } from "../composer/send.ts"
 import { usedSticker } from "../../stickers/actions.ts"
-import { showMessage } from "./dom.ts"
+import { jumpToQuoted } from "../jump.ts"
+import type { Where } from "../reveal.ts"
 
-export type Pane = "main" | "thread"
+export type Pane = Where
 
-/** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
-export const replyKey = (m: Message, inThread: boolean) =>
-  inThread ? `t:${m.threadRootId ?? m.id}` : (m.conversationId as string)
+/** The composer a reply to `m` goes in: its Thread's when shown in a Thread, else the chat's. */
+export const composerKey = (m: Message, inThread: boolean) =>
+  inThread ? threadKey(m.threadRootId ?? m.id) : (m.conversationId as string)
 
-/** My message as the edit form starts: its stickers as `:name:`, which stay the same stickers on Save. */
-export const editingOf = (m: Message) => {
+/** Puts my message in the composer under `key` to change it: its stickers as `:name:`. What was being written there
+ *  waits for its turn. */
+export const startEdit = (m: Message, key: string) => {
   const { text, picks } = draftOfMessage(m)
-  return { messageId: m.id as string, body: text, picks }
+  const edit = editKey(m.id)
+  setUi((u) => ({
+    editing: { messageId: m.id, key },
+    drafts: { ...u.drafts, [edit]: text },
+    stickerPicks: { ...u.stickerPicks, [edit]: picks },
+  }))
+  focusComposer(edit)
+}
+
+/** Ends an edit; the composer goes back to what was being written. */
+export const cancelEdit = () => {
+  const e = getUi().editing
+  if (!e) return
+  setUi((u) => {
+    const { [editKey(e.messageId)]: _draft, ...drafts } = u.drafts
+    const { [editKey(e.messageId)]: _picks, ...stickerPicks } = u.stickerPicks
+    return { editing: null, drafts, stickerPicks }
+  })
+  focusComposer(e.key)
 }
 
 export const useMessageActions = () => {
@@ -56,8 +76,15 @@ export const useMessageActions = () => {
     },
     /** The pack a sticker is from, in its sheet. */
     openSticker: (sticker: Sticker) => openSheet({ _tag: "StickerPack", packId: sticker.packId, sticker }),
-    reply: (m: Message, inThread: boolean) => replyTo(replyKey(m, inThread), m.id),
-    openThread: (rootId: string) => openThread(rootId),
+    reply: (m: Message, inThread: boolean) => {
+      if (getUi().editing) cancelEdit()
+      replyTo(composerKey(m, inThread), m.id)
+    },
+    /** `write`: ready to type, for "Reply in thread". */
+    openThread: (rootId: string, write = false) => {
+      openThread(rootId)
+      if (write) focusComposer(threadKey(rootId))
+    },
     copy: (text: string) =>
       One.Clipboard.setString(text).then(
         (ok) => toast(ok === false ? t("copyFailed") : t("common.copied")),
@@ -81,15 +108,16 @@ export const useMessageActions = () => {
             }
           : {},
       ),
-    edit: (m: Message) => setUi({ editing: editingOf(m) }),
-    changeEdit: (body: string) => setUi((u) => ({ editing: u.editing ? { ...u.editing, body } : null })),
-    cancelEdit: () => setUi({ editing: null }),
+    edit: (m: Message, inThread: boolean) => startEdit(m, composerKey(m, inThread)),
+    /** Saves the edit under way. The words stay in the composer until the server has them. */
     saveEdit: () => {
       const e = getUi().editing
       if (!e) return
-      const { body, stickers } = resolveStickers(e.body, e.picks, stickerLibrary(session.getState().store))
+      const key = editKey(e.messageId)
+      const draft = getUi().drafts[key] ?? ""
+      const picks = getUi().stickerPicks[key] ?? {}
+      const { body, stickers } = resolveStickers(draft, picks, stickerLibrary(session.getState().store))
       if (body === "" || overLimit(body)) return
-      setUi({ editing: null })
       session
         .call("messages.edit", {
           messageId: e.messageId as never,
@@ -97,33 +125,59 @@ export const useMessageActions = () => {
           // Also when empty: without it the server takes this for an older app, and keeps the old stickers it can.
           stickers: spansOf(stickers),
         })
-        .then(upsert, (err) => {
-          setUi({ editing: e })
-          if (err.message !== STICKER_MOVED) return fail(err)
-          // Its owner changed the emoji: with the stickers loaded again, saving once more works.
-          const used = stickers.map((s) => s.sticker)
-          void reloadStickers(session, used).then(
-            (fresh) =>
-              setUi((u) => {
-                if (u.editing?.messageId !== e.messageId) return {}
-                const picks = Object.entries(u.editing.picks).map(
-                  ([name, s]) => [name, fresh.find((x) => x.id === s.id) ?? s] as const,
-                )
-                return { editing: { ...u.editing, picks: Object.fromEntries(picks) } }
-              }),
-            () => {},
-          )
-          toast(t("stickers.moved"))
-        })
+        .then(
+          (message) => {
+            upsert(message)
+            if (getUi().editing?.messageId === e.messageId) cancelEdit()
+          },
+          (err) => {
+            if (err.message !== STICKER_MOVED) return fail(err)
+            // Its owner changed the emoji: with the stickers loaded again, saving once more works.
+            const used = stickers.map((s) => s.sticker)
+            void reloadStickers(session, used).then(
+              (fresh) =>
+                setUi((u) => {
+                  if (u.editing?.messageId !== e.messageId) return {}
+                  const next = Object.entries(u.stickerPicks[key] ?? {}).map(
+                    ([name, s]) => [name, fresh.find((x) => x.id === s.id) ?? s] as const,
+                  )
+                  return { stickerPicks: { ...u.stickerPicks, [key]: Object.fromEntries(next) } }
+                }),
+              () => {},
+            )
+            toast(t("stickers.moved"))
+          },
+        )
     },
-    /** Telegram's "Remove preview" on my own message: gone for everyone. */
+    /** Takes the preview off my own message, for everyone. */
     removeLinkPreview: (messageId: string) =>
       void session.call("messages.removeLinkPreview", { messageId: messageId as never }).then(upsert, fail),
-    delete: (messageId: string) => session.call("messages.delete", { messageId: messageId as never }).catch(fail),
+    /**
+     * Deletes for everyone. They leave the screen at once; the server hears of it when Undo is gone, and what it refuses
+     * comes back.
+     */
+    remove: (ids: ReadonlyArray<string>) => {
+      const back = (which: ReadonlyArray<string>) =>
+        setUi((u) => ({ goneIds: u.goneIds.filter((id) => !which.includes(id)) }))
+      setUi((u) => ({ goneIds: [...u.goneIds, ...ids], selecting: null }))
+      toast.undo(t("talk.deleted"), {
+        undo: () => back(ids),
+        commit: () =>
+          Promise.all(
+            ids.map((id) =>
+              session.call("messages.delete", { messageId: id as never }).catch(() => {
+                back([id])
+                toast(t("talk.notDeleted"))
+              }),
+            ),
+          ),
+      })
+    },
     profile: (id: string) => openSheet({ _tag: "Profile", id }),
-    showMessage,
+    /** Goes to the message a quote is of, loading older ones to reach it. */
+    showMessage: (messageId: string, conversationId: string, pane: Pane) =>
+      jumpToQuoted(session, messageId, conversationId, pane),
     openPage: (messageId: string, title: string) => openSheet({ _tag: "HtmlPage", messageId, title }),
-    readBy: (messageId: string) => session.call("messages.receipts", { messageId: messageId as never }),
     decide: (approvalId: string, decision: ApprovalDecision) =>
       session.call("approvals.decide", { approvalId: approvalId as never, decision }).then(decided, fail),
     answer: (approvalId: string, answers: Parameters<typeof session.call<"approvals.answer">>[1]["answers"]) =>

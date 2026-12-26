@@ -33,7 +33,7 @@ import { Markdown, mentionedHandles } from "../conversation/message/Markdown.tsx
 import { LinkCard } from "../conversation/message/LinkCard.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { MessageMenu } from "../conversation/message/MessageMenu.tsx"
-import { Reactions } from "../conversation/message/parts.tsx"
+import { Reactions } from "../conversation/message/Reactions.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { compact, useChannelActions } from "./data.ts"
 

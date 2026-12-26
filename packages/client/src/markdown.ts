@@ -244,6 +244,16 @@ const blocks = (tokens: ReadonlyArray<Token>): ReadonlyArray<Block> => {
         break
       case "list": {
         const l = tok as Tokens.List
+        const typed = l.ordered && l.items.length === 1 ? /^\s*(\d+[.)])\s/.exec(l.items[0]!.raw)?.[1] : undefined
+        if (typed && !l.items[0]!.task) {
+          // One numbered line ("2026. What a year") is a sentence: it stays as it was typed.
+          const [first, ...rest] = blocks(l.items[0]!.tokens)
+          const number: Inline = { type: "text", text: `${typed} ` }
+          const children: Inline[] = [number]
+          if (first?.type === "paragraph") for (const i of first.children) add(children, i)
+          out.push({ type: "paragraph", children }, ...(!first || first.type === "paragraph" ? rest : [first, ...rest]))
+          break
+        }
         out.push({
           type: "list",
           ordered: l.ordered,
