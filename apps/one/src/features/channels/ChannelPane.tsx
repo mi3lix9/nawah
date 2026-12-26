@@ -5,15 +5,13 @@ import { amChannelAdmin, channelMuted, followsTopic, postsInTopic, topicLabel } 
 import type { Channel, ChannelRow, ChannelTopic } from "@nawah/contracts"
 import { One } from "one"
 import { type ReactNode } from "react"
-import { insets, ownTopBar } from "../../app/chrome.ts"
-import { channelHref, feedHref, goHome, homeHref, navigate, roomsHref } from "../../app/nav.ts"
+import { channelHref, goHome, navigate } from "../../app/nav.ts"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, IconButton, Menu, useToast } from "../../ui/index.ts"
 import { Composer } from "../conversation/Composer.tsx"
-import { Doodles } from "../conversation/Doodles.tsx"
 import { useOpenConversation } from "../conversation/load.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
 import { Scroller } from "../conversation/Scroller.tsx"
@@ -23,18 +21,6 @@ import { ChannelAvatar } from "../shell/avatars.tsx"
 import { absoluteHref } from "../shell/platform.ts"
 import { postsOf, subscribersLabel, useChannel, useChannelActions } from "./data.ts"
 import { PostCard } from "./PostCard.tsx"
-
-const web = process.env.ONE_PLATFORM === "web"
-
-const Frame = ({ children }: { children: ReactNode }) =>
-  web ? (
-    children
-  ) : (
-    <div className="chat-wallpaper relative flex min-h-0 flex-1 flex-col" style={insets}>
-      <Doodles />
-      {children}
-    </div>
-  )
 
 const tabClass = (active: boolean, faded: boolean) =>
   cn(
@@ -121,12 +107,10 @@ const menuItems = (row: ChannelRow | null, channel: Channel) => {
 const ChannelHeader = ({
   channel,
   row,
-  backHref,
   conversationId,
 }: {
   channel: Channel
   row: ChannelRow | null
-  backHref: string
   conversationId: string
 }) => {
   const act = useChannelActions()
@@ -138,7 +122,7 @@ const ChannelHeader = ({
       : null
   return (
     <TopBar
-      back={<BackPill href={backHref} />}
+      back={<BackPill />}
       title={
         <ChatTitle
           avatar={<ChannelAvatar channel={channel} size={40} />}
@@ -287,7 +271,7 @@ const BottomBar = ({
   )
 }
 
-const LoadedChannel = ({ channel, row, backHref }: { channel: Channel; row: ChannelRow | null; backHref: string }) => {
+const LoadedChannel = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) => {
   const { store } = useSessionState()
   const conversationId = channel.conversationId
   useOpenConversation(conversationId)
@@ -298,71 +282,60 @@ const LoadedChannel = ({ channel, row, backHref }: { channel: Channel; row: Chan
   const posts = postsInTopic(postsOf(store, conversationId), shownTopic)
   const unread = (seq: number) => row?.membership != null && seq > row.lastReadSeq
   return (
-    <Frame>
-      <section
-        aria-label={channel.name}
-        data-channel={channel.id}
-        className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        {ownTopBar ? (
-          <ChannelHeader channel={channel} row={row} backHref={backHref} conversationId={conversationId} />
-        ) : null}
-        <TopicTabs
-          channel={channel}
-          row={row}
-          value={shownTopic}
-          onChange={(id) => setUi((u) => ({ channelTopic: { ...u.channelTopic, [conversationId]: id } }))}
-        />
-        {!loaded ? (
-          <div role="status" className="flex flex-1 items-center justify-center text-sm text-[var(--muted)]">
-            {t("common.loading")}
-          </div>
-        ) : (
-          <Scroller
-            glass
-            label={t("channel.posts")}
-            listClassName="pt-3 pb-2"
-            empty={
-              posts.length === 0 ? (
-                <li className="px-6 py-16 text-center text-sm">
-                  <span className="glass rounded-full px-3 py-1.5 text-[var(--muted)]">
-                    {shownTopic ? t("channel.noPostsTopic") : t("channel.noPosts")}
-                  </span>
+    <section
+      aria-label={channel.name}
+      data-channel={channel.id}
+      className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <ChannelHeader channel={channel} row={row} conversationId={conversationId} />
+      <TopicTabs
+        channel={channel}
+        row={row}
+        value={shownTopic}
+        onChange={(id) => setUi((u) => ({ channelTopic: { ...u.channelTopic, [conversationId]: id } }))}
+      />
+      {!loaded ? (
+        <div role="status" className="flex flex-1 items-center justify-center text-sm text-[var(--muted)]">
+          {t("common.loading")}
+        </div>
+      ) : (
+        <Scroller
+          glass
+          label={t("channel.posts")}
+          listClassName="pt-3 pb-2"
+          empty={
+            posts.length === 0 ? (
+              <li className="px-6 py-16 text-center text-sm">
+                <span className="glass rounded-full px-3 py-1.5 text-[var(--muted)]">
+                  {shownTopic ? t("channel.noPostsTopic") : t("channel.noPosts")}
+                </span>
+              </li>
+            ) : null
+          }
+          rows={[
+            ...posts.map((m) => ({
+              key: m.id,
+              at: m.createdAt,
+              node: (
+                <li className="px-3 py-1.5">
+                  <div className="mx-auto w-full max-w-[640px]">
+                    <PostCard m={m} channel={channel} unread={unread(m.seq)} />
+                  </div>
                 </li>
-              ) : null
-            }
-            rows={[
-              ...posts.map((m) => ({
-                key: m.id,
-                at: m.createdAt,
-                node: (
-                  <li className="px-3 py-1.5">
-                    <div className="mx-auto w-full max-w-[640px]">
-                      <PostCard m={m} channel={channel} unread={unread(m.seq)} />
-                    </div>
-                  </li>
-                ),
-              })),
-              ...tail,
-            ]}
-          />
-        )}
-        <BottomBar channel={channel} row={row} conversationId={conversationId} />
-      </section>
-    </Frame>
+              ),
+            })),
+            ...tail,
+          ]}
+        />
+      )}
+      <BottomBar channel={channel} row={row} conversationId={conversationId} />
+    </section>
   )
 }
 
 /** `/ch/…`, `/feed/…` or `/g/…/ch/…`. */
-export const ChannelPane = ({
-  channelId,
-  from,
-}: {
-  channelId: string
-  from: "chats" | "feed" | { groupId: string }
-}) => {
+export const ChannelPane = ({ channelId }: { channelId: string }) => {
   const { row, channel, missing } = useChannel(channelId)
-  const { store } = useSessionState()
   if (missing && !channel) return <NotFoundPane />
   if (!channel)
     return (
@@ -370,8 +343,7 @@ export const ChannelPane = ({
         {t("common.loading")}
       </div>
     )
-  const backHref = from === "chats" ? homeHref : from === "feed" ? feedHref : roomsHref(store, from.groupId)
-  return <LoadedChannel key={channel.id} channel={channel} row={row} backHref={backHref} />
+  return <LoadedChannel key={channel.id} channel={channel} row={row} />
 }
 
 /** Opens a channel in the tab I'm in. */

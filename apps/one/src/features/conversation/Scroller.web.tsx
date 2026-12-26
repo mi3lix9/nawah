@@ -17,6 +17,63 @@ const topDay = (list: HTMLElement, chip: HTMLElement | null) => {
   return at === undefined ? undefined : Number(at)
 }
 
+interface Anchor {
+  readonly id: string
+  /** Its top edge, below the list's. */
+  readonly y: number
+}
+
+/** The first message whose end shows, by halving: a list may hold thousands. */
+const firstVisible = (list: HTMLElement): Anchor | null => {
+  const top = list.getBoundingClientRect().top
+  const rows = list.querySelectorAll<HTMLElement>("[data-message-id]")
+  let from = 0
+  let to = rows.length
+  while (from < to) {
+    const middle = (from + to) >> 1
+    if (rows[middle]!.getBoundingClientRect().bottom > top) to = middle
+    else from = middle + 1
+  }
+  const row = rows[from]
+  return row ? { id: row.dataset.messageId!, y: row.getBoundingClientRect().top - top } : null
+}
+
+/** Folding, unfolding or resizing the window wraps every message again: the one I was reading stays where it was. At
+ *  the newest message the list stays at its end by itself. */
+const useAnchor = (ref: { readonly current: HTMLDivElement | null }) => {
+  const anchor = useRef<Anchor | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const note = () => {
+    const el = ref.current
+    if (el) anchor.current = el.scrollTop > -2 ? null : firstVisible(el)
+  }
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let size = `${el.clientWidth} ${el.clientHeight}`
+    const observer = new ResizeObserver(() => {
+      const now = `${el.clientWidth} ${el.clientHeight}`
+      if (now === size) return
+      size = now
+      const at = anchor.current
+      const row = at && el.querySelector(`[data-message-id="${CSS.escape(at.id)}"]`)
+      if (at && row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y
+    })
+    observer.observe(el)
+    return () => {
+      clearTimeout(timer.current)
+      observer.disconnect()
+    }
+  }, [ref])
+  return {
+    /** On every scroll; where I am is read once it rests. */
+    scrolled: () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(note, 60)
+    },
+  }
+}
+
 export const Scroller = (o: {
   rows: ReadonlyArray<Row>
   /** Over the wallpaper (glass) or plain (the thread side panel). */
@@ -39,6 +96,7 @@ export const Scroller = (o: {
   const chip = useRef<HTMLDivElement>(null)
   const at = useRef(0)
   const day = useFloatingDay()
+  const anchor = useAnchor(ref)
   useLayoutEffect(() => {
     if (ref.current) ref.current.scrollTop = at.current
   }, [o.keepScrollOn])
@@ -55,6 +113,7 @@ export const Scroller = (o: {
           // A restore after the bar swap isn't the person scrolling.
           if (el.scrollTop !== at.current) day.show(topDay(el, chip.current))
           at.current = el.scrollTop
+          anchor.scrolled()
           // column-reverse: scrollTop is 0 at the bottom and negative going up.
           if (o.onTop && el.scrollHeight - el.clientHeight + el.scrollTop < 200) o.onTop()
         }}

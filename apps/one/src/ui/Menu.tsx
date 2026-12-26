@@ -6,7 +6,7 @@ import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { menuKey } from "./menuKeys.ts"
-import { useTwoPanes } from "./useTwoPanes.ts"
+import { useMobile } from "../app/layout.ts"
 import { pressRow, ringInside } from "./press.ts"
 import { Surface } from "./Surface.tsx"
 import { word } from "./words.ts"
@@ -69,7 +69,7 @@ export function MenuSurface({
   /** Between those and the items. */
   header?: ReactNode
 }) {
-  const wide = useTwoPanes()
+  const wide = !useMobile()
   const [sub, setSub] = useState<string | null>(null)
   /** Opened from the keyboard, the focus lands here; else on the menu itself, with no ring to explain. */
   const first = byKey

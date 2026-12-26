@@ -7,6 +7,10 @@ export const webEn = {
   // shell
   "tabs.label": "Sections",
   starting: "Starting Nawah…",
+  "offline.title": "Can't reach the server",
+  "offline.sub":
+    "Nawah couldn't reach {server}. Check your internet connection. It tries again by itself, and your chats open as soon as it answers.",
+  "offline.retry": "Try again",
   // server picker (native)
   "server.title": "Server",
   "server.change": "Change server",
@@ -1687,6 +1691,10 @@ export const webEn = {
 export const webAr: Translation<typeof webEn> = {
   "tabs.label": "الأقسام",
   starting: "جارٍ تشغيل Nawah…",
+  "offline.title": "تعذّر الوصول إلى الخادم",
+  "offline.sub":
+    "لم يتمكن Nawah من الوصول إلى {server}. تحقّق من اتصالك بالإنترنت. سيعيد المحاولة تلقائيًا، وستفتح محادثاتك فور استجابته.",
+  "offline.retry": "إعادة المحاولة",
   "server.title": "الخادم",
   "server.change": "تغيير الخادم",
   "server.demo": "تجريبي",

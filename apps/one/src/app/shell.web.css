@@ -1,0 +1,12 @@
+/* Browser only. One moves an element through an inherited custom property, which restyles everything inside it on every
+   frame: a pane holds a whole conversation, so the property stays with the element. */
+@property --one-motion-translateX {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --one-motion-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}

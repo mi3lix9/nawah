@@ -11,7 +11,7 @@ import { enter } from "./behind" // no extension: the platform file wins
 import { cn } from "./cn.ts"
 import { pushDismiss } from "./dismiss.ts"
 import { Layer } from "./Layer.tsx"
-import { useTwoPanes } from "./useTwoPanes.ts"
+import { useMobile } from "../app/layout.ts"
 import { type Anchor, anchorOf, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
 
@@ -62,7 +62,7 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
   const win = useWindowSize()
   const reduced = useReducedMotion()
   const rtl = dirOf(locale()) === "rtl"
-  const docked = !useTwoPanes()
+  const docked = useMobile()
   const slides = docked && !reduced
   const beside = !docked && p.anchor != null
 

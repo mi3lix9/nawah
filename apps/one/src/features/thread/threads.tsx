@@ -3,8 +3,8 @@
 import { rowTime, type Store, threadIsUnread } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
-import { openThread } from "../../app/nav.ts"
-import { setUi, useUi } from "../../app/ui.ts"
+import { closeSide, openSide, openThread } from "../../app/nav.ts"
+import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import {
@@ -16,12 +16,9 @@ import {
   IconButton,
   Menu,
   type MenuItem,
-  Popover,
   SearchField,
 } from "../../ui/index.ts"
-import { useEscape } from "../auth/story.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
-import { useMembersFit } from "../conversation/MembersPanel.tsx"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
 
 const ThreadRow = ({ root }: { root: ChatMessage }) => {
@@ -41,7 +38,6 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
           current && "bg-[var(--selected)]",
         )}
         onClick={() => {
-          setUi({ threadsPanel: null })
           if (fresh) act.markRead(root.id)
           openThread(root.id)
         }}
@@ -84,7 +80,7 @@ const Tab = ({ on, label, onClick }: { on: boolean; label: string; onClick: () =
   </button>
 )
 
-/** The Threads list: Active / Closed, a search, newest reply first. In the Threads side sheet, or a native sheet. */
+/** The Threads list: Active / Closed, a search, newest reply first. */
 export const ThreadsList = ({ conversationId, roomName }: { conversationId: string; roomName: string | null }) => {
   const { store } = useSessionState()
   const p = useUi((u) => (u.threadsPanel?.conversationId === conversationId ? u.threadsPanel : null))
@@ -122,14 +118,15 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
           type="button"
           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
           onClick={() => {
-            setUi({ startingThread: conversationId, threadsPanel: null, threadRootId: null })
+            setUi({ startingThread: conversationId })
+            closeSide()
             focusComposer(conversationId)
           }}
         >
           <Icon name="plus" size={14} />
           {t("header.newThread")}
         </button>
-        <IconButton label={t("common.close")} icon="close" size={18} onClick={closeThreads} />
+        <IconButton label={t("common.close")} icon="close" size={18} onClick={closeSide} />
       </header>
       <div className="flex flex-col gap-2 px-3 pt-3 pb-2">
         {bot ? null : (
@@ -162,22 +159,9 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
 
 const threadsTitle = (roomName: string | null) => (roomName ? t("threads.in", { room: roomName }) : t("threads.title"))
 
-const closeThreads = () => setUi({ threadsPanel: null })
-
-/** Opens (or closes) a conversation's Threads list. One side sheet at a time: on the web it takes the place of the
- *  open thread and the members. */
+/** Opens (or closes) a conversation's Threads list, in the side pane. */
 export const toggleThreads = (conversationId: string) =>
-  setUi((u) =>
-    u.threadsPanel?.conversationId === conversationId
-      ? { threadsPanel: null }
-      : {
-          threadsPanel: { conversationId, closed: false, query: "" },
-          pinsPanel: null,
-          membersPeek: false,
-          memberCard: null,
-          ...(process.env.ONE_PLATFORM === "web" ? { threadRootId: null, threadRename: null } : {}),
-        },
-  )
+  getUi().threadsPanel?.conversationId === conversationId ? closeSide() : openSide({ _tag: "threads" })
 
 /** Whether a thread here has unread replies (the Threads button's dot). */
 export const useFreshThreads = (conversationId: string) => {
@@ -209,8 +193,6 @@ export const ThreadsControl = ({ conversationId }: { conversationId: string }) =
   )
 }
 
-export const THREADS_WIDTH = 340
-
 /** The room's name for the Threads title (null outside a Room). */
 const roomNameOf = (store: Store, conversationId: string) => {
   const c = store.conversations[conversationId]?.conversation
@@ -218,35 +200,10 @@ const roomNameOf = (store: Store, conversationId: string) => {
   return store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === conversationId)?.room.name ?? null
 }
 
-/** The Threads side sheet (web): docked beside the messages like the Members panel when it fits, over the page
- *  otherwise. Only one side sheet shows at a time. */
-export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => {
-  const { store } = useSessionState()
-  const open = useUi((u) => u.threadsPanel?.conversationId === conversationId && u.threadRootId === null)
-  const fit = useMembersFit(THREADS_WIDTH)
-  useEscape(open ? closeThreads : noop)
-  if (!open) return null
-  const roomName = roomNameOf(store, conversationId)
-  const over = !fit
-  return (
-    <>
-      {over ? <div data-threads-scrim="" className="fixed inset-0 z-30 bg-black/30" onClick={closeThreads} /> : null}
-      <aside
-        aria-label={threadsTitle(roomName)}
-        data-threads-panel={over ? "over" : "docked"}
-        className={cn(
-          "flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--surface)]",
-          over ? "enter-end fixed inset-y-0 end-0 z-40 w-[min(360px,88vw)] shadow-[var(--shadow)]" : "relative z-30",
-        )}
-        style={over ? {} : { width: THREADS_WIDTH }}
-      >
-        <ThreadsList conversationId={conversationId} roomName={roomName} />
-      </aside>
-    </>
-  )
-}
-
-const noop = () => {}
+/** The side pane's Threads list. */
+export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => (
+  <ThreadsList conversationId={conversationId} roomName={roomNameOf(useSessionState().store, conversationId)} />
+)
 
 /**
  * A thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. A Bot chat's

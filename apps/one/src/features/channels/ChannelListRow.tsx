@@ -52,7 +52,6 @@ export const ChannelListRow = ({
           data-unread={unread > 0 ? "" : undefined}
           className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
         >
-          <span aria-hidden="true" className="rail-pill" />
           <ChannelAvatar channel={row.channel} size={rowAvatar} badge={badge} />
           <div className="rail-fade min-w-0 flex-1">
             <div className="flex items-center gap-1.5">

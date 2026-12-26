@@ -2,7 +2,9 @@
 
 /** Scrolls a pane to a loaded message and flashes it; nothing when it isn't loaded (web `ShowMessage`). */
 export const showMessage = (messageId: string, pane: "main" | "thread") => {
-  const row = document.querySelector<HTMLElement>(`[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`)
+  const row = document.querySelector<HTMLElement>(
+    `[data-pane=${pane === "main" ? "main" : "side"}] [data-message-id="${CSS.escape(messageId)}"]`,
+  )
   row?.scrollIntoView({ block: "center", behavior: "smooth" })
   row?.animate([{ backgroundColor: "var(--selected)" }, { backgroundColor: "transparent" }], {
     duration: 1600,
@@ -13,5 +15,7 @@ export const showMessage = (messageId: string, pane: "main" | "thread") => {
 /** The pane's composer, ready to type (web `FocusComposer`). */
 export const focusComposer = (pane: "main" | "thread") =>
   document
-    .querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable], [data-pane=${pane}] form textarea`)
+    .querySelector<HTMLElement>(
+      `[data-pane=${pane === "main" ? "main" : "side"}] form :is([contenteditable], textarea)`,
+    )
     ?.focus()

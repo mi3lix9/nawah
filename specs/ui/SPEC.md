@@ -31,12 +31,18 @@ building it: the rules, the layout, the names of the tokens and components, and 
 | `large` | < 1600 | two, and a side pane |
 | `xlarge` | rest | chats, Rooms, conversation, side pane |
 
-It returns `{ width, height, size, panes: 1 | 2 | 3, listWidth, sideWidth, fold: null | "book" | "tabletop", foldAt }`.
+It returns `{ width, height, size, panes: 1 | 2 | 3, listWidth, sideWidth, fold: null | "book" | "tabletop", foldAt }`; `large` and
+`xlarge` are 3. The rule itself is pure, in `layoutRule.ts`. The root carries `data-size` and `data-panes`, and `md:` / `max-md:` mean
+panes side by side / one pane, not a width. One 3.11.1 reports no fold, so `fold` is null for now and unfolding is a resize.
 
 - Three panes: **List** (tabs at its bottom), **Conversation**, **Side** (Thread, details, Members). List 304 (medium), 360 (short), 330
   (expanded), 350 (large, resizable 280–420), 340 (xlarge, plus Rooms 270). Side 360 (short 320).
 - The conversation never drops under 400: first the side pane takes the list's place; under 840 it covers the conversation.
 - With one pane, opening slides the next pane over the last; Back, the system's Back and a drag from the start edge undo it.
+- What is open is in the address: the path names the conversation or page, `?thread=` and `?side=threads|pins|members` the side pane.
+  So the browser's Back closes a pane, and a link opens it over the right one. `back()` always leads to the pane under this one.
+- Members stay open beside a Room where they fit next to the list (a choice kept on the device); elsewhere they open over it.
+- A page asks `useShell()` for what is around it (`single`, `narrow`, `listShown`, `canDock`); it never measures the window.
 - An open Group with several Rooms swaps the list for a strip of chat photos plus its Rooms (`xlarge` shows both lists).
 - Messages and pages keep a column of 760 at most.
 - Half open: `book` puts list and conversation on the two halves; `tabletop` puts the conversation above the hinge and the

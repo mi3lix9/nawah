@@ -11,8 +11,8 @@ import {
   statusWords,
   ownerRing,
 } from "@nawah/client"
-import { useMembersFit } from "./MembersPanel.tsx"
-import { roomsHref } from "../../app/nav.ts"
+import { closeSide, openSide, useAddress } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -37,14 +37,11 @@ export const useOpenThreadName = () => {
 
 /** The top bar's Members toggle (a Room's), with the head count so it says something before it's opened. */
 export const MembersButton = ({ view }: { view: ConversationView }) => {
-  const fit = useMembersFit()
-  const open = useUi((u) =>
-    u.threadsPanel !== null || u.pinsPanel !== null
-      ? false
-      : !fit
-        ? u.membersPeek
-        : u.membersOpen && u.threadRootId === null,
-  )
+  const { canDock, narrow } = useShell()
+  const { side } = useAddress()
+  // Beside the conversation when it fits, and then kept open; else over it, for now.
+  const docked = useUi((u) => u.membersOpen) && canDock
+  const open = side === null ? docked : side._tag === "members"
   if (view.conversation.kind !== "room") return null
   const count = view.members.people.length + view.members.bots.length
   return (
@@ -57,29 +54,16 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
         "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
         open && "bg-[var(--hover)] text-[var(--ink)]",
       )}
-      onClick={() =>
-        setUi((u) =>
-          !fit
-            ? {
-                membersPeek: u.threadsPanel !== null || u.pinsPanel !== null || !u.membersPeek,
-                memberCard: null,
-                threadsPanel: null,
-                pinsPanel: null,
-              }
-            : {
-                membersOpen:
-                  u.threadRootId !== null || u.threadsPanel !== null || u.pinsPanel !== null || !u.membersOpen,
-                threadsPanel: null,
-                pinsPanel: null,
-                threadRootId: null,
-                threadRename: null,
-                memberCard: null,
-              },
-        )
-      }
+      onClick={() => {
+        if (side?._tag === "members") return closeSide()
+        if (!canDock) return openSide({ _tag: "members" })
+        if (side !== null) closeSide()
+        setUi({ membersOpen: side !== null || !docked, memberCard: null })
+      }}
     >
       <Icon name="users" size={18} />
-      <span className="tabular-nums">{count.toLocaleString()}</span>
+      {/* A narrow bar keeps the room for the name; the count is in the button's label. */}
+      {narrow ? null : <span className="tabular-nums">{count.toLocaleString()}</span>}
     </button>
   )
 }
@@ -94,7 +78,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
     const search = <SearchField conversationId={c.id} label={t("search.room", { room: room?.name ?? "" })} />
     return (
       <TopBar
-        back={<BackPill {...(single || !group ? {} : { href: roomsHref(store, group.group.id) })} />}
+        back={<BackPill />}
         title={
           // A one-room Group has no rooms sidebar, so its name here opens Group settings.
           single && group ? (

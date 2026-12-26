@@ -200,7 +200,7 @@ test("bounce is snappy with less damping", () => {
 })
 
 test("a short window with two panes keeps the short rows and the smaller text", () => {
-  expect(layoutTokens("short", 2)).toEqual({ row: 60, photo: 44, bar: 48, body: 15.5 })
+  expect(layoutTokens("short", 2)).toEqual({ row: 52, photo: 40, bar: 48, body: 15.5 })
 })
 
 test("merge knows the token classes: a size and a color stay together, two of a kind don't", () => {

@@ -7,10 +7,6 @@ declare module 'one' {
   export namespace OneRouter {
     export interface __routes<T extends string = string> extends Record<string, unknown> {
       StaticRoutes:
-        | `/(tabs)/contacts`
-        | `/(tabs)/feed`
-        | `/(tabs)/settings`
-        | `/(tabs)`
         | `/`
         | `/contacts`
         | `/feed`

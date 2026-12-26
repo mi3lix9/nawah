@@ -1,12 +1,2 @@
-import { useParams } from "one"
-import { ChannelsGate } from "../../src/features/channels/ChannelsGate.tsx"
-import { ChannelPane } from "../../src/features/channels/ChannelPane.tsx"
-
-// "/feed/<channel>": a channel opened from the Feed.
-export default function FeedChannelRoute() {
-  return (
-    <ChannelsGate>
-      <ChannelPane channelId={useParams<{ channelId: string }>().channelId ?? ""} from="feed" />
-    </ChannelsGate>
-  )
-}
+// Drawn by the shell (src/app/pages.tsx), which keeps a page while its pane slides away.
+export { Routed as default } from "../../src/app/routed.ts"

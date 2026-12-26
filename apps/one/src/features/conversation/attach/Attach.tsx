@@ -3,7 +3,7 @@
 // files go through the preview before they are sent.
 import { allowedAttachTabs, type AttachTab, fileTooBig } from "@nawah/client"
 import type { NewContent } from "@nawah/contracts"
-import { useWindowSize } from "one"
+import { useMobile } from "../../../app/layout.ts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -26,7 +26,7 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
   const target = draftTarget(store, draftKey)
   const tabs = target ? allowedAttachTabs(store, target.conversationId) : []
   const media = tabs.includes("gallery")
-  const wide = useWindowSize().width >= 768
+  const wide = !useMobile()
   const phone = process.env.ONE_PLATFORM !== "web" || !wide
   const [sheet, setSheet] = useState(false)
   const [menu, setMenu] = useState(false)

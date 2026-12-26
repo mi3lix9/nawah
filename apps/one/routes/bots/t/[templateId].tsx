@@ -1,7 +1,2 @@
-import { useParams } from "one"
-import { BotTemplateRoute } from "../../../src/features/new/NewBot.tsx"
-
-// A Bot template's link: its preview, with "Create my Bot from it".
-export default function BotTemplateLink() {
-  return <BotTemplateRoute id={useParams<{ templateId: string }>().templateId ?? ""} />
-}
+// Drawn by the shell (src/app/pages.tsx), which keeps a page while its pane slides away.
+export { Routed as default } from "../../../src/app/routed.ts"

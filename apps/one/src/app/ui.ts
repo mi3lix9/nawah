@@ -240,7 +240,8 @@ export interface Ui {
   readonly suggestStickers: boolean
   /** The panel's tab, as I left it on this device. */
   readonly panelTab: "emoji" | "stickers"
-  /** The open thread's root message (desktop: the thread panel; native: the pushed thread screen). */
+  /** The open Thread's root message. The address says it (`?thread=`, ./nav.ts) and the shell keeps it here for whoever
+   *  reads one slice; in a threads-mode Bot chat, whose open Thread is the page itself, it lives only here. */
   readonly threadRootId: string | null
   /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked, in pick order. */
   readonly selecting: {
@@ -248,10 +249,11 @@ export interface Ui {
     readonly where: string
     readonly ids: ReadonlyArray<string>
   } | null
-  /** Persisted per device (`nawah.<key>` in localStorage). */
+  /** Persisted per device (`nawah.<key>` in localStorage). The list's width in a large window (./layout.ts). */
   readonly listWidth: number
-  /** The chat list (desktop): open, or closed to nothing with its button in the next header. Open by default. */
+  /** The chat list beside a conversation: open, or closed to nothing with its button in the conversation's top bar. */
   readonly listOpen: boolean
+  /** Members stay open beside a Room when there is room for them. */
   readonly membersOpen: boolean
   readonly recentEmoji: ReadonlyArray<string>
   readonly theme: ThemeMode
@@ -259,9 +261,9 @@ export interface Ui {
   readonly chatTheme: NawahTheme
   /** This device's wallpaper photo (a JPEG data URL), shown instead of the theme's wallpaper. */
   readonly wallpaperImage: string | null
-  /** The header's Threads list: which conversation, the Active/Closed tab, the search. */
+  /** The Threads list, while the address has it open (`?side=threads`): which conversation, the Active/Closed tab, the search. */
   readonly threadsPanel: { readonly conversationId: string; readonly closed: boolean; readonly query: string } | null
-  /** The Pinned side sheet: which flow (a conversation's main flow, or a thread). One side sheet at a time. */
+  /** The Pinned list, while the address has it open (`side=pins`): which flow (a conversation's main flow, or a thread). One side sheet at a time. */
   readonly pinsPanel: { readonly conversationId: string; readonly threadRootId: string | null } | null
   /** Renaming the open thread: the name so far. */
   readonly threadRename: string | null
@@ -277,8 +279,6 @@ export interface Ui {
   /** A Bot chat's threads search, and its phone drawer. */
   readonly botThreadsQuery: string
   readonly botDrawer: boolean
-  /** The thread side panel's width (desktop), kept on this device. */
-  readonly threadWidth: number
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
@@ -301,8 +301,6 @@ export interface Ui {
   readonly composerFocus: { readonly key: string; readonly n: number } | null
   /** The member card: from the members panel (`y` of the row) or a sender hover (`x` set). */
   readonly memberCard: { readonly id: string; readonly y: number; readonly x?: number } | null
-  /** The members panel over the page when it doesn't fit docked. */
-  readonly membersPeek: boolean
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
   /** The last room I had open in a workspace: Home opens it on a wide screen. Kept on this device. */
@@ -372,7 +370,7 @@ let state: Ui = {
   panelTab: readPref("emoji.tab") === "stickers" ? "stickers" : "emoji",
   threadRootId: null,
   selecting: null,
-  listWidth: Number(readPref("listWidth")) || 340,
+  listWidth: Number(readPref("listWidth")) || 350,
   listOpen: readPref("listOpen") !== "0",
   membersOpen: readPref("membersOpen") !== "0",
   recentEmoji: parseRecent(readPref("emoji.recent")),
@@ -388,7 +386,6 @@ let state: Ui = {
   search: null,
   botThreadsQuery: "",
   botDrawer: false,
-  threadWidth: Number(readPref("threadWidth")) || 380,
   replyingTo: {},
   linkDismissed: {},
   editing: null,
@@ -400,7 +397,6 @@ let state: Ui = {
   fullEditor: null,
   composerFocus: null,
   memberCard: null,
-  membersPeek: false,
   shownBlocked: [],
   lastRoomId: readPref("lastRoom"),
   folderId: readPref("folder"),
@@ -415,7 +411,6 @@ let state: Ui = {
 /** Fields kept on this device, with their localStorage key and encoding. */
 const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => string | null] } = {
   listWidth: ["listWidth", String],
-  threadWidth: ["threadWidth", String],
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],

@@ -3,7 +3,9 @@
 /** Waits up to 3 s for a message's row to render, then scrolls to it and flashes it. */
 export const revealMessage = async (messageId: string, pane: "main" | "thread") => {
   const find = () =>
-    document.querySelector<HTMLElement>(`[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`)
+    document.querySelector<HTMLElement>(
+      `[data-pane=${pane === "main" ? "main" : "side"}] [data-message-id="${CSS.escape(messageId)}"]`,
+    )
   for (let i = 0; i < 30 && !find(); i++) await new Promise((r) => setTimeout(r, 100))
   const row = find()
   row?.scrollIntoView({ block: "center", behavior: "smooth" })

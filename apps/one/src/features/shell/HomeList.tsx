@@ -1,12 +1,8 @@
-// Port of apps/web/src/shell/HomeList.ts: the chat list (search, filter, rows, New, me) and the phone's bottom bar.
-// Desktop: one layout, open or closed to its rail (the Shell narrows it; the words fade, the photos stay, styles in
-// app.css: .rail-fade, .rail-pill, .rail-only); its button is ./SidebarToggle.tsx.
+// The chat list: search and its filter, stories, Folders, the rows and New. `rail`: the strip of photos beside an open
+// Group's Rooms; the list keeps its layout there and its words go (app.css: .rail-fade, .rail-only).
 import {
   channelActivity,
-  channelMuted,
   chatsChannelRows,
-  feedTabShown,
-  feedUnread,
   homeRowActivity,
   folderById,
   folderRows,
@@ -19,29 +15,15 @@ import {
   rowMuted,
   rowTime,
   rowRing,
-  type Store,
-  homeUnread,
 } from "@nawah/client"
-import type { ChannelRow, HomeRow, PersonWithStatus } from "@nawah/contracts"
+import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
 import { Menu as OneMenu } from "one/ui"
-import { type ReactNode, useEffect, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
-import {
-  type AppRoute,
-  contactsHref,
-  conversationHref,
-  feedHref,
-  goHome,
-  groupHref,
-  homeHref,
-  openConversationId,
-  settingsHref,
-  settingsRoute,
-  useAppRoute,
-} from "../../app/nav.ts"
-import { channelOfKind, LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
+import { useState } from "react"
+import { useLayout } from "../../app/layout.ts"
+import { conversationHref, goHome, groupHref, openConversationId, useAppRoute } from "../../app/nav.ts"
+import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
@@ -60,27 +42,16 @@ import {
   IconButton,
   Menu,
   useToast,
+  SearchPill,
 } from "../../ui/index.ts"
 import { menuPopupClass } from "../../ui/Menu.tsx"
-import { SearchField } from "../../ui/SearchField.tsx"
-import { AccountMenu } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
-import { SidebarToggle } from "./SidebarToggle.tsx"
-import { homeTab, newWords, peopleTab } from "./tabs.ts"
+import { useMuteClock } from "./clock.ts"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 import { TabHeader } from "./TabHeader.tsx"
-import { TAB_CLEARANCE } from "./FloatingTabs.tsx"
-
-/** The closed list: photos only, centered (16 + 40 + 16), Discord's width. */
-export const RAIL_WIDTH = 72
-
-const myDot = (store: Store, me: PersonWithStatus) => {
-  const st = myStatus(store, me)
-  return st.dnd ? "dnd" : st.presence
-}
 
 /** The row's photo; a ring around it while that person or Group has stories (tapping the row still opens the chat). */
 const RowAvatar = ({ row, now }: { row: HomeRow; now: number }) => {
@@ -222,15 +193,18 @@ export const Row = ({
             data-unread={unread ? "" : undefined}
             className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
           >
-            <span aria-hidden="true" className="rail-pill" />
             <span className="relative shrink-0">
               <RowAvatar row={row} now={now} />
-              {/* On the rail the badges fade: unread shows as the edge pill, a mention as a dot on the photo. */}
-              {row.mentioned ? (
-                <span
-                  aria-hidden="true"
-                  className="rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]"
-                />
+              {/* On the strip the row's end is cut off: the photo carries the count. */}
+              {row.mentioned || unread ? (
+                <span aria-hidden="true" className="rail-only absolute -top-1 -end-1 flex">
+                  <Badge
+                    {...(row.mentioned ? { mention: true } : { count: row.type === "group" ? row.unreadRooms : 1 })}
+                    tone={muted ? "muted" : "accent"}
+                    label=""
+                    className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
+                  />
+                </span>
               ) : null}
             </span>
             <div className="rail-fade min-w-0 flex-1">
@@ -318,7 +292,7 @@ const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => v
       type="button"
       aria-label={label}
       className={cn(
-        "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]",
+        "relative inline-flex h-hit w-hit shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]",
         kind === "all" ? "text-[var(--ink-2)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
       )}
     >
@@ -359,39 +333,6 @@ const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => v
   )
 }
 
-/** New, as a row shaped like a chat (ChatGPT's "New chat"): at the bottom, above me. */
-export const NewRow = ({ label = t("newChat") }: { label?: string }) => (
-  <button
-    type="button"
-    aria-label={newWords(useSessionState().store)}
-    onClick={() => setUi({ newOpen: true })}
-    className="side-row mx-2 flex w-[calc(100%-1rem)] shrink-0 items-center gap-3 rounded-lg px-2 py-1.5 text-start"
-  >
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]">
-      <Icon name="compose" size={18} />
-    </span>
-    <span className="rail-fade truncate text-sm font-semibold">{label}</span>
-  </button>
-)
-
-/** Now, re-read when the next mute runs out, so the row, the folder tabs and the Chats badge count it again on time. */
-export const useMuteClock = (home: ReadonlyArray<HomeRow>): number => {
-  const [, tick] = useState(0)
-  const now = Date.now()
-  const next = home.reduce(
-    (min, r) => (r.mutedUntil !== null && r.mutedUntil > now && r.mutedUntil < min ? r.mutedUntil : min),
-    Number.POSITIVE_INFINITY,
-  )
-  useEffect(() => {
-    // setTimeout caps at ~24.8 days; Forever (and anything that far) never fires here.
-    const wait = next - Date.now()
-    if (!Number.isFinite(next) || wait > 2_000_000_000) return
-    const id = setTimeout(() => tick((n) => n + 1), Math.max(0, wait) + 50)
-    return () => clearTimeout(id)
-  }, [next])
-  return now
-}
-
 type ListItem =
   | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }
   | { readonly _tag: "channel"; readonly row: ChannelRow }
@@ -413,7 +354,10 @@ export const mergeChannels = (
 export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const { store, connection } = useSessionState()
   const route = useAppRoute()
-  const mobile = useMobile()
+  const { size, panes } = useLayout()
+  const mobile = panes === 1
+  // A phone on its side: every line above the rows is a row less.
+  const short = size === "short"
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState<ListKind>("all")
   // The story row folds into the stack beside the search once the list scrolls; back at the top it unfolds.
@@ -448,48 +392,29 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
       : open === row.conversation.id
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Top: the toggle, then search and its filter (no title: the list names itself). */}
-      {mobile ? (
-        // Phone: Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
-        <TabHeader
-          title={t("tabs.chats")}
-          action={
-            <IconButton
-              label={t("newWhat")}
-              icon="compose"
-              size={22}
-              className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-              onClick={() => setUi({ newOpen: true })}
-            />
-          }
-        >
-          <div className="flex items-center gap-2">
-            <SearchField
-              label={t("home.find")}
-              value={query}
-              onChange={setQuery}
-              className="h-12 min-w-0 flex-1 gap-3 ps-4 pe-2"
-              trailing={<FilterButton kind={kind} pick={setKind} />}
-            />
-            <StoryStack shown={folded} />
-          </div>
-        </TabHeader>
-      ) : (
-        <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
-          <SidebarToggle />
-          <div className="rail-fade flex min-w-0 flex-1" inert={rail}>
-            <SearchField
-              label={t("home.find")}
-              value={query}
-              onChange={setQuery}
-              className="min-w-0 flex-1"
-              trailing={<FilterButton kind={kind} pick={setKind} />}
-            />
-          </div>
-          {rail ? null : <StoryStack shown={folded} />}
-        </header>
-      )}
-      {rail ? null : <StoryRow folded={folded} />}
+      <TabHeader
+        title={t("tabs.chats")}
+        rail={rail}
+        action={
+          <IconButton
+            label={t("newWhat")}
+            icon="compose"
+            size={22}
+            className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
+            onClick={() => setUi({ newOpen: true })}
+          />
+        }
+      >
+        <SearchPill
+          label={t("home.find")}
+          value={query}
+          onChange={setQuery}
+          className="flex-1"
+          trailing={<FilterButton kind={kind} pick={setKind} />}
+        />
+        <StoryStack shown={folded || short} />
+      </TabHeader>
+      {rail || short ? null : <StoryRow folded={folded} />}
       {rail ? null : (
         <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
           <FolderTabs store={store} folderId={folderId} now={now} />
@@ -507,7 +432,6 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         ref={swipe}
         aria-label={t("tabs.chats")}
         className="min-h-0 flex-1 overflow-y-auto pb-2"
-        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
         onScroll={(e) => {
           // Fold only when the list still scrolls after the row's height goes to it: otherwise the scroll clamps to 0,
           // the row unfolds, and the list jumps back on every swipe.
@@ -550,134 +474,6 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           </ul>
         )}
       </nav>
-      {/* Bottom: New, above me. The phone has New in its top bar. */}
-      {!mobile ? (
-        <div className="shrink-0 py-1">
-          <NewRow />
-        </div>
-      ) : null}
     </div>
-  )
-}
-
-const Tab = (o: {
-  href: string
-  label: string
-  active: boolean
-  icon: ReactNode
-  badge: number
-  rail: boolean
-  /** Something new, without a count (the Feed). */
-  dot?: boolean
-}) => (
-  <Link href={o.href as never} asChild>
-    <a
-      href={o.href}
-      aria-current={o.active ? "page" : undefined}
-      aria-label={o.badge > 0 ? t("withUnread", { label: o.label, count: o.badge }) : o.label}
-      className={cn(
-        "relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]",
-        o.active ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--ink)]",
-      )}
-    >
-      <span
-        className={cn(
-          "relative flex h-7 w-12 items-center justify-center rounded-lg",
-          o.active && "bg-[var(--accent-soft)]",
-        )}
-      >
-        {o.icon}
-        {o.dot && o.badge === 0 ? (
-          <span
-            aria-hidden="true"
-            data-tab-dot=""
-            className="absolute top-0 inset-e-2 h-2.5 w-2.5 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg)]"
-          />
-        ) : null}
-        {o.badge > 0 ? (
-          <span className="absolute -top-1 inset-e-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]">
-            {String(o.badge)}
-          </span>
-        ) : null}
-      </span>
-      {o.rail ? null : o.label}
-    </a>
-  </Link>
-)
-
-/** Which tab the route is under: Chats (chats, Groups, threads, channels opened there), Feed, Contacts or Settings. */
-export const tabOf = (route: AppRoute): "chats" | "feed" | "contacts" | "settings" =>
-  route._tag === "Contacts"
-    ? "contacts"
-    : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
-      ? "feed"
-      : settingsRoute(route) !== null
-        ? "settings"
-        : "chats"
-
-/** The sidebar's tabs (Chats, Contacts, Settings; a workspace: Home, People, Settings) at its bottom, desktop and phone alike (native has Tabs). My photo
- *  is the Settings tab, with the account menu on a right click or a long press. `rail`: stacked, icons only. */
-export const TabBar = ({ rail = false }: { rail?: boolean }) => {
-  const { store } = useSessionState()
-  const now = useMuteClock(store.home)
-  const tab = tabOf(useAppRoute())
-  const me = store.me
-  const settings = (
-    <Tab
-      href={settingsHref()}
-      label={t("tabs.settings")}
-      active={tab === "settings"}
-      icon={me ? <PersonAvatar person={me.person} size={22} dot={myDot(store, me)} /> : <Icon name="user" size={20} />}
-      badge={0}
-      rail={rail}
-    />
-  )
-  return (
-    <nav
-      aria-label={t("main")}
-      className={cn(
-        "flex shrink-0 border-t border-[var(--rule)] max-md:bg-[var(--bg)]",
-        rail ? "flex-col gap-1 py-1" : "px-1",
-      )}
-      style={rail ? { width: RAIL_WIDTH } : undefined}
-    >
-      <Tab
-        href={homeHref}
-        label={homeTab(store).label}
-        active={tab === "chats"}
-        icon={<Icon name={homeTab(store).icon} size={20} />}
-        badge={
-          homeUnread(store, now) +
-          chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
-        }
-        rail={rail}
-      />
-      {feedTabShown(store) ? (
-        <Tab
-          href={feedHref}
-          label={t("feed.title")}
-          active={tab === "feed"}
-          icon={<Icon name="megaphone" size={20} />}
-          badge={0}
-          dot={feedUnread(store, null, now) > 0}
-          rail={rail}
-        />
-      ) : null}
-      <Tab
-        href={contactsHref}
-        label={peopleTab(store).label}
-        active={tab === "contacts"}
-        icon={<Icon name={peopleTab(store).icon} size={20} />}
-        badge={0}
-        rail={rail}
-      />
-      {me ? (
-        <AccountMenu me={me} className="flex flex-1 outline-none">
-          {settings}
-        </AccountMenu>
-      ) : (
-        settings
-      )}
-    </nav>
   )
 }

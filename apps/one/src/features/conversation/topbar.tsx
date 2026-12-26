@@ -1,7 +1,8 @@
 // Port of apps/web/src/features/conversation/topbar.ts: the top bar's capsules, the chat title, the thread crumb.
-// The web and Android use it; iOS screens get the native Stack header instead (./NativeHeader.tsx).
+// One on every platform.
 import type { ReactNode } from "react"
-import { back, homeHref, navigate } from "../../app/nav.ts"
+import { back } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
@@ -49,54 +50,76 @@ export const TopBar = ({
   end?: ReactNode
   /** The actions capsule has nothing on a phone: hide it there. */
   actionsDesktopOnly?: boolean
-}) => (
-  <header
-    data-topbar=""
-    className={cn(
-      "glass-top relative flex items-center gap-2 max-md:grid",
-      end ? "max-md:grid-cols-[auto_minmax(0,1fr)_auto]" : "max-md:grid-cols-[auto_minmax(0,1fr)]",
-    )}
-  >
-    {back}
-    {/* On a phone the title and actions join into one capsule; on desktop the wrapper is `display: contents`. */}
-    <div data-bar="" data-glass="" className="glass-pill relative flex min-w-0 items-center md:contents">
-      <GlassFill />
+}) => {
+  const { narrow } = useShell()
+  return (
+    <header
+      data-topbar=""
+      data-narrow={narrow ? "" : undefined}
+      className={cn(
+        "glass-top relative items-center gap-2",
+        !narrow
+          ? "flex"
+          : end
+            ? "grid grid-cols-[auto_minmax(0,1fr)_auto]"
+            : back
+              ? "grid grid-cols-[auto_minmax(0,1fr)]"
+              : "grid grid-cols-[minmax(0,1fr)]",
+      )}
+    >
+      {back}
+      {/* Narrow, the title and actions join into one capsule; else the wrapper is `display: contents`. */}
       <div
-        data-title=""
-        className="glass-pill flex min-w-0 items-center gap-3 pe-5 has-[>[data-chat-title]]:p-0 flex-1 max-md:gap-2 max-md:pe-2 md:min-w-1/3"
+        data-bar=""
+        data-glass=""
+        className={cn("glass-pill relative", narrow ? "flex min-w-0 items-center" : "contents")}
       >
-        {title}
-      </div>
-      {actions === null ? null : (
+        <GlassFill />
         <div
-          data-header-actions=""
+          data-title=""
           className={cn(
-            "glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2",
-            actionsDesktopOnly && "max-md:hidden",
+            "glass-pill flex min-w-0 flex-1 items-center has-[>[data-chat-title]]:p-0",
+            narrow ? "gap-2 pe-2" : "min-w-1/3 gap-3 pe-5",
           )}
         >
-          {actions}
+          {title}
         </div>
-      )}
-    </div>
-    {end}
-    {pin}
-  </header>
-)
+        {actions === null ? null : (
+          <div
+            data-header-actions=""
+            className={cn(
+              "glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2",
+              actionsDesktopOnly && "max-md:hidden",
+            )}
+          >
+            {actions}
+          </div>
+        )}
+      </div>
+      {end}
+      {pin}
+    </header>
+  )
+}
 
-/** Back to `href` (the chat list unless given), a round capsule of its own on a phone. Native: pops the stack. */
-export const BackPill = ({ href = homeHref }: { href?: string }) => (
-  <button
-    type="button"
-    aria-label={t("common.back")}
-    data-glass=""
-    className="glass-pill relative flex w-12 shrink-0 items-center justify-center md:hidden"
-    onClick={() => void (process.env.ONE_PLATFORM === "web" ? navigate(href) : back())}
-  >
-    <GlassFill />
-    <Icon name="back" size={20} />
-  </button>
-)
+/** The first capsule of a page's top bar: Back with one pane, else the chat list's button. */
+export const BackPill = () => {
+  const { single, listShown, toggleList } = useShell()
+  return (
+    <button
+      type="button"
+      aria-label={single ? t("common.back") : t(listShown ? "hideList" : "showList")}
+      {...(single ? {} : { "aria-expanded": listShown })}
+      data-glass=""
+      data-lead=""
+      className="glass-pill relative flex w-12 shrink-0 items-center justify-center"
+      onClick={single ? back : toggleList}
+    >
+      <GlassFill />
+      <Icon name={single ? "back" : "sidebar"} size={20} />
+    </button>
+  )
+}
 
 /**
  * Who the chat is with, the same in every header (DM, Group, room, Bot): photo, name, one line under it. The whole title

@@ -13,24 +13,23 @@ import {
 } from "@nawah/client"
 import { Link } from "one"
 import { useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useLayout, useMobile } from "../../app/layout.ts"
+import { STRIP } from "../../app/panes.ts"
 import { openConversationId, roomHref, useAppRoute } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, Menu, type MenuItem, Tooltip } from "../../ui/index.ts"
-import { SearchField } from "../../ui/SearchField.tsx"
+import { cn, Icon, IconButton, Menu, type MenuItem, Tooltip, SearchPill } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { RoomGlyph } from "../group/header.tsx"
 import { useNow } from "../stories/data.ts"
 import { StoryRow } from "../stories/StoryRow.tsx"
 import { GroupAvatar } from "./avatars.tsx"
-import { TAB_CLEARANCE } from "./FloatingTabs.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
-import { mergeChannels, NewRow, RAIL_WIDTH, Row, useMuteClock } from "./HomeList.tsx"
+import { useMuteClock } from "./clock.ts"
+import { mergeChannels, Row } from "./HomeList.tsx"
 import { BotRow, PersonRow } from "./PeopleList.tsx"
 import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
-import { SidebarToggle } from "./SidebarToggle.tsx"
 import { TabHeader } from "./TabHeader.tsx"
 
 /** The server's logo, or the Group's photo without one (or when it doesn't load). */
@@ -93,7 +92,7 @@ const Company = ({ view }: { view: GroupView }) => {
 
 /** The closed sidebar's rooms: each room's icon on a tile, shaped like the chat photos under them. */
 const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => (
-  <ul className="flex flex-col gap-1 border-b border-[var(--rule)] pb-2" style={{ width: RAIL_WIDTH }}>
+  <ul className="flex flex-col gap-1 border-b border-[var(--rule)] pb-2" style={{ width: STRIP }}>
     {orderedRooms(view).map((r) => {
       const href = roomHref(view.group.id, r.room.id)
       return (
@@ -113,7 +112,6 @@ const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => 
                 data-unread={r.unread ? "" : undefined}
                 className="side-row relative mx-2 flex rounded-lg px-2 py-1"
               >
-                <span aria-hidden="true" className="rail-pill" />
                 <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--ink-2)]">
                   <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={18} />
                   {r.mentioned ? (
@@ -136,7 +134,8 @@ const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => 
 export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
   const { store, connection } = useSessionState()
   const route = useAppRoute()
-  const mobile = useMobile()
+  const { size, panes } = useLayout()
+  const mobile = panes === 1
   const view = useHomeGroup()
   const members = useGroupMembers(view)
   const [query, setQuery] = useState("")
@@ -158,43 +157,25 @@ export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
     (view.rooms.some((r) => r.room.name.toLowerCase().includes(find)) ||
       (store.server.rules.channels && view.channelLinks.some((l) => l.channel.name.toLowerCase().includes(find))))
   const showChats = rail || find !== "" || !folded
-  const search = (
-    <SearchField
-      label={t("ws.find")}
-      value={query}
-      onChange={setQuery}
-      className={mobile ? "h-12 gap-3 ps-4 pe-2" : "min-w-0 flex-1"}
-    />
-  )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {mobile ? (
-        <TabHeader
-          title={view ? <Company view={view} /> : t("tabs.home")}
-          action={
-            <IconButton
-              label={t("title.new")}
-              icon="compose"
-              size={22}
-              className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-              onClick={() => setUi({ newOpen: true })}
-            />
-          }
-        >
-          {search}
-        </TabHeader>
-      ) : (
-        <>
-          <header className="list-head flex h-14 shrink-0 items-center gap-1.5 ps-[18px] pe-3">
-            <SidebarToggle />
-            <div className="rail-fade flex min-w-0 flex-1" inert={rail}>
-              {view ? <Company view={view} /> : null}
-            </div>
-          </header>
-          {rail ? null : <div className="flex shrink-0 px-3 pb-2">{search}</div>}
-        </>
-      )}
-      {rail ? null : <StoryRow folded={false} />}
+      <TabHeader
+        titled
+        title={view ? <Company view={view} /> : t("tabs.home")}
+        rail={rail}
+        action={
+          <IconButton
+            label={t("title.new")}
+            icon="compose"
+            size={22}
+            className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
+            onClick={() => setUi({ newOpen: true })}
+          />
+        }
+      >
+        <SearchPill label={t("ws.find")} value={query} onChange={setQuery} className="flex-1" />
+      </TabHeader>
+      {rail || size === "short" ? null : <StoryRow folded={false} />}
       {connection === "offline" ? (
         <p
           role="status"
@@ -203,11 +184,7 @@ export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
           {t("home.reconnecting")}
         </p>
       ) : null}
-      <nav
-        aria-label={t("tabs.home")}
-        className="min-h-0 flex-1 overflow-y-auto pb-2"
-        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
-      >
+      <nav aria-label={t("tabs.home")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {view === undefined ? null : rail ? (
           <RailRooms view={view} open={open} />
         ) : (
@@ -262,12 +239,6 @@ export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
           </section>
         )}
       </nav>
-      {/* Bottom: New, above me. The phone has New in its top bar. */}
-      {mobile ? null : (
-        <div className="shrink-0 py-1">
-          <NewRow label={t("title.new")} />
-        </div>
-      )}
     </div>
   )
 }

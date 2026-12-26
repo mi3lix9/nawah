@@ -12,7 +12,7 @@ import {
 } from "@nawah/contracts"
 import { STORY_BACKGROUNDS, storyBackground } from "@nawah/ui/stories"
 import { type ReactNode, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"

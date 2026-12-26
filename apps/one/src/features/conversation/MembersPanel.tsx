@@ -1,7 +1,6 @@
 // Port of apps/web/src/features/conversation/members.ts: a Room's "who's here" panel (people by role and presence,
 // Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
-// shows on hover (`hoverSender` / `leaveSender`). Docked beside the messages on a wide screen, over the page on a
-// phone; native has no panel (members live in Group settings).
+// shows on hover (`hoverSender` / `leaveSender`). It fills the shell's side pane.
 import {
   botDot,
   botStateWords,
@@ -9,7 +8,6 @@ import {
   customOf,
   hoistedBlocks,
   presenceOf,
-  presenceWords,
   rolesOf,
   mayOpenBotChat,
   sameId,
@@ -18,11 +16,10 @@ import {
   type Store,
 } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
-import { One, useWindowSize } from "one"
-import { useLayoutEffect, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
-import { besideMain } from "../../app/panes"
-import { conversationHref, navigate } from "../../app/nav.ts"
+import { One } from "one"
+import { EDGE } from "../../app/layout.ts"
+import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -41,7 +38,8 @@ import { useEscape } from "../auth/story.ts"
 import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
 
-export const MEMBERS_WIDTH = 240
+/** The side pane's width, with its margins. */
+const SIDE = 360 + 2 * EDGE
 
 type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
@@ -163,7 +161,7 @@ const useMessage = (store: Store, row: MemberRow) => {
   const toast = useToast()
   const me = store.me?.person.id
   const open = (f: () => Promise<{ readonly id: string }>) => () => {
-    setUi({ memberCard: null, membersPeek: false })
+    setUi({ memberCard: null })
     void f().then(
       (c) => void navigate(conversationHref(c.id)),
       (e: Error) => toast(e.message),
@@ -235,7 +233,7 @@ const Card = ({
               }
             : {
                 top: `clamp(12px, ${(at?.y ?? 0) - 40}px, calc(100dvh - 340px))`,
-                insetInlineEnd: MEMBERS_WIDTH + 12,
+                insetInlineEnd: SIDE,
               }
       }
       onPointerEnter={hover ? enterCard : undefined}
@@ -344,6 +342,7 @@ const Row = ({
   over: boolean
 }) => {
   const toast = useToast()
+  const { canDock } = useShell()
   const id = idOf(row)
   const open = useUi((u) => u.memberCard?.id === id && u.memberCard.x === undefined)
   const dim = row.kind === "person" ? row.presence === "offline" : botDot(store, row.b) === "off"
@@ -373,7 +372,8 @@ const Row = ({
     if (v === "profile") openMemberProfile(id)
     else if (v === "message") message?.()
     else if (v === "mention") {
-      setUi({ memberCard: null, membersPeek: false })
+      setUi({ memberCard: null })
+      if (!canDock) closeSide()
       mentionInDraft(conversationId, handle)
     } else if (v === "copy")
       void One.Clipboard.setString(`@${handle}`).then(
@@ -427,88 +427,54 @@ const Row = ({
   )
 }
 
-/** The card beside the docked panel, or a Room message sender's while the pointer rests on their photo or name. */
-const MemberCard = ({ store, conversationId, docked }: { store: Store; conversationId: string; docked: boolean }) => {
-  const at = useUi((u) => (u.memberCard?.x === undefined && !docked ? null : (u.memberCard?.id ?? null)))
-  const row = at ? memberRow(store, conversationId, at) : null
-  return row ? <Card store={store} conversationId={conversationId} row={row} over={false} /> : null
-}
-
-const MIN_MAIN = 360
-
-/** Docked only when the main pane keeps 360 px beside the list, a rooms column and the panel (apps/web membersFit);
- *  otherwise (a phone, a narrow window) the panel peeks over the page. */
-export const useMembersFit = (panel = MEMBERS_WIDTH) => {
-  const mobile = useMobile()
-  const { width } = useWindowSize()
-  // Measured after layout (the panes beside the main one have no size on the first render); same value, no re-render.
-  const [beside, setBeside] = useState(0)
-  useLayoutEffect(() => setBeside(besideMain()))
-  return !mobile && width - beside - panel >= MIN_MAIN
-}
-
-/** The panel (docked, or over the page while peeked), plus the sender hover card. */
-export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
+/** A member's card: beside the side pane at its row's height, or a message sender's while the pointer rests on their
+ *  photo or name. The shell draws it over the panes. With no room beside the pane it opens under its row instead. */
+export const MemberCard = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
-  // Docked when it fits (as the top bar's Members toggle decides); otherwise it peeks over the page.
-  const fit = useMembersFit()
-  const membersOpen = useUi((u) => u.membersOpen)
-  // One side sheet at a time: an open thread or the Threads list hides the members.
-  const threadOpen = useUi((u) => u.threadRootId !== null || u.threadsPanel !== null || u.pinsPanel !== null)
-  const peek = useUi((u) => u.membersPeek)
-  const card = useUi((u) => u.memberCard)
-  const room = roomOf(store, conversationId)
-  const shown = !room
-    ? null
-    : fit
-      ? membersOpen && !threadOpen
-        ? "docked"
-        : null
-      : peek && !threadOpen
-        ? "over"
-        : null
-  if (!shown || !room) return <MemberCard store={store} conversationId={conversationId} docked={false} />
-  const over = shown === "over"
-  const hide = () => setUi(fit ? { membersOpen: false, memberCard: null } : { membersPeek: false, memberCard: null })
+  const { canDock } = useShell()
+  const at = useUi((u) => u.memberCard)
+  if (!at || (at.x === undefined && !canDock)) return null
+  const row = memberRow(store, conversationId, at.id)
+  if (!row) return null
   return (
     <>
-      {over || (card && card.x === undefined) ? (
-        <div
-          data-members-scrim=""
-          className={cn("fixed inset-0 z-30", over && "bg-black/30")}
-          onClick={over && !card ? hide : closeCard}
-        />
-      ) : null}
-      <aside
-        // Not a `data-pane`: phones show one pane at a time, and this one sits over it.
-        aria-label={t("members.title")}
-        data-members-panel={shown}
-        className={cn(
-          "flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--surface)]",
-          over ? "enter-end fixed inset-y-0 end-0 z-40 w-[min(320px,88vw)] shadow-[var(--shadow)]" : "relative z-30",
-        )}
-        style={over ? {} : { width: MEMBERS_WIDTH }}
-      >
-        <header className="flex h-[65px] shrink-0 items-center justify-between gap-2 border-b border-[var(--rule)] ps-4 pe-2">
-          <h2 className="text-sm font-semibold">{t("members.title")}</h2>
-          <IconButton label={t("members.hide")} icon="close" size={18} onClick={hide} />
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          {memberSections(store, room.conversation.id).map((s) => (
-            <section key={s.key} aria-label={s.title ?? t(`members.${s.key as "admins"}`)}>
-              <h3 className="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
-                {`${s.title ?? t(`members.${s.key as "admins"}`)} — ${s.rows.length.toLocaleString()}`}
-              </h3>
-              <ul>
-                {s.rows.map((r) => (
-                  <Row key={idOf(r)} store={store} conversationId={conversationId} row={r} over={over} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      </aside>
-      <MemberCard store={store} conversationId={conversationId} docked={!over} />
+      {at.x === undefined ? <div data-members-scrim="" className="fixed inset-0 z-30" onClick={closeCard} /> : null}
+      <Card store={store} conversationId={conversationId} row={row} over={false} />
     </>
+  )
+}
+
+/** A Room's members, in the side pane. */
+export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
+  const { store } = useSessionState()
+  const { canDock } = useShell()
+  const { side } = useAddress()
+  const room = roomOf(store, conversationId)
+  if (!room) return null
+  const hide = () => {
+    if (side !== null) closeSide()
+    setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
+  }
+  return (
+    <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-[65px] shrink-0 items-center justify-between gap-2 border-b border-[var(--rule)] ps-4 pe-2">
+        <h2 className="text-sm font-semibold">{t("members.title")}</h2>
+        <IconButton label={t("members.hide")} icon="close" size={18} onClick={hide} />
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {memberSections(store, room.conversation.id).map((s) => (
+          <section key={s.key} aria-label={s.title ?? t(`members.${s.key as "admins"}`)}>
+            <h3 className="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
+              {`${s.title ?? t(`members.${s.key as "admins"}`)} — ${s.rows.length.toLocaleString()}`}
+            </h3>
+            <ul>
+              {s.rows.map((r) => (
+                <Row key={idOf(r)} store={store} conversationId={conversationId} row={r} over={!canDock} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
   )
 }

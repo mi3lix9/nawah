@@ -9,6 +9,9 @@ import { useEffect, useMemo } from "react"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { startLocale } from "../session/serverLook.ts"
+import { layoutTokens, type } from "@nawah/ui/tokens"
+import { useTextScale } from "./device"
+import { type Size, useLayout } from "./layout.ts"
 import { useUi } from "./ui.ts"
 
 // Set once at startup, before any view reads it (as on the web, where switching reloads the page).
@@ -25,9 +28,22 @@ export interface Appearance {
     readonly "data-theme": "light" | "dark"
     readonly "data-wallpaper": "fill" | "none"
     readonly "data-wallpaper-photo"?: ""
+    /** The layout (./layout.ts): the tokens' sizes and `md:` / `max-md:` follow it (shell.css). */
+    readonly "data-size": Size
+    /** The type tokens are larger than usual (native.css). */
+    readonly "data-text-scaled"?: ""
+    readonly "data-panes": "1" | "2" | "3"
   }
   /** The chat theme's tokens (and the wallpaper photo) as CSS custom properties, for the root's style. */
   readonly vars: Readonly<Record<`--${string}`, string>>
+}
+
+/** The type tokens, and Tailwind's own sizes that older screens use (app.css), at the system's text size. */
+const textSizes = (scale: number, body: number, single: boolean) => {
+  const [xs, sm, base] = single ? [13, 15, 17] : [12, 14, 16]
+  const sizes = { ...Object.fromEntries(Object.entries(type).map(([k, v]) => [`type-${k}`, v])), "type-body": body }
+  const all = { ...sizes, "text-xs": xs!, "text-sm": sm!, "text-base": base! }
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => [`--${k}`, `${v * scale}px`]))
 }
 
 export const useAppearance = (): Appearance => {
@@ -35,6 +51,8 @@ export const useAppearance = (): Appearance => {
   const chatTheme = useUi((u) => u.chatTheme)
   const image = useUi((u) => u.wallpaperImage)
   const system = useSystemScheme()
+  const { size, panes } = useLayout()
+  const text = useTextScale()
   const scheme = theme === "system" ? system : theme
   // Native chrome (headers, tabs, sheets) follows the same choice.
   useEffect(() => setUserScheme(theme), [theme])
@@ -42,6 +60,7 @@ export const useAppearance = (): Appearance => {
     const vars: Record<`--${string}`, string> = {}
     if (process.env.ONE_PLATFORM !== "web" && scheme === "dark") Object.assign(vars, darkTokens)
     for (const [k, v] of Object.entries(themeTokens(chatTheme, scheme))) vars[`--${k}`] = v
+    if (text !== 1) Object.assign(vars, textSizes(text, layoutTokens(size, panes).body, panes === 1))
     // The dim (dark mode only) is a theme token, so it follows light/dark.
     if (image)
       vars["--wallpaper-image"] =
@@ -55,7 +74,10 @@ export const useAppearance = (): Appearance => {
         "data-theme": scheme,
         "data-wallpaper": chatTheme.wallpaper ? "fill" : "none",
         ...(image ? { "data-wallpaper-photo": "" as const } : {}),
+        "data-size": size,
+        ...(text === 1 ? {} : { "data-text-scaled": "" as const }),
+        "data-panes": `${panes}`,
       },
     }
-  }, [chatTheme, scheme, image])
+  }, [chatTheme, scheme, image, size, panes, text])
 }

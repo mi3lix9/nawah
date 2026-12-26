@@ -1,9 +1,8 @@
 // Port of apps/web/src/features/settings/view.ts (SettingsView): one Settings page (SPEC §10.3); page null is the bare
-// /settings, which shows Profile beside the list. Native: a pushed screen, its title in the native header.
-import { privacyKeyOf, settingsHref, type SettingsPage, underSecurity } from "../../app/nav.ts"
+// /settings, which shows Profile beside the list.
+import { back, privacyKeyOf, type SettingsPage, underSecurity } from "../../app/nav.ts"
 import { BlockedPage, ContactsPage, PrivacyKeyPage, PrivacySections } from "../privacy/PrivacyPages.tsx"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
-import { ScreenTitle } from "../../app/ScreenTitle.tsx"
 import { openSheet } from "../../app/ui.ts"
 import { useEffect } from "react"
 import { type AllKey, t } from "../../i18n.ts"
@@ -11,7 +10,6 @@ import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
 import { useMePageLoad } from "./data.ts"
 import { BotsPage, ComputersPage, LanguagePage, SecurityPage } from "./pages.tsx"
-import { RowLink } from "./parts.tsx"
 import { ProfilePage } from "./ProfilePage.tsx"
 import { pageShown, shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
@@ -21,8 +19,6 @@ import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
 import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
 import { PlacesPage } from "../statusRules/PlaceSheets.tsx"
-
-const web = process.env.ONE_PLATFORM === "web"
 
 /** The one line under each page's title. */
 const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
@@ -59,36 +55,26 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
   const about = ABOUT[shown]
   return (
     <section aria-label={titleOf(shown)} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <ScreenTitle title={titleOf(shown)} />
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 md:px-10 md:pt-10">
-        {web ? (
-          <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
-            <RowLink
-              href={
-                underSecurity(shown)
-                  ? settingsHref("security")
-                  : shown === "places"
-                    ? settingsHref("status-rules")
-                    : settingsHref()
-              }
-              aria-label={
-                underSecurity(shown) ? t("privacy.title") : shown === "places" ? t("rules.title") : t("backToSettings")
-              }
-              className={cn(
-                "-ms-2 rounded-md p-2 hover:bg-[var(--hover)]",
-                !underSecurity(shown) && shown !== "places" && "md:hidden",
-              )}
-            >
-              <Icon name="back" size={20} />
-            </RowLink>
-            <div className="min-w-0">
-              <h2 className="text-xl font-semibold tracking-tight md:text-2xl">{titleOf(shown)}</h2>
-              {about ? <p className="mt-1 text-sm text-[var(--muted)]">{t(about)}</p> : null}
-            </div>
-          </header>
-        ) : about ? (
-          <p className="text-sm text-[var(--muted)]">{t(about)}</p>
-        ) : null}
+        <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
+          <button
+            type="button"
+            onClick={back}
+            aria-label={
+              underSecurity(shown) ? t("privacy.title") : shown === "places" ? t("rules.title") : t("backToSettings")
+            }
+            className={cn(
+              "-ms-2 rounded-md p-2 hover:bg-[var(--hover)]",
+              !underSecurity(shown) && shown !== "places" && "md:hidden",
+            )}
+          >
+            <Icon name="back" size={20} />
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold tracking-tight md:text-2xl">{titleOf(shown)}</h2>
+            {about ? <p className="mt-1 text-sm text-[var(--muted)]">{t(about)}</p> : null}
+          </div>
+        </header>
         {shown === "profile" || shown === "status" ? (
           <ProfilePage me={me} />
         ) : shown === "status-rules" ? (

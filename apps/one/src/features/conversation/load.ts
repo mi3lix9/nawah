@@ -12,9 +12,8 @@ import {
   withLoaded,
 } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { router } from "one"
 import { useEffect, useRef, useState } from "react"
-import { roomHref, useAppRoute } from "../../app/nav.ts"
+import { replace, roomHref, sameSide, useAppRoute } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
 import { useVisible } from "../../app/visible.ts"
 import type { Session } from "../../session/session.ts"
@@ -122,7 +121,7 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
             .catch(() => {})
         const c = view.conversation
         if (route._tag === "Conversation" && c.kind === "room" && c.groupId && c.roomId)
-          void router.replace(roomHref(c.groupId, c.roomId))
+          void replace(sameSide(roomHref(c.groupId, c.roomId)))
         // Messages missed while offline sit past `until`: count them as new.
         if (last !== undefined) setUnread((u) => (u && u.until < last && u.seq < last ? { ...u, until: last } : u))
       },

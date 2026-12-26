@@ -3,7 +3,6 @@ import { expect, open, test } from "one/test"
 import { closes } from "../src/ui/closes.ts"
 import { cn } from "../src/ui/cn.ts"
 import { menuKey } from "../src/ui/menuKeys.ts"
-import { twoPanes } from "../src/ui/panes.ts"
 import { place } from "../src/ui/place.ts"
 import { makeToasts, TOAST_MS } from "../src/ui/toasts.ts"
 
@@ -72,15 +71,6 @@ test("sheet: past a third or flicked it closes; flicked back up it stays", () =>
   expect(closes(50, 300, 0)).toBe(false)
   expect(closes(20, 300, 900)).toBe(true)
   expect(closes(150, 300, -800)).toBe(false)
-})
-
-test("the layout test: height first, then width", () => {
-  expect([twoPanes(390, 844), twoPanes(640, 900), twoPanes(800, 400), twoPanes(840, 400)]).toEqual([
-    false,
-    true,
-    false,
-    true,
-  ])
 })
 
 test("cn: a token's size and a color live side by side, and a later size wins", () => {

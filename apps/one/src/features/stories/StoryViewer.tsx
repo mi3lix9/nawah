@@ -12,7 +12,7 @@ import {
 } from "@nawah/contracts"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { dirOf, locale } from "@nawah/ui/i18n"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"

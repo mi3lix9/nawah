@@ -3,17 +3,15 @@
 import { presenceOf, shownName, statusWords } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useEffect, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { ContextMenu, Icon, IconButton, useToast } from "../../ui/index.ts"
-import { SearchField } from "../../ui/SearchField.tsx"
+import { ContextMenu, Icon, IconButton, useToast, SearchPill } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { TabHeader } from "./TabHeader.tsx"
-import { TAB_CLEARANCE } from "./FloatingTabs.tsx"
 
 const addContact = () => openSheet({ _tag: "PickPeople", target: "contact", key: null })
 
@@ -101,41 +99,23 @@ export const ContactsList = () => {
   )
   const online = shown.filter((p) => isOnline(presenceOf(store, p)))
   const rest = shown.filter((p) => !isOnline(presenceOf(store, p)))
-  const search = (
-    <SearchField
-      label={t("contacts.search")}
-      value={query}
-      onChange={setQuery}
-      className={mobile ? "h-12 gap-3 ps-4 pe-2" : "min-w-0 flex-1"}
-    />
-  )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {mobile ? (
-        <TabHeader
-          title={t("contacts.title")}
-          action={
-            <IconButton
-              label={t("contacts.addPerson")}
-              icon="userPlus"
-              size={22}
-              className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-              onClick={addContact}
-            />
-          }
-        >
-          {search}
-        </TabHeader>
-      ) : (
-        <header className="list-head flex h-14 shrink-0 items-center gap-2 px-3">
-          <div className="flex min-w-0 flex-1">{search}</div>
-        </header>
-      )}
-      <nav
-        aria-label={t("contacts.title")}
-        className="min-h-0 flex-1 overflow-y-auto pb-2"
-        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
+      <TabHeader
+        title={t("contacts.title")}
+        action={
+          <IconButton
+            label={t("contacts.addPerson")}
+            icon="userPlus"
+            size={22}
+            className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
+            onClick={addContact}
+          />
+        }
       >
+        <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />
+      </TabHeader>
+      <nav aria-label={t("contacts.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown.length === 0 ? (
           <div role="status" className="flex flex-col items-center px-8 py-14 text-center">
             {all.length === 0 ? (
@@ -168,20 +148,6 @@ export const ContactsList = () => {
           </>
         )}
       </nav>
-      {mobile ? null : (
-        <div className="shrink-0 py-1">
-          <button
-            type="button"
-            onClick={addContact}
-            className="side-row mx-2 flex w-[calc(100%-1rem)] items-center gap-3 rounded-lg px-2 py-1.5 text-start"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]">
-              <Icon name="userPlus" size={18} />
-            </span>
-            <span className="truncate text-sm font-semibold">{t("contacts.addPerson")}</span>
-          </button>
-        </div>
-      )}
     </div>
   )
 }
