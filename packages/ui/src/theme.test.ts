@@ -103,7 +103,7 @@ describe("theme", () => {
     const d = themeTokens(DEFAULT_THEME, "dark")
     assert.deepStrictEqual(
       [l.accent, l["accent-ink"], l["accent-soft"], l.selected, l.mention],
-      ["#2a77c5", "#ffffff", "#eaf1f9", "#d9e7f5", "#2a77c5"],
+      ["#2a77c5", "#ffffff", "#eaf1f9", "#d9e7f5", "#2364a5"],
     )
     assert.deepStrictEqual(
       [d.accent, d["accent-ink"], d["accent-soft"], d.selected, d.mention],

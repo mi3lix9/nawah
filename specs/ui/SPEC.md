@@ -47,8 +47,9 @@ It returns `{ width, height, size, panes: 1 | 2 | 3, listWidth, sideWidth, fold:
 ## 3. Tokens (`packages/ui/src/tokens.css`, typed in `tokens.ts`)
 
 Colors: those that exist, plus `--bubble`, `--bubble-ink`, `--pane`, `--field`, `--stage`, `--stage-ink`, `--stage-ctl` (media viewer, stories),
-`--accent-text` (the accent as text or icon: computed until it has 4.5:1 on every surface), `--danger-fill` (solid confirm button) and
-`--control` (lines of an unchecked control). `--accent` is for fills and borders only. Measured values: `specs/ui/contrast.md`.
+`--accent-text` (the accent as text or icon: computed until it has 4.5:1 on every surface), `--danger-fill` and
+`--danger-fill-ink` (solid confirm button), `--control` (lines of an unchecked control), `--on-color` (white on a color that is not
+the theme's: a photo's initials, a switch's knob) and `--scrim` (dims the app behind a sheet). `--accent` is for fills and borders only. Measured values: `specs/ui/contrast.md`.
 
 | Group | Names |
 |---|---|

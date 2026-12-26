@@ -1,0 +1,90 @@
+/* The design tokens (@nawah/ui tokens.css) as Tailwind classes: p-3, h-hit, max-w-column, text-name, text-muted,
+   rounded-card, ease-snappy duration-snappy. `inline`: a class reads the token where it is used, so it follows the theme
+   and the layout. A new name here goes into ./merge.ts too, or `cn` drops it beside another class. */
+@theme inline {
+  /* Space: Tailwind's own numbers, so p-3 is 12px as it was. */
+  --spacing-1: var(--space-1);
+  --spacing-2: var(--space-2);
+  --spacing-3: var(--space-3);
+  --spacing-4: var(--space-4);
+  --spacing-5: var(--space-5);
+  --spacing-6: var(--space-6);
+  --spacing-8: var(--space-8);
+  --spacing-10: var(--space-10);
+  --spacing-hit: var(--hit);
+  --spacing-row: var(--row);
+  --spacing-photo: var(--photo);
+  --spacing-bar: var(--bar);
+  --container-column: var(--column);
+
+  --text-page: var(--type-page);
+  --text-page--line-height: 1.25;
+  --text-title: var(--type-title);
+  --text-title--line-height: 1.25;
+  --text-name: var(--type-name);
+  --text-name--line-height: 1.4;
+  --text-body: var(--type-body);
+  --text-body--line-height: 1.4;
+  --text-sub: var(--type-sub);
+  --text-sub--line-height: 1.4;
+  --text-meta: var(--type-meta);
+  --text-meta--line-height: 1.4;
+  --text-tiny: var(--type-tiny);
+  --text-tiny--line-height: 1.4;
+
+  --radius-pill: var(--round-pill);
+  --radius-card: var(--round-card);
+  --radius-sheet: var(--round-sheet);
+  --radius-bubble: var(--round-bubble);
+  --radius-control: var(--round-control);
+  --radius-tight: var(--round-tight);
+
+  --ease-snappy: var(--spring-snappy);
+  --ease-smooth: var(--spring-smooth);
+  --transition-duration-snappy: var(--spring-snappy-time);
+  --transition-duration-smooth: var(--spring-smooth-time);
+  --transition-duration-fade: var(--fade-time);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-pane: var(--pane);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-control: var(--control);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-mention: var(--mention);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fill-ink: var(--danger-fill-ink);
+  --color-on-color: var(--on-color);
+  --color-ok: var(--ok);
+  --color-away: var(--away);
+  --color-dnd: var(--dnd);
+  --color-offline: var(--offline);
+  --color-bot: var(--bot);
+  --color-bot-soft: var(--bot-soft);
+  --color-bubble: var(--bubble);
+  --color-bubble-ink: var(--bubble-ink);
+  --color-bubble-me: var(--bubble-me);
+  --color-bubble-me-ink: var(--bubble-me-ink);
+  --color-bubble-me-read: var(--bubble-me-read);
+  --color-stage: var(--stage);
+  --color-stage-ink: var(--stage-ink);
+  --color-stage-ctl: var(--stage-ctl);
+  --color-scrim: var(--scrim);
+  --color-glass-border: var(--glass-border);
+}
