@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { open, sleep, SLIDE, stop, until } from "./app.ts"
+import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
 
 afterAll(stop)
 const LONG = 30_000
@@ -12,6 +12,9 @@ const openRoom = async (app: App) => {
     await app.tap("#general")
     await sleep(SLIDE)
   }
+  await until("the messages", () =>
+    app.read<boolean>('return pane("main").querySelector("[data-message-id]") !== null'),
+  )
 }
 /** What is under the middle of the window: the conversation, not the edge that a finger pulls it back by. */
 const reachable = (app: App) =>
@@ -29,8 +32,8 @@ test(
     await sleep(120)
     await app.resize(420, 844)
     await sleep(SLIDE)
-    expect(await reachable(app)).toBe(true)
-    expect(await app.read<number>('return pane("main").querySelector("[data-grip]").offsetWidth')).toBe(20)
+    await comes(() => reachable(app), true)
+    await comes(() => app.read<number>('return pane("main").querySelector("[data-grip]").offsetWidth'), 20)
   },
   LONG,
 )
@@ -45,8 +48,8 @@ test(
     await sleep(120)
     await app.resize(420, 844)
     await sleep(SLIDE)
-    expect(await app.read<number>('return pane("main").querySelectorAll("[data-message-id]").length')).toBe(0)
-    expect((await app.box("list")).x).toBe(0)
+    await comes(() => app.read<number>('return pane("main").querySelectorAll("[data-message-id]").length'), 0)
+    await comes(async () => (await app.box("list")).x, 0)
   },
   LONG,
 )
@@ -60,11 +63,11 @@ test(
       app.read<boolean>('return pane("main").querySelector("[data-message-id]") !== null'),
     )
     await sleep(SLIDE)
-    expect(await app.has("Alshaikh Family, Group, 1 room with unread messages")).toBe(true)
+    await comes(() => app.has("Alshaikh Family, Group, 1 room with unread messages"), true)
     // Uncovered, it is.
     await app.tap("Close")
     await sleep(SLIDE)
-    expect(await app.has("Alshaikh Family, Group, 1 room with unread messages")).toBe(false)
+    await comes(() => app.has("Alshaikh Family, Group, 1 room with unread messages"), false)
   },
   LONG,
 )
@@ -74,14 +77,14 @@ test(
   async () => {
     const app = await open("/", 1440, 900)
     await openRoom(app)
-    expect(await listWidth(app)).toBe(350)
+    await comes(() => listWidth(app), 350)
     const list = await app.box("list")
     await app.drag([list.x + list.w + 4, 450], -40)
-    expect(await listWidth(app)).toBe(310)
+    await comes(() => listWidth(app), 310)
     await app.read("document.querySelector('[aria-label=\"Resize the chat list\"]').focus()")
     for (let i = 0; i < 3; i++) await app.key("ArrowRight")
-    expect(await listWidth(app)).toBe(370)
-    expect((await app.box("list")).w).toBe(370)
+    await comes(() => listWidth(app), 370)
+    await comes(async () => (await app.box("list")).w, 370)
   },
   LONG,
 )
@@ -93,16 +96,18 @@ test(
     await openRoom(app)
     await app.tap("1 reply· Standup time")
     await sleep(SLIDE)
+    await comes(async () => (await app.box("side")).w, 360)
     const side = await app.box("side")
-    expect(side.w).toBe(360)
     await app.drag([side.x - 4, 450], -60)
-    expect((await app.box("side")).w).toBe(420)
-    await app.read("document.querySelector('[aria-label=\"Resize the thread\"]').focus()")
+    await comes(async () => (await app.box("side")).w, 420)
+    await until("the thread", () =>
+      app.read<boolean>("document.querySelector('[aria-label=\"Resize the thread\"]').focus(); return true"),
+    )
     for (let i = 0; i < 2; i++) await app.key("ArrowRight")
-    expect((await app.box("side")).w).toBe(380)
+    await comes(async () => (await app.box("side")).w, 380)
     await app.drag([(await app.box("side")).x - 4, 450], -900)
-    expect((await app.box("main")).w).toBe(400)
-    expect(await app.has("Hide the chat list")).toBe(true)
+    await comes(async () => (await app.box("main")).w, 400)
+    await comes(() => app.has("Hide the chat list"), true)
   },
   LONG,
 )
@@ -120,11 +125,11 @@ test(
     await until("the selection", () => app.has("Cancel selection"))
     const path = await app.path()
     await app.key("Escape")
-    expect(await app.has("Cancel selection")).toBe(false)
-    expect(await app.path()).toBe(path)
+    await comes(() => app.has("Cancel selection"), false)
+    await comes(() => app.path(), path)
     await app.key("Escape")
     await sleep(SLIDE)
-    expect(await app.path()).toBe("/g/g_team")
+    await comes(() => app.path(), "/g/g_team")
   },
   LONG,
 )
@@ -136,13 +141,13 @@ test(
     await openRoom(app)
     await app.tap("Members, 8")
     await sleep(SLIDE)
-    expect(await app.path()).toContain("side=members")
+    await comes(async () => (await app.path()).includes("side=members"), true)
     await app.resize(1440, 900)
     await sleep(400)
     await app.tap("Members, 8")
     await sleep(SLIDE)
-    expect(await app.path()).not.toContain("side=")
-    expect(await app.has("Hide members")).toBe(false)
+    await comes(async () => (await app.path()).includes("side="), false)
+    await comes(() => app.has("Hide members"), false)
   },
   LONG,
 )
@@ -155,14 +160,15 @@ test(
     await sleep(SLIDE)
     await app.tap("Hide the chat list")
     await sleep(SLIDE)
-    expect(await app.box("list")).toMatchObject({ x: 8, w: 60 })
-    expect((await app.box("main")).x).toBe(68)
+    await comes(async () => (await app.box("list")).w, 60)
+    await comes(async () => (await app.box("list")).x, 8)
+    await comes(async () => (await app.box("main")).x, 68)
     await app.tap("Atlas, Bot")
     await sleep(SLIDE)
-    expect(await app.has("Show the chat list")).toBe(true)
+    await comes(() => app.has("Show the chat list"), true)
     await app.tap("Show the chat list")
     await sleep(SLIDE)
-    expect((await app.box("list")).w).toBe(350)
+    await comes(async () => (await app.box("list")).w, 350)
   },
   LONG,
 )
@@ -177,7 +183,7 @@ test(
     const entries = await app.read<number>("return history.length")
     await app.tap("Chats, ")
     await until("the top", () => app.read<boolean>(`${scrolled} return n.scrollTop === 0`))
-    expect(await app.read<number>("return history.length")).toBe(entries)
+    await comes(() => app.read<number>("return history.length"), entries)
   },
   LONG,
 )
@@ -188,12 +194,19 @@ test(
     // A short window has a side pane of 320.
     const app = await open("/", 1440, 450)
     await openRoom(app)
-    await app.read('pane("side").querySelectorAll("[data-member]")[1].click()')
-    await sleep(700)
-    const card = await app.read<number>(
-      'const c = document.querySelector("[data-members-scrim] + [role=dialog]"); return pane("side").getBoundingClientRect().x - c.getBoundingClientRect().right',
+    await until("the members", () =>
+      app.read<boolean>('const m = pane("side").querySelectorAll("[data-member]")[1]; m.click(); return true'),
     )
-    expect(Math.round(card)).toBe(8)
+    await until("the card", () =>
+      app.read<boolean>('return document.querySelector("[data-members-scrim] + [role=dialog]") !== null'),
+    )
+    await comes(
+      () =>
+        app.read<number>(
+          'const c = document.querySelector("[data-members-scrim] + [role=dialog]"); return Math.round(pane("side").getBoundingClientRect().x - c.getBoundingClientRect().right)',
+        ),
+      8,
+    )
   },
   LONG,
 )
