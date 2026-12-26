@@ -31,10 +31,13 @@ import { ChannelService } from "../channels/ChannelService.ts"
 import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
 import { OutsideInbox } from "../connections/OutsideInbox.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { FolderService } from "../folders/FolderService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
+import { MessageSearch } from "../messages/MessageSearch.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { ThreadService } from "../messages/ThreadService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { handlers } from "../rpc/handlers.ts"
 import { StickerService } from "../stickers/StickerService.ts"
@@ -105,6 +108,56 @@ it.layer(TestApp, { timeout: 120_000 })("deleting a Group", (it) => {
         expect(yield* deletion.list(who.id)).toEqual([])
         expect(yield* tag(deletion.restore(who.id, group.id))).toBe("NotFound")
       }
+    }),
+  )
+
+  it.effect("search in every chat finds nothing of it, linked channels too; levels and mutes come back with it", () =>
+    Effect.gen(function* () {
+      const deletion = yield* GroupDeletion
+      const folders = yield* FolderService
+      const threads = yield* ThreadService
+      const channels = yield* ChannelService
+      const conversations = yield* ConversationService
+      const search = yield* MessageSearch
+      const { people, group, rooms } = yield* groupWith(["ann", "ben"], ["general", "random"])
+      const [ann, ben] = people as [Person, Person]
+      const cid = rooms[0]!.conversationId
+      const word = `w${Math.random().toString(36).slice(2, 10)}`
+      const found = (who: Person) =>
+        search.searchAll(who.id, word, null, 50).pipe(Effect.map((page) => page.hits.map((h) => h.message.body)))
+      const { channel } = yield* channels.create(ann.id, {
+        name: "News",
+        handle: `news${word}`,
+        about: null,
+        visibility: "private",
+      })
+      yield* channels.link(ann.id, { channelId: channel.id, groupId: group.id, sectionId: null, topicIds: null })
+      yield* send(ann.id, channel.conversationId, `${word} post`)
+      const root = yield* send(ann.id, cid, `${word} root`)
+      yield* send(ben.id, cid, `${word} reply`, { threadRootId: root.id })
+      const until = (yield* now) + 3_600_000
+      yield* folders.setLevel(ben.id, { _tag: "Group", id: group.id }, "mentions")
+      yield* folders.setLevel(ben.id, { _tag: "Conversation", id: cid }, "nothing")
+      yield* threads.mute(ben.id, root.id, until)
+      const row = yield* conversations.groupRow(ben.id, group.id)
+      expect(row).toMatchObject({
+        level: "mentions",
+        badgeRooms: 0,
+        roomNotify: [{ conversationId: cid, level: "nothing" }],
+      })
+      expect(yield* found(ben)).toEqual([`${word} reply`, `${word} root`, `${word} post`])
+
+      yield* deletion.remove(ann.id, group.id)
+      expect(yield* found(ben)).toEqual([])
+      // Ann made the channel, so she still has it.
+      expect(yield* found(ann)).toEqual([`${word} post`])
+      expect(yield* tag(folders.setLevel(ben.id, { _tag: "Conversation", id: cid }, "all"))).toBe("Invalid")
+
+      yield* deletion.restore(ann.id, group.id)
+      expect(yield* found(ben)).toEqual([`${word} reply`, `${word} root`, `${word} post`])
+      expect(yield* conversations.groupRow(ben.id, group.id)).toEqual(row)
+      const [thread] = yield* threads.inConversation(ben.id, cid, false, false, null, 10)
+      expect(thread).toMatchObject({ root: { id: root.id }, mutedUntil: until })
     }),
   )
 

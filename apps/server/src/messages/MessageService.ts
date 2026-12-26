@@ -50,6 +50,7 @@ import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { dropPins } from "./pins.ts"
+import { threadMutedUntil, threadMutes } from "./threadMutes.ts"
 import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -197,7 +198,10 @@ export class MessageService extends Context.Service<
       rootId: MessageId,
       beforeSeq: number | null,
       limit: number,
-    ): Effect.Effect<{ root: Message; replies: Array<Message>; subscribed: boolean }, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<
+      { root: Message; replies: Array<Message>; subscribed: boolean; mutedUntil: number | null },
+      NotFound | Forbidden | Invalid
+    >
     /** Who has the author's message and since when. Author only. */
     receipts(actor: PersonId, messageId: MessageId): Effect.Effect<Array<MessageReceipt>, NotFound | Forbidden>
     /** Where a message lives, so the RPC layer can address its Conversation entity. */
@@ -834,12 +838,14 @@ export class MessageService extends Context.Service<
         yield* fillPreview(input.authorId, result.id, linkUrl)
         if (pageUrls.length > 0) yield* fillPageImages(input.authorId, result.id, pageUrls)
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
-        if (result.followed.length > 0)
-          yield* events.publish(result.followed, {
+        const mutes = yield* threadMutes(sql, result.followed, result.followedRoot).pipe(Effect.orDie)
+        for (const person of result.followed)
+          yield* events.publish([person], {
             _tag: "ThreadSubscribed",
             conversationId: input.conversationId,
             rootMessageId: result.followedRoot,
             subscribed: true,
+            mutedUntil: mutes.get(person) ?? null,
           })
         return message
       })
@@ -1149,7 +1155,12 @@ export class MessageService extends Context.Service<
           yield* sql`SELECT 1 FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me}`.pipe(
             Effect.orDie,
           )
-        return { root: root!, replies: rest, subscribed: joined.length > 0 }
+        return {
+          root: root!,
+          replies: rest,
+          subscribed: joined.length > 0,
+          mutedUntil: yield* threadMutedUntil(sql, me, rootId).pipe(Effect.orDie),
+        }
       })
 
       const isForumRoot = (conversationId: string) =>

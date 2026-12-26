@@ -66,6 +66,17 @@ describe("the fake's Group life cycle follows the server's rules", () => {
     refuses(() => w.life.stopInvite(w.group.id, codes[2]!), "NotFound")
   })
 
+  it("search in every chat leaves a deleted Group out until it is back", () => {
+    const w = world()
+    w.db.insertMessage({ conversationId: w.room.conversationId, authorId: w.db.meId, body: "xylophone" })
+    const found = () => w.db.chats.searchAll("xylophone", null, 10).hits.length
+    assert.strictEqual(found(), 1)
+    w.life.remove(w.group.id)
+    assert.strictEqual(found(), 0)
+    w.life.restore(w.group.id)
+    assert.strictEqual(found(), 1)
+  })
+
   it("deletes a Group and brings it back for 30 days; only the owner", () => {
     const w = world()
     const { code } = w.db.createInvite(w.group.id, 3_600_000, null)

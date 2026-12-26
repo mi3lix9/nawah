@@ -62,6 +62,7 @@ export const Status = Schema.Struct({
   personId: PersonId,
   presence: Presence,
   dnd: Schema.Boolean,
+  /** Null too for someone who may not see their presence ("Who can see my last seen", or a block). */
   custom: Schema.NullOr(CustomStatus),
   /**
    * Set while the person isn't online (exact for someone allowed to see it, rounded otherwise); null while they are

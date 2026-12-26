@@ -198,6 +198,8 @@ export const Store = Schema.Struct({
   threadUnread: Schema.Record(Schema.String, Schema.Boolean),
   /** Thread root → I follow it. Only followed threads show in the rooms sidebar and count as unread. */
   threadSubscribed: Schema.Record(Schema.String, Schema.Boolean),
+  /** Thread root → I muted it until then. A time in the past is no mute. */
+  threadMuted: Schema.Record(Schema.String, Schema.Number),
   /** Thread root → a Bot is working there, or waits on an approval; gone once its reply is final. From live events. */
   botThreads: Schema.Record(Schema.String, Schema.Literals(["working", "needs-you"])),
   approvals: Schema.Record(Schema.String, Approval),
@@ -295,6 +297,7 @@ export const emptyStore: Store = {
   pins: {},
   threadUnread: {},
   threadSubscribed: {},
+  threadMuted: {},
   botThreads: {},
   approvals: {},
   botStatus: {},

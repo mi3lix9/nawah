@@ -143,7 +143,8 @@ export const handlers = Effect.gen(function* () {
     "folders.setChat": ({ id, chat, member }) => folders.setChat(me, id, chat, member),
     "folders.pin": ({ folderId, chat, pinned }) => folders.pin(me, folderId, chat, pinned),
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
-    "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
+    "chats.mute": ({ chat, until }) =>
+      chat._tag === "Thread" ? threads.mute(me, chat.id, until) : folders.mute(me, chat, until),
     "stickers.library": () => stickers.library(me),
     "stickers.changes": () => stickers.changes(me),
     "stickers.pack": ({ id }) => stickers.pack(me, id),
