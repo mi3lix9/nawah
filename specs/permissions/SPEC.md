@@ -274,7 +274,7 @@ Deny tests, on top of §13's:
 
 | Call | Who | What they learn |
 |---|---|---|
-| `groups.addPeople` | `CreateInvites` | Who was added, and who couldn't be: a refusing "Who can add me to Groups", a block, a ban and an unknown id all look alike |
+| `groups.addPeople` | `CreateInvites` | Who was added, and who couldn't be: a refusing "Who can add me to Groups", a block, a ban, someone who left by themselves (they return by an invite link) and an unknown id all look alike |
 | `groups.invites`, `groups.stopInvite` | `ManageGroup`: every link. `CreateInvites`: their own | The working links, who made them, when they end, how many joined. Any other link is NotFound |
 | `groups.memberPage` | members | What `groups.members` shows, page by page. My own names for my Contacts match only for me |
 | `groups.delete` | the owner; never a workspace's Group | – |

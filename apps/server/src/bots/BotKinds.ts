@@ -123,7 +123,7 @@ export class BotKinds extends Context.Service<
                   chat_access = CASE WHEN ${kind === "everywhere"} THEN chat_access ELSE 'owner' END,
                   guest_access = CASE WHEN ${kind === "everywhere"} THEN guest_access ELSE 'off' END
                 WHERE id = ${botId}`
-              const joined = home === null ? null : yield* joinBotRows(sql, permissions, home, botId)
+              const joined = home === null ? null : yield* joinBotRows(sql, permissions, home, botId, me)
               return { left: groups.map((g) => g.id), chats, joined }
             }),
           )

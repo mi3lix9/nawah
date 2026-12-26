@@ -54,7 +54,7 @@ import { botAvatars } from "./0053_bot_avatars.ts"
 import { levelsAndInvites } from "./0054_levels_and_invites.ts"
 import { messageSearch } from "./0055_message_search.ts"
 import { deletedGroups } from "./0056_deleted_groups.ts"
-import { stoppedInvites } from "./0057_stopped_invites.ts"
+import { invitesAndMembers } from "./0057_invites_and_members.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -113,5 +113,5 @@ export const migrations = {
   "0054_levels_and_invites": levelsAndInvites,
   "0055_message_search": messageSearch,
   "0056_deleted_groups": deletedGroups,
-  "0057_stopped_invites": stoppedInvites,
+  "0057_invites_and_members": invitesAndMembers,
 }

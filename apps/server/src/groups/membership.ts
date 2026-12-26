@@ -17,20 +17,21 @@ export const memberPersons = (sql: Sql, groupId: GroupId) =>
     Effect.orDie,
   )
 
-/** null: already a member, or the Group was deleted just now. */
+/** null: already a member, or the Group was deleted just now. `addedBy`: who put them in; null when they came by themselves. */
 export const joinRows = Effect.fnUntraced(function* (
   sql: Sql,
   permissions: GroupPermissions["Service"],
   groupId: GroupId,
   memberId: string,
   role: GroupRole,
+  addedBy: PersonId | null,
 ) {
   yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR SHARE`
   const [deleted] = yield* sql`SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${groupId}`
   if (deleted) return null
   const t = yield* now
   const rows = yield* sql`
-    INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${groupId}, ${memberId}, ${role}, ${t})
+    INSERT INTO group_members (group_id, member_id, role, joined_at, added_by) VALUES (${groupId}, ${memberId}, ${role}, ${t}, ${addedBy})
     ON CONFLICT DO NOTHING RETURNING member_id`
   if (rows.length === 0) return null
   // Every room they may view (all of them, until rooms have overwrites); every message in it is unread.
@@ -49,12 +50,13 @@ export const joinBotRows = Effect.fnUntraced(function* (
   permissions: GroupPermissions["Service"],
   groupId: GroupId,
   botId: BotId,
+  addedBy: PersonId,
 ) {
   const [banned] = yield* sql`SELECT 1 FROM group_bans WHERE group_id = ${groupId} AND member_id = ${botId}`.pipe(
     Effect.orDie,
   )
   if (banned) return yield* new Forbidden({ message: "This Bot is banned from the Group" })
-  const member = yield* joinRows(sql, permissions, groupId, botId, "member")
+  const member = yield* joinRows(sql, permissions, groupId, botId, "member", addedBy)
   // Nothing from an earlier stay counts, however it got left behind.
   if (member !== null) yield* clearPlace(sql, groupId, botId)
   return member

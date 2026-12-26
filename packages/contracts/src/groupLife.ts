@@ -20,7 +20,7 @@ export const MAX_ADD_PEOPLE = 50
 export const AddedPeople = Schema.Struct({
   added: Schema.Array(GroupMember),
   /**
-   * People who couldn't be added, never why (their "Who can add me to Groups", a block, a ban, or no such person):
+   * People who couldn't be added, never why (their "Who can add me to Groups", a block, a ban, that they left the Group by themselves, or no such person):
    * "Couldn't add N people. Send them an invite link." Whoever was in the Group already is in neither list.
    */
   skipped: Schema.Array(PersonId).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),

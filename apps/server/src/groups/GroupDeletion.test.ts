@@ -111,6 +111,49 @@ it.layer(TestApp, { timeout: 120_000 })("deleting a Group", (it) => {
     }),
   )
 
+  it.effect("pins and Folders changed meanwhile still have it when it is back", () =>
+    Effect.gen(function* () {
+      const deletion = yield* GroupDeletion
+      const folders = yield* FolderService
+      const { people, group } = yield* groupWith(["ann", "ben"])
+      const ben = people[1]!
+      const { group: other } = yield* (yield* GroupService).create(ben.id, "Other", "general", [])
+      const { group: third } = yield* (yield* GroupService).create(ben.id, "Third", "general", [])
+      const [gone, here, more] = [group, other, third].map((g) => ({ _tag: "Group" as const, id: g.id }))
+      const draft = {
+        name: "Work",
+        emoji: null,
+        types: { contacts: false, nonContacts: false, groups: false, bots: false, channels: false },
+        include: [gone!, here!],
+        exclude: [],
+        pinned: [gone!],
+        excludeRead: false,
+        excludeMuted: false,
+        channels: [],
+      }
+      const f = yield* folders.create(ben.id, draft)
+      const g = yield* folders.create(ben.id, { ...draft, include: [here!], exclude: [gone!], pinned: [] })
+      for (const chat of [gone!, here!]) yield* folders.pin(ben.id, null, chat, true)
+
+      yield* deletion.remove(people[0]!.id, group.id)
+      expect((yield* folders.get(ben.id)).pinned).toEqual([here])
+      yield* folders.pin(ben.id, null, more!, true)
+      yield* folders.reorderPins(ben.id, null, [here!, more!])
+      yield* folders.update(ben.id, f.id, { ...draft, name: "Job", include: [here!], pinned: [] })
+      yield* folders.update(ben.id, g.id, { ...draft, include: [here!], exclude: [], pinned: [] })
+      const without = yield* folders.get(ben.id)
+      expect(JSON.stringify(without)).not.toContain(group.id)
+
+      yield* deletion.restore(people[0]!.id, group.id)
+      const back = yield* folders.get(ben.id)
+      expect(back.pinned).toEqual([here, more, gone])
+      expect(back.folders).toMatchObject([
+        { name: "Job", include: [here, gone], pinned: [gone] },
+        { include: [here], exclude: [gone] },
+      ])
+    }),
+  )
+
   it.effect("search in every chat finds nothing of it, linked channels too; levels and mutes come back with it", () =>
     Effect.gen(function* () {
       const deletion = yield* GroupDeletion

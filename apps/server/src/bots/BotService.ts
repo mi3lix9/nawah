@@ -268,7 +268,7 @@ export class BotService extends Context.Service<
                       ${from ? JSON.stringify(from.package) : null}::jsonb,
                       ${JSON.stringify(from?.package.skills ?? [])}::jsonb)`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
-              return home === null ? null : yield* joinRows(sql, permissions, home, id, "member")
+              return home === null ? null : yield* joinRows(sql, permissions, home, id, "member", me)
             }),
           )
           .pipe(

@@ -23,7 +23,7 @@ import { GroupService } from "./GroupService.ts"
 export class GroupPeople extends Context.Service<
   GroupPeople,
   {
-    /** Needs CreateInvites. Those who refuse `me`, are banned or don't exist come back in `skipped`, all alike. */
+    /** Needs CreateInvites. Those who refuse `me`, are banned, left by themselves or don't exist come back in `skipped`, all alike. */
     add(
       me: PersonId,
       groupId: GroupId,
@@ -68,12 +68,12 @@ export class GroupPeople extends Context.Service<
           if (inside.has(id)) continue
           const member =
             exists.has(id) && allowed.has(id)
-              ? yield* sql.withTransaction(groups.admit(id, { groupId })).pipe(
+              ? yield* sql.withTransaction(groups.admit(id, { groupId, addedBy: me })).pipe(
                   Effect.catchTags({
                     SqlError: Effect.die,
                     // They joined just now.
                     Conflict: () => Effect.succeed("inside" as const),
-                    // Banned; the other two are about invite links.
+                    // Banned, or they left by themselves; the other two are about invite links.
                     Forbidden: () => Effect.succeed(null),
                     NotFound: () => Effect.succeed(null),
                     Invalid: () => Effect.succeed(null),
