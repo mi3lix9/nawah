@@ -8,6 +8,7 @@ import { Effect, Exit, Fiber, Scope, Stream } from "effect"
 import { findT3, issueSession, revokeSession } from "../src/discover.ts"
 import { claim, keepLinked } from "../src/nawah.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
+import { threadSendViaCli } from "../src/t3/threadSend.ts"
 import { CONNECTOR_TOKEN, FakeNawahState, freePort, launch, nawahServer } from "./fakes.ts"
 
 /**
@@ -70,7 +71,9 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
               Effect.ignore,
             ),
           )
-          const t3 = yield* T3Client.pipe(Effect.provide(T3Client.layer({ url: t3Info.url, token: session.token })))
+          const t3 = yield* T3Client.pipe(
+            Effect.provide(T3Client.layer({ url: t3Info.url, token: session.token, threadSend: threadSendViaCli })),
+          )
 
           const projectId = yield* scratchProject(t3)
 
@@ -184,7 +187,7 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
           const nawahUrl = `http://127.0.0.1:${port}`
           expect((yield* claim(nawahUrl, "GOOD-CODE", "e2e-box")).token).toBe(CONNECTOR_TOKEN)
 
-          const layer = T3Client.layer({ url: t3Info.url, token: session.token })
+          const layer = T3Client.layer({ url: t3Info.url, token: session.token, threadSend: threadSendViaCli })
           const t3 = yield* T3Client.pipe(Effect.provide(layer))
           const projectId = yield* scratchProject(t3)
           const link = yield* keepLinked({
