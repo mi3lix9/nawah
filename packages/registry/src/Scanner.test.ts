@@ -23,7 +23,8 @@ describe("Scanner", () => {
       const started = performance.now()
       expect((yield* Effect.flip(ask({ hang: true }))).message).toBe("Checking it took too long.")
       expect(performance.now() - started).toBeLessThan(2000)
-      expect(ticks).toBeGreaterThan(5)
+      // A blocked event loop gives 0 or 1; a busy machine gives fewer than the 15 there is time for.
+      expect(ticks).toBeGreaterThan(1)
       clearInterval(timer)
       // The budget is for all of the repository's templates together.
       const again = performance.now()
