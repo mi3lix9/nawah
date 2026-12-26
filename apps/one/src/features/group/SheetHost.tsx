@@ -14,37 +14,15 @@ import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
 import { ProfileSheet } from "../profile/ProfileSheet.tsx"
-import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
-import { StatusSheet } from "../status/StatusSheet.tsx"
+import { isSettingsSheet, SettingsSheets } from "../settings/SettingsSheets.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { NewPostSheet, PostTagsSheet } from "../forum/sheets.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
-import {
-  ConfirmBlockSheet,
-  ConfirmRemoveContactSheet,
-  EditContactSheet,
-  editContactTitle,
-  PeoplePickerSheet,
-  pickerTitle,
-} from "../privacy/PrivacySheets.tsx"
-import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx"
-import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/TemplateSheets.tsx"
-import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
-import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
 import { EditConnectionSheet } from "../agents/ConnectionSheet.tsx"
 import { ApplyTemplateSheet } from "../agents/Templates.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
-import {
-  AddMembers,
-  AddRoom,
-  ConfirmRevoke,
-  DeleteRoom,
-  PhotoView,
-  RemoveMember,
-  RoomSettings,
-  SectionSettings,
-} from "./sheets.tsx"
+import { AddMembers, AddRoom, DeleteRoom, PhotoView, RemoveMember, RoomSettings, SectionSettings } from "./sheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
@@ -56,16 +34,6 @@ const close = () => openSheet(null)
 
 const titleOf = (s: SheetT, roomName: string, store: Store) => {
   switch (s._tag) {
-    case "EditContact":
-      return editContactTitle(s.personId, store)
-    case "ConfirmRemoveContact":
-      return t("contacts.removeName", { name: s.name })
-    case "ConfirmBlock":
-      return t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
-    case "PickPeople":
-      return pickerTitle(s)
-    case "EditFolder":
-      return editFolderTitle(s)
     case "StickerPack":
       return t("stickers.pack")
     case "StickerEditor":
@@ -80,33 +48,18 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return `#${roomName}`
     case "SectionSettings":
       return s.sectionId === null ? t("newSection") : t("section")
-    case "Status":
-      return t("setStatus")
-    case "AddStatusRules":
-    case "NewStatusRules":
-      return t("rules.newSet")
-    case "StatusRuleGroup":
-      return store.statusRules.groups.find((g) => g.id === s.groupId)?.name ?? t("rules.title")
-    case "EditStatusRule":
-      return s.ruleId === null ? t("rules.newRule") : t("rules.editRule")
-    case "EditPlace":
-      return s.placeId === null ? t("rules.newPlace") : t("rules.editPlace")
     case "AddMembers":
       return t("addMembers")
     case "AddRoom":
       return t("group.addRoom")
     case "GroupSettings":
       return t("settings.title")
-    case "ConfirmRevoke":
-      return t("me.revokeTitle", { name: s.name })
     case "DeleteThread":
       return t("threads.delete")
     case "NewPost":
       return t("forum.newPost")
     case "PostTags":
       return t("forum.editTags")
-    case "ChangePassword":
-      return t("mySettings.changePassword")
     case "PhotoView":
       return s.name
     case "HtmlPage":
@@ -150,18 +103,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
 
 const Body = ({ s }: { s: SheetT }) => {
   switch (s._tag) {
-    case "Status":
-      return <StatusSheet />
-    case "AddStatusRules":
-      return <AddStatusRulesSheet />
-    case "NewStatusRules":
-      return <NewStatusRulesSheet s={s} />
-    case "StatusRuleGroup":
-      return <StatusRuleGroupSheet key={s.groupId} groupId={s.groupId} />
-    case "EditStatusRule":
-      return <EditStatusRuleSheet key={`${s.groupId ?? "new"}-${s.ruleId}`} s={s} />
-    case "EditPlace":
-      return <EditPlaceSheet key={s.placeId ?? "new"} s={s} />
     case "DeleteThread":
       return <DeleteThreadSheet />
     case "NewPost":
@@ -176,8 +117,6 @@ const Body = ({ s }: { s: SheetT }) => {
       return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} />
     case "Forward":
       return <ForwardSheet />
-    case "ChangePassword":
-      return <ChangePasswordSheet />
     case "HtmlPage":
       return <HtmlPageSheet />
     case "EditAutomation":
@@ -190,20 +129,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <PhotoView s={s} />
     case "Profile":
       return <ProfileSheet key={s.id} id={s.id} />
-    case "ConfirmRevoke":
-      return <ConfirmRevoke s={s} />
     case "AddMembers":
       return <AddMembers s={s} />
-    case "EditContact":
-      return <EditContactSheet key={s.personId} s={s} />
-    case "ConfirmRemoveContact":
-      return <ConfirmRemoveContactSheet s={s} />
-    case "ConfirmBlock":
-      return <ConfirmBlockSheet s={s} />
-    case "EditFolder":
-      return <EditFolderSheet key={s.folderId ?? "new"} s={s} />
-    case "PickPeople":
-      return <PeoplePickerSheet key={`${s.target}-${s.key}`} s={s} />
     case "StickerPack":
       return <StickerPackSheet key={`${s.packId}-${s.sticker?.id}`} s={s} />
     case "StickerEditor":
@@ -293,22 +220,18 @@ const backOf = (s: SheetT) =>
   stickersBack(s) ??
   ((s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
     ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "rooms" })
-    : s._tag === "NewStatusRules"
-      ? () => openSheet({ _tag: "AddStatusRules" })
-      : s._tag === "EditStatusRule"
-        ? () => openSheet(s.draft ?? { _tag: "StatusRuleGroup", groupId: s.groupId })
-        : s._tag === "EditPlace" && s.back
-          ? () => openSheet(s.back!)
-          : s._tag === "EditAutomation" && s.groupId
-            ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "automations" })
-            : s._tag === "EditConnection"
-              ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
-              : s._tag === "ApplyTemplate"
-                ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
-                : null)
+    : s._tag === "EditAutomation" && s.groupId
+      ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "automations" })
+      : s._tag === "EditConnection"
+        ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
+        : s._tag === "ApplyTemplate"
+          ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
+          : null)
 
 export const SheetHost = () => {
-  const s = useUi((u) => u.sheet)
+  const asked = useUi((u) => u.sheet)
+  // Settings' own draw their header and foot (features/settings/SettingsSheets.tsx).
+  const s = isSettingsSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   const roomName =
@@ -360,28 +283,16 @@ export const SheetHost = () => {
         onCancel={cancel}
         full={full}
         className={cn(
-          s?._tag === "ChangePassword" && "md:max-w-md",
           (s?._tag === "DeleteThread" ||
             s?._tag === "DeleteRoom" ||
             s?._tag === "RemoveMember" ||
             s?._tag === "DeleteMessages" ||
             s?._tag === "PinMessage" ||
-            s?._tag === "UnpinAll" ||
-            s?._tag === "EditContact" ||
-            s?._tag === "ConfirmRemoveContact" ||
-            s?._tag === "ConfirmBlock") &&
+            s?._tag === "UnpinAll") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
-            "md:max-w-[440px]",
+          (s?._tag === "Forward" || s?._tag === "PostTags") && "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
-          s?._tag === "EditFolder" && "md:max-w-[480px]",
-          (s?._tag === "AddStatusRules" ||
-            s?._tag === "NewStatusRules" ||
-            s?._tag === "StatusRuleGroup" ||
-            s?._tag === "EditStatusRule" ||
-            s?._tag === "EditPlace") &&
-            "md:max-w-[520px]",
           (s?._tag === "NewChannel" ||
             s?._tag === "FindChannel" ||
             s?._tag === "ManageChannels" ||
@@ -417,6 +328,7 @@ export const SheetHost = () => {
           </>
         ) : null}
       </Sheet>
+      <SettingsSheets sheet={asked} />
       {newOpen ? <NewDialog /> : null}
     </>
   )

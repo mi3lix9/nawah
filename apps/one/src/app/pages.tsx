@@ -80,9 +80,9 @@ export const pageOf = (
       return card(`cj:${route.code}`, invited(o.single, gated(<ChannelInvitePane code={route.code} />)))
     case "Settings":
     case "Me":
-      return o.single ? null : card("settings", <SettingsView page={null} />)
+      return o.single ? null : card("settings", <SettingsView at={null} />)
     case "SettingsPage":
-      return card("settings", <SettingsView key={route.page} page={route.page} />)
+      return card("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
     case "Join":
       return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))
     case "StickerPack":

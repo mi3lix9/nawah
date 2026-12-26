@@ -53,14 +53,13 @@ export type SharePage =
   /** Pick a chat to put the link in. */
   | { readonly _tag: "chat" }
 
-/** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
-/** A new rule set, not saved yet: `rank` places it in my list on Save. */
-export type NewStatusRulesSheet = {
-  readonly _tag: "NewStatusRules"
+/** A rule set being made (a ready one's copy, or blank), not saved yet: `rank` places it in my list when it is. */
+export interface NewRuleSet {
   readonly draft: import("@nawah/contracts").StatusRuleGroupDraft
   readonly rank: import("@nawah/client").PresetRank
 }
 
+/** The open sheet or dialog: what it is about. Its form fields are the sheet's own state. */
 export type Sheet =
   | { readonly _tag: "AddMembers"; readonly groupId: string }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
@@ -125,35 +124,13 @@ export type Sheet =
       readonly kind: import("@nawah/contracts").ConnectionKind
     }
   | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
-  | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
-  /** Status rules (specs/status-rules): the template list; a new rule set being made (a template's copy or blank),
-   *  kept here until Save; a saved set's rules; a rule's editor (in a saved set, or in the new set `draft`, which it
-   *  returns to); a place's editor (`back`: the sheet to go back to; `slot`: the new set's rule place it fills). */
-  | { readonly _tag: "AddStatusRules" }
-  | NewStatusRulesSheet
-  | { readonly _tag: "StatusRuleGroup"; readonly groupId: string }
-  | {
-      readonly _tag: "EditStatusRule"
-      readonly groupId: string
-      readonly ruleId: string | null
-      readonly draft?: undefined
-    }
-  | {
-      readonly _tag: "EditStatusRule"
-      readonly groupId: null
-      readonly ruleId: string | null
-      readonly draft: NewStatusRulesSheet
-    }
-  | {
-      readonly _tag: "EditPlace"
-      readonly placeId: string | null
-      readonly back?: Sheet
-      readonly slot?: import("@nawah/client").PlaceSlot
-    }
+  /** My account: status, Do not disturb, notifications and theme, from any screen (features/settings/AccountSheet.tsx). */
+  | { readonly _tag: "Account" }
   /** A photo, full size; `key` is its `photoKey`. */
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
   | { readonly _tag: "ChangePassword" }
+  | { readonly _tag: "SignOut" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
@@ -224,6 +201,8 @@ export type Sheet =
 
 export interface Ui {
   readonly sheet: Sheet | null
+  /** The rule set being made, until it is turned on. */
+  readonly newRules: NewRuleSet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
   readonly missing: string | null
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
@@ -362,6 +341,7 @@ const wallpaperPref = readPref("chatWallpaper.image")
 
 let state: Ui = {
   sheet: null,
+  newRules: null,
   missing: null,
   newOpen: false,
   newKind: "chat",

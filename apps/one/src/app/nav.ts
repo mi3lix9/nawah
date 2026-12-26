@@ -81,6 +81,8 @@ export const leavePane = () => {
   const to = here.side !== null ? here.path : here.route._tag === "SettingsPage" ? settingsHref() : parentHref()
   if (to !== null) goBackTo(to)
 }
+/** The Settings list, from one of its pages. */
+export const goToSettings = () => goBackTo(settingsHref())
 /** Closes an open Group: all chats. */
 export const backToChats = () => goBackTo(homeHref)
 

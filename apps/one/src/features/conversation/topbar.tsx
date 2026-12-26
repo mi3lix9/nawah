@@ -6,6 +6,7 @@ import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
+import { ChatMoreButton } from "../settings/AccountSheet.tsx"
 
 export { RoomGlyph } from "../group/header.tsx"
 
@@ -100,6 +101,7 @@ export const TopBar = ({
           >
             {fill}
             {actions}
+            <ChatMoreButton />
           </div>
         )}
       </div>

@@ -1,5 +1,6 @@
-// Saving my status (web `SetStatus` / `ClickedClearStatus` / `ToggledDnd` / `SavedStatus`).
+// Saving my status.
 import { type ClearAfter, customStatus } from "@nawah/client"
+import type { CustomStatus } from "@nawah/contracts"
 import { myStatus } from "../../app/select.ts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -16,9 +17,9 @@ export interface StatusDraft {
 export const useStatusActions = () => {
   const session = useSession()
   const toast = useToast()
-  const save = (a: StatusDraft & { readonly clear: boolean }) =>
+  const set = (custom: CustomStatus | null, dnd: boolean) =>
     session
-      .call("me.setStatus", { custom: customStatus(a, Date.now()), dnd: a.dnd })
+      .call("me.setStatus", { custom, dnd })
       .then((status) => {
         session.update((s) => (s.me ? { ...s, me: { ...s.me, status } } : s))
         setUi((u) => (u.sheet?._tag === "Status" ? { sheet: null } : {}))
@@ -30,19 +31,12 @@ export const useStatusActions = () => {
     return s.me ? myStatus(s, s.me) : null
   }
   return {
-    save: (d: StatusDraft) => save({ ...d, clear: false }),
-    clear: () => save({ emoji: "", text: "", clearAfter: "never", dnd: current()?.dnd ?? false, clear: true }),
-    /** Do not disturb on or off, keeping the custom status. */
+    save: (d: StatusDraft) => set(customStatus({ ...d, clear: false }, Date.now()), d.dnd),
+    clear: () => set(null, current()?.dnd ?? false),
+    /** Do not disturb on or off. The custom status stays as it is, with its end. */
     toggleDnd: () => {
       const st = current()
-      const custom = st?.custom
-      return save({
-        emoji: custom?.emoji ?? "",
-        text: custom?.text ?? "",
-        clearAfter: "never",
-        dnd: !(st?.dnd ?? false),
-        clear: !custom,
-      })
+      return set(st?.custom ?? null, !(st?.dnd ?? false))
     },
   }
 }

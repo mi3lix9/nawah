@@ -1,15 +1,6 @@
 // Where Back leads, and how to get there. The router keeps the history but doesn't show it, so the shell keeps the
 // addresses it has seen (`trail`); a wrong guess costs a replaced entry, never a wrong screen. Pure.
-import {
-  type AppRoute,
-  feedHref,
-  groupHref,
-  homeHref,
-  settingsHref,
-  type Side,
-  underSecurity,
-  withSide,
-} from "./route.ts"
+import { type AppRoute, feedHref, groupHref, homeHref, settingsAbove, type Side, withSide } from "./route.ts"
 
 export type Move = "push" | "replace" | "pop"
 
@@ -41,11 +32,7 @@ export const parentOf = (
     case "Channel":
       return route.from === "feed" ? feedHref : homeHref
     case "SettingsPage":
-      return underSecurity(route.page)
-        ? settingsHref("security")
-        : route.page === "places"
-          ? settingsHref("status-rules")
-          : settingsHref()
+      return settingsAbove(route)
     default:
       return homeHref
   }

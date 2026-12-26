@@ -485,7 +485,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), {
+        flatten: true,
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakePushHandlers(db)),
         ),

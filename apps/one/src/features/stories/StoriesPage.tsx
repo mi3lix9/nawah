@@ -2,18 +2,22 @@
 // expired stories). Also the "Stories" strip of a profile: an owner's kept stories.
 import type { Story, StoryOwner } from "@nawah/contracts"
 import { storyOwnerKey } from "@nawah/contracts"
+import { intlTag } from "@nawah/ui/i18n"
 import { useEffect, useState } from "react"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, IconButton, Sheet, Switch, useToast } from "../../ui/index.ts"
-import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
+import type { Session } from "../../session/session.ts"
+import { Button, Empty, Row, RowGroup, Section, Sheet } from "../../ui/index.ts"
+import { useLoad } from "../settings/load.ts"
+import { Page, useOffline } from "../settings/pieces.tsx"
+import { useSaves } from "../settings/save.ts"
 import { openStories, ownerView, storyActions } from "./data.ts"
 import { OwnerAvatar, StoryPicture } from "./parts.tsx"
 import { PeoplePicker } from "./StoryComposer.tsx"
 
 const PAGE = 60
 
-const dayLabel = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+const dayLabel = (at: number) => new Date(at).toLocaleDateString(intlTag(), { day: "numeric", month: "short" })
 
 /** Thumbnails in a 9:16 grid; a tap plays them from that one. */
 const StoryGrid = ({
@@ -25,17 +29,17 @@ const StoryGrid = ({
   ownerKey: string
   label: string
 }) => (
-  <ul aria-label={label} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+  <ul aria-label={label} className="m-0 grid list-none grid-cols-3 gap-2 p-0 md:grid-cols-5">
     {stories.map((s) => (
       <li key={s.id}>
         <button
           type="button"
           aria-label={t("story.of", { name: label, time: dayLabel(s.createdAt) })}
           onClick={() => openStories(ownerKey, { storyId: s.id, only: true, stories })}
-          className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg"
+          className="relative block aspect-[9/16] w-full overflow-hidden rounded-control"
         >
           <StoryPicture content={s.content} size="thumb" />
-          <span className="absolute start-1.5 top-1.5 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] font-medium text-white">
+          <span className="absolute start-1.5 top-1.5 rounded-tight bg-scrim px-1.5 py-0.5 text-tiny font-medium text-on-color">
             {dayLabel(s.createdAt)}
           </span>
         </button>
@@ -44,115 +48,106 @@ const StoryGrid = ({
   </ul>
 )
 
+/** My stories that have ended. */
+let archive: { readonly of: Session; readonly stories: ReadonlyArray<Story> } | null = null
+const loadArchive = async (session: Session) => {
+  archive = { of: session, stories: await session.call("stories.archive", { offset: 0, limit: PAGE }) }
+}
+
 export const StoriesPage = () => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
+  const offline = useOffline()
   const actions = storyActions(session)
-  const [closeOpen, setCloseOpen] = useState(false)
-  const [archive, setArchive] = useState<ReadonlyArray<Story> | null>(null)
-  useEffect(() => {
-    let live = true
-    session
-      .call("stories.archive", { offset: 0, limit: PAGE })
-      .then((a) => live && setArchive(a))
-      .catch(() => live && setArchive([]))
-    return () => {
-      live = false
-    }
-  }, [session])
+  const { save, row } = useSaves()
+  const { state, retry } = useLoad("stories.archive", loadArchive)
+  const [open, setOpen] = useState(false)
   const settings = store.stories?.settings
+  const title = t("story.settingsTitle")
   if (!settings || !store.me)
     return (
-      <p className="text-sm text-[var(--muted)]">
-        {store.stories === null ? t("story.unavailable") : t("common.loading")}
-      </p>
+      <Page title={title} root state={store.stories === null ? "ready" : "loading"}>
+        <Empty icon="camera" title={t("story.unavailable")} />
+      </Page>
     )
-  const fail = (e: Error) => toast(e.message)
+  const stories = archive?.of === session ? archive.stories : []
   return (
-    <div className="flex flex-col gap-6">
-      <SettingsGroup hint={t("story.turnOffAbout")}>
-        <SettingsRow
-          label={t("story.turnOff")}
-          icon="eye"
-          trailing={
-            <Switch
-              checked={!settings.enabled}
-              onCheckedChange={(off) => void actions.setEnabled(!off).catch(fail)}
-              label={t("story.turnOff")}
-            />
-          }
-        />
-      </SettingsGroup>
-      <SettingsGroup title={t("story.audienceTitle")} hint={t("story.closeAbout")}>
-        <SettingsRow
-          label={t("story.audience.closeFriends")}
-          lead={
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#16a34a] text-white">
-              ★
-            </span>
-          }
-          sub={t("story.people", { count: settings.closeFriends.length })}
-          chevron="always"
-          onClick={() => setCloseOpen(true)}
-        />
-      </SettingsGroup>
-      <SettingsGroup title={t("story.hiddenTitle")} hint={t("story.hiddenAbout")}>
-        {settings.hidden.length === 0 ? (
-          <li className="px-3.5 py-3 text-sm text-[var(--muted)]">{t("story.hiddenNone")}</li>
+    <Page title={title} root state={state} onRetry={retry}>
+      <Section hint={t("story.turnOffAbout")}>
+        <RowGroup>
+          <Row
+            icon="camera"
+            label={title}
+            on={settings.enabled}
+            disabled={offline}
+            onToggle={(on) => void save("on", () => actions.setEnabled(on))}
+            {...row("on")}
+          />
+        </RowGroup>
+      </Section>
+      <Section title={t("story.audienceTitle")} hint={t("story.closeAbout")}>
+        <RowGroup>
+          <Row
+            icon="star"
+            label={t("story.audience.closeFriends")}
+            value={t("story.people", { count: settings.closeFriends.length })}
+            disabled={offline}
+            onClick={() => setOpen(true)}
+            {...row("friends")}
+          />
+        </RowGroup>
+      </Section>
+      <Section title={t("story.hiddenTitle")} hint={t("story.hiddenAbout")}>
+        <RowGroup>
+          {settings.hidden.length === 0 ? (
+            <Row icon="eye" label={t("story.hiddenNone")} />
+          ) : (
+            settings.hidden.map((owner) => {
+              const view = ownerView(store, owner)
+              return (
+                <Row
+                  key={storyOwnerKey(owner)}
+                  lead={<OwnerAvatar owner={view} size={36} />}
+                  label={<bdi>{view.name}</bdi>}
+                  end={
+                    <Button
+                      aria-label={`${t("story.show")}: ${view.name}`}
+                      disabled={offline}
+                      onClick={() => void save("hidden", () => actions.hide(owner, false))}
+                    >
+                      {t("story.show")}
+                    </Button>
+                  }
+                />
+              )
+            })
+          )}
+        </RowGroup>
+      </Section>
+      <Section title={t("story.archive")} hint={t("story.archiveAbout")}>
+        {stories.length === 0 ? (
+          <RowGroup>
+            <Row icon="archive" label={t("story.archiveEmpty")} />
+          </RowGroup>
         ) : (
-          settings.hidden.map((owner) => <HiddenRow key={storyOwnerKey(owner)} owner={owner} />)
+          <StoryGrid stories={stories} ownerKey={store.me.person.id} label={t("story.archive")} />
         )}
-      </SettingsGroup>
-      <section aria-label={t("story.archive")}>
-        <h3 className="px-1 pb-1 text-[13px] font-medium text-[var(--muted)]">{t("story.archive")}</h3>
-        <p className="px-1 pb-3 text-xs text-[var(--muted)]">{t("story.archiveAbout")}</p>
-        {archive === null ? (
-          <p className="px-1 text-sm text-[var(--muted)]">{t("common.loading")}</p>
-        ) : archive.length === 0 ? (
-          <p className="px-1 text-sm text-[var(--muted)]">{t("story.archiveEmpty")}</p>
-        ) : (
-          <StoryGrid stories={archive} ownerKey={store.me.person.id} label={t("story.archive")} />
-        )}
-      </section>
-      <Sheet label={t("story.audience.closeFriends")} open={closeOpen} onCancel={() => setCloseOpen(false)}>
-        <header className="flex items-center justify-between border-b border-[var(--rule)] px-5 py-3">
-          <h2 className="text-lg font-semibold">{t("story.audience.closeFriends")}</h2>
-          <IconButton label={t("common.close")} icon="close" onClick={() => setCloseOpen(false)} />
-        </header>
-        <div className="p-4">
+      </Section>
+      <Sheet
+        open={open}
+        onCancel={() => setOpen(false)}
+        label={t("story.audience.closeFriends")}
+        title={t("story.audience.closeFriends")}
+        className="md:max-w-110"
+      >
+        <div className="px-3 pb-3">
           <PeoplePicker
             value={settings.closeFriends}
-            onChange={(ids) => void actions.setCloseFriends(ids).catch(fail)}
+            onChange={(ids) => void save("friends", () => actions.setCloseFriends(ids))}
           />
         </div>
       </Sheet>
-    </div>
-  )
-}
-
-const HiddenRow = ({ owner }: { owner: StoryOwner }) => {
-  const session = useSession()
-  const { store } = useSessionState()
-  const toast = useToast()
-  const view = ownerView(store, owner)
-  return (
-    <SettingsRow
-      label={view.name}
-      lead={<OwnerAvatar owner={view} size={32} />}
-      trailing={
-        <Button
-          className="h-8"
-          onClick={() =>
-            void storyActions(session)
-              .hide(owner, false)
-              .catch((e: Error) => toast(e.message))
-          }
-        >
-          {t("story.show")}
-        </Button>
-      }
-    />
+    </Page>
   )
 }
 
@@ -176,7 +171,7 @@ export const ProfileStories = ({ owner }: { owner: StoryOwner }) => {
   if (stories.length === 0) return null
   return (
     <section aria-label={t("story.profileTitle")} className="flex flex-col gap-2">
-      <h3 className="px-1 text-[13px] font-medium text-[var(--muted)]">{t("story.profileTitle")}</h3>
+      <h3 className="m-0 px-1 text-meta font-semibold text-muted">{t("story.profileTitle")}</h3>
       <StoryGrid stories={stories} ownerKey={key} label={ownerView(store, owner).name} />
     </section>
   )

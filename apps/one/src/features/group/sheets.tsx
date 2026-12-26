@@ -485,19 +485,6 @@ export const RemoveMember = ({ s }: { s: Of<"RemoveMember"> }) => {
   )
 }
 
-export const ConfirmRevoke = ({ s }: { s: Of<"ConfirmRevoke"> }) => {
-  const session = useSession()
-  const { busy, run } = useConfirm(() =>
-    session.call("connectors.revoke", { connectorId: s.connectorId as never }).then(() =>
-      session
-        .call("connectors.list", {})
-        .then((connectors) => session.update((st) => ({ ...st, connectors })))
-        .catch(() => {}),
-    ),
-  )
-  return <Confirm body={t("me.revokeBody")} action={t("me.revoke")} busy={busy} onConfirm={run} />
-}
-
 export const SectionSettings = ({ s }: { s: Of<"SectionSettings"> }) => {
   const { store } = useSessionState()
   return s.sectionId === null ? (

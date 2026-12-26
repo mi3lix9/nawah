@@ -189,8 +189,12 @@ export const useChannelActions = () => {
       )
     },
     setPrefs: (prefs: FeedPrefs) => {
+      const before = session.getState().store.feedPrefs
       session.update((s) => ({ ...s, feedPrefs: prefs }))
-      return session.call("feed.setPrefs", { prefs }).catch(fail)
+      return session.call("feed.setPrefs", { prefs }).catch((e: Error) => {
+        session.update((s) => ({ ...s, feedPrefs: before }))
+        throw e
+      })
     },
   }
 }

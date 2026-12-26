@@ -6,18 +6,21 @@ import {
   feedHref,
   groupChannelHref,
   conversationHref,
+  NEW,
   parseRoute,
+  placeHref,
   privacyKeyOf,
   roomHref,
+  ruleHref,
+  ruleSetHref,
   settingsRoute,
-  underSecurity,
+  settingsRow,
 } from "../src/app/route.ts"
 
 test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/")).toEqual({ _tag: "Home" })
   expect(parseRoute("/c/c_1")).toEqual({ _tag: "Conversation", conversationId: "c_1" })
   expect(parseRoute("/g/g_1/r/r_2?fake=1")).toEqual({ _tag: "Room", groupId: "g_1", roomId: "r_2" })
-  expect(parseRoute("/settings/security")).toEqual({ _tag: "SettingsPage", page: "security" })
   expect(parseRoute("/stickers/sp_1")).toEqual({ _tag: "StickerPack", packId: "sp_1" })
   expect(parseRoute("/settings/stickers")).toEqual({ _tag: "SettingsPage", page: "stickers" })
   expect(parseRoute("/settings/nope")).toEqual({ _tag: "NotFound" })
@@ -36,14 +39,33 @@ test("hrefs round-trip through parseRoute", () => {
   expect(parseRoute(roomHref("g_1", "r_2"))).toEqual({ _tag: "Room", groupId: "g_1", roomId: "r_2" })
 })
 
-test("Contacts, Blocked people and the privacy rule pages are Settings pages under Privacy and Security", () => {
-  expect(parseRoute("/settings/contacts")).toEqual({ _tag: "SettingsPage", page: "contacts" })
+test("Settings pages that moved still open from their old addresses", () => {
+  expect(parseRoute("/settings/security")).toEqual({ _tag: "SettingsPage", page: "privacy" })
+  expect(parseRoute("/settings/chat")).toEqual({ _tag: "SettingsPage", page: "theme" })
+  expect(parseRoute("/settings/computers")).toEqual({ _tag: "SettingsPage", page: "bots" })
+  expect(parseRoute("/settings/contacts")).toEqual({ _tag: "Contacts" })
+})
+
+test("a rule set, its rule and a place have addresses of their own", () => {
+  expect(parseRoute(ruleSetHref("sg_1"))).toEqual({ _tag: "SettingsPage", page: "status-rules", id: "sg_1" })
+  expect(parseRoute(ruleHref(NEW, "r 1"))).toEqual({
+    _tag: "SettingsPage",
+    page: "status-rules",
+    id: "new",
+    rule: "r 1",
+  })
+  expect(parseRoute(placeHref("pl_1"))).toEqual({ _tag: "SettingsPage", page: "places", id: "pl_1" })
+  expect(parseRoute("/settings/places/pl_1/x")).toEqual({ _tag: "NotFound" })
+  expect(parseRoute("/settings/theme/x")).toEqual({ _tag: "NotFound" })
+})
+
+test("which row of the list a page is under", () => {
   expect(parseRoute("/settings/privacy-groupAdds")).toEqual({ _tag: "SettingsPage", page: "privacy-groupAdds" })
   expect(privacyKeyOf("privacy-lastSeen")).toBe("lastSeen")
-  expect(privacyKeyOf("contacts")).toBe(null)
-  expect(underSecurity("blocked")).toBe(true)
-  expect(underSecurity("privacy-photo")).toBe(true)
-  expect(underSecurity("security")).toBe(false)
+  expect(privacyKeyOf("theme")).toBe(null)
+  expect(settingsRow("privacy-photo")).toBe("privacy")
+  expect(settingsRow("places")).toBe("status-rules")
+  expect(settingsRow("blocked")).toBe("blocked")
 })
 
 test("channel and Feed URLs", () => {

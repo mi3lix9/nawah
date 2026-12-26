@@ -9,7 +9,7 @@ import {
   setContact,
   setPrivacy,
 } from "@nawah/client"
-import type { PrivacyKey, PrivacyRule } from "@nawah/contracts"
+import type { PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
 import type { Session } from "../../session/session.ts"
 
 export const loadContactsList = (session: Session) =>
@@ -17,10 +17,16 @@ export const loadContactsList = (session: Session) =>
     .call("contacts.list", { offset: 0, limit: 100 })
     .then((people) => session.update((s) => loadContacts(s, people, true)))
 
-export const loadBlockedList = (session: Session) =>
-  session
-    .call("blocks.list", { offset: 0, limit: 100 })
-    .then((people) => session.update((s) => loadBlocked(s, people, true)))
+/** Everyone I blocked: the server gives 100 at a time. */
+export const loadBlockedList = async (session: Session) => {
+  const people: Array<PersonWithStatus> = []
+  for (;;) {
+    const page = await session.call("blocks.list", { offset: people.length, limit: PAGE })
+    people.push(...page)
+    if (page.length < PAGE) return session.update((s) => loadBlocked(s, people, true))
+  }
+}
+const PAGE = 100
 
 export const loadPrivacy = (session: Session) =>
   session.call("privacy.get", {}).then((settings) => session.update((s) => setPrivacy(s, settings)))
@@ -43,27 +49,37 @@ export const removeContact = (session: Session, personId: string) =>
     .then(() => session.update((s) => dropContact(s, personId)))
 
 export const block = (session: Session, ids: ReadonlyArray<string>) =>
-  Promise.all(ids.map((personId) => session.call("blocks.add", { personId: personId as never })))
-    .then(() => session.call("blocks.list", { offset: 0, limit: 100 }))
-    .then((people) => session.update((s) => loadBlocked(s, people, true)))
+  Promise.all(ids.map((personId) => session.call("blocks.add", { personId: personId as never }))).then(() =>
+    loadBlockedList(session),
+  )
 
 export const unblock = (session: Session, personId: string) =>
   session
     .call("blocks.remove", { personId: personId as never })
     .then(() => session.update((s) => removeBlocked(s, personId)))
 
-/** Saves one rule; the store shows it at once and takes the server's answer after. */
-export const saveRule = (session: Session, key: PrivacyKey, rule: PrivacyRule) => {
-  session.update((s) => setPrivacy(s, { ...s.privacy, [key]: rule }))
-  return session.call("privacy.set", { key, rule }).then((settings) => session.update((s) => setPrivacy(s, settings)))
+/** Shows `next` at once; the server's answer after, or what was there before when it didn't save. */
+const optimistic = (session: Session, next: PrivacySettings, call: () => Promise<PrivacySettings>) => {
+  const before = session.getState().store.privacy
+  session.update((s) => setPrivacy(s, next))
+  return call().then(
+    (settings) => session.update((s) => setPrivacy(s, settings)),
+    (e: Error) => {
+      session.update((s) => setPrivacy(s, before))
+      throw e
+    },
+  )
 }
+
+export const saveRule = (session: Session, key: PrivacyKey, rule: PrivacyRule) =>
+  optimistic(session, { ...session.getState().store.privacy, [key]: rule }, () =>
+    session.call("privacy.set", { key, rule }),
+  )
 
 export const updateRule = (session: Session, key: PrivacyKey, f: (rule: PrivacyRule) => PrivacyRule) =>
   saveRule(session, key, f(privacyRule(session.getState().store, key)))
 
-export const setReadReceipts = (session: Session, on: boolean) => {
-  session.update((s) => setPrivacy(s, { ...s.privacy, readReceipts: on }))
-  return session
-    .call("privacy.setReadReceipts", { on })
-    .then((settings) => session.update((s) => setPrivacy(s, settings)))
-}
+export const setReadReceipts = (session: Session, on: boolean) =>
+  optimistic(session, { ...session.getState().store.privacy, readReceipts: on }, () =>
+    session.call("privacy.setReadReceipts", { on }),
+  )

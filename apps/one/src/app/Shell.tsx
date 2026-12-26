@@ -11,6 +11,7 @@ import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
+import { PushAgent } from "../features/settings/push.ts"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
 import { useListShortcut } from "../features/shell/platform.ts"
@@ -328,6 +329,7 @@ export const Shell = () => {
         </div>
         {conversationId ? <MemberCard conversationId={conversationId} /> : null}
         <SheetHost />
+        <PushAgent />
         <StoryHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />

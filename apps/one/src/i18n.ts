@@ -2,6 +2,7 @@
 import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
 import { newBotAr, newBotEn } from "./features/new/words.ts"
+import { settingsAr, settingsEn } from "./features/settings/words.ts"
 
 export const webEn = {
   // shell
@@ -860,8 +861,6 @@ export const webEn = {
   "rules.resume": "Resume",
   "rules.list": "Rules · the top one wins",
   "rules.listHint": "Drag to reorder. A status you set yourself wins until the next rule starts.",
-  "rules.empty": "No rules yet",
-  "rules.emptySub": "Start with Hybrid work, or make your own: a schedule, a date or a place.",
   "rules.add": "Add rules",
   "rules.added": "{name} added",
   "rules.deleted": "{name} deleted",
@@ -2666,8 +2665,6 @@ export const webAr: Translation<typeof webEn> = {
   "rules.resume": "استئناف",
   "rules.list": "القواعد · الأعلى يفوز",
   "rules.listHint": "اسحب لتغيير الترتيب. الحالة التي تضبطها بنفسك تبقى حتى تبدأ القاعدة التالية.",
-  "rules.empty": "لا قواعد بعد",
-  "rules.emptySub": "ابدأ بالعمل الهجين، أو اصنع قاعدتك: جدول أو تاريخ أو مكان.",
   "rules.add": "أضف قواعد",
   "rules.added": "أُضيفت {name}",
   "rules.deleted": "حُذفت {name}",
@@ -3568,7 +3565,7 @@ export const webAr: Translation<typeof webEn> = {
 export const iso = (s: string) => `\u2068${s}\u2069`
 
 /** The web's own words and the ones shared with the phone app. */
-export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn }
-export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr }
+export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn, ...settingsEn }
+export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr, ...settingsAr }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

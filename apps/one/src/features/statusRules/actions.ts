@@ -4,7 +4,6 @@ import { groupDraft, orderWithNew, type PresetRank } from "@nawah/client"
 import type {
   Place,
   PlaceDraft,
-  StatusRule,
   StatusRuleGroup,
   StatusRuleGroupDraft,
   StatusRuleGroupId,
@@ -48,22 +47,14 @@ export const useStatusRulesActions = () => {
   return {
     saveGroup,
     reorder,
+    /** True once it is gone. */
     deleteGroup: (g: StatusRuleGroup) =>
       session.call("statusRules.deleteGroup", { id: g.id }).then((s) => {
         apply(s)
         toast(t("rules.deleted", { name: g.name }))
+        return true
       }, fail),
     setGroupEnabled: (g: StatusRuleGroup, enabled: boolean) => saveGroup(g.id, { ...groupDraft(g), enabled }),
-    /** Replaces one rule (or adds it at the end), keeping the rest. */
-    saveRule: (g: StatusRuleGroup, rule: StatusRule) => {
-      const at = g.rules.findIndex((r) => r.id === rule.id)
-      const list = at < 0 ? [...g.rules, rule] : g.rules.map((r) => (r.id === rule.id ? rule : r))
-      return saveGroup(g.id, { ...groupDraft(g), rules: list })
-    },
-    deleteRule: (g: StatusRuleGroup, ruleId: string) =>
-      g.rules.length === 1
-        ? session.call("statusRules.deleteGroup", { id: g.id }).then(apply, fail)
-        : saveGroup(g.id, { ...groupDraft(g), rules: g.rules.filter((r) => r.id !== ruleId) }),
     addGroup,
     pause: (until: number | null) => session.call("statusRules.pause", { until: until as never }).then(apply, fail),
     savePlace: (id: string | null, draft: PlaceDraft): Promise<Place | undefined> =>
@@ -80,6 +71,7 @@ export const useStatusRulesActions = () => {
         setPin(place.id, null)
         apply(s)
         toast(t("rules.placeDeleted", { name: place.name }))
+        return true
       }, fail),
   }
 }

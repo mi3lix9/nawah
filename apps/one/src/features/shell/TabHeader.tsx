@@ -6,6 +6,7 @@ import { useLayout } from "../../app/layout.ts"
 import { backToChats } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { cn, IconButton } from "../../ui/index.ts"
+import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 
 export const TabHeader = ({
   title,
@@ -43,6 +44,7 @@ export const TabHeader = ({
     >
       {stacked ? (
         <div className="flex h-11 items-center gap-2">
+          {single ? <MyPhotoButton /> : null}
           <h1
             className={cn(
               "m-0 min-w-0 flex-1 truncate font-bold",
@@ -64,6 +66,7 @@ export const TabHeader = ({
         />
       ) : null}
       <div className={cn("flex min-w-0 items-center gap-2", !stacked && "rail-fade flex-1")} inert={rail}>
+        {stacked && single ? null : <MyPhotoButton />}
         {children ?? <span className="flex-1" />}
         {stacked || rail ? null : menu}
         {stacked || rail ? null : action}
