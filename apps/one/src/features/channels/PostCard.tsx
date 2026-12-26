@@ -21,7 +21,6 @@ import {
 import type { Channel, Message } from "@nawah/contracts"
 import { memo } from "react"
 import { t } from "../../i18n.ts"
-import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, press } from "../../ui/index.ts"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { MessageContent } from "../conversation/message/Content.tsx"
@@ -31,10 +30,13 @@ import { BigSticker, StickerPicture } from "../stickers/Sticker.tsx"
 import { openSheet } from "../../app/ui.ts"
 import { compact, useChannelActions } from "./data.ts"
 import { PostMenuButton, PostPress } from "./PostMenu.tsx"
+import { useSlice } from "./slice.ts"
 
 type Act = ReturnType<typeof useMessageActions>
 
-const PostBody = ({ m, act }: { m: Message; act: Act }) => {
+/** The words are parsed once for each version of the post. */
+const PostBody = memo(({ m }: { m: Message }) => {
+  const act = useMessageActions()
   const big = bigStickerOf(m)
   if (big)
     return (
@@ -58,7 +60,7 @@ const PostBody = ({ m, act }: { m: Message; act: Act }) => {
       {m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={false} /> : null}
     </>
   )
-}
+})
 
 /** A signed post names its admin; admins also see who wrote an unsigned one. */
 const writerOf = (store: Store, channel: Channel, m: Message) => {
@@ -69,8 +71,8 @@ const writerOf = (store: Store, channel: Channel, m: Message) => {
 
 const Dot = () => <span aria-hidden="true">·</span>
 
-const Meta = ({ m, channel, store }: { m: Message; channel: Channel; store: Store }) => {
-  const writer = writerOf(store, channel, m)
+const Meta = ({ m, channel }: { m: Message; channel: Channel }) => {
+  const writer = useSlice((s) => writerOf(s, channel, m))
   return (
     <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 text-meta text-muted">
       {writer ? (
@@ -111,12 +113,12 @@ const chip =
 const reach = "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
 
 const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) => {
-  const { store } = useSessionState()
+  const me = useSlice((s) => s.me?.person.id)
   if (m.reactions.length === 0 && !may) return null
   return (
     <div className="flex flex-wrap gap-x-1.5 gap-y-3 py-1.5">
       {m.reactions.map((r) => {
-        const mine = r.memberIds.some((x) => sameId(x, store.me?.person.id))
+        const mine = r.memberIds.some((x) => sameId(x, me))
         return (
           <button
             key={reactionKey(r)}
@@ -157,16 +159,17 @@ const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) 
 
 /** A post without its card: the Feed puts several on one. `quote`: over its comments, only what it says. */
 export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: Channel; quote?: boolean }) => {
-  const { store } = useSessionState()
   const act = useMessageActions()
   const { setSaved } = useChannelActions()
   const topic = postTopic(channel, m)
-  const saved = isSaved(store, m.id)
+  const saved = useSlice((s) => (s.savedPosts === null ? null : isSaved(s, m.id)))
+  const fresh = useSlice((s) => threadIsUnread(s, m.id))
   const comments = m.replyCount > 0
-  const may = canIn(store, m.conversationId, "React")
+  const may = useSlice((s) => canIn(s, m.conversationId, "React"))
   const body = (
-    <div
+    <article
       data-post={m.id}
+      aria-label={`${channel.name}, ${rowTime(m.createdAt, Date.now())}`}
       className={cn("flex flex-col gap-2 px-4 pt-3 [@media(pointer:fine)]:select-text", quote ? "pb-3" : "pb-1")}
     >
       {topic ? (
@@ -175,8 +178,8 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
           <bdi>{topicLabel(topic)}</bdi>
         </span>
       ) : null}
-      <PostBody m={m} act={act} />
-      <Meta m={m} channel={channel} store={store} />
+      <PostBody m={m} />
+      <Meta m={m} channel={channel} />
       {quote ? null : (
         <>
           <PostReactions m={m} act={act} may={may} />
@@ -195,7 +198,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
                 <span className="truncate">
                   {comments ? t("channel.comments", { count: m.replyCount }) : t("feed.comment")}
                 </span>
-                {threadIsUnread(store, m.id) ? (
+                {fresh ? (
                   <span
                     role="img"
                     aria-label={t("common.unread")}
@@ -206,7 +209,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
             ) : (
               <span className="flex-1" />
             )}
-            {store.savedPosts === null ? null : (
+            {saved === null ? null : (
               <IconButton
                 label={t(saved ? "post.unsave" : "post.save")}
                 icon={saved ? "bookmarkOn" : "bookmark"}
@@ -219,7 +222,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
           </div>
         </>
       )}
-    </div>
+    </article>
   )
   return quote ? (
     body
@@ -232,10 +235,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
 
 /** A post on a card of its own: on its Channel's page. */
 export const PostCard = ({ m, channel, quote }: { m: Message; channel: Channel; quote?: boolean }) => (
-  <article
-    aria-label={`${channel.name}, ${rowTime(m.createdAt, Date.now())}`}
-    className="overflow-hidden rounded-card bg-bubble text-bubble-ink"
-  >
+  <div className="overflow-hidden rounded-card bg-bubble text-bubble-ink">
     <Post m={m} channel={channel} {...(quote ? { quote } : {})} />
-  </article>
+  </div>
 )

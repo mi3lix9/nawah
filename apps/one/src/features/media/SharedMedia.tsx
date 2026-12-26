@@ -90,10 +90,10 @@ const Photo = ({ media, label, onOpen }: SharedPhoto & { label: string; onOpen: 
   return (
     <button
       type="button"
-      aria-label={label}
       className={cn("relative block aspect-square min-w-0 flex-1 overflow-hidden rounded-tight bg-field", press)}
       onClick={onOpen}
     >
+      <span className="sr-only">{label} </span>
       {media.kind === "video" ? (
         <VideoThumb url={url} />
       ) : url ? (

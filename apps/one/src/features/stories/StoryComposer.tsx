@@ -209,13 +209,13 @@ const Backgrounds = ({ value, onPick }: { value: number; onPick: (i: number) => 
   const all = STORY_BACKGROUNDS.map((_, i) => String(i))
   const radio = useRadios(all, String(value), (v) => onPick(Number(v)))
   return (
-    <div role="radiogroup" aria-label={t("story.background")} className="flex flex-wrap justify-center">
+    <div role="radiogroup" aria-label={t("story.background")} className="flex justify-center">
       {all.map((v, i) => (
         <button
           key={v}
           {...radio(i)}
           aria-label={t("story.backgroundN", { n: i + 1 })}
-          className="flex h-hit w-10 items-center justify-center rounded-pill"
+          className="flex h-hit max-w-11 min-w-0 flex-1 items-center justify-center rounded-pill"
         >
           <span
             aria-hidden="true"

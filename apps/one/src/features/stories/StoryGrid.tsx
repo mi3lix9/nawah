@@ -25,10 +25,10 @@ export const StoryGrid = ({
       <li key={s.id}>
         <button
           type="button"
-          aria-label={`${t("story.one")}, ${dayOf(s.createdAt)}`}
           onClick={() => openStories(ownerKey, { storyId: s.id, only: true, stories })}
           className={cn("relative block aspect-3/4 w-full overflow-hidden rounded-control", press)}
         >
+          <span className="sr-only">{t("story.one")} </span>
           <StoryPicture content={s.content} size="thumb" />
           <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-[color-mix(in_srgb,var(--stage)_70%,transparent)] to-transparent px-2 pt-5 pb-1.5 text-start text-meta font-semibold text-stage-ink">
             {dayOf(s.createdAt)}

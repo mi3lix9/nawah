@@ -28,6 +28,7 @@ export const bindStoryKeys = (rtl: boolean, on: (k: StoryKey) => void) => {
     e.preventDefault()
     on(k)
   }
-  addEventListener("keydown", down)
-  return () => removeEventListener("keydown", down)
+  // On the way down: an overlay keeps its keys from the page under it (ui/LayerBox.tsx).
+  addEventListener("keydown", down, true)
+  return () => removeEventListener("keydown", down, true)
 }

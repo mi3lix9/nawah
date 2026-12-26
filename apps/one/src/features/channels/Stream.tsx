@@ -4,7 +4,6 @@ import {
   feedKey,
   feedMark,
   feedRuns,
-  isSaved,
   markChannelRead,
   postUnread,
   SAVED_FEED,
@@ -25,6 +24,7 @@ import { loadFeed, loadSaved } from "./data.ts"
 import type { FeedItem } from "./feeds.ts"
 import { Post } from "./PostCard.tsx"
 import { PostList, type PostListHandle, type PostRow } from "./PostList.tsx"
+import { useSlice } from "./slice.ts"
 import { Stand } from "./Stand.tsx"
 import { Waiting } from "./Waiting.tsx"
 
@@ -57,95 +57,114 @@ const Part = ({ first, last, children }: { first: boolean; last: boolean; childr
   </div>
 )
 
-const From = ({ channel, fresh }: { channel: Channel; fresh: boolean }) => (
-  <button
-    type="button"
-    className={cn(
-      "flex min-h-13 w-full items-center gap-2.5 rounded-t-card px-4 pt-2 text-start",
-      pressRow,
-      ringInside,
-    )}
-    onClick={() => void navigate(channelHref(channel.id, "feed"))}
-  >
-    <ChannelAvatar channel={channel} size={36} />
-    <span dir="auto" className="min-w-0 truncate text-name font-semibold">
-      {channel.name}
-    </span>
-    {fresh ? (
-      <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
-    ) : null}
-    <Icon name="chevronRight" size={18} className="ms-auto text-muted rtl:-scale-x-100" />
-  </button>
-)
+const From = ({ channel, posts }: { channel: Channel; posts: ReadonlyArray<Message> }) => {
+  const fresh = useSlice((s) => posts.some((m) => postUnread(s, m)))
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex min-h-13 w-full items-center gap-2.5 rounded-t-card px-4 pt-2 text-start",
+        pressRow,
+        ringInside,
+      )}
+      onClick={() => void navigate(channelHref(channel.id, "feed"))}
+    >
+      <ChannelAvatar channel={channel} size={36} />
+      <span dir="auto" className="min-w-0 truncate text-name font-semibold">
+        {channel.name}
+      </span>
+      {fresh ? (
+        <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
+      ) : null}
+      <Icon name="chevronRight" size={18} className="ms-auto text-muted rtl:-scale-x-100" />
+    </button>
+  )
+}
 
 const line = "border-t border-[color-mix(in_srgb,var(--ink)_9%,transparent)]"
 
-/** The rows of these posts: for each run its Channel, its newest posts, and "2 more from …" for the rest. */
-const useRows = () => {
+/** The Channels of these posts; the same map until one of them changes (its unread count doesn't count). */
+const useChannels = (posts: ReadonlyArray<Message>): ReadonlyMap<string, Channel> => {
   const { store } = useSessionState()
+  const last = useRef<ReadonlyMap<string, Channel>>(new Map())
+  const now = new Map<string, Channel>()
+  for (const id of new Set(posts.map((m) => m.channelId as string))) {
+    const channel = channelById(store, id)
+    if (channel) now.set(id, channel)
+  }
+  if (now.size !== last.current.size || [...now].some(([id, c]) => last.current.get(id) !== c)) last.current = now
+  return last.current
+}
+
+/** The rows of these posts: for each run its Channel, its newest posts, and "2 more from …" for the rest. */
+const useRows = (posts: ReadonlyArray<Message>): ReadonlyArray<PostRow> => {
+  const channels = useChannels(posts)
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const unfold = useCallback((ids: ReadonlyArray<string>) => setUnfolded((was) => new Set([...was, ...ids])), [])
-  return (posts: ReadonlyArray<Message>): ReadonlyArray<PostRow> =>
-    feedRuns(posts).flatMap((run): ReadonlyArray<PostRow> => {
-      const channel = channelById(store, run[0]!.channelId)
-      if (!channel) return []
-      const ids = run.map((m) => m.id as string)
-      const open = ids.some((id) => unfolded.has(id))
-      const shown = open ? run : run.slice(0, FEED_POSTS_PER_CHANNEL)
-      const rest = ids.slice(shown.length)
-      return [
-        {
-          // The run's oldest post: new ones join it at the top.
-          key: `from-${ids.at(-1)!}`,
-          posts: [],
-          node: (
-            <Part first last={false}>
-              <From channel={channel} fresh={run.some((m) => postUnread(store, m))} />
-            </Part>
-          ),
-        },
-        ...shown.map((m, i) => ({
-          key: m.id as string,
-          posts: [m.id as string],
-          node: (
-            <Part first={false} last={rest.length === 0 && i === shown.length - 1}>
-              <div className={i > 0 ? line : undefined}>
-                <Post m={m} channel={channel} />
-              </div>
-            </Part>
-          ),
-        })),
-        ...(rest.length === 0
-          ? []
-          : [
-              {
-                key: `more-${ids.at(-1)!}`,
-                // Folded posts I passed count as seen with the rest of the card.
-                posts: rest,
-                node: (
-                  <Part first={false} last>
-                    <button
-                      type="button"
-                      data-more=""
-                      className={cn(
-                        "flex min-h-12 w-full items-center justify-center gap-1.5 rounded-b-card px-4 text-center text-sub font-semibold text-accent-text",
-                        line,
-                        pressRow,
-                        ringInside,
-                      )}
-                      onClick={() => unfold(ids)}
-                    >
-                      <Icon name="chevronDown" size={20} />
-                      <span className="min-w-0 wrap-anywhere">
-                        {t("feed.more", { count: rest.length, name: channel.name })}
-                      </span>
-                    </button>
-                  </Part>
-                ),
-              },
-            ]),
-      ]
-    })
+  return useMemo(
+    () =>
+      feedRuns(posts).flatMap((run): ReadonlyArray<PostRow> => {
+        const channel = channels.get(run[0]!.channelId!)
+        if (!channel) return []
+        const ids = run.map((m) => m.id as string)
+        const open = ids.some((id) => unfolded.has(id))
+        const shown = open ? run : run.slice(0, FEED_POSTS_PER_CHANNEL)
+        const rest = ids.slice(shown.length)
+        return [
+          {
+            // The run's oldest post: new ones join it at the top.
+            key: `from-${ids.at(-1)!}`,
+            posts: [],
+            node: (
+              <Part first last={false}>
+                <From channel={channel} posts={run} />
+              </Part>
+            ),
+          },
+          ...shown.map((m, i) => ({
+            key: m.id as string,
+            posts: [m.id as string],
+            node: (
+              <Part first={false} last={rest.length === 0 && i === shown.length - 1}>
+                <div className={i > 0 ? line : undefined}>
+                  <Post m={m} channel={channel} />
+                </div>
+              </Part>
+            ),
+          })),
+          ...(rest.length === 0
+            ? []
+            : [
+                {
+                  key: `more-${ids.at(-1)!}`,
+                  // Folded posts I passed count as seen with the rest of the card.
+                  posts: rest,
+                  node: (
+                    <Part first={false} last>
+                      <button
+                        type="button"
+                        data-more=""
+                        className={cn(
+                          "flex min-h-12 w-full items-center justify-center gap-1.5 rounded-b-card px-4 text-center text-sub font-semibold text-accent-text",
+                          line,
+                          pressRow,
+                          ringInside,
+                        )}
+                        onClick={() => unfold(ids)}
+                      >
+                        <Icon name="chevronDown" size={20} />
+                        <span className="min-w-0 wrap-anywhere">
+                          {t("feed.more", { count: rest.length, name: channel.name })}
+                        </span>
+                      </button>
+                    </Part>
+                  ),
+                },
+              ]),
+        ]
+      }),
+    [posts, channels, unfolded, unfold],
+  )
 }
 
 /** Words across the stream: where I left off. */
@@ -172,7 +191,6 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
   const { store, connection } = useSessionState()
   const offline = connection === "offline"
   const visible = useVisible()
-  const rowsOf = useRows()
   const source = { folderId, channelId: null }
   const key = feedKey(source)
   const posts = store.feed[key] ?? NONE
@@ -228,6 +246,17 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
   }
 
   const { fresh, older } = useMemo(() => (mark ? splitFeed(posts, mark) : { fresh: NONE, older: NONE }), [posts, mark])
+  const freshRows = useRows(fresh)
+  const olderRows = useRows(older)
+  const split = fresh.length > 0 && older.length > 0
+  const rows = useMemo(
+    () => [
+      ...freshRows,
+      ...(split ? [{ key: "left-off", posts: [], node: <LeftOff card={card} /> }] : []),
+      ...olderRows,
+    ],
+    [freshRows, olderRows, split, card],
+  )
   // The posts are in the store a moment before I know where I stood in them.
   if (posts.length > 0 && mark === null) return <Waiting top={top} />
   if (posts.length === 0) {
@@ -256,12 +285,6 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
       </Stand>
     )
   }
-  const split = fresh.length > 0 && older.length > 0
-  const rows = [
-    ...rowsOf(fresh),
-    ...(split ? [{ key: "left-off", posts: [], node: <LeftOff card={card} /> }] : []),
-    ...rowsOf(older),
-  ]
   const unread = fresh.filter((m) => postUnread(store, m)).length
   return (
     <div data-feed={folderId ?? "all"} className="relative flex min-h-0 flex-1 flex-col">
@@ -315,7 +338,6 @@ const Saved = ({ top, card }: Place) => {
   const session = useSession()
   const { store, connection } = useSessionState()
   const offline = connection === "offline"
-  const rowsOf = useRows()
   const [state, setState] = useState<Loading>("first")
   const [next, setNext] = useState<SavedCursor | null>(null)
   const load = (before: SavedCursor | null) => {
@@ -332,7 +354,10 @@ const Saved = ({ top, card }: Place) => {
     if (!offline) load(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, offline])
-  const posts = (store.feed[SAVED_FEED] ?? NONE).filter((m) => isSaved(store, m.id))
+  const kept = store.feed[SAVED_FEED] ?? NONE
+  const { savedPosts } = store
+  const posts = useMemo(() => kept.filter((m) => savedPosts?.includes(m.id)), [kept, savedPosts])
+  const rows = useRows(posts)
   if (posts.length === 0)
     return state === "first" && !offline ? (
       <Waiting top={top} />
@@ -355,7 +380,7 @@ const Saved = ({ top, card }: Place) => {
       <PostList
         id={SAVED_FEED}
         label={t("feed.saved")}
-        rows={rowsOf(posts)}
+        rows={rows}
         top={top}
         bottom={24}
         onEnd={() => next && state === "idle" && !offline && load(next)}

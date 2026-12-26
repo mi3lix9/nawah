@@ -82,7 +82,8 @@ export const Hero = ({
 }) => (
   <div className="flex flex-col items-center gap-1 px-4 pt-2 pb-4 text-center">
     {onPhoto ? (
-      <button type="button" aria-label={photoLabel} className={cn("m-2 flex rounded-pill", press)} onClick={onPhoto}>
+      <button type="button" className={cn("m-2 flex rounded-pill", press)} onClick={onPhoto}>
+        <span className="sr-only">{photoLabel}</span>
         {photo}
       </button>
     ) : (

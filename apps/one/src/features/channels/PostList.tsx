@@ -147,7 +147,7 @@ export const PostList = ({
 
   const drawn = (
     <div
-      role="feed"
+      role="region"
       aria-label={label}
       aria-busy={!settled}
       data-post-list={id}

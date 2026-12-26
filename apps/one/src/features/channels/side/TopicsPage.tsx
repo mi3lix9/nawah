@@ -175,7 +175,7 @@ const TopicLine = ({
         label={t("ch.topicUp", { name: topic.name })}
         icon="arrowUp"
         size={20}
-        className="w-9 text-ink"
+        className="text-ink"
         disabled={offline || index === 0}
         onClick={() => onMove(index - 1)}
       />
@@ -183,7 +183,7 @@ const TopicLine = ({
         label={t("ch.topicDown", { name: topic.name })}
         icon="arrowDown"
         size={20}
-        className="w-9 text-ink"
+        className="text-ink"
         disabled={offline || index === count - 1}
         onClick={() => onMove(index + 1)}
       />

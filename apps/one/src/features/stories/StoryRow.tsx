@@ -41,12 +41,8 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
           const owner = ownerView(store, ring.owner)
           return (
             <div key={owner.key} role="listitem">
-              <button
-                type="button"
-                aria-label={t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}
-                className={item}
-                onClick={() => openStories(owner.key)}
-              >
+              <button type="button" className={item} onClick={() => openStories(owner.key)}>
+                <span className="sr-only">{t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}</span>
                 <Ringed
                   tone={ringState(ring)}
                   size={SIZE}
@@ -54,6 +50,7 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
                   render={(s) => <OwnerAvatar owner={owner} size={s} />}
                 />
                 <span
+                  aria-hidden="true"
                   dir="auto"
                   className={cn("w-full truncate text-center!", ring.unseen ? "font-semibold text-ink" : "text-muted")}
                 >
