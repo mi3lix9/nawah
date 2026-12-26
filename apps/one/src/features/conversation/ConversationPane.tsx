@@ -13,10 +13,12 @@ import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { privateRows } from "../summaries/PrivateMessages.tsx"
 import { Composer } from "./Composer.tsx"
 import { retrySend } from "./composer/send.ts"
+import { Gate } from "./Gate.tsx"
 import { ConversationHeader } from "./Header.tsx"
 import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
 import { messageRows, shownMessages, useSentCount, useTailRows } from "./MessageList.tsx"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
+import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
 import { Talk, TalkSpace } from "./Talk.tsx"
@@ -24,13 +26,11 @@ import { BackPill } from "./topbar.tsx"
 
 /** In place of the composer, in a chat with someone I blocked. */
 const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
-  <div data-blocked-bar="" className="glass mx-2 mb-2 flex flex-col items-center gap-2 rounded-card p-4 text-center">
-    <h2 className="m-0 text-name font-semibold wrap-anywhere">{t("talk.blockedTitle", { name })}</h2>
-    <p className="m-0 text-sub text-ink-2">{t("talk.blockedText")}</p>
+  <Gate title={t("talk.blockedTitle", { name })} text={t("talk.blockedText")}>
     <Button variant="main" onClick={() => openSheet({ _tag: "ConfirmBlock", personId, name, block: false })}>
       {t("blocked.unblock")}
     </Button>
-  </div>
+  </Gate>
 )
 
 /** Over the composer while the connection is gone; what couldn't be sent goes by itself once it is back. */
@@ -139,6 +139,8 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
     ]
   }, [conversationId, list, unread, gone, me, approvals, followUps, only])
 
+  const request = useRequest(view)
+
   if (isBotThreads(store, conversationId)) return <BotThreadsPage conversationId={conversationId} />
   const bot = view?.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
   const forum = roomOfConversation(store, conversationId)?.kind === "forum"
@@ -171,11 +173,14 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
             {blocked ? (
               <BlockedBar personId={blocked.person.id} name={shownName(blocked.person)} />
+            ) : request && request.side !== "new" ? (
+              <RequestGate conversationId={conversationId} request={request} />
             ) : asking ? (
               <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
             ) : (
               <>
                 <OfflineNote />
+                {request ? <OneMessageNote name={request.name} /> : null}
                 <Composer conversationId={conversationId} threadRootId={null} />
               </>
             )}

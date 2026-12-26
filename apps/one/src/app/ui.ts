@@ -164,6 +164,10 @@ export type Sheet =
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   | { readonly _tag: "HtmlPage"; readonly messageId: string; readonly title: string }
   | { readonly _tag: "DeleteMessages"; readonly ids: ReadonlyArray<string> }
+  /** The photos or files of an album I sent, to take one out. */
+  | { readonly _tag: "AlbumItems"; readonly messageId: string }
+  /** Say no to somebody who asks to chat. */
+  | { readonly _tag: "DeleteRequest"; readonly conversationId: string; readonly name: string }
   /** Who read my message, and whom it only reached. */
   | { readonly _tag: "ReadBy"; readonly messageId: string }
   /** "Pin this message?" with its one checkbox by chat type. */
@@ -293,6 +297,8 @@ export interface Ui {
   readonly editing: { readonly messageId: string; readonly key: string } | null
   /** Messages deleted here whose Undo is still open: gone from every list, not yet from the server. */
   readonly goneIds: ReadonlyArray<string>
+  /** The same for one photo or file of an album (its media id). */
+  readonly goneItems: ReadonlyArray<string>
   /** The new account's name while its celebration plays (right after sign-up), else null. */
   readonly celebrate: string | null
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
@@ -403,6 +409,7 @@ let state: Ui = {
   linkDismissed: {},
   editing: null,
   goneIds: [],
+  goneItems: [],
   celebrate: null,
   pending: {},
   sentCounts: {},

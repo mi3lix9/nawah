@@ -4,32 +4,29 @@ import { openSheet, type Sheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { Confirm } from "../../ui/index.ts"
 import { useThreadActions } from "../thread/actions.ts"
+import { AlbumItemsSheet } from "./AlbumItemsSheet.tsx"
+import { DeleteSheet } from "./DeleteSheet.tsx"
 import { ForwardSheet } from "./ForwardSheet.tsx"
-import { useMessageActions } from "./message/actions.ts"
 import { PinSheet, UnpinAllConfirm } from "./pins/sheets.tsx"
 import { ReadBySheet } from "./ReadBySheet.tsx"
+import { DeleteRequest } from "./Request.tsx"
 
-const MINE = ["Forward", "DeleteMessages", "ReadBy", "PinMessage", "UnpinAll", "DeleteThread"] as const
+const MINE = [
+  "Forward",
+  "DeleteMessages",
+  "AlbumItems",
+  "DeleteRequest",
+  "ReadBy",
+  "PinMessage",
+  "UnpinAll",
+  "DeleteThread",
+] as const
 type Mine = Extract<Sheet, { _tag: (typeof MINE)[number] }>
 
 export const isConversationSheet = (s: Sheet | null): s is Mine =>
   s !== null && (MINE as ReadonlyArray<string>).includes(s._tag)
 
 const close = () => openSheet(null)
-
-const DeleteMessages = ({ ids, open }: { ids: ReadonlyArray<string>; open: boolean }) => {
-  const act = useMessageActions()
-  return (
-    <Confirm
-      open={open}
-      onClose={close}
-      title={t("talk.deleteTitle", { count: ids.length })}
-      text={t("talk.deleteText")}
-      action={t("talk.deleteAll")}
-      onConfirm={() => act.remove(ids)}
-    />
-  )
-}
 
 const DeleteThread = ({ rootId, open }: { rootId: string; open: boolean }) => {
   const act = useThreadActions()
@@ -56,7 +53,11 @@ export const ConversationSheets = () => {
     case "Forward":
       return <ForwardSheet ids={s.ids} open={open} />
     case "DeleteMessages":
-      return <DeleteMessages ids={s.ids} open={open} />
+      return <DeleteSheet ids={s.ids} open={open} />
+    case "AlbumItems":
+      return <AlbumItemsSheet messageId={s.messageId} open={open} />
+    case "DeleteRequest":
+      return <DeleteRequest conversationId={s.conversationId} name={s.name} open={open} />
     case "ReadBy":
       return <ReadBySheet messageId={s.messageId} open={open} />
     case "PinMessage":

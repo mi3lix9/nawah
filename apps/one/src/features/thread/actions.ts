@@ -5,7 +5,10 @@ import {
   groupOfConversation,
   loadThreadList,
   markThreadReadLocal,
+  type MuteFor,
+  muteUntil,
   sameId,
+  setThreadMuted,
   setThreadSubscribed,
   type Store,
   unknownApprovals,
@@ -61,19 +64,23 @@ export const findRoot = (store: Store, rootId: string): ChatMessage | undefined 
 export const loadThread = (session: Session, rootId: string) =>
   session
     .call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 })
-    .then(({ root, replies, subscribed }) => {
+    .then(({ root, replies, subscribed, mutedUntil }) => {
       session.update((s) => {
         const live = (s.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
-        return setThreadSubscribed(
-          {
-            ...s,
-            threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
-            messages: s.messages[root.conversationId]
-              ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
-              : s.messages,
-          },
+        return setThreadMuted(
+          setThreadSubscribed(
+            {
+              ...s,
+              threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
+              messages: s.messages[root.conversationId]
+                ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+                : s.messages,
+            },
+            root.id,
+            subscribed,
+          ),
           root.id,
-          subscribed,
+          mutedUntil,
         )
       })
       if (unknownApprovals(session.getState().store, replies).length) loadApprovals(session, replies)
@@ -139,6 +146,19 @@ export const useThreadActions = () => {
       session
         .call("threads.subscribe", { rootMessageId: rootId as never, on })
         .then(() => session.update((s) => setThreadSubscribed(s, rootId, on)), fail),
+    /** Mutes one Thread, or with null lets it be heard again: at once, and back when the server says no. */
+    mute: (rootId: string, choice: MuteFor | null) => {
+      const until = choice === null ? null : muteUntil(choice, Date.now())
+      const before = session.getState().store.threadMuted[rootId] ?? null
+      session.update((s) => setThreadMuted(s, rootId, until))
+      return session.call("chats.mute", { chat: { _tag: "Thread", id: rootId as never }, until }).then(
+        () => toast(t(until === null ? "talk.threadUnmuted" : "talk.threadMuted")),
+        (e: Error) => {
+          session.update((s) => setThreadMuted(s, rootId, before))
+          fail(e)
+        },
+      )
+    },
     setClosed: (rootId: string, closed: boolean) =>
       session.call(closed ? "threads.close" : "threads.reopen", { rootMessageId: rootId as never }).then(upsert, fail),
     /** Opens the rename field in the thread's header (opening the thread first). */

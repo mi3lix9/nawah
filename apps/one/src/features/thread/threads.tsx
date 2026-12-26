@@ -1,6 +1,6 @@
 // The Threads of a chat, in the side pane; what can be done with one; and the line over a closed one.
-import { directory, rowTime, threadIsUnread, whoOf } from "@nawah/client"
-import type { Message as ChatMessage } from "@nawah/contracts"
+import { directory, MUTE_CHOICES, type MuteFor, rowTime, type Store, threadIsUnread, whoOf } from "@nawah/client"
+import { isMuted, type Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { closeSide, openSide, openThread } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
@@ -27,6 +27,33 @@ import { SidePage } from "../conversation/SidePage.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
 
+const threadMuted = (store: Store, rootId: string) => isMuted(store.threadMuted[rootId] ?? null, Date.now())
+
+/** Mute with its times, or Unmute: as in a chat's own menu. */
+const muteItem = (store: Store, rootId: string): MenuItem =>
+  threadMuted(store, rootId)
+    ? { value: "unmute", label: t("mute.unmute"), icon: "bell" }
+    : {
+        value: "mute",
+        label: t("mute.title"),
+        icon: "bellOff",
+        children: MUTE_CHOICES.map((c) => ({ value: `mute:${c}`, label: t(`mute.${c}`) })),
+      }
+/** Runs a picked one; false when it isn't about muting. */
+const pickMute = (v: string, rootId: string, act: ReturnType<typeof useThreadActions>) => {
+  if (v !== "unmute" && !v.startsWith("mute:")) return false
+  void act.mute(rootId, v === "unmute" ? null : (v.slice(5) as MuteFor))
+  return true
+}
+
+/** Beside a muted Thread's name. */
+export const ThreadMutedMark = ({ rootId }: { rootId: string }) =>
+  threadMuted(useSessionState().store, rootId) ? (
+    <span role="img" aria-label={t("mute.muted")} className="inline-flex shrink-0 text-muted">
+      <Icon name="bellOff" size={14} />
+    </span>
+  ) : null
+
 const ThreadRow = ({ root }: { root: ChatMessage }) => {
   const { store } = useSessionState()
   const act = useThreadActions()
@@ -37,7 +64,12 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
     <li>
       <button
         type="button"
-        aria-label={[name, t("replies.count", { count: root.replyCount }), fresh ? t("common.unread") : null]
+        aria-label={[
+          name,
+          t("replies.count", { count: root.replyCount }),
+          fresh ? t("common.unread") : null,
+          threadMuted(store, root.id) ? t("mute.muted") : null,
+        ]
           .filter(Boolean)
           .join(", ")}
         className={cn("flex min-h-row w-full items-center gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
@@ -58,7 +90,16 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
             {`${t("replies.count", { count: root.replyCount })} · ${rowTime(root.lastReplyAt ?? root.createdAt, Date.now())}`}
           </span>
         </span>
-        {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
+        <ThreadMutedMark rootId={root.id} />
+        {fresh ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "h-2.5 w-2.5 shrink-0 rounded-pill",
+              threadMuted(store, root.id) ? "bg-control" : "bg-accent",
+            )}
+          />
+        ) : null}
       </button>
     </li>
   )
@@ -143,7 +184,7 @@ export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => 
 /** Whether a thread here has unread replies (the dot on the chat's menu). */
 export const useFreshThreads = (conversationId: string) => {
   const { store } = useSessionState()
-  return threadsOf(store, conversationId, false).some((m) => threadIsUnread(store, m.id))
+  return threadsOf(store, conversationId, false).some((m) => threadIsUnread(store, m.id) && !threadMuted(store, m.id))
 }
 
 /**
@@ -171,6 +212,7 @@ export const ThreadContextMenu = ({
       { value: "open", label: t("ctx.open"), icon: "thread" },
       threadIsUnread(store, root.id) ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       bot ? { value: "rename", label: t("thread.rename"), icon: "edit" } : null,
+      muteItem(store, root.id),
       { value: "leave", label: t("threads.unfollow"), icon: "bellOff" },
       mod && !bot ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
       mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
@@ -182,19 +224,21 @@ export const ThreadContextMenu = ({
       items={items}
       className={className}
       onPick={(v) =>
-        v === "open"
-          ? onOpen()
-          : v === "read"
-            ? act.markRead(root.id)
-            : v === "rename"
-              ? act.startRename(root)
-              : v === "leave"
-                ? void act.follow(root.id, false)
-                : v === "close"
-                  ? void act.setClosed(root.id, true)
-                  : v === "delete"
-                    ? act.askDelete(root.id)
-                    : undefined
+        pickMute(v, root.id, act)
+          ? undefined
+          : v === "open"
+            ? onOpen()
+            : v === "read"
+              ? act.markRead(root.id)
+              : v === "rename"
+                ? act.startRename(root)
+                : v === "leave"
+                  ? void act.follow(root.id, false)
+                  : v === "close"
+                    ? void act.setClosed(root.id, true)
+                    : v === "delete"
+                      ? act.askDelete(root.id)
+                      : undefined
       }
     >
       {children}
@@ -225,6 +269,7 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
             icon: following ? "bellOff" : "bell",
           }
         : null,
+      isThread ? muteItem(store, root.id) : null,
       { value: "rename", label: t("thread.rename"), icon: "edit" },
       closable
         ? {
@@ -241,17 +286,19 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
       label={t("threads.menu")}
       items={items}
       onPick={(v) =>
-        v === "all"
-          ? openSide({ _tag: "threads" })
-          : v === "follow"
-            ? void act.follow(root.id, !following)
-            : v === "rename"
-              ? act.startRename(root)
-              : v === "close"
-                ? void act.setClosed(root.id, !closed)
-                : v === "delete"
-                  ? act.askDelete(root.id)
-                  : undefined
+        pickMute(v, root.id, act)
+          ? undefined
+          : v === "all"
+            ? openSide({ _tag: "threads" })
+            : v === "follow"
+              ? void act.follow(root.id, !following)
+              : v === "rename"
+                ? act.startRename(root)
+                : v === "close"
+                  ? void act.setClosed(root.id, !closed)
+                  : v === "delete"
+                    ? act.askDelete(root.id)
+                    : undefined
       }
       trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
     />

@@ -79,14 +79,14 @@ const ChatMenu = ({
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
   const items = (
     [
-      forum
+      forum || c.request
         ? null
         : {
             value: "threads",
             label: fresh ? `${t("threads.title")} · ${t("common.unread")}` : t("threads.title"),
             icon: "thread",
           },
-      forum ? null : { value: "pins", label: t("talk.pinnedMessages"), icon: "pin" },
+      forum || c.request ? null : { value: "pins", label: t("talk.pinnedMessages"), icon: "pin" },
       room
         ? {
             value: "members",
@@ -94,7 +94,7 @@ const ChatMenu = ({
             icon: "users",
           }
         : null,
-      forum ? null : { value: "select", label: t("talk.selectMessages"), icon: "check" },
+      forum || c.request ? null : { value: "select", label: t("talk.selectMessages"), icon: "check" },
       { value: "search", label: t("search.chat"), icon: "search" },
       ...(row ? chatFolderItems(store, row, null, now).map((i, n) => (n === 0 ? { ...i, separated: true } : i)) : []),
       { ...settings, separated: true },
@@ -217,13 +217,17 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
               <Ringed
                 tone={ownerRing(store, other.person.id, Date.now())}
                 size={36}
-                render={(size) => <PersonAvatar person={other.person} size={size} dot={presence} />}
+                render={(size) => (
+                  <PersonAvatar person={other.person} size={size} {...(c.request ? {} : { dot: presence })} />
+                )}
               />
             ) : null
           }
           name={other ? shownName(other.person) : t("home.chat")}
           sub={
             typing ??
+            // Neither of us knows when the other is here before a request is accepted.
+            (c.request && other ? `@${other.person.handle}` : null) ??
             [
               other ? statusWords(store, other, Date.now()) : null,
               custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
