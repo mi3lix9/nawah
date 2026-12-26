@@ -100,6 +100,7 @@ export const Viewer = ({
   start,
   from,
   act,
+  onAt,
   onClose,
 }: {
   message: Message
@@ -108,6 +109,8 @@ export const Viewer = ({
   /** Where the item at an index stands in the bubble, to fly out of and back into; null when it is off the screen. */
   from: (index: number) => Box | null
   act: MessageActions
+  /** Which one is open: its place in the bubble is empty meanwhile. */
+  onAt: (index: number) => void
   onClose: () => void
 }) => {
   const session = useSession()
@@ -283,6 +286,7 @@ export const Viewer = ({
   // A video has a slider and buttons of its own under the finger.
   const touch = useGesture(video ? drag : Gestures.simultaneous(drag, pinch, twice))
 
+  useEffect(() => onAt(at), [at])
   useEffect(() => {
     if (!items[at]) setAt(Math.max(0, items.length - 1))
   }, [items.length])
@@ -384,6 +388,7 @@ export const Viewer = ({
                     d === 1 ? "end-2.5" : "start-2.5",
                     press,
                   )}
+                  motion={{ opacity: dark }}
                   onClick={() => go(d)}
                 >
                   <Icon name={d === 1 ? "chevronRight" : "chevronLeft"} size={24} className="rtl:-scale-x-100" />

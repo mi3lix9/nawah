@@ -115,6 +115,7 @@ export const ratiosOf = (items: ReadonlyArray<Parameters<typeof ratioOf>[0]>) =>
 
 export const Album = ({ m, items, act }: { m: Message; items: ReadonlyArray<Media>; act: MessageActions }) => {
   const [open, setOpen] = useState<number | null>(null)
+  const [out, setOut] = useState<number | null>(null)
   const places = useRef<Array<Element | null>>([])
   const boxAt = (i: number): Box | null => {
     const el = places.current[i]
@@ -132,16 +133,27 @@ export const Album = ({ m, items, act }: { m: Message; items: ReadonlyArray<Medi
             m={items[i]!}
             size={size}
             label={t(items[i]!.kind === "video" ? "see.video" : "see.photo", { n: i + 1, total: items.length })}
-            hidden={open === i}
+            hidden={open !== null && out === i}
             place={(el) => {
               places.current[i] = el
             }}
-            onOpen={() => setOpen(i)}
+            onOpen={() => {
+              setOut(i)
+              setOpen(i)
+            }}
           />
         )}
       />
       {open !== null ? (
-        <Viewer message={m} items={items} start={open} from={boxAt} act={act} onClose={() => setOpen(null)} />
+        <Viewer
+          message={m}
+          items={items}
+          start={open}
+          from={boxAt}
+          act={act}
+          onAt={setOut}
+          onClose={() => setOpen(null)}
+        />
       ) : null}
     </>
   )
