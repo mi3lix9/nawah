@@ -1,0 +1,350 @@
+// The one shell, on the web, Android and iOS: four panes that stay mounted, and where each stands. The list with its
+// tabs, an open Group's Rooms, the conversation (or page), and the side (a Thread, Threads, Pinned, Members). With one
+// pane each slides over the last; with more they stand beside each other (./panes.ts has the rule). The address says
+// what is open (./nav.ts); the panes only follow it.
+import { homeGroupId, isWorkspace } from "@nawah/client"
+import { router, Slot } from "one"
+import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { BotThreadsSidebar } from "../features/bot/chat.tsx"
+import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
+import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
+import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
+import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
+import { SheetHost } from "../features/group/SheetHost.tsx"
+import { ListPane } from "../features/shell/ListPane.tsx"
+import { PaneResize } from "../features/shell/PaneResize.tsx"
+import { useListShortcut } from "../features/shell/platform.ts"
+import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
+import { tabLabel, tabOf } from "../features/shell/TabBar.tsx"
+import { StoryHost } from "../features/stories/StoryHost.tsx"
+import { ThreadPanel } from "../features/thread/ThreadPanel.tsx"
+import { ThreadsPanel } from "../features/thread/threads.tsx"
+import { t } from "../i18n.ts"
+import { useSessionState } from "../session/provider.tsx"
+import { cn } from "../ui/index.ts"
+import { bindBack, bindHistory } from "./bindBack"
+import { MAX_LIST, MIN_LIST, MIN_SIDE, useLayout } from "./layout.ts"
+import { useGroupLoad } from "./loads.ts"
+import {
+  arrived,
+  back,
+  closeSide,
+  groupOf,
+  hasRooms,
+  leavePane,
+  openConversationId,
+  popped,
+  replace,
+  roomHref,
+  type Side,
+  useAddress,
+} from "./nav.ts"
+import { type Page, pageOf } from "./pages.tsx"
+import { Pane, Wallpaper } from "./Pane.tsx"
+import { type PaneId, placePanes, wantOf } from "./panes.ts"
+import { usePaneFocus } from "./paneFocus"
+import { ShellContext } from "./shellContext.ts"
+import { parentOf } from "./trail.ts"
+import { getUi, setUi, useUi } from "./ui.ts"
+import { usePaneMotion } from "./usePaneMotion.ts"
+
+const web = process.env.ONE_PLATFORM === "web"
+
+/** With one pane, a page that opens with a slide is drawn once the slide is nearly there (`smooth` is 90% there after 247 ms):
+ *  Android runs this on the thread that draws, and a long task would freeze the movement. */
+const SETTLING = 220
+
+/** Whether what `key` names may be drawn now. */
+const useSettled = (key: string | null, moving: boolean) => {
+  const [ready, setReady] = useState(key)
+  useEffect(() => {
+    if (ready === key) return
+    if (key === null || !moving) return setReady(key)
+    const timer = setTimeout(() => startTransition(() => setReady(key)), SETTLING)
+    return () => clearTimeout(timer)
+  }, [ready, key, moving])
+  return ready === key || !moving
+}
+
+/** What a closing pane still shows until it is gone. */
+const useKept = <A,>(now: A | null, moving: boolean): A | null => {
+  const kept = useRef(now)
+  if (now !== null) kept.current = now
+  else if (!moving) kept.current = null
+  return now ?? kept.current
+}
+
+/** Under this, a top bar joins its title and actions, and the pinned message takes a line of its own. */
+const NARROW = 600
+
+const sideKey = (side: Side) => (side._tag === "thread" ? `thread:${side.rootId}` : side._tag)
+
+/** Loads the Group in the address and leaves it when it is gone. Nothing to draw. */
+const GroupLoad = ({ groupId, roomId }: { groupId: string; roomId: string | undefined }) => {
+  useGroupLoad(groupId, roomId)
+  return null
+}
+
+const SidePane = ({ side, conversationId }: { side: Side; conversationId: string | null }) => {
+  switch (side._tag) {
+    case "thread":
+      return <ThreadPanel key={side.rootId} rootId={side.rootId} />
+    case "threads":
+      return conversationId ? <ThreadsPanel conversationId={conversationId} /> : null
+    case "pins":
+      return conversationId ? <PinsPanel /> : null
+    case "members":
+      return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+  }
+}
+
+export const Shell = () => {
+  const layout = useLayout()
+  const { path, route, side } = useAddress()
+  const { store } = useSessionState()
+  const listOpen = useUi((u) => u.listOpen)
+  const membersOpen = useUi((u) => u.membersOpen)
+  const gone = useUi((u) => u.missing)
+
+  const single = layout.panes === 1
+  const groupId = groupOf(route)
+  const home = groupId !== null && isWorkspace(store) && homeGroupId(store) === groupId
+  const conversationId = openConversationId(route, store, single)
+  const missing = gone !== null && (gone === groupId || gone === conversationId)
+  const rooms = groupId !== null && !home && !missing && hasRooms(store, groupId)
+  const bot = isBotThreads(store, conversationId)
+  const page = pageOf(route, store, { single, conversationId, missing })
+
+  const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
+  // The list's button is in a chat's top bar, so the list only hides where there is one.
+  const canHide = page?.kind === "chat" && route._tag !== "Feed"
+  const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
+  const want = { ...open, rooms: open.rooms || (bot && !single) }
+  const dock = isRoom && membersOpen
+  const hidden = !listOpen && canHide
+  const placed = useMemo(
+    () => placePanes(layout, want, { dock, hidden }),
+    [layout, want.rooms, want.main, want.side, dock, hidden],
+  )
+  const { boxes, top, strip, closed, canDock, displaced } = placed
+  const narrow = placed.mainWidth < NARROW
+
+  // ── where we are ──
+  const drawn = useRef(false)
+  useLayoutEffect(() => arrived({ path, route, side, rooms }), [path, route, side, rooms])
+  useEffect(
+    () =>
+      bindHistory((already) => {
+        drawn.current = already
+        popped()
+      }),
+    [],
+  )
+  const motion = usePaneMotion(placed, layout, () => {
+    const still = drawn.current
+    drawn.current = false
+    return still
+  })
+  const { moving } = motion
+
+  // What the address says is open, for the screens that read one slice of it (./ui.ts). A Bot chat's open Thread is
+  // the page itself and not in the address: it lasts as long as the chat.
+  const chat = useRef(conversationId)
+  useLayoutEffect(() => {
+    const same = chat.current === conversationId
+    chat.current = conversationId
+    setUi((u) => {
+      const thread = side?._tag === "thread" ? side.rootId : bot && same ? u.threadRootId : null
+      const pins = side?._tag === "pins" || (side?._tag === "thread" && side.pins)
+      return {
+        threadRootId: thread,
+        ...(thread === null ? { threadRename: null, teamRunPanel: null } : {}),
+        threadsPanel:
+          side?._tag !== "threads" || conversationId === null
+            ? null
+            : u.threadsPanel?.conversationId === conversationId
+              ? u.threadsPanel
+              : { conversationId, closed: false, query: "" },
+        pinsPanel: pins ? { conversationId: conversationId ?? "", threadRootId: thread } : null,
+        memberCard: null,
+      }
+    })
+  }, [conversationId, side, bot])
+
+  // A Group opened beside its list opens on its first Room, and a company server's Home on my last one: the address
+  // says so, and folding the window keeps the conversation. Only on arriving: widening the window moves nobody.
+  const arrival = useRef({ path: "", single })
+  if (arrival.current.path !== path) arrival.current = { path, single }
+  const landing =
+    !single && !arrival.current.single && conversationId !== null && side === null
+      ? route._tag === "Group"
+        ? route.groupId
+        : route._tag === "Home"
+          ? homeGroupId(store)
+          : null
+      : null
+  const landingRoom =
+    landing === null
+      ? undefined
+      : store.groups[landing]?.rooms.find((r) => r.room.conversationId === conversationId)?.room.id
+  useEffect(() => {
+    if (landing !== null && landingRoom !== undefined) void replace(roomHref(landing, landingRoom))
+  }, [landing, landingRoom])
+  const lastRoomId = isWorkspace(store) && route._tag === "Room" ? route.roomId : null
+  useEffect(() => {
+    if (lastRoomId !== null) setUi({ lastRoomId })
+  }, [lastRoomId])
+
+  // ── Back ──
+  const parent = parentOf(route, side, path, rooms)
+  const selecting = useUi((u) => u.selecting !== null)
+  const goesBack = selecting || (web ? (single ? top !== "list" : side !== null) : parent !== null)
+  useEffect(
+    // Escape and the system's Back end a selection first.
+    () => (goesBack ? bindBack(() => (getUi().selecting ? setUi({ selecting: null }) : back())) : undefined),
+    [goesBack],
+  )
+  useEffect(() => {
+    // The system's Back leaves the app from the first screen, not through what I saw before.
+    if (!web && parent === null && router.canGoBack()) router.clearHistory()
+  }, [parent])
+  usePaneFocus(top, layout.panes)
+
+  const listShown = !single && !closed && !displaced
+  const sideWidth = placed.side?.width ?? 0
+  const toggleList = () => {
+    if (displaced) closeSide()
+    setUi({ listOpen: displaced || !getUi().listOpen })
+  }
+  useListShortcut(toggleList)
+
+  // ── what each pane holds ──
+  const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
+  const pageKept = useKept<Page>(page, moving)
+  const sideKept = useKept<Side>(shownSide, moving)
+  const roomsNow = useMemo(
+    () =>
+      open.rooms && groupId !== null
+        ? { group: groupId, chat: null }
+        : bot && !single
+          ? { group: null, chat: conversationId }
+          : null,
+    [open.rooms, groupId, bot, single, conversationId],
+  )
+  const roomsKept = useKept(roomsNow, moving)
+  const pageReady = useSettled(page?.key ?? null, moving && single)
+  const sideReady = useSettled(shownSide ? sideKey(shownSide) : null, moving)
+
+  const covered = (id: PaneId) => single && boxes[id].shown && id !== top
+  const pane = (id: PaneId) => ({ id, single, motion, box: boxes[id], covered: covered(id), onLeave: leavePane })
+  const context = useMemo(
+    () => ({ single, listShown, toggleList, canDock, narrow, sideWidth }),
+    // `toggleList` reads only `displaced`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [single, listShown, canDock, narrow, sideWidth, displaced],
+  )
+  const tab = tabOf(route)
+  const roomsLabel = roomsKept?.group
+    ? t("groupRooms", { name: store.groups[roomsKept.group]?.group.name ?? "" })
+    : t("botChat.threadsOf", {
+        name: roomsKept?.chat ? (botOfChat(store, roomsKept.chat)?.bot.displayName ?? "") : "",
+      })
+
+  return (
+    <ShellContext value={context}>
+      <div
+        className="relative flex h-full min-h-0 flex-1 flex-col overflow-clip"
+        style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
+      >
+        <Wallpaper />
+        {groupId !== null ? (
+          <GroupLoad groupId={groupId} roomId={route._tag === "Room" ? route.roomId : undefined} />
+        ) : null}
+        <div className="relative min-h-0 flex-1">
+          <Pane {...pane("list")} label={tabLabel(tab, store)} ground="glass" grip={false}>
+            <ListPane tab={tab} strip={strip} closed={closed} width={layout.listWidth} />
+          </Pane>
+          <Pane
+            {...pane("rooms")}
+            label={roomsLabel}
+            ground={strip ? "inside" : "glass"}
+            grip={single && boxes.rooms.shown && top === "rooms"}
+          >
+            {roomsKept?.group ? <RoomsSidebar groupId={roomsKept.group} /> : null}
+            {roomsKept?.chat ? <BotThreadsSidebar conversationId={roomsKept.chat} /> : null}
+          </Pane>
+          <Pane
+            {...pane("main")}
+            label={undefined}
+            ground={pageKept?.kind === "card" ? "page" : "none"}
+            grip={single && boxes.main.shown && top === "main"}
+          >
+            {pageKept && (page === null || pageReady) ? (
+              <PageFrame key={pageKept.key} card={pageKept.kind === "card"}>
+                {pageKept.node}
+              </PageFrame>
+            ) : page?.kind === "chat" ? (
+              // The slide carries the chat's name; its messages come as it lands.
+              <TopBar
+                back={<BackPill />}
+                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{page.title}</h1>}
+                actions={null}
+              />
+            ) : null}
+          </Pane>
+          <Pane
+            {...pane("side")}
+            label={sideLabel(sideKept)}
+            ground="glass"
+            grip={single && boxes.side.shown && top === "side"}
+          >
+            {sideKept && (shownSide === null || sideReady) ? (
+              <SidePane side={sideKept} conversationId={conversationId} />
+            ) : null}
+          </Pane>
+          {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
+              the keyboard at every step. */}
+          {layout.size === "large" && listShown ? (
+            <PaneResize
+              pane="list"
+              label={t("resizeList")}
+              width={layout.listWidth}
+              min={MIN_LIST}
+              max={MAX_LIST}
+              onResize={(listWidth) => setUi({ listWidth })}
+            />
+          ) : null}
+          {placed.side ? (
+            <PaneResize
+              pane="side"
+              label={t("resizeThread")}
+              width={placed.side.width}
+              min={MIN_SIDE}
+              max={placed.side.max}
+              onResize={(width) => setUi({ sideWidth: width })}
+            />
+          ) : null}
+        </div>
+        {conversationId ? <MemberCard conversationId={conversationId} /> : null}
+        <SheetHost />
+        <StoryHost />
+        {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
+        <Slot />
+      </div>
+    </ShellContext>
+  )
+}
+
+const sideLabel = (side: Side | null) =>
+  side?._tag === "members"
+    ? t("members.title")
+    : side?._tag === "pins"
+      ? t("pins.titleBare")
+      : side?._tag === "threads"
+        ? t("threads.title")
+        : t("title.thread")
+
+const PageFrame = ({ card, children }: { card: boolean; children: ReactNode }) => (
+  <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", card && "page-card")}>{children}</div>
+)

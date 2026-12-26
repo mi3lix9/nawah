@@ -1,0 +1,51 @@
+import { expect, test } from "one/test"
+import { parseRoute, sideOf, withSide } from "../src/app/route.ts"
+import { nextTrail, parentOf, stepsBack } from "../src/app/trail.ts"
+
+const parent = (path: string, rooms = false, query = {}) => parentOf(parseRoute(path), sideOf(query), path, rooms)
+
+test("Back leads to the pane under this one", () => {
+  expect(parent("/")).toBe(null)
+  expect(parent("/c/c_1")).toBe("/")
+  expect(parent("/c/c_1", false, { thread: "m_1" })).toBe("/c/c_1")
+  expect(parent("/c/c_1", false, { thread: "m_1", side: "pins" })).toBe("/c/c_1?thread=m_1")
+  expect(parent("/c/c_1", false, { side: "members" })).toBe("/c/c_1")
+  expect(parent("/g/g_1/r/r_1", true)).toBe("/g/g_1")
+  // A Group of one Room, or a company server's, has no Rooms screen in between.
+  expect(parent("/g/g_1/r/r_1")).toBe("/")
+  expect(parent("/feed/ch_1")).toBe("/feed")
+  expect(parent("/ch/ch_1")).toBe("/")
+  expect(parent("/settings/blocked")).toBe("/settings/security")
+  expect(parent("/settings/chat")).toBe("/settings")
+  expect(parent("/settings")).toBe("/")
+})
+
+test("the side pane is part of the address", () => {
+  for (const side of [
+    null,
+    { _tag: "thread", rootId: "m 1", pins: false },
+    { _tag: "thread", rootId: "m_1", pins: true },
+    { _tag: "members" },
+    { _tag: "pins" },
+    { _tag: "threads" },
+  ] as const) {
+    const url = new URL(withSide("/c/c_1", side), "http://x")
+    expect(sideOf(Object.fromEntries(url.searchParams))).toEqual(side)
+  }
+  expect(sideOf({ side: "nope" })).toBe(null)
+})
+
+test("the trail follows opens, replacements and the browser's own Back", () => {
+  let trail = nextTrail([], "/", "push")
+  trail = nextTrail(trail, "/c/a", "push")
+  trail = nextTrail(trail, "/c/b", "push")
+  expect(stepsBack(trail, "/")).toBe(2)
+  expect(stepsBack(trail, "/c/b")).toBe(null)
+  expect(nextTrail(trail, "/c/a", "pop")).toEqual(["/", "/c/a"])
+  expect(nextTrail(trail, "/c/c", "replace")).toEqual(["/", "/c/a", "/c/c"])
+  // Back into something I haven't seen (a reload, Forward).
+  expect(nextTrail(trail, "/feed", "pop")).toEqual(["/feed"])
+  expect(stepsBack(["/feed"], "/")).toBe(null)
+  // The same address again is no step.
+  expect(nextTrail(trail, "/c/b", "push")).toEqual(trail)
+})

@@ -1,0 +1,129 @@
+// What the conversation pane shows for an address: every route's page, in one place. The Shell draws it, not the
+// router's Slot, so a page stays while its pane slides away and a conversation survives a change of address (a Room
+// opened from its Group's list, a Thread opened beside it).
+import { groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
+import { type ReactNode, useEffect, useState } from "react"
+import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
+import { ChannelPane } from "../features/channels/ChannelPane.tsx"
+import { FeedPane } from "../features/channels/Feed.tsx"
+import { ChannelInvitePane } from "../features/channels/sheets.tsx"
+import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
+import { JoinView } from "../features/join/JoinView.tsx"
+import { BotTemplateRoute } from "../features/new/NewBot.tsx"
+import { SettingsView } from "../features/settings/SettingsView.tsx"
+import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
+import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
+import { t } from "../i18n.ts"
+import { useSession } from "../session/provider.tsx"
+import { PageHeader } from "../ui/index.ts"
+import { NotFoundPane } from "./NotFoundPane.tsx"
+import { type AppRoute, back, conversationHref, replace, withSide } from "./nav.ts"
+
+export interface Page {
+  /** The same page in another address keeps the same key. */
+  readonly key: string
+  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. */
+  readonly kind: "chat" | "card" | "empty"
+  readonly node: ReactNode
+  /** Who the chat is with, for its top bar while the page itself is still to come. */
+  readonly title?: string
+}
+
+/** The name in the chat list, for a conversation that hasn't loaded. */
+const titleOf = (store: Store, conversationId: string): string => {
+  const room = groupOfConversation(store, conversationId)
+  if (room && room.view.rooms.length > 1) return room.room.room.name
+  const row = store.home.find((r) =>
+    r.type === "group" ? r.singleRoomConversationId === conversationId : r.conversation.id === conversationId,
+  )
+  return row ? homeRowTitle(row) : ""
+}
+
+const card = (key: string, node: ReactNode): Page => ({ key, kind: "card", node })
+
+/** The page for `route`; null when its pane is closed (with one pane, a tab is its list alone). */
+export const pageOf = (
+  route: AppRoute,
+  store: Store,
+  o: { readonly single: boolean; readonly conversationId: string | null; readonly missing: boolean },
+): Page | null => {
+  if (o.missing) return card("missing", <NotFoundPane />)
+  if (o.conversationId !== null)
+    return {
+      key: `c:${o.conversationId}`,
+      kind: "chat",
+      title: titleOf(store, o.conversationId),
+      node: <ConversationPane conversationId={o.conversationId} />,
+    }
+  switch (route._tag) {
+    case "Home":
+    case "Contacts":
+      return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
+    case "Group":
+      return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }
+    // A Room or a conversation still loading.
+    case "Room":
+    case "Conversation":
+      return { key: "loading", kind: "chat", node: <Loading /> }
+    case "Thread":
+      return { key: `t:${route.rootId}`, kind: "chat", node: <ThreadLink rootId={route.rootId} /> }
+    case "Feed":
+      return o.single ? null : { key: "feed", kind: "chat", node: gated(<FeedPane />) }
+    case "Channel":
+    case "GroupChannel":
+      return {
+        key: `ch:${route.channelId}`,
+        kind: "chat",
+        node: gated(<ChannelPane channelId={route.channelId} />),
+      }
+    case "ChannelInvite":
+      return card(`cj:${route.code}`, invited(o.single, gated(<ChannelInvitePane code={route.code} />)))
+    case "Settings":
+    case "Me":
+      return o.single ? null : card("settings", <SettingsView page={null} />)
+    case "SettingsPage":
+      return card("settings", <SettingsView key={route.page} page={route.page} />)
+    case "Join":
+      return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))
+    case "StickerPack":
+      return card(`pack:${route.packId}`, <StickerPackRoute packId={route.packId} />)
+    case "BotTemplate":
+      return card(`bot:${route.templateId}`, <BotTemplateRoute id={route.templateId} />)
+    case "NotFound":
+      return card("missing", <NotFoundPane />)
+  }
+}
+
+const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
+
+/** An invite's page has no top bar of its own: with one pane it needs the way back. */
+const invited = (single: boolean, node: ReactNode) => (
+  <>
+    {single ? <PageHeader title="" onBack={back} /> : null}
+    {node}
+  </>
+)
+
+const Loading = () => (
+  <div role="status" className="flex flex-1 items-center justify-center text-sub text-muted">
+    {t("common.loading")}
+  </div>
+)
+
+/** `/t/<root>`: finds the Thread's conversation and opens the Thread over it, so Back leads to the conversation. */
+const ThreadLink = ({ rootId }: { rootId: string }) => {
+  const session = useSession()
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    let live = true
+    session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
+      ({ root }) =>
+        live && void replace(withSide(conversationHref(root.conversationId), { _tag: "thread", rootId, pins: false })),
+      () => live && setGone(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [session, rootId])
+  return gone ? <NotFoundPane /> : <Loading />
+}

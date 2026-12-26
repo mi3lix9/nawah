@@ -3,12 +3,12 @@
 import { directory, messageText, rowTime, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { useEffect } from "react"
-import { useMobile } from "../../app/mobile.ts"
-import { openThread } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
+import { closeSide, openThread } from "../../app/nav.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Icon, IconButton, SearchField as Field, useToast } from "../../ui/index.ts"
+import { cn, Icon, IconButton, SearchField as Field, useToast } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { loadUntil } from "./load.ts"
 import { revealMessage } from "./reveal.ts"
@@ -74,7 +74,7 @@ const useSearchResults = (conversationId: string) => {
 }
 
 /** A thread reply opens its thread; a main-flow message scrolls into view, loading older pages to reach it. */
-const useGoToResult = (mobile: boolean) => {
+const useGoToResult = (mobile: boolean, single: boolean) => {
   const session = useSession()
   return (m: ChatMessage) => {
     setUi((u) => ({ search: mobile || !u.search ? null : { ...u.search, open: false } }))
@@ -83,7 +83,7 @@ const useGoToResult = (mobile: boolean) => {
       void revealMessage(m.id, "thread")
       return
     }
-    if (mobile) setUi({ threadRootId: null })
+    if (single) closeSide()
     const loaded = (session.getState().store.messages[m.conversationId] ?? []).some((x) => x.id === m.id)
     void (loaded ? Promise.resolve() : loadUntil(session, m.conversationId, m.seq)).then(() =>
       revealMessage(m.id, "main"),
@@ -139,9 +139,9 @@ const Result = ({ m, query, onPick }: { m: ChatMessage; query: string; onPick: (
  * Enter jumps to the newest hit, Escape closes.
  */
 export const SearchField = ({ conversationId, label }: { conversationId: string; label: string }) => {
-  const mobile = useMobile()
+  const { narrow: mobile, single } = useShell()
   const search = useUi((u) => (u.search?.conversationId === conversationId ? u.search : null))
-  const go = useGoToResult(mobile)
+  const go = useGoToResult(mobile, single)
   useSearchResults(conversationId)
   if (mobile && !search)
     return <IconButton label={label} icon="search" size={20} onClick={() => open(conversationId)} />
@@ -151,7 +151,12 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
     <>
       {/* A click anywhere else closes the results; they stay a click away on the field. */}
       {showing ? <div data-search-scrim="" className="fixed inset-0 z-20" onClick={() => close(mobile)} /> : null}
-      <div className="relative z-30 shrink-0 max-md:absolute max-md:inset-0 max-md:z-30 max-md:flex max-md:items-center max-md:gap-1 max-md:bg-[var(--bg)] max-md:px-2">
+      <div
+        className={cn(
+          "z-30 shrink-0",
+          mobile ? "absolute inset-0 flex items-center gap-1 rounded-pill bg-bg px-2" : "relative",
+        )}
+      >
         {mobile ? <IconButton label={t("common.back")} icon="back" onClick={() => close(mobile)} /> : null}
         <form
           role="search"
@@ -170,7 +175,7 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
             data-search-field=""
             autoFocus={mobile}
             // Grows while focused (desktop), the header's full width on the phone.
-            className="h-8 w-56 transition-[width] focus-within:w-72 max-lg:w-44 max-lg:focus-within:w-60 max-md:h-9 max-md:w-full max-md:focus-within:w-full"
+            className={mobile ? "h-9 w-full" : "h-8 w-56 transition-[width] focus-within:w-72"}
             value={search?.query ?? ""}
             onFocus={() => open(conversationId)}
             onKeyDown={(k) => k.key === "Escape" && close(mobile)}
@@ -182,7 +187,10 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
             role="region"
             aria-label={t("search.results")}
             data-search-results=""
-            className="enter-rise absolute top-[calc(100%+6px)] end-0 z-40 max-h-[min(480px,70vh)] w-[min(420px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)] max-md:fixed max-md:inset-x-3 max-md:top-[60px] max-md:w-auto"
+            className={cn(
+              "enter-rise absolute top-[calc(100%+6px)] end-0 z-40 max-h-[min(480px,70vh)] w-[min(420px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+              mobile && "inset-x-0 w-auto",
+            )}
           >
             {search.results && search.results.length > 0 ? (
               <p className="px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">

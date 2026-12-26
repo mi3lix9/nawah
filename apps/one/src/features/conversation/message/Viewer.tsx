@@ -1,9 +1,10 @@
 // The full-screen album viewer: swipe (or the arrows) between items, pinch or wheel to zoom an image, a video plays.
 import type { Media } from "@nawah/contracts"
 import { Gestures, useGesture } from "one/gestures"
-import { useValue, Values } from "one/values"
+import { useValue } from "one/values"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
+import { smooth, spring } from "../../../motion/index.ts"
 import { Icon, IconButton, Layer, useDismiss } from "../../../ui/index.ts"
 import { openUrl } from "./open"
 import { useMediaUrl } from "./useMediaUrl.ts"
@@ -18,7 +19,7 @@ const Item = ({ m }: { m: Media }) => {
       wheel: true,
       outputs: { scale },
       onEnd: () => {
-        if (scale.get() < 1) scale.setSource(Values.spring(1))
+        if (scale.get() < 1) void spring(scale, 1, smooth)
       },
     }),
   )

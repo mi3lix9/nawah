@@ -1,5 +1,5 @@
-// The message's menu (Telegram's, from apps/web/src/features/conversation/view.ts MessageMenu): quick reactions in
-// a capsule above, then who read it and the actions. Right click (web) or a long press (native) opens it.
+// The message's menu (Telegram's): quick reactions, who read it, and the actions. A right click, a long press or the
+// Menu key opens it.
 import {
   bigStickerOf,
   canIn,
@@ -16,10 +16,9 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message, MessageReceipt, Sticker } from "@nawah/contracts"
-import { useWindowSize } from "one"
 import { type ReactNode, useState } from "react"
 import { t } from "../../../i18n.ts"
-import { BottomSheet, ContextMenu, type ContextMenuItem, frosted, Icon } from "../../../ui/index.ts"
+import { cn, ContextMenu, type ContextMenuItem, Icon, IconButton, press } from "../../../ui/index.ts"
 import type { MessageActions, Pane } from "./actions.ts"
 import { openSheet } from "../../../app/ui.ts"
 import { EmojiPanel } from "../../stickers/EmojiPanel.tsx"
@@ -28,12 +27,9 @@ import { Glyph, WhoAvatar } from "./parts.tsx"
 import { usePinActions } from "../pins/actions.ts"
 import { useChannelActions } from "../../channels/data.ts"
 
-/** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
-const drawn = process.env.ONE_PLATFORM !== "ios"
-
 /** Who has my message: a chat says when; a room, how many read. Opens to the list. */
 const ReadBy = ({ store, m, list }: { store: Store; m: Message; list: ReadonlyArray<MessageReceipt> | null }) => {
-  const [open, setOpen] = useState(!drawn)
+  const [open, setOpen] = useState(false)
   const dir = directory(store)
   return (
     <div data-read-by="" className="border-b border-[var(--rule)] pb-1">
@@ -73,25 +69,6 @@ const ReadBy = ({ store, m, list }: { store: Store; m: Message; list: ReadonlyAr
   )
 }
 
-interface Box {
-  getBoundingClientRect(): { readonly left: number; readonly right: number }
-  style: { translate: string }
-}
-/** The web's reaction bar is wider than the menu it floats over: near a screen edge it slides back in. */
-const keepOnScreen = (width: number) => (el: unknown) => {
-  if (process.env.ONE_PLATFORM !== "web" || !el) return
-  const box = el as Box
-  // The menu takes its size and place a frame or two after it opens.
-  const place = (tries: number) => {
-    box.style.translate = ""
-    const r = box.getBoundingClientRect()
-    if (r.right === r.left) return void (tries > 0 && requestAnimationFrame(() => place(tries - 1)))
-    const by = r.right > width - 8 ? width - 8 - r.right : r.left < 8 ? 8 - r.left : 0
-    if (by !== 0) box.style.translate = `${by}px`
-  }
-  requestAnimationFrame(() => place(10))
-}
-
 export const MessageMenu = ({
   m,
   store,
@@ -111,11 +88,8 @@ export const MessageMenu = ({
   children: ReactNode
 }) => {
   const inThread = pane === "thread"
-  const { width } = useWindowSize()
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
-  /** iOS: the reactions or who read it, in a bottom sheet (its native menu draws items only). */
-  const [sheet, setSheet] = useState<"react" | "readBy" | null>(null)
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
   const pins = usePinActions()
   const channels = useChannelActions()
@@ -138,8 +112,6 @@ export const MessageMenu = ({
   const sources = store.stickers === null ? [] : sourcesOf(m)
   const items = (
     [
-      drawn || !reactOk ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
-      drawn || !readBy ? null : { value: "readBy", label: t("receipt.readBy"), icon: "check" },
       replyOk ? { value: "reply", label: t("body.reply"), icon: "reply" } : null,
       inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
@@ -163,12 +135,10 @@ export const MessageMenu = ({
   }
   const react = (emoji: string, picked = false) => {
     close()
-    setSheet(null)
     act.react(m.id, emoji, true, picked)
   }
   const reactSticker = (sticker: Sticker) => {
     close()
-    setSheet(null)
     act.reactSticker(m.id, sticker, true, true)
   }
   const panel = <EmojiPanel onEmoji={(c) => react(c, true)} onSticker={reactSticker} />
@@ -179,11 +149,6 @@ export const MessageMenu = ({
         return big ? act.openSticker(big) : undefined
       case "sticker":
         return openSheet({ _tag: "StickerEditor", sources, sticker: null, packId: null, groupId: null })
-      case "moreReactions":
-        return setSheet("react")
-      case "readBy":
-        loadReceipts()
-        return setSheet("readBy")
       case "reply":
         return act.reply(m, inThread)
       case "thread":
@@ -211,95 +176,47 @@ export const MessageMenu = ({
     }
   }
   const quick = (
-    <div className="flex items-center gap-0.5 rounded-full p-1">
+    <div className="flex items-center justify-between px-1 pb-2">
       {QUICK.map((e) => (
         <button
           key={e}
           type="button"
           aria-label={t("body.react", { emoji: e })}
-          className="flex h-10 w-10 cursor-default items-center justify-center rounded-full text-2xl outline-none transition-transform duration-100 hover:scale-110 hover:bg-[var(--hover)] focus-visible:scale-110 focus-visible:bg-[var(--hover)]"
+          className={cn("flex h-hit min-w-0 flex-1 items-center justify-center rounded-pill text-page", press)}
           onClick={() => react(e)}
         >
           {e}
         </button>
       ))}
-      {drawn ? (
-        <button
-          type="button"
-          aria-label={t("moreReactions")}
-          className="ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none hover:bg-[var(--selected)]"
-          onClick={() => setPicking(true)}
-        >
-          <Icon name="chevronDown" size={18} />
-        </button>
-      ) : null}
+      <IconButton label={t("moreReactions")} icon="plus" className="bg-field" onClick={() => setPicking(true)} />
     </div>
   )
   return (
-    <>
-      <ContextMenu
-        lift
-        label={t("body.actions")}
-        className={className}
-        open={open}
-        onOpenChange={(o) => {
-          if (o && readBy && drawn) loadReceipts()
-          if (o) setOpen(true)
-          else close()
-        }}
-        items={picking ? [] : items}
-        onPick={pick}
-        header={drawn && readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
-        // Telegram: the reactions float in their own capsule over the menu; ⌄ opens every emoji in its place.
-        above={
-          drawn && reactOk ? (
-            // Android: in the menu's measured box (above the card), so the bar stays on screen too.
-            <div
-              // Every message has its bar, hidden: only the open one is measured.
-              ref={open ? keepOnScreen(width) : undefined}
-              className={
-                picking
-                  ? ""
-                  : process.env.ONE_PLATFORM === "android"
-                    ? "mb-2 self-start"
-                    : "absolute start-0 bottom-full mb-2"
-              }
-            >
-              {picking ? (
-                <div
-                  role="group"
-                  aria-label={t("moreReactions")}
-                  // Android draws no menu card when there are no items, so the picker brings its own.
-                  className={`flex h-96 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl ${process.env.ONE_PLATFORM === "android" ? frosted : ""}`}
-                >
-                  {panel}
-                </div>
-              ) : (
-                <div className={`rounded-full ${frosted}`}>{quick}</div>
-              )}
-            </div>
-          ) : null
-        }
-      >
-        {children}
-      </ContextMenu>
-      {drawn ? null : (
-        <BottomSheet
-          label={sheet === "readBy" ? t("receipt.readBy") : t("moreReactions")}
-          open={sheet !== null}
-          onOpenChange={(o) => !o && setSheet(null)}
-          className="flex max-h-[70vh] flex-col p-0"
-        >
-          {sheet === "readBy" ? (
-            <ReadBy store={store} m={m} list={receipts} />
-          ) : (
-            <div className="flex h-96 flex-col">
-              <div className="flex justify-center">{quick}</div>
-              {panel}
-            </div>
-          )}
-        </BottomSheet>
-      )}
-    </>
+    <ContextMenu
+      lift
+      label={t("body.actions")}
+      className={className}
+      open={open}
+      onOpenChange={(o) => {
+        if (o && readBy) loadReceipts()
+        if (o) setOpen(true)
+        else close()
+      }}
+      items={picking ? [] : items}
+      onPick={pick}
+      header={readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
+      // Telegram: the reactions over the actions; + opens every emoji in their place.
+      above={
+        !reactOk ? null : picking ? (
+          <div role="group" aria-label={t("moreReactions")} className="flex h-96 flex-col">
+            {panel}
+          </div>
+        ) : (
+          quick
+        )
+      }
+    >
+      {children}
+    </ContextMenu>
   )
 }

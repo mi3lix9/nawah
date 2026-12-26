@@ -2,7 +2,7 @@
 import { pinFlowKey, withPins } from "@nawah/client"
 import type { Message, PinnedMessage } from "@nawah/contracts"
 import { useEffect } from "react"
-import { openThread } from "../../../app/nav.ts"
+import { back, closeSide, openSide, openThread, sideNow } from "../../../app/nav.ts"
 import { getUi, openSheet, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import type { Session } from "../../../session/session.ts"
@@ -29,15 +29,16 @@ export const usePins = (conversationId: string | null, threadRootId: string | nu
   }, [session, conversationId, threadRootId, loaded])
 }
 
-/** Toggles the Pinned side sheet of a flow. One side sheet at a time: it hides Threads and the members. */
-export const togglePins = (conversationId: string, threadRootId: string | null) =>
-  setUi((u) =>
-    u.pinsPanel?.conversationId === conversationId && u.pinsPanel.threadRootId === threadRootId
-      ? { pinsPanel: null }
-      : { pinsPanel: { conversationId, threadRootId }, threadsPanel: null, membersPeek: false, memberCard: null },
-  )
-
-export const closePins = () => setUi({ pinsPanel: null })
+/** Opens (or closes) a flow's Pinned list: in the side pane, or inside the open Thread when it is that Thread's. */
+export const togglePins = (threadRootId: string | null) => {
+  const side = sideNow()
+  if (side?._tag === "pins") return closeSide()
+  if (side?._tag !== "thread" || side.rootId !== threadRootId) return openSide({ _tag: "pins" })
+  if (side.pins) back()
+  else openSide({ ...side, pins: true })
+}
+/** Closes the Pinned list: a Thread's leads back to the Thread. */
+export const closePins = () => back()
 
 /**
  * Shows a pinned message: a thread's reply opens its thread, a main-flow message loads older pages until it's there;

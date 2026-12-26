@@ -6,19 +6,24 @@ import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
+import { toasts } from "../ui/toasts.ts"
 import { enterAccount, leaveAccount } from "./account.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
 import { applyServerLook, followServerLanguage } from "./serverLook.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
+import { restoreAccount } from "./restore.ts"
 import { readPref, writePref, writeToken } from "./storage.ts"
 
 type Runtime = ManagedRuntime.ManagedRuntime<never, never>
-export type Boot = "checking" | "signed-out" | "signed-in"
+/** `unreachable`: somebody may be signed in, but the server doesn't answer. */
+export type Boot = "checking" | "unreachable" | "signed-out" | "signed-in"
 
 export interface Auth {
   readonly boot: Boot
+  /** While `unreachable`: asks the server again now, not in a moment. */
+  readonly retry: () => void
   /** Why the last session ended ("Your session ended…"), for the auth screen; null after a sign-in or sign-out. */
   readonly ended: string | null
   /** The server's name and rules, signed in or out: the last known ones until it answers. Signed in, `store.server` is the same. */
@@ -54,6 +59,10 @@ type State = {
 const AuthCtx = createContext<Auth | null>(null)
 const SessionCtx = createContext<Session | null>(null)
 
+/** What waits behind an Undo belongs to this account: it is sent now, while the session still can. A dead server gets
+ *  3 seconds. */
+const settleUndo = () => Promise.race([toasts.flush(), new Promise<void>((done) => setTimeout(done, 3000))])
+
 /** Runs `f` on the client; rejects with its typed failure (e.g. `AuthFailed`), else a generic Error. */
 const run = <A, E>(rt: Runtime, f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
   rt
@@ -67,6 +76,10 @@ const run = <A, E>(rt: Runtime, f: (c: NawahClientShape) => Effect.Effect<A, E>)
       const e = Cause.findErrorOption(exit.cause)
       throw Option.isSome(e) ? e.value : new Error(t("common.error"))
     })
+
+/** How long a silent server gets before the app says so, and how often it is asked again. */
+const PATIENCE_MS = 8000
+const PAUSE_MS = 5000
 
 /** How long a first visit waits for the server's rules before the auth screens show without them. */
 const FIRST_ANSWER_MS = 2000
@@ -89,9 +102,11 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   })
 
   const current = useRef<Session | null>(null)
+  const restoring = useRef<{ again: () => void; stop: () => void } | null>(null)
 
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
+      toasts.forget()
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -147,15 +162,18 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         enter((c) => c.resetPassword(input)),
       signOut: async () => {
         const rt = await getRuntime()
+        await settleUndo()
         signedOut(null)
         leaveAccount()
         await run(rt, (c) => c.signOut)
       },
       changeServer: async (next: Server) => {
+        restoring.current?.stop()
         const old = runtime
         // Signed in: end the session on the old server first (a dead server gets 3 seconds), without the
         // "session ended" notice its closing socket would raise.
         if (current.current && old) {
+          await settleUndo()
           void current.current.dispose()
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
@@ -180,27 +198,36 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
       return
     }
-    void getRuntime().then((rt) =>
-      run(rt, (c) => c.restore)
-        // Offline or a server error at start: the auth screen, as on the web.
-        .catch(() => null)
-        .then((person) => {
-          if (!live) return
-          if (person) return actions.start(rt, person)
-          const out = () => live && setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
-          // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
-          if (savedInfo(server)) out()
-          else void Promise.race([heard, new Promise<void>((done) => setTimeout(done, FIRST_ANSWER_MS))]).then(out)
-        }),
-    )
+    const settled = (boot: Boot) => live && setState((s) => (s.boot === "signed-in" ? s : { ...s, boot }))
+    const restore = restoreAccount({
+      ask: () => getRuntime().then((rt) => run(rt, (c) => c.restore)),
+      found: (person) => void getRuntime().then((rt) => live && actions.start(rt, person)),
+      none: () => {
+        // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
+        if (savedInfo(server)) settled("signed-out")
+        else
+          void Promise.race([heard, new Promise<void>((done) => setTimeout(done, FIRST_ANSWER_MS))]).then(() =>
+            settled("signed-out"),
+          )
+      },
+      unreachable: () => settled("unreachable"),
+      patience: PATIENCE_MS,
+      pause: PAUSE_MS,
+    })
+    restoring.current = restore
     return () => {
       live = false
+      restore.stop()
     }
   }, [actions])
 
   const auth = useMemo(
     (): Auth => ({
       boot: state.boot,
+      retry: () => {
+        setState((s) => (s.boot === "unreachable" ? { ...s, boot: "checking" } : s))
+        restoring.current?.again()
+      },
       ended: state.ended,
       info: state.info,
       signIn: actions.signIn,

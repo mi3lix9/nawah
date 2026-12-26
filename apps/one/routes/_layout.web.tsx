@@ -11,23 +11,27 @@ import "@fontsource/ibm-plex-sans-arabic/600.css"
 import "@fontsource/ibm-plex-sans-arabic/700.css"
 import "../src/styles/app.css"
 import "../src/styles/browser.web.css"
-import { router, Slot, usePathname } from "one"
-import { PortalHost } from "one/ui"
+import "../src/app/shell.web.css"
+import { Slot, usePathname } from "one"
 import { useEffect } from "react"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
 import { ToastHost } from "../src/ui/index.ts"
-import { Shell } from "../src/app/Shell.web.tsx"
+import { replace } from "../src/app/nav.ts"
+import { Shell } from "../src/app/Shell.tsx"
+import { OverlayHost } from "../src/ui/OverlayHost"
+import { useReducedMotion } from "../src/motion/index.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
 
 export default function RootLayout() {
   const { attrs, vars } = useAppearance()
   const pathname = usePathname()
+  useReducedMotion()
   // Old hash links (#/c/…) from apps/web open the same page.
   useEffect(() => {
     // Keeps the page's query (?fake=1) unless the hash route has its own.
     const to = location.hash.slice(1)
-    if (to.startsWith("/")) void router.replace(to.includes("?") ? to : to + location.search)
+    if (to.startsWith("/")) void replace(to.includes("?") ? to : to + location.search)
   }, [])
   // No browser context menu anywhere: the app draws its own menus where it has one (as apps/web did).
   useEffect(() => {
@@ -55,14 +59,12 @@ export default function RootLayout() {
               <Slot />
             ) : (
               <Gate>
-                <Shell>
-                  <Slot />
-                </Shell>
+                <Shell />
               </Gate>
             )}
             {/* Full-screen layers (the attach sheet, the media viewer) draw here, above the shell; empty, it takes no taps. */}
             <div className="pointer-events-none fixed inset-0 z-50">
-              <PortalHost name="overlay" style={{ position: "absolute", inset: 0 }} />
+              <OverlayHost />
             </div>
           </SessionProvider>
         </ToastHost>

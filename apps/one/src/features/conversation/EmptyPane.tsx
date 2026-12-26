@@ -1,12 +1,25 @@
-// Port of EmptyPane (apps/web/src/features/conversation/view.ts): the main pane with no chat picked.
+// The conversation pane with nothing picked: what to do, on a card over the wallpaper.
 import { isWorkspace } from "@nawah/client"
+import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Icon } from "../../ui/index.ts"
+import { Button, Empty } from "../../ui/index.ts"
 
-export const EmptyPane = () => (
-  <div className="relative flex flex-1 flex-col items-center justify-center gap-2 text-center text-[var(--muted)]">
-    <Icon name="chat" size={40} />
-    <p className="text-sm">{t(isWorkspace(useSessionState().store) ? "ws.pick" : "pickChat")}</p>
-  </div>
-)
+export const EmptyPane = () => {
+  const workspace = isWorkspace(useSessionState().store)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col p-4">
+      <div className="glass m-auto rounded-sheet">
+        <Empty
+          icon="chat"
+          title={t(workspace ? "ws.pick" : "pickChat")}
+          action={
+            <Button variant="main" onClick={() => setUi({ newOpen: true })}>
+              {t(workspace ? "title.new" : "newChat")}
+            </Button>
+          }
+        />
+      </div>
+    </div>
+  )
+}

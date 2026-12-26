@@ -16,16 +16,16 @@ import {
 import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
 import { Link, One } from "one"
 import { useEffect, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import {
   back,
   groupChannelHref,
-  homeHref,
   navigate,
   openConversationId,
   openThread,
   roomHref,
   useAppRoute,
+  withSide,
 } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
@@ -101,11 +101,11 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
     session.update((s) => markThreadReadLocal(s, rootId))
     session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
   }
-  // Another room: go there first, then open the thread (on native once the room's push has landed, so the room
-  // mounts and loads under it).
+  // In another room: that room, with the thread beside (or over) it.
   const open = (m: ChatMessage) => {
     markRead(m.id)
-    void (here ? Promise.resolve() : navigate(roomHref(view.group.id, r.room.id))).then(() => openThread(m.id))
+    if (here) openThread(m.id)
+    else void navigate(withSide(roomHref(view.group.id, r.room.id), { _tag: "thread", rootId: m.id, pins: false }))
   }
   const fail = (e: Error) => toast(e.message)
   return (
@@ -464,31 +464,19 @@ const memberCount = (people: number, bots: number) =>
     ? `${t("group.members", { count: people })} · ${t("group.bots", { count: bots })}`
     : t("group.members", { count: people })
 
-/** The top of the rooms column: Back (web), then the Group's name and member count, one button to Group settings. */
+/** The top of the Rooms: Back with one pane, then the Group's name and member count, one button to Group settings. */
 const GroupHead = ({ view }: { view: GroupView }) => {
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
   return (
     <header className="flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3">
-      {/* iOS: the stack header has Back. */}
-      {process.env.ONE_PLATFORM === "web" ? (
-        <Link href={homeHref} asChild>
-          <a
-            href={homeHref}
-            aria-label={t("common.backToChats")}
-            className="-ms-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]"
-          >
-            {/* ‹ toward the chat list: the start side in either direction. */}
-            <span className="-scale-x-100 rtl:scale-x-100">
-              <Icon name="chevronRight" size={20} />
-            </span>
-          </a>
-        </Link>
-      ) : process.env.ONE_PLATFORM === "android" ? (
+      {/* Beside a conversation the way back is the strip's, or the list is there too. */}
+      {useMobile() ? (
         <IconButton
           label={t("common.backToChats")}
           icon="back"
-          className="-ms-1 h-9 w-9 shrink-0"
-          onClick={() => void back()}
+          size={20}
+          className="-ms-1 h-11 w-11 shrink-0 rounded-full"
+          onClick={back}
         />
       ) : null}
       {/* The whole title opens Group settings. */}

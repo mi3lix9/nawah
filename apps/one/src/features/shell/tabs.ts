@@ -3,6 +3,8 @@ import { isWorkspace, type Store } from "@nawah/client"
 import type { IconName } from "@nawah/ui/iconPaths"
 import { t } from "../../i18n.ts"
 
+export type Tab = "chats" | "feed" | "contacts" | "settings"
+
 interface TabWords {
   readonly label: string
   readonly icon: IconName

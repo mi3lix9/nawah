@@ -14,8 +14,7 @@ import {
 } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
-import { ownTopBar } from "../../app/chrome.ts"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { threadName } from "../../app/select.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -39,9 +38,8 @@ import { GlassFill } from "../../ui/GlassFill"
 
 const statusOf = (store: Store, b: BotWithStatus) => botStateFor(store, b.bot.id) ?? b.status
 
-/** Opens a Bot thread as the page (both platforms: the Bot chat shows it full width). */
-const openBotThread = (rootId: string) =>
-  setUi({ threadRootId: rootId, threadRename: null, botDrawer: false, threadsPanel: null, pinsPanel: null })
+/** Opens a Bot thread as the page: the Bot chat shows it full width. */
+const openBotThread = (rootId: string) => setUi({ threadRootId: rootId, threadRename: null, botDrawer: false })
 
 /** New thread: the start screen with its composer (on a phone, the composer for a new thread). */
 const newThread = (conversationId: string, mobile: boolean) => {
@@ -503,12 +501,8 @@ const StartScreen = ({ conversationId, bot: b }: { conversationId: string; bot: 
   const composing = !hasThreads || starting
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Phone: the same top bar as any chat, since the threads pane is hidden there. */}
-      {ownTopBar ? (
-        <div className="md:hidden">
-          <BotChatHeader conversationId={conversationId} back={<BackPill />} drawer={hasThreads && composing} />
-        </div>
-      ) : null}
+      {/* The same top bar as any chat: Back, or the list's button. */}
+      <BotChatHeader conversationId={conversationId} back={<BackPill />} drawer={hasThreads && composing} />
       {/* Phone, no thread open and not starting one: the threads (the pane beside is hidden there). */}
       {composing ? null : (
         <section
@@ -582,7 +576,7 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
         <ThreadPanel
           rootId={rootId}
           full={{
-            header: ownTopBar ? <ThreadHeader bot={b} rootId={rootId} /> : null,
+            header: <ThreadHeader bot={b} rootId={rootId} />,
             below: <NextCapsule bot={b.bot} />,
           }}
         />

@@ -15,18 +15,14 @@ import {
 } from "@nawah/client"
 import type { PinnedMessage } from "@nawah/contracts"
 import { useState } from "react"
-import { useMobile } from "../../../app/mobile.ts"
+import { useMobile } from "../../../app/layout.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, Checkbox, cn, Icon, IconButton, Sheet } from "../../../ui/index.ts"
+import { Button, Checkbox, cn, Icon, IconButton } from "../../../ui/index.ts"
 import { GlassFill } from "../../../ui/GlassFill"
-import { useEscape } from "../../auth/story.ts"
-import { useMembersFit } from "../MembersPanel.tsx"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { closePins, jumpToMessage, togglePins, usePinActions, usePins } from "./actions.ts"
-
-const web = process.env.ONE_PLATFORM === "web"
 
 /** At most this many segment marks; past it they window around the shown pin, like Telegram's. */
 const SEGMENTS = 4
@@ -63,7 +59,7 @@ export const PinCapsule = ({
 }: {
   conversationId: string
   threadRootId: string | null
-  /** Its own line in the layout (a room's thread panel, iOS under the native header), not in a TopBar. */
+  /** Its own line in the layout (a room's thread panel), not in a TopBar. */
   standalone?: boolean
 }) => {
   const session = useSession()
@@ -110,14 +106,8 @@ export const PinCapsule = ({
         icon="pinList"
         aria-pressed={open}
         className={cn("shrink-0", open && "bg-[var(--hover)] text-[var(--ink)]")}
-        onClick={() => togglePins(conversationId, threadRootId)}
+        onClick={() => togglePins(threadRootId)}
       />
-      {/* Android and iOS: the side sheet is a full screen with Back. */}
-      {web ? null : (
-        <Sheet label={t("pins.title", { count: pins.length })} open={open} onCancel={closePins} full>
-          <PinsList conversationId={conversationId} threadRootId={threadRootId} />
-        </Sheet>
-      )}
     </div>
   )
 }
@@ -142,8 +132,8 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
           (canUnpin || pin.onlyForMe) && "max-md:pe-12",
         )}
         onClick={() => {
-          // On a phone the sheet covers the chat: it closes so the jump shows.
-          if (mobile || !web) closePins()
+          // With one pane the list covers the chat: it closes so the jump shows.
+          if (mobile) closePins()
           jumpToMessage(session, pin.message)
         }}
       >
@@ -232,44 +222,11 @@ export const PinsList = ({ conversationId, threadRootId }: { conversationId: str
   )
 }
 
-export const PINS_WIDTH = 340
-
-/**
- * The Pinned side sheet (web): docked beside the messages like Members and Threads when it fits, over the page
- * otherwise, a full page on a phone. One side sheet at a time. A room's thread shows its own pins inside its panel.
- */
-export const PinsPanel = ({ conversationId }: { conversationId: string }) => {
-  const p = useUi((u) => (u.pinsPanel?.conversationId === conversationId ? u.pinsPanel : null))
-  const inThreadPanel = useUi((u) => u.pinsPanel?.threadRootId != null && u.pinsPanel.threadRootId === u.threadRootId)
-  const { store } = useSessionState()
-  const fit = useMembersFit(PINS_WIDTH)
-  useEscape(p ? closePins : noop)
-  const botPage = store.conversations[conversationId]?.conversation.kind === "bot-chat"
-  if (!p || (inThreadPanel && !botPage)) return null
-  const over = !fit
-  return (
-    <>
-      {over ? (
-        <div data-pins-scrim="" className="fixed inset-0 z-30 bg-black/30 max-md:hidden" onClick={closePins} />
-      ) : null}
-      <aside
-        aria-label={t("pins.titleBare")}
-        data-pins-panel={over ? "over" : "docked"}
-        className={cn(
-          "flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--surface)]",
-          over
-            ? "enter-end fixed inset-y-0 end-0 z-40 w-[min(360px,88vw)] shadow-[var(--shadow)] max-md:w-full max-md:border-0 max-md:bg-[var(--bg)]"
-            : "relative z-30",
-        )}
-        style={over ? {} : { width: PINS_WIDTH }}
-      >
-        <PinsList conversationId={p.conversationId} threadRootId={p.threadRootId} />
-      </aside>
-    </>
-  )
+/** The side pane's Pinned list. A Thread shows its own pins inside its panel. */
+export const PinsPanel = () => {
+  const p = useUi((u) => u.pinsPanel)
+  return p ? <PinsList conversationId={p.conversationId} threadRootId={p.threadRootId} /> : null
 }
-
-const noop = () => {}
 
 /** "Pin this message?": "Notify members" in a room (on), "Also pin for Name" in a 1:1 Chat (on), nothing in a Bot chat. */
 export const PinMessageConfirm = ({ messageId }: { messageId: string }) => {

@@ -1,0 +1,48 @@
+/* The shell's own look (Shell.tsx, Pane.tsx). `md:` and `max-md:` follow the panes, not the window's width: `max-md:` is
+   one pane at a time, `md:` is panes side by side. */
+@custom-variant md (&:where([data-panes="2"], [data-panes="2"] *, [data-panes="3"], [data-panes="3"] *));
+@custom-variant max-md (&:where([data-panes="1"], [data-panes="1"] *));
+
+/* A pane on a card floating over the wallpaper; its glass is a layer of its own, so what is `fixed` inside a pane still
+   belongs to the window. */
+.pane-card {
+  border-radius: var(--round-card);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
+}
+.pane-ground {
+  border-radius: inherit;
+  background: var(--pane);
+  backdrop-filter: var(--glass-blur);
+}
+/* Above the pane it slides over. */
+.pane-lifted {
+  box-shadow: 0 0 32px rgb(0 0 0 / 0.18);
+}
+.pane-resize {
+  background: transparent;
+}
+.pane-resize:hover,
+.pane-resize[data-on] {
+  background: var(--accent-soft);
+}
+
+/* The strip of chat photos beside an open Group's Rooms: each row is its photo, centred, with its count on it; the words
+   are clipped away with the rest of the row. */
+.rail-only {
+  opacity: 0;
+}
+[data-rail] .rail-only {
+  opacity: 1;
+}
+[data-rail] .rail-fade {
+  opacity: 0;
+  pointer-events: none;
+}
+[data-rail] .side-row {
+  width: 48px;
+  margin-inline: 6px;
+  padding: 4px;
+  gap: 8px;
+}

@@ -26,6 +26,51 @@ export const Scroller = (o: {
   const rows = useRef(o.rows)
   rows.current = o.rows
   useEffect(() => mountList({ rows: () => rows.current, handle: () => handle.current }), [])
+  // Unfolding or resizing wraps every message again: the one I was reading stays where it was, or the newest if I was
+  // there. Where I am is noted once the list rests, and not while a new width lays it out: the list moves by itself then.
+  const place = useRef<{ readonly key: string; readonly y: number } | null>(null)
+  const live = useRef({ offset: 0, atEnd: true, width: 0, fitting: false })
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const note = () => {
+    const { offset, atEnd } = live.current
+    let at: typeof place.current = null
+    if (!atEnd)
+      for (const r of rows.current) {
+        const top = tops.current.get(r.key)
+        if (top === undefined) continue
+        if (top > offset + under.top) break
+        at = { key: r.key, y: top - offset }
+      }
+    place.current = at
+  }
+  const moved = () => {
+    if (live.current.fitting) return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(note, 150)
+  }
+  const fit = () => {
+    const at = place.current
+    if (at === null) return void handle.current?.scrollToEnd({ animated: false })
+    const index = rows.current.findIndex((r) => r.key === at.key)
+    if (index >= 0) void handle.current?.scrollToIndex({ index, viewPosition: 0, viewOffset: at.y, animated: false })
+  }
+  const resized = (e: { width: number }) => {
+    const before = live.current.width
+    live.current.width = e.width
+    if (before === 0 || before === e.width) return
+    clearTimeout(timer.current)
+    live.current.fitting = true
+    // Again once the rows around it have their new heights.
+    fit()
+    timer.current = setTimeout(() => {
+      fit()
+      timer.current = setTimeout(() => {
+        fit()
+        live.current.fitting = false
+      }, 250)
+    }, 120)
+  }
   // The topmost message under the chip: the last measured row starting above it.
   const topAt = (offset: number) => {
     let at: number | undefined
@@ -64,7 +109,16 @@ export const Scroller = (o: {
         const r = o.rows[i]
         if (r) tops.current.set(r.key, frame.y)
       }}
-      onScrollOffsetChange={(offset) => day.show(topAt(offset))}
+      onScrollOffsetChange={(offset) => {
+        day.show(topAt(offset))
+        live.current.offset = offset
+        moved()
+      }}
+      onScroll={(e) => {
+        live.current.atEnd = e.followingEnd
+        moved()
+      }}
+      onViewportLayout={resized}
       {...(o.onTop ? { onStartReached: o.onTop } : {})}
     />
   )

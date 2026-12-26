@@ -14,13 +14,14 @@ import {
   myConversationPermissions,
 } from "@nawah/client"
 import type { Approval, Bot, Message as ChatMessage } from "@nawah/contracts"
-import { conversationHref, navigate, openThread, roomHref } from "../../app/nav.ts"
+import { conversationHref, navigate, openThread, roomHref, withSide } from "../../app/nav.ts"
 import { getUi, openSheet, setUi } from "../../app/ui.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
+import { isBotThreads } from "../bot/mode.ts"
 import { botPlace } from "../bot/place.ts"
 import { loadApprovals } from "../conversation/load.ts"
 import { reloadGroup } from "../group/data.ts"
@@ -111,12 +112,11 @@ export const openApproval = async (session: Session, bot: Bot, approval: Approva
   const card = find()
   if (!card) return false
   openSheet(null)
-  // A room by its own address: `/c/…` of one is replaced once it has loaded, on native with the Thread already on top.
   if (approval.groupId && !session.getState().store.groups[approval.groupId])
     await reloadGroup(session, approval.groupId)
   const room = groupOfConversation(session.getState().store, card.conversationId)
-  await navigate(room ? roomHref(room.view.group.id, room.room.room.id) : conversationHref(card.conversationId))
-  if (card.threadRootId) openThread(card.threadRootId)
+  const path = room ? roomHref(room.view.group.id, room.room.room.id) : conversationHref(card.conversationId)
+  await navigate(withSide(path, card.threadRootId ? { _tag: "thread", rootId: card.threadRootId, pins: false } : null))
   return true
 }
 
@@ -143,7 +143,9 @@ export const useThreadActions = () => {
       session.call(closed ? "threads.close" : "threads.reopen", { rootMessageId: rootId as never }).then(upsert, fail),
     /** Opens the rename field in the thread's header (opening the thread first). */
     startRename: (root: ChatMessage) => {
-      setUi({ threadRootId: root.id, threadRename: threadName(root), botDrawer: false, threadsPanel: null })
+      const page = isBotThreads(session.getState().store, root.conversationId)
+      setUi({ threadRename: threadName(root), botDrawer: false, ...(page ? { threadRootId: root.id } : {}) })
+      if (!page && getUi().threadRootId !== root.id) openThread(root.id)
     },
     submitRename: (rootId: string) => {
       const title = getUi().threadRename?.trim() ?? ""
@@ -155,7 +157,10 @@ export const useThreadActions = () => {
     confirmDelete: (rootId: string) => {
       openSheet(null)
       session.call("threads.delete", { rootMessageId: rootId as never }).then(() => {
-        if (getUi().threadRootId === rootId) setUi({ threadRootId: null, threadRename: null })
+        if (getUi().threadRootId !== rootId) return
+        // A Bot chat's page goes back to its start; elsewhere the side pane closes.
+        setUi({ threadRootId: null, threadRename: null })
+        openThread(null)
       }, fail)
     },
     markRead: (rootId: string) => markThreadRead(session, rootId),

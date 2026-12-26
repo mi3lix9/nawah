@@ -15,17 +15,16 @@ import {
 } from "@nawah/client"
 import type { BotWithStatus, PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, ContextMenu, IconButton, useToast } from "../../ui/index.ts"
-import { SearchField } from "../../ui/SearchField.tsx"
+import { BotBadge, ContextMenu, IconButton, useToast, SearchPill } from "../../ui/index.ts"
 import { RoleTag } from "../group/GroupSettings.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
-import { TAB_CLEARANCE } from "./FloatingTabs.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
+import { useListTop } from "./listTop.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 const MemberRow = ({
@@ -133,6 +132,7 @@ const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode
   )
 
 export const PeopleList = () => {
+  const top = useListTop("contacts")
   const { store } = useSessionState()
   const mobile = useMobile()
   const view = useHomeGroup()
@@ -144,36 +144,17 @@ export const PeopleList = () => {
       <IconButton
         label={t("group.invite")}
         icon="userPlus"
-        size={mobile ? 22 : 18}
-        className={mobile ? "-me-2 h-11 w-11 rounded-full text-[var(--ink)]" : "h-9 w-9 shrink-0"}
+        size={22}
+        className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
         onClick={() => openSheet({ _tag: "AddMembers", groupId: view.group.id })}
       />
     ) : null
-  const search = (
-    <SearchField
-      label={t("ws.findPeople")}
-      value={query}
-      onChange={setQuery}
-      className={mobile ? "h-12 gap-3 ps-4 pe-2" : "min-w-0 flex-1"}
-    />
-  )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {mobile ? (
-        <TabHeader title={t("tabs.people")} action={invite}>
-          {search}
-        </TabHeader>
-      ) : (
-        <header className="list-head flex h-14 shrink-0 items-center gap-2 px-3">
-          <div className="flex min-w-0 flex-1">{search}</div>
-          {invite}
-        </header>
-      )}
-      <nav
-        aria-label={t("tabs.people")}
-        className="min-h-0 flex-1 overflow-y-auto pb-2"
-        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
-      >
+      <TabHeader title={t("tabs.people")} action={invite}>
+        <SearchPill label={t("ws.findPeople")} value={query} onChange={setQuery} className="flex-1" />
+      </TabHeader>
+      <nav ref={top} aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown === null ? (
           <p role="status" className="px-6 py-10 text-center text-sm text-[var(--muted)]">
             {t("common.loading")}

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "@nawah/ui/tokens.css";
+@import "./theme.css";
+@import "../app/shell.css";
 @source "../../routes";
 @source "../../src";
 
@@ -23,12 +25,10 @@ body {
 
 /* Phone type scale: one step up from the desktop's, as Telegram and WhatsApp read on a phone held at arm's length.
    Tailwind's text-xs / text-sm / text-base read these, so every row, sheet and settings page follows. */
-@media (max-width: 767px) {
-  :root {
-    --text-xs: 0.8125rem;
-    --text-sm: 0.9375rem;
-    --text-base: 1.0625rem;
-  }
+:where([data-panes="1"]) {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
 }
 
 /* The app is one window: only its panes scroll. The shell root (old web: #app) clips with `overflow-clip`: panes may
@@ -69,20 +69,6 @@ button:not(:disabled) {
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-}
-
-/* Mobile (≤ 767px): stacked screens. The shell names the one pane to show. */
-@media (max-width: 767px) {
-  [data-pane] {
-    display: none !important;
-  }
-  [data-show="list"] [data-pane="list"],
-  [data-show="rooms"] [data-pane="rooms"],
-  [data-show="main"] [data-pane="main"],
-  [data-show="thread"] [data-pane="thread"] {
-    display: flex !important;
-    width: 100% !important;
   }
 }
 
@@ -298,18 +284,16 @@ button:not(:disabled) {
   background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
   backdrop-filter: blur(16px) saturate(1.4);
 }
-/* Phone: the joined capsule carries the glass, so the title and actions inside it drop their own. */
-@media (max-width: 767px) {
-  .glass-top > [data-bar] > .glass-pill {
-    min-height: 40px;
-    padding-block: 0;
-    background: none;
-    backdrop-filter: none;
-    box-shadow: none;
-  }
+/* A narrow conversation (`data-narrow`, TopBar): the joined capsule carries the glass, so the title and actions inside it drop their own. */
+.glass-top[data-narrow] > [data-bar] > .glass-pill {
+  min-height: 40px;
+  padding-block: 0;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
-/* The pin capsule (Telegram macOS): between the title and the actions on desktop, on its own line under the bar on a
-   phone. Its own glass, since the phone's joined capsule strips its children's. */
+/* The pin capsule (Telegram macOS): between the title and the actions in a wide conversation, on its own line under
+   the bar in a narrow one. Its own glass, since the joined capsule strips its children's. */
 .pin-capsule {
   min-height: 48px;
   border-radius: 9999px;
@@ -319,56 +303,52 @@ button:not(:disabled) {
     0 0 0 1px var(--glass-border),
     var(--glass-shadow);
 }
-@media (min-width: 768px) {
-  .pin-capsule {
-    flex: 1 1 0;
-    min-width: 160px;
-  }
-  /* Room for the pin: the header's search field gives way first (it widens again while typing). */
-  .glass-top:has(> [data-pin-capsule]) [data-header-actions] .w-56 {
-    width: 7.5rem;
-  }
-  .glass-top:has(> [data-pin-capsule]) [data-header-actions] .w-56:focus-within {
-    width: 14rem;
-  }
-  /* With a pin, the title capsule fits its name and the pin takes the middle (it comes last in the markup, so the
-     phone can lay it on its own line). */
-  .glass-top:has(> [data-pin-capsule]) [data-title] {
-    flex: 0 1 auto;
-    min-width: 132px;
-    max-width: 30%;
-  }
-  .glass-top > [data-pin-capsule] {
-    order: 1;
-  }
-  .glass-top:has(> [data-pin-capsule]) > [data-bar] > [data-header-actions],
-  .glass-top:has(> [data-pin-capsule]) > :not([data-bar], [data-pin-capsule]) {
-    order: 2;
-  }
+.glass-top:not([data-narrow]) > .pin-capsule {
+  flex: 1 1 0;
+  min-width: 160px;
 }
-@media (max-width: 767px) {
-  .pin-capsule {
-    position: absolute;
-    inset-inline: 12px;
-    top: calc(100% + 2px);
-    min-height: 44px;
-  }
-  /* The messages start clear of the pin's line too. */
-  .glass-top:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body::after {
-    height: 132px;
-  }
-  .glass-top:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body {
-    mask-image: linear-gradient(
-      to bottom,
-      transparent 104px,
-      #000 140px,
-      #000 calc(100% - 84px),
-      transparent calc(100% - 44px)
-    );
-  }
-  .glass-top:has([data-pin-capsule]) + .glass-scroll > .day-float {
-    top: 114px;
-  }
+/* Room for the pin: the header's search field gives way first (it widens again while typing). */
+.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-header-actions] .w-56 {
+  width: 7.5rem;
+}
+.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-header-actions] .w-56:focus-within {
+  width: 14rem;
+}
+/* With a pin, the title capsule fits its name and the pin takes the middle (it comes last in the markup, so the
+   phone can lay it on its own line). */
+.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-title] {
+  flex: 0 1 auto;
+  min-width: 132px;
+  max-width: 30%;
+}
+.glass-top:not([data-narrow]) > [data-pin-capsule] {
+  order: 1;
+}
+.glass-top:not([data-narrow]):has(> [data-pin-capsule]) > [data-bar] > [data-header-actions],
+.glass-top:not([data-narrow]):has(> [data-pin-capsule]) > :not([data-bar], [data-pin-capsule], [data-lead]) {
+  order: 2;
+}
+.glass-top[data-narrow] > .pin-capsule {
+  position: absolute;
+  inset-inline: 12px;
+  top: calc(100% + 2px);
+  min-height: 44px;
+}
+/* The messages start clear of the pin's line too. */
+.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body::after {
+  height: 132px;
+}
+.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 104px,
+    #000 140px,
+    #000 calc(100% - 84px),
+    transparent calc(100% - 44px)
+  );
+}
+.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .day-float {
+  top: 114px;
 }
 /* A pin capsule on its own line (a room's thread panel, iOS): in the flow, never over the messages. */
 .pin-capsule.pin-capsule-line {
@@ -377,85 +357,10 @@ button:not(:disabled) {
   flex: none;
   margin: 8px 12px 0;
 }
-/* The thread beside a conversation: a floating card like the Members panel, its own glass over the wallpaper. */
-.thread-card {
-  background: var(--bg);
-}
-@media (min-width: 768px) {
-  .thread-card {
-    margin: 8px;
-    margin-inline-start: 0;
-    border-radius: var(--radius-xl);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
-  }
-  /* Its resize edge sits in the gutter, not over the card's rounded corner. */
-  .thread-card > [role="separator"] {
-    inset-inline-start: -6px;
-  }
-}
 .glass-send:enabled {
   background: var(--accent);
   color: var(--accent-ink);
 }
-/* Members or Threads beside the chat: a matching floating card on the end side (desktop). */
-@media (min-width: 768px) {
-  [data-members-panel]:not([data-members-panel="over"]),
-  [data-threads-panel]:not([data-threads-panel="over"]),
-  [data-pins-panel]:not([data-pins-panel="over"]) {
-    margin: 8px;
-    margin-inline-start: 0;
-    border: 0;
-    border-radius: var(--radius-xl);
-    overflow: hidden;
-    background: var(--glass-bg);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
-  }
-}
-
-/* The sidebar card (desktop): the chat list and the column beside it (rooms, Settings), glass over the wallpaper. On
-   the phone the card steps aside and its panes stack as before. */
-.group-card {
-  display: contents;
-}
-@media (max-width: 767px) {
-  .group-card-body {
-    display: contents;
-  }
-}
-@media (min-width: 768px) {
-  .group-card {
-    position: relative;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    min-height: 0;
-    margin: 8px;
-    margin-inline-end: 0;
-    border-radius: var(--radius-xl);
-    background: var(--glass-bg);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
-  }
-  .group-card-body {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-  }
-  .group-card [data-pane="list"] ~ [data-pane="rooms"] {
-    border-inline-start: 1px solid var(--glass-border);
-  }
-}
-
 /* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
 .bubble-me {
   background: var(--bubble-me-bg, var(--accent));
@@ -495,99 +400,29 @@ button:not(:disabled) {
 }
 
 /* Phone: Telegram/WhatsApp metrics for list rows — edge to edge, 72px tall with a 54px photo, 16.5/15/13px text. */
-@media (max-width: 767px) {
-  .side-row {
-    margin-inline: 0;
-    border-radius: 0;
-    padding: 9px 16px;
-    gap: 14px;
-  }
-  .side-row .row-title {
-    font-size: 16.5px;
-    line-height: 22px;
-  }
-  .side-row .row-time {
-    font-size: 13px;
-  }
-  .side-row .row-sub {
-    font-size: 15px;
-    line-height: 21px;
-  }
-  .side-row .row-avatar {
-    width: 54px;
-    height: 54px;
-    font-size: 24px;
-  }
+:where([data-panes="1"]) .side-row {
+  margin-inline: 0;
+  border-radius: 0;
+  padding: 9px 16px;
+  gap: 14px;
+}
+:where([data-panes="1"]) .side-row .row-title {
+  font-size: 16.5px;
+  line-height: 22px;
+}
+:where([data-panes="1"]) .side-row .row-time {
+  font-size: 13px;
+}
+:where([data-panes="1"]) .side-row .row-sub {
+  font-size: 15px;
+  line-height: 21px;
+}
+:where([data-panes="1"]) .side-row .row-avatar {
+  width: 54px;
+  height: 54px;
+  font-size: 24px;
 }
 
-/* The chat list closing to its rail (desktop): the pane's width animates, the words fade, the photos stay put. */
-.rail-pill {
-  position: absolute;
-  inset-inline-start: -6px;
-  top: 50%;
-  width: 4px;
-  height: 0;
-  translate: 0 -50%;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--ink) 70%, transparent);
-  opacity: 0;
-  transition:
-    height var(--dur-2) var(--ease-out),
-    opacity var(--dur-1) ease-out;
-}
-.rail-only {
-  opacity: 0;
-}
-@media (min-width: 768px) {
-  .list-pane {
-    transition: width 240ms var(--ease-out);
-  }
-  .list-still {
-    transition: none;
-  }
-  .rail-fade,
-  .rail-only {
-    transition: opacity var(--dur-2) ease-out;
-  }
-  /* Opening, the words wait a beat for the room to appear. */
-  .list-pane:not([data-rail]) .rail-fade {
-    transition-delay: 60ms;
-  }
-  [data-rail] .rail-fade {
-    opacity: 0;
-    pointer-events: none;
-  }
-  [data-rail] .rail-only,
-  [data-rail] .rail-pill {
-    opacity: 1;
-  }
-  /* On the rail a row is just its photo: no wide highlight clipped at the edge; the pill says it (Discord). */
-  [data-rail] .side-row {
-    background: transparent;
-  }
-  [data-rail] .side-row[data-unread] .rail-pill {
-    height: 8px;
-  }
-  [data-rail] .side-row:hover .rail-pill {
-    height: 20px;
-  }
-  [data-rail] .side-row[aria-current="page"] .rail-pill {
-    height: 32px;
-  }
-}
-/* A pane that appears: rooms, the thread and the page fade in, moving a few pixels at most. */
-@keyframes enter-from-start {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-}
-@keyframes enter-from-end {
-  from {
-    opacity: 0;
-    transform: translateX(6px);
-  }
-}
 @keyframes enter-rise {
   from {
     opacity: 0;
@@ -599,14 +434,6 @@ button:not(:disabled) {
     opacity: 0;
     transform: scale(0.98);
   }
-}
-/* Backwards, not both: a finished opacity animation left in place would make the sidebar card a backdrop root, and
-   the peek's glass could no longer blur the chat behind it. */
-.enter-slide {
-  animation: enter-from-start var(--dur-2) var(--ease-out) backwards;
-}
-.enter-end {
-  animation: enter-from-end var(--dur-2) var(--ease-out) both;
 }
 .enter-rise {
   animation: enter-rise var(--dur-2) var(--ease-out) both;
@@ -627,12 +454,6 @@ button:not(:disabled) {
 }
 :root[dir="rtl"] .drawer-end[role="dialog"] {
   animation-name: drawer-from-start;
-}
-:root[dir="rtl"] .enter-slide {
-  animation-name: enter-from-end;
-}
-:root[dir="rtl"] .enter-end {
-  animation-name: enter-from-start;
 }
 dialog[open],
 [role="dialog"] {
@@ -657,17 +478,15 @@ dialog[open],
 .page-card {
   background: var(--bg);
 }
-@media (min-width: 768px) {
-  .page-card {
-    margin: 8px;
-    border-radius: var(--radius-xl);
-    overflow: hidden;
-    background: color-mix(in srgb, var(--bg) 90%, transparent);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
-  }
+:where([data-panes="2"], [data-panes="3"]) .page-card {
+  margin: 8px;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
 }
 
 /* The account menu opens above its trigger, at least as wide (shadcn's --radix-dropdown-menu-trigger-width). */
@@ -699,11 +518,9 @@ dialog[open],
 .feed-scroll-pill {
   mask-image: linear-gradient(to bottom, transparent 8px, #000 56px);
 }
-@media (min-width: 768px) {
-  .feed-scroll {
-    mask-image: linear-gradient(to bottom, transparent 40px, #000 76px);
-  }
-  .feed-scroll-pill {
-    mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
-  }
+:where([data-panes="2"], [data-panes="3"]) .feed-scroll {
+  mask-image: linear-gradient(to bottom, transparent 40px, #000 76px);
+}
+:where([data-panes="2"], [data-panes="3"]) .feed-scroll-pill {
+  mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
 }

@@ -9,24 +9,45 @@
   --selected: #ebebed;
   --ink: #09090b;
   --ink-2: #3f3f46;
-  --muted: #66666e;
+  --muted: #62626a;
   --rule: #e4e4e7;
   --rule-strong: #d4d4d8;
   --accent: #2a77c5;
   --accent-ink: #ffffff;
   --accent-soft: #eaf1f9;
-  --mention: #2a77c5;
-  --warn: #b45309;
+  /* The accent as text or as an icon: themeTokens computes it until it has 4.5:1. --accent is for fills and borders. */
+  --accent-text: #2364a5;
+  --mention: #2364a5;
+  --warn: #a64c08;
   --warn-ink: #ffffff;
   --warn-soft: #fdf3e2;
-  --danger: #dc2626;
+  --danger: #b72020;
   --danger-soft: #fdecec;
+  /* The solid confirm button. */
+  --danger-fill: #dc2626;
+  --danger-fill-ink: #ffffff;
   --ok: #16a34a;
   --away: #d4a017;
   --dnd: #dc2626;
   --offline: #9aa3a3;
   --bot: #4f46e5;
   --bot-soft: #ecebfd;
+  /* Lines of an unchecked checkbox or switch: 3:1. */
+  --control: #8a8a8c;
+  /* White on a color that is not the theme's: a photo's initials, a switch's knob. */
+  --on-color: #ffffff;
+  /* Behind photos, video and the camera: dark in both themes. */
+  --stage: #000000;
+  --stage-ink: #ffffff;
+  --stage-ctl: rgb(255 255 255 / 0.18);
+  /* Dims the app behind a sheet. */
+  --scrim: rgb(0 0 0 / 0.3);
+  /* A text field or the search pill, over any surface. */
+  --field: color-mix(in srgb, var(--ink) 6%, transparent);
+  /* Others' bubbles, and a pane over the wallpaper (themeTokens sets both from the theme's wallpaper). */
+  --bubble: #ffffff;
+  --bubble-ink: var(--ink);
+  --pane: color-mix(in srgb, #ffffff var(--pane-mix, 82%), transparent);
   --bubble-me: #effdde;
   --bubble-me-ink: #0f1212;
   --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
@@ -42,7 +63,92 @@
   --glass-border: color-mix(in srgb, var(--ink) 9%, transparent);
   --glass-blur: blur(18px) saturate(1.6);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -10px rgb(0 0 0 / 0.14);
+  /* Space and type are in rem, so they follow the reader's text size; the names are pixels at the default one. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --type-page: 1.625rem; /* 26 */
+  --type-title: 1.25rem; /* 20 */
+  --type-name: 1rem; /* 16 */
+  --type-body: 1.03125rem; /* 16.5 */
+  --type-sub: 0.9375rem; /* 15 */
+  --type-meta: 0.8125rem; /* 13 */
+  --type-tiny: 0.75rem; /* 12 */
+  --hit: 44px;
+  --row: 72px;
+  --photo: 52px;
+  --bar: 56px;
+  --column: 760px;
+  --round-pill: 999px;
+  --round-card: 22px;
+  --round-sheet: 28px;
+  --round-bubble: 20px;
+  --round-control: 14px;
+  --round-tight: 7px;
+  /* The two springs of tokens.ts as CSS, for transitions on the web (native.css has a curve for native). The time is
+     the time to rest, not how long it feels. */
+  --spring-snappy: linear(
+    0,
+    0.008 1.5%,
+    0.0335 3.2%,
+    0.0814 5.25%,
+    0.1615 7.9%,
+    0.4835 17.15%,
+    0.5997 20.9%,
+    0.6941 24.45%,
+    0.7725 28%,
+    0.8381 31.7%,
+    0.8923 35.7%,
+    0.9358 40.15%,
+    0.9689 45.3%,
+    0.9917 51.65%,
+    1.0043 60.5%,
+    1.0044 80.2%,
+    1
+  );
+  --spring-snappy-time: 279ms;
+  --spring-smooth: linear(
+    0,
+    0.0082 1.45%,
+    0.0347 3.15%,
+    0.0852 5.25%,
+    0.1767 8.25%,
+    0.4223 15.65%,
+    0.5373 19.55%,
+    0.6309 23.25%,
+    0.711 27.05%,
+    0.779 31.05%,
+    0.8373 35.45%,
+    0.8859 40.4%,
+    0.9256 46.2%,
+    0.9567 53.35%,
+    0.9793 62.85%,
+    0.9936 77.45%,
+    1
+  );
+  --spring-smooth-time: 586ms;
+  --fade-time: 120ms;
   color-scheme: light;
+}
+
+/* What changes with the layout. The shell sets data-size and data-panes on the root: <html> on the web, a <div> with
+   data-wallpaper on native, where `:root[…]` doesn't match. `layoutTokens` in tokens.ts has the same numbers. */
+:root:is([data-panes="2"], [data-panes="3"]),
+[data-wallpaper]:is([data-panes="2"], [data-panes="3"]) {
+  --row: 66px;
+  --photo: 46px;
+  --type-body: 0.96875rem; /* 15.5 */
+}
+:root[data-size="short"],
+[data-wallpaper][data-size="short"] {
+  --row: 52px;
+  --photo: 40px;
+  --bar: 48px;
 }
 
 :root[data-theme="dark"] {
@@ -59,12 +165,16 @@
   --accent: #64b5ef;
   --accent-ink: #0c161d;
   --accent-soft: #1b2931;
+  --accent-text: #64b5ef;
   --mention: #64b5ef;
   --warn: #f59e0b;
   --warn-ink: #1a1206;
   --warn-soft: #2d2412;
-  --danger: #f87171;
+  --danger: #f98080;
   --danger-soft: #331b1b;
+  --control: #6f6f75;
+  --bubble: #1c2733;
+  --pane: color-mix(in srgb, #0e1621 var(--pane-mix, 80%), transparent);
   --bot: #a5b4fc;
   --bot-soft: #232448;
   --bubble-me: #2b5278;
@@ -91,12 +201,16 @@
     --accent: #64b5ef;
     --accent-ink: #0c161d;
     --accent-soft: #1b2931;
+    --accent-text: #64b5ef;
     --mention: #64b5ef;
     --warn: #f59e0b;
     --warn-ink: #1a1206;
     --warn-soft: #2d2412;
-    --danger: #f87171;
+    --danger: #f98080;
     --danger-soft: #331b1b;
+    --control: #6f6f75;
+    --bubble: #1c2733;
+    --pane: color-mix(in srgb, #0e1621 var(--pane-mix, 80%), transparent);
     --bot: #a5b4fc;
     --bot-soft: #232448;
     --bubble-me: #2b5278;
@@ -109,11 +223,12 @@
   }
 }
 
-/* Glass falls back to a solid surface where it can't blur, and when there is no wallpaper to show through.
+/* Glass and panes fall back to a solid surface where it can't blur, and when there is no wallpaper to show through.
    Over a photo (any colors) it is more opaque, so text on it stays readable. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
     --glass-bg: var(--surface);
+    --pane-mix: 100%;
   }
 }
 :root[data-wallpaper="none"]:not([data-wallpaper-photo]) {
@@ -122,4 +237,5 @@
 }
 :root[data-wallpaper-photo] {
   --glass-mix: 90%;
+  --pane-mix: 90%;
 }

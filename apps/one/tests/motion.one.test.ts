@@ -1,0 +1,223 @@
+import { expect, test } from "one/test"
+import { Values } from "one/values"
+import type { GestureEvent } from "one/gestures"
+import { bounce, fadeMs, layoutTokens, smooth, snappy } from "@nawah/ui/tokens"
+import { flight } from "../src/motion/box.ts"
+import { type Drag, dragHandlers, type DragRelease } from "../src/motion/dragHandlers.ts"
+import { readerSays, reducedMotion } from "../src/motion/reduced.ts"
+import { fadeOf, spring } from "../src/motion/spring.ts"
+import { merge } from "../src/styles/merge.ts"
+
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(() => done(), ms))
+const near = (a: number, b: number, by: number) => {
+  if (Math.abs(a - b) > by) throw new Error(`${a} is not within ${by} of ${b}`)
+}
+
+/** Runs `f` with the system's Reduce Motion on or off. */
+const withReduced = async (on: boolean, f: () => Promise<void> | void) => {
+  const g = globalThis as { matchMedia?: unknown }
+  const before = Object.getOwnPropertyDescriptor(globalThis, "matchMedia")
+  Object.defineProperty(globalThis, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({ matches: on && query.includes("reduce") }),
+  })
+  try {
+    await f()
+  } finally {
+    if (before) Object.defineProperty(globalThis, "matchMedia", before)
+    else delete g.matchMedia
+  }
+}
+
+const event = (x: number, vx = 0): GestureEvent => ({
+  x: 0,
+  y: 0,
+  windowX: 0,
+  windowY: 0,
+  translation: { x, y: 0 },
+  delta: { x: 0, y: 0 },
+  velocity: { x: vx, y: 0 },
+  focal: { x: 0, y: 0 },
+  scale: 1,
+  rotation: 0,
+  pointers: 1,
+  inside: true,
+  source: "touch",
+  durationMs: 0,
+})
+
+test("a spring lands on its end and says so", () =>
+  withReduced(false, async () => {
+    const x = Values.value(100)
+    expect(await spring(x, 0, snappy)).toBe(true)
+    expect(x.get()).toBe(0)
+    expect(x.velocity()).toBe(0)
+  }))
+
+test("a spring starts at the finger's speed, in units per second", () =>
+  withReduced(false, async () => {
+    const x = Values.value(0)
+    void spring(x, 0, smooth, 1000)
+    await wait(20)
+    // smooth from rest at its end: x(t) = v·t·e^(−ωt), so it goes the finger's way first, though its end is behind.
+    if (!(x.get() > 5)) throw new Error(`${x.get()} went nowhere`)
+    x.stopAnimation()
+  }))
+
+test("turned around in flight it keeps its speed, and the first promise says it was taken over", () =>
+  withReduced(false, async () => {
+    const x = Values.value(0)
+    const first = spring(x, 300, smooth)
+    await wait(60)
+    const speed = x.velocity()
+    if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
+    const at = x.get()
+    const second = spring(x, 0, smooth)
+    expect(await first).toBe(false)
+    await wait(12)
+    if (!(x.get() > at)) throw new Error("it stopped dead instead of slowing down")
+    expect(await second).toBe(true)
+  }))
+
+test("reduced motion: spring jumps, and only the element that asked for it fades", () =>
+  withReduced(true, async () => {
+    expect(reducedMotion()).toBe(true)
+    const [x, y] = [Values.value(0), Values.value(0)]
+    const fade = fadeOf(x)
+    expect(fade.get()).toBe(1)
+    expect(await spring(x, 200, smooth, 900)).toBe(true)
+    expect(x.get()).toBe(200)
+    expect(x.velocity()).toBe(0)
+    if (!(fade.get() < 1)) throw new Error("no fade")
+    await wait(fadeMs + 40)
+    expect(fade.get()).toBe(1)
+    await spring(y, 10, snappy)
+    expect(y.get()).toBe(10)
+    // Already there: nothing moves, so nothing fades.
+    await spring(x, 200, smooth)
+    expect(fade.get()).toBe(1)
+  }))
+
+test("the setting is read live, not once", async () => {
+  await withReduced(true, () => expect(reducedMotion()).toBe(true))
+  await withReduced(false, () => {
+    expect(reducedMotion()).toBe(false)
+    // A mounted hook wins: native may have no such media query.
+    const off = readerSays(true)
+    expect(reducedMotion()).toBe(true)
+    const changed = readerSays(false)
+    off()
+    expect(reducedMotion()).toBe(false)
+    changed()
+  })
+})
+
+const dragged = (options: Partial<Drag> = {}) => {
+  const value = options.value ?? Values.value(0)
+  const releases: DragRelease[] = []
+  const handlers = dragHandlers(() => ({ axis: "x", onRelease: (r) => releases.push(r), ...options, value }))
+  return { value, releases, handlers }
+}
+
+test("a drag follows the finger 1:1 from where the value is, without the distance the pan took to start", () => {
+  const { value, releases, handlers } = dragged({ value: Values.value(40) })
+  handlers.onBegin()
+  handlers.onStart(event(12))
+  expect(value.get()).toBe(40)
+  handlers.onChange(event(13))
+  expect(value.get()).toBe(41)
+  handlers.onChange(event(-88))
+  expect(value.get()).toBe(-60)
+  handlers.onFinalize(event(-88, -750), true)
+  expect(releases).toEqual([{ at: -60, velocity: -750, dragged: true }])
+})
+
+test("a press to be left alone (a mouse that selects text) neither moves nor stops the value", () => {
+  const { value, releases, handlers } = dragged({ value: Values.value(40), ignore: () => true })
+  handlers.onBegin()
+  handlers.onStart(event(12))
+  handlers.onChange(event(200))
+  handlers.onFinalize(event(200, 900), true)
+  expect(value.get()).toBe(40)
+  expect(releases).toEqual([])
+})
+
+test("a touch stops a moving value where it is, and the drag goes on from there", () =>
+  withReduced(false, async () => {
+    const { value, releases, handlers } = dragged()
+    const flying = spring(value, 300, smooth)
+    await wait(60)
+    handlers.onBegin()
+    const at = value.get()
+    if (!(at > 0 && at < 300)) throw new Error(`not in flight: ${at}`)
+    expect(await flying).toBe(false)
+    await wait(30)
+    expect(value.get()).toBe(at)
+    handlers.onStart(event(10))
+    handlers.onChange(event(30))
+    near(value.get(), at + 20, 0.001)
+    handlers.onFinalize(event(30, 400), true)
+    expect(releases.length).toBe(1)
+    expect(releases[0]?.velocity).toBe(400)
+  }))
+
+test("a tap that stopped a moving value is released too; a tap on one at rest is nothing", () =>
+  withReduced(false, async () => {
+    const { value, releases, handlers } = dragged()
+    handlers.onBegin()
+    handlers.onFinalize(event(0), false)
+    expect(releases.length).toBe(0)
+    void spring(value, 300, smooth)
+    await wait(60)
+    handlers.onBegin()
+    handlers.onFinalize(event(0, 90), false)
+    expect(releases).toEqual([{ at: value.get(), velocity: 0, dragged: false }])
+  }))
+
+test("limit holds the value, and a gesture the system takes away has no speed", () => {
+  const { value, releases, handlers } = dragged({ limit: (at) => Math.max(-50, Math.min(0, at)) })
+  handlers.onBegin()
+  handlers.onStart(event(0))
+  handlers.onChange(event(-400))
+  expect(value.get()).toBe(-50)
+  handlers.onChange(event(80))
+  expect(value.get()).toBe(0)
+  handlers.onFinalize(event(80, 500), false)
+  expect(releases).toEqual([{ at: 0, velocity: 0, dragged: false }])
+})
+
+test("following a finger stays under reduced motion", () =>
+  withReduced(true, () => {
+    const { value, handlers } = dragged()
+    handlers.onBegin()
+    handlers.onStart(event(0))
+    handlers.onChange(event(25))
+    expect(value.get()).toBe(25)
+  }))
+
+test("a shared element starts exactly over its first box", () => {
+  const over = { x: 100, y: 50, width: 400, height: 200 }
+  expect(flight(over, over)).toEqual({ x: 0, y: 0, scaleX: 1, scaleY: 1 })
+  expect(flight({ x: 10, y: 80, width: 100, height: 100 }, over)).toEqual({ x: -90, y: 30, scaleX: 0.25, scaleY: 0.5 })
+  // A box not laid out yet must not make an infinite scale.
+  expect(flight(over, { x: 0, y: 0, width: 0, height: 0 }).scaleX).toBe(1)
+})
+
+test("bounce is snappy with less damping", () => {
+  expect(bounce.stiffness).toBe(snappy.stiffness)
+  expect(bounce.damping < snappy.damping).toBe(true)
+})
+
+test("a short window with two panes keeps the short rows and the smaller text", () => {
+  expect(layoutTokens("short", 2)).toEqual({ row: 52, photo: 40, bar: 48, body: 15.5 })
+})
+
+test("merge knows the token classes: a size and a color stay together, two of a kind don't", () => {
+  expect(merge("text-name text-muted")).toBe("text-name text-muted")
+  expect(merge("text-sm text-name")).toBe("text-name")
+  expect(merge("rounded-lg rounded-card")).toBe("rounded-card")
+  expect(merge("h-10 h-hit")).toBe("h-hit")
+  expect(merge("max-w-md max-w-column")).toBe("max-w-column")
+  expect(merge("duration-200 duration-snappy ease-out ease-snappy")).toBe("duration-snappy ease-snappy")
+})

@@ -19,17 +19,15 @@ import {
 } from "@nawah/client"
 import type { Message, SavedCursor } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { useMobile } from "../../app/mobile.ts"
+import { useMobile } from "../../app/layout.ts"
 import { feedHref, navigate, settingsHref, useAppRoute } from "../../app/nav.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, ContextMenu, Icon, IconButton, type IconName, Menu, useToast } from "../../ui/index.ts"
-import { SearchField } from "../../ui/SearchField.tsx"
+import { Button, cn, ContextMenu, Icon, IconButton, type IconName, Menu, SearchPill, useToast } from "../../ui/index.ts"
 import { TopBar } from "../conversation/topbar.tsx"
 import { tabClass } from "../folders/FolderTabs.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
-import { SidebarToggle } from "../shell/SidebarToggle.tsx"
 import { TabHeader } from "../shell/TabHeader.tsx"
 import { ChannelListRow } from "./ChannelListRow.tsx"
 import { loadFeed, loadSaved, useChannelActions } from "./data.ts"
@@ -172,10 +170,9 @@ const Feeds = () => {
   const { feeds, open } = useFeeds()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
-        <SidebarToggle />
-        <SearchField label={t("feed.find")} value={query} onChange={setQuery} className="min-w-0 flex-1" />
-      </header>
+      <TabHeader title={t("feed.title")}>
+        <SearchPill label={t("feed.find")} value={query} onChange={setQuery} className="flex-1" />
+      </TabHeader>
       {query.trim() !== "" ? (
         <Found query={query} />
       ) : (
@@ -272,13 +269,7 @@ const PhoneFeed = () => {
         }
       >
         {query === null ? null : (
-          <SearchField
-            autoFocus
-            label={t("feed.find")}
-            value={query}
-            onChange={setQuery}
-            className="h-12 gap-3 ps-4 pe-2"
-          />
+          <SearchPill autoFocus label={t("feed.find")} value={query} onChange={setQuery} className="flex-1" />
         )}
       </TabHeader>
       {query !== null ? (

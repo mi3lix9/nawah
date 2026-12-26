@@ -1,6 +1,6 @@
 // Port of apps/web/src/features/group/sheets.ts (SheetView): frames `ui.sheet` in the app's Sheet (a native sheet on
 // Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
-import { useWindowSize } from "one"
+import { useMobile } from "../../app/layout.ts"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -244,7 +244,7 @@ const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) =>
 /** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header.
  *  `back`: a Back arrow before the title, to the sheet this one was opened from; on a full phone screen it is the only arrow. */
 const Header = ({ title, full, back }: { title: string; full: boolean; back: (() => void) | null }) => {
-  const phone = useWindowSize().width < 768
+  const phone = useMobile()
   return (
     <header
       className={cn(
@@ -317,7 +317,7 @@ export const SheetHost = () => {
       : ""
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
   const bot = asBotSettings(s)
-  const phone = useWindowSize().width < 768
+  const phone = useMobile()
   // The Bot template windows do too.
   const own =
     s?._tag === "NewBot" ? (

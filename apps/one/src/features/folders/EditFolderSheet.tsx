@@ -432,7 +432,7 @@ const ChatPicker = ({
           {t(target === "include" ? "folders.addChats" : "folders.removeChats")}
         </h3>
       </div>
-      <SearchField label={t("folders.findChat")} value={query} onChange={setQuery} className="h-10" />
+      <SearchField label={t("folders.findChat")} value={query} onChange={setQuery} />
       <ul className="-mx-2 flex max-h-[min(55vh,460px)] flex-col overflow-y-auto">
         {q === "" ? (
           <>

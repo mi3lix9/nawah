@@ -1,0 +1,117 @@
+// The production build in a headless Chrome, for what One's own locators can't do: resizing the window in the middle of
+// a slide, the mouse, keys. `bun test tests/browser`.
+import { expect } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const root = join(import.meta.dir, "../..")
+const out = mkdtempSync(join(tmpdir(), "nawah-shell-"))
+const run = (...args: ReadonlyArray<string>) =>
+  Bun.spawn(["one", ...args], { cwd: root, stdout: "ignore", stderr: "inherit" })
+
+const freePort = () => {
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() })
+  const { port } = probe
+  void probe.stop(true)
+  return port
+}
+const url = `http://localhost:${freePort()}`
+
+if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
+const server = run("serve", "--outdir", out, "--port", new URL(url).port)
+export const stop = () => {
+  server.kill()
+  rmSync(out, { recursive: true, force: true })
+}
+
+export const sleep = (ms: number) => Bun.sleep(ms)
+/** Long enough for a pane to slide and its page to be drawn. */
+export const SLIDE = 900
+
+/** Waits until `f` gives something; fails with `what` after 8 s. */
+export const until = async <A>(what: string, f: () => Promise<A>): Promise<NonNullable<A>> => {
+  for (const end = Date.now() + 8000; Date.now() < end; await sleep(40)) {
+    const got = await f().catch(() => null)
+    if (got) return got
+  }
+  throw new Error(`waited 8 s for ${what}`)
+}
+
+/** Expects `f` to give this, waiting for it while something still moves or draws. */
+export const comes = async <A extends string | number | boolean>(f: () => Promise<A>, value: A) => {
+  await until("a value", async () => (await f()) === value).catch(() => null)
+  expect(await f()).toBe(value)
+}
+
+/** What the tests read in the page: the visible things by name, and the panes. */
+const HELPERS = `
+  const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
+  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? e.textContent).startsWith(name))
+  const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
+  const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+`
+
+/** Every page starts as on a new device, and keeps what it saves to itself. */
+const OWN_STORAGE = `
+  const kept = new Map()
+  Object.defineProperty(window, "localStorage", { value: {
+    getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k),
+    clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size },
+  } })
+`
+
+export const open = async (path: string, width: number, height: number) => {
+  const view = new Bun.WebView({ backend: "chrome", width, height })
+  const resize = (w: number, h: number) =>
+    view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+  const read = <A>(body: string): Promise<A> => view.evaluate(`(() => { ${HELPERS} ${body} })()`) as Promise<A>
+  const mouse = (type: string, x: number, y: number) =>
+    view.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 })
+  const app = {
+    view,
+    read,
+    resize,
+    /** Presses what has this name, as soon as it stands still where a press reaches it (a sheet waits below the window
+     *  for a moment before it slides in). */
+    tap: async (name: string) => {
+      let last = ""
+      const at = await until(name, async () => {
+        const now = await read<{ x: number; y: number; w: number; h: number } | null>(
+          `const e = named(${JSON.stringify(name)}); e?.scrollIntoView({ block: "nearest" }); if (!e) return null; const r = box(e); return e.contains(document.elementFromPoint(r.x + r.w / 2, r.y + r.h / 2)) ? r : null`,
+        )
+        const still = JSON.stringify(now) === last
+        last = JSON.stringify(now)
+        return now && still ? now : null
+      })
+      await mouse("mousePressed", at.x + at.w / 2, at.y + at.h / 2)
+      await mouse("mouseReleased", at.x + at.w / 2, at.y + at.h / 2)
+    },
+    drag: async (from: readonly [number, number], by: number) => {
+      const [x, y] = from
+      await mouse("mousePressed", x, y)
+      for (let i = 1; i <= 6; i++) {
+        await mouse("mouseMoved", x + (by * i) / 6, y)
+        await sleep(16)
+      }
+      await mouse("mouseReleased", x + by, y)
+      await sleep(150)
+    },
+    key: async (key: string) => {
+      await view.press(key as never)
+      await sleep(60)
+    },
+    has: (name: string) => read<boolean>(`return named(${JSON.stringify(name)}) !== undefined`),
+    box: (id: string) => read<{ x: number; y: number; w: number; h: number }>(`return box(pane("${id}"))`),
+    path: () => read<string>("return location.pathname + location.search"),
+  }
+  await view.navigate("about:blank")
+  await resize(width, height)
+  // Several run side by side: each page behaves as the one in front.
+  await view.cdp("Emulation.setFocusEmulationEnabled", { enabled: true })
+  await until("the server", async () => (await fetch(url)).ok)
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: OWN_STORAGE })
+  await view.navigate(`${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
+  await until("the app", () => read<boolean>('return pane("list") !== null'))
+  return app
+}

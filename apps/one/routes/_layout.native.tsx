@@ -1,20 +1,24 @@
-// Native root: theme tokens and direction on the root element, the auth gate, then a native stack: the tabs at its
-// root, and every conversation, Group, room, thread and Settings page pushed on top with a header and Back.
+// The native document: theme tokens, direction and layout on the root element (the web's is <html>, _layout.web.tsx), then
+// the same gate and the same shell.
 import "../src/styles/native.css"
 import "../src/styles/app.css"
-import { Stack } from "one"
+import { palette } from "@nawah/ui/tokens"
+import { Slot, usePathname } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
+import { useWindowColor } from "../src/app/device"
 import { Gate } from "../src/app/Gate.tsx"
-import { ToastHost } from "../src/ui/index.ts"
-import { ThemeContext } from "../src/ui/theme.ts"
-import { OverlayHost } from "../src/ui/OverlayHost"
-import { SheetHost } from "../src/features/group/SheetHost.tsx"
-import { StoryHost } from "../src/features/stories/StoryHost.tsx"
-import { t } from "../src/i18n.ts"
+import { Shell } from "../src/app/Shell.tsx"
+import { useReducedMotion } from "../src/motion/index.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
+import { ToastHost } from "../src/ui/index.ts"
+import { OverlayHost } from "../src/ui/OverlayHost"
+import { ThemeContext } from "../src/ui/theme.ts"
 
 export default function RootLayout() {
   const { attrs, vars, scheme } = useAppearance()
+  const pathname = usePathname()
+  useReducedMotion()
+  useWindowColor(palette[scheme].bg)
   return (
     <div
       {...attrs}
@@ -24,19 +28,14 @@ export default function RootLayout() {
       <ThemeContext value={{ style: { ...vars, colorScheme: scheme }, attrs: { ...attrs } }}>
         <ToastHost>
           <SessionProvider>
-            <Gate>
-              {/* Android draws a header only when asked; its bar takes the page's --bg (tokens.css), as a hex. */}
-              <Stack
-                screenOptions={{
-                  headerShown: true,
-                  headerStyle: { backgroundColor: scheme === "dark" ? "#0a0a0a" : "#ffffff" },
-                }}
-              >
-                <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
-              </Stack>
-              <SheetHost />
-              <StoryHost />
-            </Gate>
+            {/* The component kit's gallery stands alone. */}
+            {pathname === "/kit" ? (
+              <Slot />
+            ) : (
+              <Gate>
+                <Shell />
+              </Gate>
+            )}
             <OverlayHost />
           </SessionProvider>
         </ToastHost>

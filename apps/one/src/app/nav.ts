@@ -1,60 +1,133 @@
-// Navigation: the route on screen, going places, and what a route shows. URLs and hrefs are in ./route.ts.
-import { homeGroupId, homeRoom, orderedRooms, type Store } from "@nawah/client"
-import { router, usePathname } from "one"
-import { type AppRoute, groupHref, homeHref, parseRoute, threadHref } from "./route.ts"
+// Navigation: the address on screen, going places, Back, and what a route shows. URLs are in ./route.ts, the rule for
+// Back in ./trail.ts. Everything here goes through the router, so the browser's Back and a link always agree with it.
+import { homeGroupId, homeRoom, orderedRooms, sameId, type Store } from "@nawah/client"
+import { router, useActiveParams, usePathname } from "one"
+import { useMemo } from "react"
+import { type AppRoute, homeHref, parseRoute, settingsHref, type Side, sideOf, withSide } from "./route.ts"
+import { type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
 import { getUi, setUi } from "./ui.ts"
 
 export * from "./route.ts"
 
 /** The route on screen. */
-export const useAppRoute = (): AppRoute => parseRoute(usePathname())
-
-/** Goes to `href`: pushes a screen on native, changes the page on the web. */
-export const navigate = (href: string) => router.push(href)
-/** Back to the chat list in place of this screen (a Group I'm no longer in). */
-export const goHome = () => void router.replace(homeHref)
-export const back = () => (router.canGoBack() ? router.back() : void router.replace(homeHref))
-
-/** Opens a thread: the side panel on the web, a pushed screen on native. */
-export const openThread = (rootId: string | null) => {
-  if (process.env.ONE_PLATFORM === "web" || rootId === null)
-    setUi({ threadRootId: rootId, threadsPanel: null, pinsPanel: null })
-  else void navigate(threadHref(rootId))
+export const useAppRoute = (): AppRoute => {
+  const path = usePathname()
+  return useMemo(() => parseRoute(path), [path])
 }
 
-/** Where a Group's rooms are listed, Back's target from one of them on a phone: the Group, or Home in a workspace. */
-export const roomsHref = (store: Store, groupId: string) =>
-  homeGroupId(store) === groupId ? homeHref : groupHref(groupId)
+/** The address on screen: its path, what the path names, and the side pane beside it. */
+export const useAddress = () => {
+  const path = usePathname()
+  const { thread, side } = useActiveParams<{ thread?: string; side?: string }>()
+  return useMemo(() => ({ path, route: parseRoute(path), side: sideOf({ thread, side }) }), [path, thread, side])
+}
 
-/** The conversation whose messages are on screen, if any (web `openConversationId`). A multi-room Group shows its
- *  first room on a wide screen, and its rooms list on a phone. A workspace's Home shows its last room, or the first;
- *  on a phone Home and the Group are both the list. */
-export const openConversationId = (route: AppRoute, store: Store, mobile: boolean): string | null => {
+export interface Here {
+  readonly path: string
+  readonly route: AppRoute
+  readonly side: Side | null
+  /** The route's Group lists its Rooms on a screen of its own (`parentOf`). */
+  readonly rooms: boolean
+}
+let here: Here = { path: homeHref, route: { _tag: "Home" }, side: null, rooms: false }
+let trail: ReadonlyArray<string> = []
+let move: Move = "push"
+
+/** The shell says where it is, on every change of address. */
+export const arrived = (now: Here) => {
+  here = now
+  trail = nextTrail(trail, withSide(now.path, now.side), move)
+  move = "push"
+}
+/** The browser went through its own history. */
+export const popped = () => {
+  move = "pop"
+}
+
+export const navigate = (href: string) => router.push(href)
+/** The side pane that is open now. */
+export const sideNow = () => here.side
+/** `path` with the side pane that is open now: another address for the same conversation. */
+export const sameSide = (path: string) => withSide(path, here.side)
+/** Goes to `href` in place of this address. */
+export const replace = (href: string) => {
+  move = "replace"
+  return router.replace(href)
+}
+/** Back to the chat list in place of this screen (a Group I'm no longer in). */
+export const goHome = () => void replace(homeHref)
+
+/** Where Back leads from here; null where the app starts. */
+export const parentHref = () => parentOf(here.route, here.side, here.path, here.rooms)
+
+/** Goes back to `to` if it is behind me, else puts it in place of this address. */
+const goBackTo = (to: string) => {
+  const steps = stepsBack(trail, to)
+  if (steps === null || !router.canGoBack()) return void replace(to)
+  move = "pop"
+  router.dismiss(steps)
+}
+
+/** Back, to the pane under this one: the top bar's arrow, a drag from the start edge, Escape, the system's Back. */
+export const back = () => {
+  if (getUi().teamRunPanel !== null) return setUi({ teamRunPanel: null })
+  const to = parentHref()
+  if (to !== null) goBackTo(to)
+}
+
+/** Leaves the page on screen for the pane under it: what a drag from the start edge uncovers. A Settings page two deep
+ *  goes to the list, not to the page before it, which is the same pane. */
+export const leavePane = () => {
+  const to = here.side !== null ? here.path : here.route._tag === "SettingsPage" ? settingsHref() : parentHref()
+  if (to !== null) goBackTo(to)
+}
+/** Closes an open Group: all chats. */
+export const backToChats = () => goBackTo(homeHref)
+
+/** Opens a side pane beside (or over) this conversation, in place of the one that is open. */
+export const openSide = (side: Side) => void navigate(withSide(here.path, side))
+export const closeSide = () => {
+  if (here.side !== null) goBackTo(here.path)
+}
+/** Opens a Thread, or closes the open one. */
+export const openThread = (rootId: string | null) =>
+  rootId === null ? closeSide() : openSide({ _tag: "thread", rootId, pins: false })
+
+/** The conversation whose messages are on screen, if any. A Group with several Rooms shows its first Room beside the
+ *  list, and its Rooms alone with one pane (`single`). A company server's Home shows its last Room, or the first;
+ *  with one pane Home and the Group are both the list. */
+export const openConversationId = (route: AppRoute, store: Store, single: boolean): string | null => {
   switch (route._tag) {
     case "Conversation":
       return route.conversationId
     case "Room":
       return store.groups[route.groupId]?.rooms.find((r) => r.room.id === route.roomId)?.room.conversationId ?? null
     case "Home":
-      return mobile ? null : (homeRoom(store, getUi().lastRoomId)?.room.conversationId ?? null)
+      return single ? null : (homeRoom(store, getUi().lastRoomId)?.room.conversationId ?? null)
     case "Group": {
-      if (mobile && homeGroupId(store) === route.groupId) return null
+      if (single && homeGroupId(store) === route.groupId) return null
       const view = store.groups[route.groupId]
-      if (!view) return null
+      if (!view) return singleRoomOf(store, route.groupId)
       const rooms = orderedRooms(view)
-      return rooms.length === 1 || !mobile ? (rooms[0]?.room.conversationId ?? null) : null
+      return rooms.length === 1 || !single ? (rooms[0]?.room.conversationId ?? null) : null
     }
     default:
       return null
   }
 }
 
-/** The open Group, when it has 2+ rooms (it then shows its rooms list). */
-export const multiRoomGroup = (route: AppRoute, store: Store) => {
-  const group =
-    route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel"
-      ? store.groups[route.groupId]
-      : undefined
-  // A linked channel shows as one more room (📢).
-  return group !== undefined && orderedRooms(group).length + group.channelLinks.length > 1 ? group : undefined
+/** The one Room of a Group that hasn't loaded yet, from its row in the chat list. */
+const singleRoomOf = (store: Store, groupId: string): string | null => {
+  const row = store.home.find((r) => r.type === "group" && sameId(r.group.id, groupId))
+  return row?.type === "group" ? row.singleRoomConversationId : null
+}
+
+/** The Group a route is in. */
+export const groupOf = (route: AppRoute): string | null =>
+  route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel" ? route.groupId : null
+
+/** Whether a Group lists several Rooms (a linked channel is one more). Not loaded yet: what its row in the list says. */
+export const hasRooms = (store: Store, groupId: string): boolean => {
+  const view = store.groups[groupId]
+  return view ? orderedRooms(view).length + view.channelLinks.length > 1 : singleRoomOf(store, groupId) === null
 }

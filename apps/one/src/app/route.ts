@@ -1,5 +1,5 @@
-// The web's URLs (apps/web/src/app/route.ts) as One path routes. Pure: no router, no store.
-// `/t/:rootId` is new: native pushes a thread as its own screen; the web keeps threads in a side panel.
+// The app's URLs. Pure: no router, no store. The path names the conversation or page; the query names what stands
+// beside it (`Side`). `/t/:rootId` is a link to a Thread alone: it moves to its conversation's address.
 
 import type { PrivacyKey } from "@nawah/contracts"
 
@@ -90,6 +90,28 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
   return { _tag: "NotFound" }
 }
+
+/** What the side pane shows. Part of the address, so Back closes it and a link opens it. */
+export type Side =
+  /** `pins`: that Thread's pinned messages, inside it. */
+  | { readonly _tag: "thread"; readonly rootId: string; readonly pins: boolean }
+  | { readonly _tag: "threads" }
+  | { readonly _tag: "pins" }
+  | { readonly _tag: "members" }
+
+export const sideOf = (query: { readonly thread?: unknown; readonly side?: unknown }): Side | null => {
+  const { thread, side } = query
+  if (typeof thread === "string" && thread !== "") return { _tag: "thread", rootId: thread, pins: side === "pins" }
+  return side === "threads" || side === "pins" || side === "members" ? { _tag: side } : null
+}
+
+/** `path` with this side pane open. */
+export const withSide = (path: string, side: Side | null) =>
+  side === null
+    ? path
+    : side._tag === "thread"
+      ? `${path}?thread=${seg(side.rootId)}${side.pins ? "&side=pins" : ""}`
+      : `${path}?side=${side._tag}`
 
 const seg = encodeURIComponent
 export const homeHref = "/"

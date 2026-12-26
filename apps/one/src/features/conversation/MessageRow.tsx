@@ -590,12 +590,11 @@ export const MessageRow = (p: MessageRowProps) => {
         ) : null}
         {menu ? (
           // The menu's trigger box is the row's flex item, so it is the column (a wrapper around it would let the
-          // column's % width limit resolve against the unwrapped text: long bubbles ran off screen on Android).
-          // The web's trigger box is a wrapper, so there the column keeps its own element.
-          <MessageMenu m={m} store={store} pane={pane} mine={mine} act={act} className={web ? undefined : columnClass}>
+          // column's % width limit resolve against its own text).
+          <MessageMenu m={m} store={store} pane={pane} mine={mine} act={act} className={columnClass}>
             {web ? (
               <div
-                className={columnClass}
+                className={cn("flex w-full min-w-0 flex-col", mine ? "items-end" : "items-start")}
                 onPointerDown={(e) => {
                   pointer.current = e.pointerType
                 }}

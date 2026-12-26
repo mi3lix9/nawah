@@ -1,7 +1,2 @@
-import { useParams } from "one"
-import { StickerPackRoute } from "../../src/features/stickers/PackSheet.tsx"
-
-// A sticker pack's link: its sheet, with Add pack.
-export default function StickerPackLink() {
-  return <StickerPackRoute packId={useParams<{ packId: string }>().packId ?? ""} />
-}
+// Drawn by the shell (src/app/pages.tsx), which keeps a page while its pane slides away.
+export { Routed as default } from "../../src/app/routed.ts"

@@ -2,7 +2,6 @@
 // counts as seen by its card's frame against the viewport. The web has its own (FeedScroller.web.tsx).
 import * as UI from "one/ui"
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from "react"
-import { TAB_CLEARANCE } from "../shell/FloatingTabs.tsx"
 
 export interface FeedRow {
   readonly key: string
@@ -78,9 +77,7 @@ export const FeedScroller = (o: FeedScrollerProps) => {
         overscan={4}
         initialRowCount={Math.max(10, startIndex + 6)}
         header={<div style={{ height: o.top }} />}
-        footer={
-          <div style={process.env.ONE_PLATFORM === "android" ? { paddingBottom: TAB_CLEARANCE } : { height: 24 }} />
-        }
+        footer={<div style={{ height: 24 }} />}
         style={{ flex: 1 }}
         onViewportLayout={(e) => {
           view.current.height = e.height

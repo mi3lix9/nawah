@@ -170,6 +170,7 @@ export type IconName = keyof typeof paths
 export const MIRRORED: ReadonlySet<IconName> = new Set([
   "back",
   "send",
+  "reply",
   "logout",
   "thread",
   "quote",

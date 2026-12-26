@@ -1,5 +1,5 @@
 // Port of apps/web/src/features/settings/view.ts (SectionList, SettingsNav): the profile card and the sections.
-// The web shows it as the sidebar card's second column (or the whole phone screen at /settings); native's Settings tab.
+// The Settings tab's list.
 import type { PersonWithStatus, ServerInfo } from "@nawah/contracts"
 import { timeLabel } from "@nawah/client"
 import {
@@ -19,10 +19,8 @@ import { useStatusActions } from "../status/actions.ts"
 import { RulesRow } from "../statusRules/RulesRow.tsx"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { useListTop } from "../shell/listTop.ts"
 import { TabHeader } from "../shell/TabHeader.tsx"
-import { TAB_CLEARANCE } from "../shell/FloatingTabs.tsx"
-
-const web = process.env.ONE_PLATFORM === "web"
 
 /** The sections of the list, in order. Profile is the account card at the top, not a row. */
 const SECTIONS: ReadonlyArray<
@@ -174,11 +172,6 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
     <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8 max-md:px-4 max-md:pt-1">
-      {web ? (
-        <div className="flex items-center gap-1">
-          <h1 className="px-2 text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1>
-        </div>
-      ) : null}
       <RowLink
         href={settingsHref("profile")}
         aria-label={t("profileOf", { name: me.person.displayName })}
@@ -252,20 +245,16 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
   )
 }
 
-/** The section list. On the web the page beside it is current (Profile at /settings); native's tab has none. */
+/** The section list. The page beside it is current (Profile at /settings). */
 export const SettingsNav = () => {
+  const top = useListTop("settings")
   const me = useSessionState().store.me
   const route = settingsRoute(useAppRoute())
-  const shown = web && route ? shownOf(route.page) : null
+  const shown = route ? shownOf(route.page) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Android: the same top bar as the other tabs (iOS keeps its native large title). */}
-      {process.env.ONE_PLATFORM === "android" ? <TabHeader title={t("tabs.settings")} /> : null}
-      <nav
-        aria-label={t("tabs.settings")}
-        className="min-h-0 flex-1 overflow-y-auto"
-        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
-      >
+      <TabHeader titled title={t("tabs.settings")} />
+      <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         {me ? <SectionList me={me} shown={shown} /> : null}
       </nav>
     </div>

@@ -53,7 +53,7 @@ export const TeamRunCapsule = ({ root }: { root: Message }) => {
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-1.5 text-start"
-        onClick={() => setUi({ teamRunPanel: root.id, pinsPanel: null })}
+        onClick={() => setUi({ teamRunPanel: root.id })}
       >
         <Faces store={store} run={run} />
         <span className="min-w-0 flex-1">

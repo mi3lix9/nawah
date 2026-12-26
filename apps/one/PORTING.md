@@ -14,9 +14,9 @@
 
 ```
 apps/one/
-  routes/                  file routes (One router). Thin: import the screen from src/features.
+  routes/                  file routes (One router). They only say that an address exists; src/app/pages.tsx draws it.
   src/session/             session.ts (copied from apps/mobile bridge) + provider.tsx (useSession, useSessionState)
-  src/app/                 app-wide UI state (ui.ts), navigation helpers (nav.ts), platform flags
+  src/app/                 the shell (below), app-wide UI state (ui.ts), navigation (nav.ts)
   src/ui/                  the shadcn kit: Button, Input, Dialog, Menu, Avatar, Icon, ... (one file per component)
   src/features/<feature>/  screens and parts, mirroring apps/web/src/features/<feature>
   src/i18n.ts              copied from apps/web/src/i18n.ts (t, webEn, webAr)
@@ -29,12 +29,34 @@ Imports: `@nawah/client`, `@nawah/contracts`, `@nawah/ui/names`, `@nawah/ui/them
 
 - React 19 function components, `.tsx`. Tailwind classes copied from the web view (keep `var(--token)` colors).
 - Shared files must pass `one check` for every target. Browser-only code (`document`, `window`, `navigator`, hover-only behaviour, contenteditable) goes in `*.web.tsx`; native-only in `*.native.tsx` (or `*.android.tsx`/`*.ios.tsx`), imported without the suffix.
-- Overlays (dialogs, sheets, menus, context menus, selects, popovers, tooltips, toasts) use `one/ui` through the wrappers in `src/ui/`; they present natively on Android/iOS and as DOM on the web.
-- Android exception: menus, context menus, selects and `AlertDialog` are drawn by the kit (`src/ui/*.android.tsx`, `Floating.android.tsx`), not one/ui's Material popups. They portal into the root `OverlayHost`, or a sheet's `OverlayScope` (a sheet is its own native window). Never call one/ui's `Menu`/`ContextMenu`/`Select`/`AlertDialog` directly from a feature.
+- Overlays (sheets, menus, context menus, selects, confirms, popovers, toasts) come from `src/ui/`, one look on every platform. Never call one/ui's own from a feature.
 - Never import React Native (`View`, `Text`, ...), Radix, or `react-dom` in shared files.
 - Data: `useSessionState()` for the store, `useSession().call(tag, payload)` for RPCs (Promise), `session.update(f)` for local changes. Selectors from `@nawah/client` (`homeRowTitle`, `presenceOf`, ...). Port logic from `apps/web/src/app/commands.ts`/`App.ts` into hooks next to the screen that needs it.
 - Strings through `t(...)` from `src/i18n.ts`; RTL via logical classes (`ps-`, `me-`, `start-`, `text-start`).
 - Smallest change that fully ports the feature (ponytail skill, full level). No new dependencies beyond pure-JS ones (`clsx`, `tailwind-merge`, `class-variance-authority`) without a reason.
+
+## The shell (src/app)
+
+One shell for the web, Android and iOS (`Shell.tsx`; the contract is `specs/ui/SPEC.md` §2). Four panes stay mounted: list, Rooms, page, side.
+
+| File | What |
+|---|---|
+| `layoutRule.ts`, `layout.ts` | the size rule, and `useLayout()` / `useMobile()` over the real window |
+| `panes.ts` | what an address opens (`wantOf`) and where each pane stands (`placePanes`); pure, tested |
+| `route.ts`, `nav.ts`, `trail.ts` | addresses, going places, where Back leads |
+| `pages.tsx` | the page of every route |
+| `usePaneMotion.ts`, `Pane.tsx` | the slide, the drag from the edge, one pane's box |
+| `shell.css` | `md:` / `max-md:` by panes, the cards, the strip of photos |
+
+A new screen:
+
+1. Add its address to `route.ts`, a route file like the others, and its page to `pages.tsx`. Its `key` stays the same while it is the same page.
+2. Fill the box it is given (`flex min-h-0 flex-1 flex-col`). The shell has the wallpaper, the card and the system bars; no `h-screen`, no `env(safe-area-inset-*)`.
+3. Bring a top bar with `<BackPill />` first: Back with one pane, the list's button beside the list. Back is `back()`; never `router.back()`, and `replace()` of `nav.ts`, never `router.replace()`.
+4. Ask `useShell()` or `useMobile()`, never the window. Same elements at every size, with classes that change: a different tree loses focus, scroll and text when the window folds.
+5. Open something beside the page with `openSide()` / `openThread()`, and draw it in the side pane (`Shell.tsx`).
+6. What marks something read asks `useVisible()`: it is false under another pane, too.
+7. Keep the first draw light. With one pane it is drawn while the slide lands, on the thread that moves it on Android.
 
 ## Commands (from apps/one)
 
@@ -43,6 +65,7 @@ export PATH=$HOME/.local/bin:$PATH ANDROID_HOME=$HOME/android-sdk ANDROID_SDK_RO
 one check                       # all targets; fix every error in files you own
 one check --target android
 one dev --port <your port>      # web, with ?fake=1 for the in-memory backend
+bun run test                    # One's tests headless and in Chromium, then tests/browser: the real app under mouse, keys and resizes
 scripts/android-build.sh   # build (if sources changed) and install on emulator-5554, under a lock; screens and screenshots via T3 device tools
 ```
 
@@ -59,6 +82,7 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 
 - Glass over the wallpaper: CSS `backdrop-filter` doesn't blur on Android, so tokens.css makes `.glass` solid there. A capsule over scrolling content takes `data-glass` (native.css clears its solid fill) and a `<GlassFill />` child (`src/ui/GlassFill.tsx`: One's `UI.Blur` plus a veil). The message list runs under the top bar and composer with spacers and a `UI.EdgeFade` (`Scroller.tsx`).
 - Fonts: Inter (Latin) + IBM Plex Sans Arabic, bundled as TTF in `src/assets/fonts` (emoji codepoints stripped so Android falls back to colour emoji) and loaded from `src/styles/native.css`; the web loads the same pair from @fontsource.
-- Phone sizes follow Telegram/WhatsApp: below 768px Tailwind's `text-xs/sm/base` are 13/15/17px (app.css), list rows are 72px with a 54px photo (`.side-row`, `useRowAvatar`), bubbles 16.5px. Use `max-md:` for phone-only sizes.
-- The four tabs share `TabHeader`. Android hides the Material tab bar for `FloatingTabs` (a glass icon pill plus the tab's action as a round button); tab lists pad by `TAB_CLEARANCE`. Long-press menus blur and dim the screen (`Floating.android.tsx`); messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`); the long-press menu lifts the pressed message over the blur (`ContextMenu` `lift`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
+- With one pane Tailwind's `text-xs/sm/base` are 13/15/17px (app.css) and list rows 72px with a 54px photo (`.side-row`, `useRowAvatar`), bubbles 16.5px. `max-md:` is one pane.
+- CSS sizes ignore the system's text size on Android: `appearance.ts` multiplies the type tokens and `text-xs/sm/base` by it (`device.android.ts`). A size in brackets (`text-[15px]`) stays small.
+- Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
 - Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.

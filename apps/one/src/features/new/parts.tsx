@@ -1,6 +1,6 @@
 // The window New Bot, the gallery, "Share as a template" and a template's update are drawn in: one size, a header with
 // Back on a phone, and the page. The pages themselves use the parts of Bot settings.
-import { useWindowSize } from "one"
+import { useMobile } from "../../app/layout.ts"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -8,7 +8,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, type IconName } from "../../ui/index.ts"
 import { focusRing, rowClass, Tile, Words } from "../bot/settings/parts.tsx"
 
-export const usePhone = () => useWindowSize().width < 768
+export const usePhone = useMobile
 
 /** Loads my Groups that aren't in the store yet, for a list of them; whether some are still on their way. */
 export const useAllGroups = (): boolean => {

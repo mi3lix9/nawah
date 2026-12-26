@@ -2,6 +2,7 @@
 // Modeled on Telegram's themeSettings: accent, message colors (1–4), fill wallpaper (1–4 + rotation) with a doodle
 // pattern over it. v2 added the pattern; v1 JSON still parses (see `migrate`).
 import { Option, Schema, SchemaTransformation } from "effect"
+import { palette, type PaletteColor } from "./tokens.ts"
 import { DEFAULT_PATTERN, isPatternId, PATTERN_IDS, PATTERN_TILE, type PatternId, patternUrl } from "./wallpaper.ts"
 
 export { PATTERN_IDS, PATTERN_TILE, type PatternId, patternSvg } from "./wallpaper.ts"
@@ -63,7 +64,16 @@ export type TokenName =
   | "accent"
   | "accent-ink"
   | "accent-soft"
+  | "accent-text"
   | "selected"
+  | "muted"
+  | "warn"
+  | "danger"
+  | "control"
+  | "field"
+  | "bubble"
+  | "bubble-ink"
+  | "pane"
   | "mention"
   | "bubble-me"
   | "bubble-me-ink"
@@ -72,7 +82,8 @@ export type TokenName =
   | "wallpaper"
   | "wallpaper-pattern"
   | "wallpaper-dim"
-/** The app's chrome: set only by a theme whose scheme has `bg` and `ink`; otherwise tokens.css draws it. */
+/** The app's chrome: set only by a theme whose scheme has `bg` and `ink`; otherwise tokens.css draws it (`muted` is
+ *  always set: it also has to read over the wallpaper). */
 export const CHROME_TOKENS = [
   "bg",
   "surface",
@@ -122,6 +133,15 @@ const inkOn = (c: string) => {
 const push = (c: string, to: string, ok: (c: string) => boolean) => {
   for (let i = 0; i < 40 && !ok(c); i++) c = mix(c, to, 0.04)
   return c
+}
+
+/** The first shade of `c` toward `to`, in steps of 4% of the whole way, that has `min`:1 on every one of `on`. */
+const readable = (c: string, to: string, on: ReadonlyArray<string>, min: number) => {
+  for (let i = 0; i < 25; i++) {
+    const shade = mix(c, to, i * 0.04)
+    if (on.every((bg) => contrastRatio(shade, bg) >= min)) return shade
+  }
+  return to
 }
 
 /** The same hue, deep and calm: a pastel wallpaper color for dark mode (mixing toward black would go grey). */
@@ -198,6 +218,64 @@ export const nameInk = (c: string, s: Scheme) =>
       ? push(c, BLACK, (x) => contrastRatio(x, "#ececec") >= 4.5)
       : push(c, WHITE, (x) => contrastRatio(x, "#333333") >= 4.5)
 
+// ── surfaces ────────────────────────────────────────────────────────────────
+/** How opaque tokens.css draws `--glass-bg` (`--glass-mix`) and `--pane` (`--pane-mix`). */
+const GLASS = { light: 0.76, dark: 0.66 }
+const PANE = { light: 0.82, dark: 0.8 }
+/** The glass's own `saturate(1.6)`, on the color behind it (the CSS filter's matrix). */
+const saturated = (c: string) => {
+  const p = rgb(c)
+  const grey = 0.213 * p[0]! + 0.715 * p[1]! + 0.072 * p[2]!
+  return hex(p.map((n) => Math.min(255, Math.max(0, grey + 1.6 * (n - grey)))))
+}
+
+/** What text, icons and control lines sit on in a scheme, as solid colors: what a person sees through the glass over the
+ *  darkest and the lightest part of the wallpaper is one color each. Doodles are left out: the blur evens them out. */
+export interface Surfaces {
+  /** Paper, cards, rows and others' bubbles. */
+  readonly page: ReadonlyArray<string>
+  /** A floating capsule over the wallpaper. */
+  readonly glass: ReadonlyArray<string>
+  /** The list or the side pane over the wallpaper. */
+  readonly pane: ReadonlyArray<string>
+  /** `--field`, 6% ink, or the search pill, 7%, on a pane: the darker of the two. */
+  readonly field: ReadonlyArray<string>
+  /** A group of rows, 4.5% ink, on paper and on a pane. */
+  readonly group: ReadonlyArray<string>
+  /** A plain button, 8% ink, on paper, a bubble and glass. */
+  readonly button: ReadonlyArray<string>
+}
+const surfacesOf = (
+  s: Scheme,
+  paper: { readonly bg: string; readonly surface: string; readonly surface2: string; readonly ink: string },
+  bubble: string,
+  paneTint: string,
+  wall: ReadonlyArray<string>,
+): Surfaces => {
+  const { bg, ink } = paper
+  const seen = wall.map(saturated).sort((a, b) => lum(a) - lum(b))
+  const ends = seen.length > 0 ? [seen[0]!, seen.at(-1)!] : [bg]
+  const glass = ends.map((c) => mix(c, bg, GLASS[s]))
+  const pane = ends.map((c) => mix(c, paneTint, PANE[s]))
+  return {
+    page: [bg, paper.surface, paper.surface2, bubble],
+    glass,
+    pane,
+    field: pane.map((c) => mix(c, ink, 0.07)),
+    group: [bg, ...pane].map((c) => mix(c, ink, 0.045)),
+    button: [bg, bubble, ...glass].map((c) => mix(c, ink, 0.08)),
+  }
+}
+
+/** Others' bubbles. By day the theme's paper; by night its wallpaper's first color a fifth lighter (Classic: Telegram
+ *  Night's #1c2733), and never lighter than sender names and gray text can take. No wallpaper to stand out from: grey. */
+const bubbleOf = (s: Scheme, bg: string, surface2: string, wall: ReadonlyArray<string>) => {
+  if (wall.length === 0) return surface2
+  if (s === "light") return bg
+  const lifted = hex(rgb(wall[0]!).map((n) => Math.min(255, n * 1.196)))
+  return push(lifted, BLACK, (c) => lum(c) <= lum("#333333"))
+}
+
 // ── gradients ───────────────────────────────────────────────────────────────
 const FREEFORM_ROTATION = 135
 const POINTS = [
@@ -230,34 +308,139 @@ export const gradientStops = (colors: ReadonlyArray<string>, rotation: number) =
 }
 
 // ── tokens ──────────────────────────────────────────────────────────────────
+/** Which scheme's text a paper takes: a pasted theme can have light paper at night. */
+const toneOf = (bg: string): Scheme => (contrastRatio(BLACK, bg) >= contrastRatio(WHITE, bg) ? "light" : "dark")
+
+/** The scheme whose colors a theme's own paper asks for in `s`: `s` itself unless the paper is the other kind. What
+ *  follows `color-scheme` (names' `light-dark()`, scrollbars) should follow this. */
+export const paperScheme = (t: NawahTheme, s: Scheme): Scheme => {
+  const { bg, ink } = t[s] ?? {}
+  return bg && ink ? toneOf(bg) : s
+}
+
+/** A theme's papers and what lies on them, in one scheme. */
+const papers = (t: NawahTheme, s: Scheme, look: SchemeLook, wall: ReadonlyArray<string>) => {
+  const tone = paperScheme(t, s)
+  const chrome = chromeTokens(look)
+  const base = palette[tone]
+  const a = accentTokens(look.accent ?? t.accent, tone, chrome.bg ?? BG[tone])
+  const bg = chrome.bg ?? base.bg
+  const surface2 = chrome["surface-2"] ?? base["surface-2"]
+  const bubble = bubbleOf(tone, bg, surface2, wall)
+  // By night a pane takes the wallpaper's last color, which is dark there; light paper keeps its own.
+  const paneTint = s === "dark" && tone === "dark" && wall.length > 0 ? wall.at(-1)! : bg
+  const surface = chrome.surface ?? base.surface
+  const on = surfacesOf(s, { bg, surface, surface2, ink: chrome.ink ?? base.ink }, bubble, paneTint, wall)
+  return { tone, chrome, base, a, bg, bubble, paneTint, on }
+}
+
+/** Everything a theme decides in one scheme, before it is written as CSS. */
+const resolve = (t: NawahTheme, s: Scheme) => {
+  const wall = t.wallpaper ? wallColors(t.wallpaper.colors, s, t[s]?.fill) : []
+  let look = t[s] ?? {}
+  let p = papers(t, s, look, wall)
+  const [to, away] = p.tone === "light" ? [BLACK, WHITE] : [WHITE, BLACK]
+  // A middling paper, or a card of the other kind, has no text color that reads everywhere: it moves out of the middle.
+  const reads = () =>
+    [...Object.values(p.on).flat(), p.a["accent-soft"], p.a.selected].every((c) => contrastRatio(to, c) >= 4.5)
+  for (let i = 0; i < 25 && look.bg && look.ink && !reads(); i++) {
+    const surface = look.surface && contrastRatio(to, look.surface) < 7 ? mix(look.surface, away, 0.2) : look.surface
+    look = {
+      ...look,
+      bg: mix(look.bg, away, 0.08),
+      ink: readable(look.ink, to, [look.bg], 4.5),
+      ...(surface && { surface }),
+    }
+    p = papers(t, s, look, wall)
+  }
+  const { tone, chrome, base, a, bg, bubble, paneTint, on } = p
+  const ink = chrome.ink ?? base.ink
+  const text = (c: string, under: ReadonlyArray<string>) => readable(c, to, under, 4.5)
+  const paper = [...on.page, ...on.glass, ...on.pane]
+  return {
+    // The other scheme's whole palette with it: its amber, red and grey are made for this paper.
+    chrome: {
+      ...(tone !== s && base),
+      ...chrome,
+      ...(chrome.ink && { ink: text(ink, paper), "ink-2": text(chrome["ink-2"]!, paper) }),
+    },
+    a,
+    wall,
+    bubble,
+    paneTint,
+    on,
+    ink: {
+      "accent-text": text(a.accent, [...paper, a["accent-soft"], a.selected, ...on.field, ...on.group]),
+      muted: text(chrome.muted ?? base.muted, [...paper, a.selected, ...on.field]),
+      warn: text(base.warn, [...on.page, base["warn-soft"], ...on.pane]),
+      danger: text(base.danger, [...paper, base["danger-soft"], ...on.button]),
+      control: readable(base.control, to, [bg, bubble, ...on.pane, mix(bg, ink, 0.045)], 3),
+    },
+  }
+}
+
+/** The surfaces a theme draws text on (for contrast checks). */
+export const themeSurfaces = (t: NawahTheme, s: Scheme): Surfaces => resolve(t, s).on
+
 /** CSS variable values (names without `--`) a theme sets: always every `TokenName`, and the chrome only when the
- *  theme's scheme carries it. */
+ *  theme's scheme carries it. Set inline on the root, so native's pushed screens inherit them too: `field`,
+ *  `bubble-ink` and `pane` are here for that, since a `var()` inside `:root` is resolved there, before the theme. */
 export const themeTokens = (
   t: NawahTheme,
   s: Scheme,
-): Record<TokenName, string> & Partial<Record<ChromeToken, string>> => {
-  const look = t[s] ?? {}
-  const chrome = chromeTokens(look)
-  const a = accentTokens(look.accent ?? t.accent, s, chrome.bg ?? BG[s])
-  const bubble = look.bubble ?? t.bubble
+): Record<TokenName, string> & Partial<Record<PaletteColor, string>> => {
+  const { chrome, a, wall, bubble: others, paneTint, ink } = resolve(t, s)
+  const bubble = t[s]?.bubble ?? t.bubble
   const b = bubble ? fitBubble(bubble) : { ink: a["accent-ink"], colors: [a.accent] }
-  const colors = t.wallpaper ? wallColors(t.wallpaper.colors, s, look.fill) : []
   return {
     ...chrome,
     ...a,
-    mention: a.accent,
+    ...ink,
+    mention: ink["accent-text"],
+    field: "color-mix(in srgb, var(--ink) 6%, transparent)",
+    bubble: others,
+    "bubble-ink": "var(--ink)",
+    pane: `color-mix(in srgb, ${paneTint} var(--pane-mix, ${PANE[s] * 100}%), transparent)`,
     "bubble-me": b.colors[0]!,
     "bubble-me-ink": b.ink,
     // 2 colors: vertical (top to bottom)
     "bubble-me-bg": fill(b.colors, 180),
     "bubble-me-read": readOn(b.ink, b.colors),
-    wallpaper: t.wallpaper ? fill(colors, t.wallpaper.rotation) : "none",
+    wallpaper: t.wallpaper ? fill(wall, t.wallpaper.rotation) : "none",
     "wallpaper-pattern": t.wallpaper?.pattern
-      ? patternUrl(t.wallpaper.pattern, ...patternInk(colors, s, t.wallpaper.intensity ?? DEFAULT_INTENSITY))
+      ? patternUrl(t.wallpaper.pattern, ...patternInk(wall, s, t.wallpaper.intensity ?? DEFAULT_INTENSITY))
       : "none",
     // Over a photo only: dark mode dims it so the chat stays calm (WhatsApp's dimming, fixed).
     "wallpaper-dim": s === "dark" ? "rgb(0 0 0 / 0.4)" : "rgb(0 0 0 / 0)",
   }
+}
+
+type ThemeColor =
+  | PaletteColor
+  | "accent"
+  | "accent-ink"
+  | "accent-soft"
+  | "accent-text"
+  | "selected"
+  | "mention"
+  | "bubble"
+  | "bubble-ink"
+  | "bubble-me"
+  | "bubble-me-ink"
+  | "bubble-me-read"
+/** The colors as hex, for native options and canvas, which can't read a CSS variable. */
+export const themeColors = (t: NawahTheme, s: Scheme): Record<ThemeColor, string> => {
+  const {
+    field: _field,
+    pane: _pane,
+    wallpaper: _wallpaper,
+    "wallpaper-pattern": _pattern,
+    "wallpaper-dim": _dim,
+    "bubble-me-bg": _bg,
+    ...solid
+  } = themeTokens(t, s)
+  const all = { ...palette[s], ...solid }
+  return { ...all, "bubble-ink": all.ink }
 }
 
 /** The CSS `background` of a chat: photo (dimmed in dark) over doodles over the fill, else the page color.

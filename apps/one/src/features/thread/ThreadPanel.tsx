@@ -1,12 +1,9 @@
-// Port of apps/web/src/features/thread/view.ts (ThreadPanel): the root, its replies and a composer. A side card on the
-// web's desktop, the whole pane on a phone, the /t/[rootId] screen on native, and full width in a threads-mode Bot
-// chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
+// A Thread: the root, its replies and a composer, in the side pane, or full width in a threads-mode Bot chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
 import { botOwnerId, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { ownTopBar } from "../../app/chrome.ts"
-import { useMobile } from "../../app/mobile.ts"
-import { back } from "../../app/nav.ts"
+import { useMobile } from "../../app/layout.ts"
+import { closeSide } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { useVisible } from "../../app/visible.ts"
 import { threadName } from "../../app/select.ts"
@@ -21,7 +18,6 @@ import { Scroller } from "../conversation/Scroller.tsx"
 import { SelectBar, useSelected } from "../conversation/select.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
-import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
 import { PinCapsule, PinsList } from "../conversation/pins/Pins.tsx"
@@ -32,10 +28,12 @@ const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
+  // Opened by its link, its conversation may arrive after it: then the root has a list to go into.
+  const waiting = root ? null : Object.keys(store.messages).join()
   useEffect(() => {
     loadThread(session, rootId).catch((e: Error) => toast(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, rootId])
+  }, [session, rootId, waiting])
   const visible = useVisible()
   const shouldMark = useRef(makeReadMarker())
   useEffect(() => {
@@ -133,7 +131,6 @@ export const ThreadPanel = ({
   // The thread's Pinned list opens inside its panel: the panel is already this side's one sheet.
   const pinsHere = useUi((u) => u.pinsPanel?.threadRootId === rootId)
   const runHere = useTeamRunOpen(rootId)
-  const width = useUi((u) => u.threadWidth)
   const mobile = useMobile()
   const selected = useSelected("thread", rootId)
   const root = findRoot(store, rootId)
@@ -148,7 +145,6 @@ export const ThreadPanel = ({
   const column = full ? "mx-auto w-full max-w-3xl" : null
   const label = isTask ? t("thread.task") : t("title.thread")
   const renameForm = renaming !== null && root ? <RenameForm rootId={rootId} value={renaming} /> : null
-  const close = () => setUi({ threadRootId: null, threadRename: null })
 
   const header = selected ? (
     <SelectBar list={selected} glass={full !== undefined} />
@@ -158,8 +154,12 @@ export const ThreadPanel = ({
     ) : (
       full.header
     )
-  ) : !ownTopBar && !renameForm ? null : (
+  ) : (
     <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
+      {/* With one pane Back is where every page has it; beside the conversation it closes at its end. */}
+      {mobile ? (
+        <IconButton label={t("common.back")} icon="back" className="-ms-2 h-11 w-11" onClick={closeSide} />
+      ) : null}
       {renameForm ?? (
         <>
           <h2 dir="auto" className="min-w-0 flex-1 truncate text-[17px] font-semibold">
@@ -169,14 +169,9 @@ export const ThreadPanel = ({
         </>
       )}
       <StopButton root={root} talk={talk} />
-      {/* iOS: the stack's Back closes it; Android's ✕ pops its screen. */}
-      {ownTopBar ? (
-        <IconButton
-          label={isTask ? t("closeTask") : t("closeThread")}
-          icon="close"
-          onClick={process.env.ONE_PLATFORM === "web" ? close : () => void back()}
-        />
-      ) : null}
+      {mobile ? null : (
+        <IconButton label={isTask ? t("closeTask") : t("closeThread")} icon="close" onClick={closeSide} />
+      )}
     </header>
   )
 
@@ -250,17 +245,8 @@ export const ThreadPanel = ({
         {composer}
       </section>
     )
-  const shown = fitThreadWidth(width)
   return (
-    <aside
-      aria-label={label}
-      // The web shell shows one [data-pane] at a time on a phone (app.css); native has no shell, so none here.
-      {...(process.env.ONE_PLATFORM === "web" ? { "data-pane": "thread" } : {})}
-      // A floating card on the end side, like the Members panel (app.css: .thread-card).
-      className="thread-card enter-end relative flex min-h-0 shrink-0 flex-col max-md:w-full"
-      style={mobile ? { flex: 1 } : { width: shown }}
-    >
-      <ThreadEdge width={shown} />
+    <section aria-label={label} className="relative flex min-h-0 flex-1 flex-col">
       {runHere && root ? (
         <TeamRunSheet rootId={rootId} />
       ) : pinsHere && root ? (
@@ -277,6 +263,6 @@ export const ThreadPanel = ({
           {composer}
         </>
       )}
-    </aside>
+    </section>
   )
 }

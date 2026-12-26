@@ -3,7 +3,7 @@
 // moves when the section changes or loads. Where it is lives in `ui.sheet`, so links and Back work the same way.
 import { memoryItems, notesOf, openBotRequests, placesOf } from "@nawah/client"
 import type { GroupId, GuestAccess, Initiative } from "@nawah/contracts"
-import { useWindowSize } from "one"
+import { useMobile } from "../../../app/layout.ts"
 import { useEffect, useRef } from "react"
 import { type BotSection, type BotTaskView, openSheet, type Sheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
@@ -104,7 +104,7 @@ const SaveState = ({ botId }: { botId: string }) => {
 export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
   const session = useSession()
   const { store } = useSessionState()
-  const phone = useWindowSize().width < 768
+  const phone = useMobile()
   const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
   /** The one Group of a Bot made for it: its memory is the one there. */
   const home = bot?.kind === "group" ? bot.homeGroupId : null

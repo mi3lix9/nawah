@@ -1,5 +1,5 @@
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { merge } from "../styles/merge.ts"
 
-/** shadcn's `cn`: joins classes, a later Tailwind class wins over an earlier one. */
-export const cn = (...inputs: ReadonlyArray<ClassValue>) => twMerge(clsx(inputs))
+/** Joins classes; a later Tailwind class wins over an earlier one. */
+export const cn = (...inputs: ReadonlyArray<ClassValue>) => merge(clsx(inputs))
