@@ -11,6 +11,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { ContextMenu, Icon, IconButton, useToast, SearchPill } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { PersonAvatar, useRowAvatar } from "./avatars.tsx"
+import { useListTop } from "./listTop.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 const addContact = () => openSheet({ _tag: "PickPeople", target: "contact", key: null })
@@ -83,6 +84,7 @@ const Section = ({ title, people }: { title: string; people: ReadonlyArray<Perso
   )
 
 export const ContactsList = () => {
+  const top = useListTop("contacts")
   const session = useSession()
   const { store } = useSessionState()
   const mobile = useMobile()
@@ -115,7 +117,7 @@ export const ContactsList = () => {
       >
         <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />
       </TabHeader>
-      <nav aria-label={t("contacts.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav ref={top} aria-label={t("contacts.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown.length === 0 ? (
           <div role="status" className="flex flex-col items-center px-8 py-14 text-center">
             {all.length === 0 ? (

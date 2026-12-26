@@ -51,6 +51,7 @@ import { useMuteClock } from "./clock.ts"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
+import { useListTop } from "./listTop.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 /** The row's photo; a ring around it while that person or Group has stories (tapping the row still opens the chat). */
@@ -352,6 +353,7 @@ export const mergeChannels = (
 
 /** `rail`: closed to its photos (desktop). */
 export const HomeList = ({ rail = false }: { rail?: boolean }) => {
+  const top = useListTop("chats")
   const { store, connection } = useSessionState()
   const route = useAppRoute()
   const { size, panes } = useLayout()
@@ -429,7 +431,10 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         </p>
       ) : null}
       <nav
-        ref={swipe}
+        ref={(el) => {
+          top.current = el
+          return swipe?.(el)
+        }}
         aria-label={t("tabs.chats")}
         className="min-h-0 flex-1 overflow-y-auto pb-2"
         onScroll={(e) => {

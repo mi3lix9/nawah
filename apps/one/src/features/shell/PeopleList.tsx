@@ -24,6 +24,7 @@ import { BotBadge, ContextMenu, IconButton, useToast, SearchPill } from "../../u
 import { RoleTag } from "../group/GroupSettings.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
+import { useListTop } from "./listTop.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 const MemberRow = ({
@@ -131,6 +132,7 @@ const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode
   )
 
 export const PeopleList = () => {
+  const top = useListTop("contacts")
   const { store } = useSessionState()
   const mobile = useMobile()
   const view = useHomeGroup()
@@ -152,7 +154,7 @@ export const PeopleList = () => {
       <TabHeader title={t("tabs.people")} action={invite}>
         <SearchPill label={t("ws.findPeople")} value={query} onChange={setQuery} className="flex-1" />
       </TabHeader>
-      <nav aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav ref={top} aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown === null ? (
           <p role="status" className="px-6 py-10 text-center text-sm text-[var(--muted)]">
             {t("common.loading")}

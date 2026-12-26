@@ -30,6 +30,7 @@ import { useMuteClock } from "./clock.ts"
 import { mergeChannels, Row } from "./HomeList.tsx"
 import { BotRow, PersonRow } from "./PeopleList.tsx"
 import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
+import { useListTop } from "./listTop.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 /** The server's logo, or the Group's photo without one (or when it doesn't load). */
@@ -132,6 +133,7 @@ const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => 
 
 /** `rail`: closed to its icons and photos (desktop). */
 export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
+  const top = useListTop("chats")
   const { store, connection } = useSessionState()
   const route = useAppRoute()
   const { size, panes } = useLayout()
@@ -184,7 +186,7 @@ export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
           {t("home.reconnecting")}
         </p>
       ) : null}
-      <nav aria-label={t("tabs.home")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav ref={top} aria-label={t("tabs.home")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {view === undefined ? null : rail ? (
           <RailRooms view={view} open={open} />
         ) : (

@@ -5,8 +5,10 @@ import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { cn } from "../ui/index.ts"
 import { dir } from "./appearance.ts"
+import { capture } from "./capture.ts"
 import type { Box, PaneId } from "./panes.ts"
 import type { PaneMotion } from "./usePaneMotion.ts"
+import { OnScreen } from "./visible.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 const TOP = "env(safe-area-inset-top)"
@@ -102,7 +104,9 @@ export const Pane = ({
       {ground === "glass" ? (
         <div aria-hidden="true" className="pane-ground pointer-events-none absolute inset-0" />
       ) : null}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <OnScreen value={box.shown && !covered}>{children}</OnScreen>
+      </div>
       {grip ? (
         // While the pane moves, all of it can be caught; at rest, only its edge.
         <div
@@ -112,7 +116,7 @@ export const Pane = ({
           className="absolute inset-y-0 start-0 z-50"
           style={{ width: moving ? "100%" : GRIP }}
           // A mouse leaves the edge at once: the messages under it shouldn't take it for a hover.
-          onPointerDown={(e) => (e.currentTarget as Partial<Element>).setPointerCapture?.(e.pointerId)}
+          onPointerDown={capture}
         />
       ) : null}
     </Tag>

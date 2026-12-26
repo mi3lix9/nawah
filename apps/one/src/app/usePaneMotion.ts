@@ -58,21 +58,24 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
   for (const id of PANES) if (placed.boxes[id].shown) drawn.current.add(id)
   const aim = useRef(each((id) => restOf(placed, id)))
 
-  /** Movements that haven't ended. */
+  /** Movements that haven't ended, and whether a finger holds a pane. */
   const running = useRef(0)
+  const holding = useRef(false)
   const settle = () => {
-    if (running.current > 0 || PANES.some((id) => Math.abs(value[id].get() - aim.current[id]) > 0.5)) return
+    const moves = PANES.some((id) => Math.abs(value[id].get() - aim.current[id]) > 0.5)
+    if (running.current > 0 || holding.current || moves) return
     setAtRest(last.current.key)
     setFinger(false)
   }
   const run = (id: PaneId, to: number, token: Spring, velocity?: number) => {
     aim.current[id] = to
     running.current++
-    void spring(value[id], to, token, velocity).then(async (landed) => {
+    void spring(value[id], to, token, velocity).then(async () => {
       // Under reduced motion it has jumped, and fades in where it is.
       if (reducedMotion()) await new Promise<void>((faded) => setTimeout(() => faded(), fadeMs))
       running.current--
-      if (landed) settle()
+      // Taken over, not landed, it may stand still too: a resize put it where it belongs.
+      settle()
     })
   }
 
@@ -80,11 +83,14 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     const was = last.current
     last.current = { placed, layout, key }
     if (was.key === key) return
+    // A pane that is no longer pulled back may lose its finger without a word; one that still is says so again.
+    holding.current = false
     const jump =
       was.layout.width !== width ||
       was.layout.height !== layout.height ||
       was.layout.panes !== layout.panes ||
       was.layout.listWidth !== layout.listWidth ||
+      was.layout.sideWidth !== layout.sideWidth ||
       still()
     for (const id of PANES) {
       const old = was.placed.boxes[id]
@@ -140,8 +146,12 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     drawn: (id) => drawn.current.has(id),
     offset,
     value,
-    held: () => setFinger(true),
+    held: () => {
+      holding.current = true
+      setFinger(true)
+    },
     released: (id, { at, velocity, dragged }) => {
+      holding.current = false
       const gone = width * SIGN
       const speed = velocity * SIGN
       const closes = dragged ? at * SIGN + speed * 0.2 > width / 2 : aim.current[id] === gone

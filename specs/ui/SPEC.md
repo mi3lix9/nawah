@@ -41,6 +41,11 @@ panes side by side / one pane, not a width. One 3.11.1 reports no fold, so `fold
 - With one pane, opening slides the next pane over the last; Back, the system's Back and a drag from the start edge undo it.
 - What is open is in the address: the path names the conversation or page, `?thread=` and `?side=threads|pins|members` the side pane.
   So the browser's Back closes a pane, and a link opens it over the right one. `back()` always leads to the pane under this one.
+- The list's button in the conversation's top bar closes the list to its strip of chat photos (with the tabs as icons, except in
+  `short`); a tap on a photo opens that chat, and the button brings the list back.
+- The side pane's width is set like the list's, by dragging the gap or with the arrow keys: from 320 to what leaves the
+  conversation its 400. A pane tells what is in it whether it is on screen; a covered chat isn't read.
+- A tap on the open tab brings its list to the top.
 - Members stay open beside a Room where they fit next to the list (a choice kept on the device); elsewhere they open over it.
 - A page asks `useShell()` for what is around it (`single`, `narrow`, `listShown`, `canDock`); it never measures the window.
 - An open Group with several Rooms swaps the list for a strip of chat photos plus its Rooms (`xlarge` shows both lists).
