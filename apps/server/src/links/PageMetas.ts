@@ -114,7 +114,7 @@ export class PageMetas extends Context.Service<
               SELECT g.id, g.name, g.photo_updated_at,
                      (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id) AS members
               FROM invites i JOIN groups g ON g.id = i.group_id
-              WHERE i.code = ${page.code} AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+              WHERE i.code = ${page.code} AND i.stopped_at IS NULL AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)
                 AND ${workspace.groupShown(sql`g.id`)}`
             if (!g) return null
             return {

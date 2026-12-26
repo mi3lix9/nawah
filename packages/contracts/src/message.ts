@@ -164,7 +164,7 @@ export const GROUP_EVENT_REF = "group-event"
 export const GroupEvent = Schema.Union([
   /** By an invite link. */
   Schema.Struct({ type: Schema.Literal("joined"), member: MemberId }),
-  /** A Bot added by its owner. */
+  /** A Bot added by its owner, or a person added by a member (`groups.addPeople`). */
   Schema.Struct({ type: Schema.Literal("added"), actor: MemberId, member: MemberId }),
   Schema.Struct({ type: Schema.Literal("left"), member: MemberId }),
   /** `actor` is left out for whoever the Group's "Show who removed someone" hides it from. */

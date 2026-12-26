@@ -6,6 +6,7 @@ import {
   AgentRpcs,
   ApiError,
   ChatRpcs,
+  InviteCard,
   NawahRpcs,
   PageMeta,
   personInvitePath,
@@ -335,6 +336,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
         personInvitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(personInvitePath(code))}`, Schema.NullOr(PageMeta)),
+        inviteCard: (code) =>
+          getPublic(`${baseUrl}/api/invite?code=${encodeURIComponent(code)}`, Schema.NullOr(InviteCard)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

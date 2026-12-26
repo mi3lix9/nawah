@@ -5,6 +5,7 @@ import {
   type ApiError,
   type ChatRpcs,
   type EmailCodePurpose,
+  type InviteCard,
   type LiveEvent,
   type Media,
   type MediaId,
@@ -146,6 +147,11 @@ export interface NawahClientShape {
   readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   /** Whose personal invite link a code is, before sign-in: their name, and their photo when everyone may see it. */
   readonly personInvitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /**
+   * An invite link's page before sign-in (`GET /api/invite`): the Group and who invited, or why the link is dead. null
+   * from a server older than it: `invitePreview` still answers there.
+   */
+  readonly inviteCard: (code: string) => Effect.Effect<InviteCard | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**
@@ -188,6 +194,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     resetPassword: () => missing,
     invitePreview: () => missing,
     personInvitePreview: () => missing,
+    inviteCard: () => missing,
     signOut: missing,
     call: () => missing,
     upload: () => missing,

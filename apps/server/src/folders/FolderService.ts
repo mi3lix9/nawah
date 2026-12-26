@@ -259,11 +259,18 @@ export class FolderService extends Context.Service<
           channels = ${JSON.stringify(d.channels)}::jsonb
         WHERE id = ${id}`
 
-      /** The Groups in a stored list that the workspace hides: a rewrite keeps them, so they come back with an open server. */
-      const hiddenIn = (chats: ReadonlyArray<ChatRef>) =>
-        Effect.map(workspace.homeGroupId, (home) =>
-          home === null ? [] : chats.filter((c) => c._tag === "Group" && c.id !== home),
-        )
+      /**
+       * The Groups in a stored list that the workspace hides or that are deleted: a rewrite keeps them, so they come back
+       * with an open server, or with the Group.
+       */
+      const hiddenIn = Effect.fnUntraced(function* (chats: ReadonlyArray<ChatRef>) {
+        const ids = chats.flatMap((c) => (c._tag === "Group" ? [c.id as string] : []))
+        if (ids.length === 0) return []
+        const rows = yield* sql<{ id: string }>`
+          SELECT g.id FROM groups g WHERE ${sql.in("g.id", ids)} AND NOT ${workspace.groupShown(sql`g.id`)}`
+        const hidden = new Set(rows.map((r) => r.id))
+        return chats.filter((c) => c._tag === "Group" && hidden.has(c.id))
+      })
 
       const create = Effect.fn("FolderService.create")(function* (me: PersonId, draft: FolderDraft) {
         const folder = yield* locked(
