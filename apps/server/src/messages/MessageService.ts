@@ -50,6 +50,7 @@ import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
+import { trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
@@ -1116,6 +1117,11 @@ export class MessageService extends Context.Service<
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor)
             return yield* new Forbidden({ message: "Only the author can delete an album's items" })
+          // Nobody reads the file through this message any more; one that nothing else uses goes for good.
+          const dropFile = Effect.andThen(
+            sql`DELETE FROM message_media WHERE message_id = ${messageId} AND media_id = ${mediaId}`,
+            trashUnusedMedia([mediaId]).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          )
           const last = yield* sql.withTransaction(
             Effect.gen(function* () {
               // Locked, so two items deleted at once leave neither back.
@@ -1128,15 +1134,17 @@ export class MessageService extends Context.Service<
               if (items.length === 0) return true
               const stored = { _tag: "media", items } as unknown as NewContent
               yield* sql`UPDATE messages SET content = ${JSON.stringify(stored)}::jsonb WHERE id = ${messageId}`
-              // Nobody reads the file through this message any more.
-              yield* sql`DELETE FROM message_media WHERE message_id = ${messageId} AND media_id = ${mediaId}`
+              yield* dropFile
               const left = yield* sql<MediaRow>`
                 SELECT ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE id IN (SELECT media_id FROM message_media WHERE message_id = ${messageId})`
               yield* sql`UPDATE inbox_items SET preview = ${storedSummary(stored, left, m.body).slice(0, 140)} WHERE message_id = ${messageId}`
               return false
             }),
           )
-          if (last) yield* del(actor, messageId)
+          if (last) {
+            yield* del(actor, messageId)
+            yield* sql.withTransaction(dropFile)
+          }
           const message = yield* view(messageId, actor)
           if (!last) {
             yield* publishMessage(message.conversationId, message)
@@ -1216,7 +1224,7 @@ export class MessageService extends Context.Service<
         return (yield* loadMessages(sql, [...rows].reverse(), me).pipe(Effect.orDie)) as Array<Message>
       })
 
-      // One range of messages_media_kind or messages_links (migration 0058), which hold only these messages. The
+      // One range of messages_media_kind or messages_links (searchIndexes.ts), which hold only these messages. The
       // predicates are literal SQL (not parameters) so the planner matches the partial indexes.
       const shared = Effect.fn("MessageService.shared")(function* (
         me: PersonId,

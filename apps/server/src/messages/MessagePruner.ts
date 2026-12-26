@@ -5,8 +5,9 @@ import { SqlClient } from "effect/sql"
 import { REQUEST_TTL_MS } from "../bots/BotRequests.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { everyHour } from "../conversations/ReceiptPruner.ts"
-import { lockStoredFile, REMOTE_TTL_MS, urlHashOf } from "../media/MediaService.ts"
+import { lockStoredFile, urlHashOf } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
+import { trashUnusedMedia } from "../media/trash.ts"
 import { now } from "../util.ts"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -17,27 +18,6 @@ interface Cursor {
   readonly age: number
   readonly id: string
 }
-
-/** In a transaction: of these files, those nothing uses any more lose their row and go to `media_trash`. */
-export const trashUnusedMedia = Effect.fnUntraced(function* (mediaIds: ReadonlyArray<string>) {
-  if (mediaIds.length === 0) return
-  const sql = yield* SqlClient.SqlClient
-  const t = yield* now
-  // The lock waits for a message, story or preview that is taking the file right now; the delete then sees it.
-  yield* sql`SELECT id FROM media WHERE id = ANY(${mediaIds}::text[]) ORDER BY id FOR UPDATE`
-  // A web image fetched within the day may be handed out again from the cache, so it stays.
-  yield* sql`
-    WITH unused AS (
-      DELETE FROM media m WHERE m.id = ANY(${mediaIds}::text[])
-        AND (m.fetched_at IS NULL OR m.fetched_at < ${t - REMOTE_TTL_MS})
-        AND NOT EXISTS (SELECT 1 FROM message_media x WHERE x.media_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.sound_media_id = m.id)
-      RETURNING m.storage_key
-    ) INSERT INTO media_trash (storage_key) SELECT storage_key FROM unused ON CONFLICT DO NOTHING`
-})
 
 /**
  * One transaction: the next main-flow messages after `after` (oldest first) whose newest reply, or they themselves,

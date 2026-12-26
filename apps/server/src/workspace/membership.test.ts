@@ -201,6 +201,20 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
       }),
   )
 
+  it.effect("its people know each other, whoever added them: a Chat between them is no request", () =>
+    Effect.gen(function* () {
+      const { owner, ben, cy, home } = yield* world
+      const sql = yield* SqlClient.SqlClient
+      const conversations = yield* ConversationService
+      yield* sql`UPDATE group_members SET added_by = ${owner.id} WHERE group_id = ${home.id} AND member_id <> ${owner.id}`
+      for (const [from, to] of [
+        [owner, ben],
+        [cy, ben],
+      ] as const)
+        expect((yield* conversations.openChat(from.id, to.id)).request).toBeNull()
+    }),
+  )
+
   it.effect("another Group is hidden everywhere, and all of it comes back", () =>
     Effect.gen(function* () {
       const { owner, ben, home, other, old } = yield* world

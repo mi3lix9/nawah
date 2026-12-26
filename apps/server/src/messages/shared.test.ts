@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest"
 import type { ConversationId, NewContent, PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
 import { MediaService } from "../media/MediaService.ts"
@@ -93,6 +94,43 @@ it.layer(TestApp, { timeout: 120_000 })("messages.deleteItem", (it) => {
       const gone = yield* messages.deleteItem(ann.id, m.id, b.id)
       expect(gone).toMatchObject({ content: null, body: "" })
       expect(gone.deletedAt).not.toBeNull()
+    }),
+  )
+
+  it.effect("the file goes for good with the item, the last one too, unless something else still shows it", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const { ann, cid } = yield* room
+      const [a, b, both] = [
+        yield* upload(ann.id, "video", "a"),
+        yield* upload(ann.id, "video", "b"),
+        yield* upload(ann.id, "video", "both"),
+      ]
+      const keys = new Map(
+        (yield* sql<{ id: string; storageKey: string }>`
+          SELECT id, storage_key FROM media WHERE ${sql.in("id", [a.id, b.id, both.id])}`).map((r) => [
+          r.id,
+          r.storageKey,
+        ]),
+      )
+      const left = Effect.gen(function* () {
+        const rows = yield* sql<{ id: string }>`SELECT id FROM media WHERE ${sql.in("id", [a.id, b.id, both.id])}`
+        const trash = yield* sql<{ storageKey: string }>`
+          SELECT storage_key FROM media_trash WHERE ${sql.in("storage_key", [...keys.values()])}`
+        return { kept: rows.map((r) => r.id).sort(), trashed: trash.map((r) => r.storageKey).sort() }
+      })
+      const m = yield* send(ann.id, cid, "", { content: album(a.id, both.id, b.id) })
+      const other = yield* send(ann.id, cid, "", { content: album(both.id) })
+      yield* messages.deleteItem(ann.id, m.id, a.id)
+      expect(yield* left).toEqual({ kept: [b.id, both.id].sort(), trashed: [keys.get(a.id)] })
+      yield* messages.deleteItem(ann.id, m.id, both.id)
+      expect(yield* left).toEqual({ kept: [b.id, both.id].sort(), trashed: [keys.get(a.id)] })
+      yield* messages.deleteItem(ann.id, m.id, b.id)
+      expect(yield* left).toEqual({ kept: [both.id], trashed: [keys.get(a.id), keys.get(b.id)].sort() })
+      expect((yield* messages.list(ann.id, cid, null, 10)).find((x) => x.id === other.id)).toMatchObject({
+        content: { items: [{ id: both.id }] },
+      })
     }),
   )
 

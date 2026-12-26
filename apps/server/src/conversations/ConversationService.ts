@@ -122,7 +122,7 @@ export class ConversationService extends Context.Service<
     rowOf(me: PersonId, conversationId: ConversationId): Effect.Effect<HomeRow | null>
     /** `groupRow` for several Groups of one person, in one query. The Groups they aren't in are left out. */
     groupRows(me: PersonId, groupIds: ReadonlyArray<GroupId>): Effect.Effect<Array<HomeRow>>
-    /** A new one is a request when `other` neither has me in their Contacts nor shares a Group with me. */
+    /** A new one is a request when `other` neither has me in their Contacts nor shares a Group with me that they made or joined themselves. */
     openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid | Forbidden>
     /**
      * `openChat` for someone who came by `inviter`'s personal invite link: the link is the inviter's yes, so it is never
@@ -495,11 +495,15 @@ export class ConversationService extends Context.Service<
         return rows.length === ids.length
       })
 
-      /** `other` knows me well enough to skip the request: I'm in their Contacts (or workspace), or we share a Group. */
+      /**
+       * `other` knows me well enough to skip the request: I'm in their Contacts (or workspace), or we share a Group that
+       * they made or joined themselves. One that somebody put them into says nothing: I could have, or a friend of mine.
+       */
       const knownTo = Effect.fnUntraced(function* (me: PersonId, other: PersonId) {
         if (yield* privacy.isContact(other, me)) return true
         const shared = yield* sql`
-          SELECT 1 FROM group_members a JOIN group_members b ON b.group_id = a.group_id AND b.member_id = ${other}
+          SELECT 1 FROM group_members a
+          JOIN group_members b ON b.group_id = a.group_id AND b.member_id = ${other} AND b.added_by IS NULL
           WHERE a.member_id = ${me} LIMIT 1`.pipe(Effect.orDie)
         return shared.length > 0
       })

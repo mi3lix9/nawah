@@ -115,11 +115,29 @@ describe("the fake: Chat requests", () => {
     assert.isTrue(listed(b.id))
     d.deleteRequest(b.id)
     assert.isFalse(listed(b.id))
+    // Again is fine, as on the server.
+    assert.strictEqual(
+      refused(() => d.deleteRequest(b.id)),
+      "allowed",
+    )
     const e = d.receiveRequest(newcomer(d, "eee"), "hi")
     d.addBlock("p_eee")
     assert.isFalse(listed(e.id))
     const f = d.receiveRequest(newcomer(d, "fff"), "hi")
     assert.isNull(d.acceptRequest(f.id).request)
+  })
+})
+
+describe("the fake: who is known", () => {
+  it("a Group I put them into makes me no less a stranger to them; one they joined themselves does", () => {
+    const { d } = make()
+    const [x, y, z] = [newcomer(d, "xxx"), newcomer(d, "yyy"), newcomer(d, "zzz")]
+    const { group } = d.createGroup("Trap", "general", [x])
+    d.groupLife.addPeople(group.id, [y])
+    assert.isNotNull(d.openChat(x).request)
+    assert.isNotNull(d.openChat(y).request)
+    d.joinGroup(group.id, z)
+    assert.isNull(d.openChat(z).request)
   })
 })
 

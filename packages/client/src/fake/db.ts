@@ -229,6 +229,8 @@ export class FakeDb {
   }> = []
   /** Messages I deleted only for me (server: message_hides). */
   readonly hidden = new Set<string>()
+  /** `groupId personId` of whoever I added to a Group (server: group_members.added_by). */
+  readonly putIn = new Set<string>()
   /** Chat requests whose one message was sent, and the ones I deleted (server: chat_requests). */
   private readonly requestSent = new Set<string>()
   private readonly requestDeleted = new Set<string>()
@@ -2144,8 +2146,10 @@ export class FakeDb {
 
   deleteRequest(conversationId: string) {
     const c = this.conversation(conversationId)
-    if (!c.request || this.requestDeleted.has(c.id)) throw new FakeError("Invalid", "This Chat isn't a request")
+    if (!c.request) throw new FakeError("Invalid", "This Chat isn't a request")
     if (c.request.to !== this.meId) throw new FakeError("Forbidden", "Only they can delete it")
+    // Again is fine.
+    if (this.requestDeleted.has(c.id)) return
     this.requestDeleted.add(c.id)
     this.hide((this.messages.get(c.id) ?? []).map((m) => m.id))
     this.emit({ _tag: "HomeRowRemoved", conversationId: c.id, groupId: null })
@@ -2308,6 +2312,7 @@ export class FakeDb {
         continue
       }
       this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now(), roleIds: [] })
+      this.putIn.add(`${group.id} ${p}`)
     }
     const room = this.addRoom(group.id, firstRoomName, null, null)
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
@@ -2500,9 +2505,13 @@ export class FakeDb {
     return opened
   }
 
-  /** They have me in their Contacts, or we share a Group: my Chat isn't a request. */
+  /** They have me in their Contacts, or we share a Group they made or joined themselves: my Chat isn't a request. */
   private knownTo(personId: string) {
-    const groups = new Set(this.members.filter((m) => m.memberId === (personId as string)).map((m) => m.groupId))
+    const groups = new Set(
+      this.members
+        .filter((m) => m.memberId === (personId as string) && !this.putIn.has(`${m.groupId} ${personId}`))
+        .map((m) => m.groupId),
+    )
     return this.theyHaveMe.has(personId) || this.members.some((m) => m.memberId === this.meId && groups.has(m.groupId))
   }
 
@@ -2624,6 +2633,7 @@ export class FakeDb {
     const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === memberId)
     const target = this.members[at]!
     this.members.splice(at, 1)
+    this.putIn.delete(`${groupId} ${memberId}`)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
     this.emit({ _tag: "MemberChanged", member: { ...target, role: "member", joinedAt: this.now() }, removed: true })

@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
+import { GroupPeople } from "../groups/GroupPeople.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { ContactsService } from "../people/ContactsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
@@ -206,6 +207,38 @@ it.layer(TestApp, { timeout: 120_000 })("Chat requests", (it) => {
       yield* (yield* GroupService).create(ann.id, "Trap", "general", [ben.id])
       expect((yield* conversations.openChat(ann.id, ben.id)).request).toEqual({ from: ann.id, to: ben.id })
       expect((yield* Effect.flip(send(ann.id, cid, "got you")))._tag).toBe("Forbidden")
+    }),
+  )
+
+  it.effect("a Group I was put into makes nobody known to me; one I made or joined myself does", () =>
+    Effect.gen(function* () {
+      const conversations = yield* ConversationService
+      const groups = yield* GroupService
+      const people = yield* GroupPeople
+      const sql = yield* SqlClient.SqlClient
+      const [ann, second] = yield* Effect.all([person("ann"), person("second")])
+      const asks = (from: Person, to: Person) =>
+        conversations.openChat(from.id, to.id).pipe(Effect.map((c) => c.request !== null))
+
+      // They make a Group with me in it, then open the Chat.
+      const [ben, cy, dan, eli, old] = yield* Effect.all(["ben", "cy", "dan", "eli", "old"].map(person))
+      const { group } = yield* groups.create(ann.id, "Trap", "general", [ben!.id])
+      expect(yield* asks(ann, ben!)).toBe(true)
+      // They add me to one that exists, or have another account do it.
+      yield* people.add(ann.id, group.id, [cy!.id, second.id])
+      yield* people.add(second.id, group.id, [dan!.id, old!.id])
+      expect(yield* asks(ann, cy!)).toBe(true)
+      expect(yield* asks(ann, dan!)).toBe(true)
+      // I join by a link.
+      yield* groups.join(eli!.id, (yield* groups.createInvite(ann.id, group.id, 3_600_000, null)).code)
+      expect(yield* asks(ann, eli!)).toBe(false)
+      // Whoever made the Group knows who they put into it.
+      const zoe = yield* person("zoe")
+      yield* people.add(ann.id, group.id, [zoe.id])
+      expect(yield* asks(zoe, ann)).toBe(false)
+      // From before it was kept who added me.
+      yield* sql`UPDATE group_members SET added_by = NULL WHERE group_id = ${group.id} AND member_id = ${old!.id}`
+      expect(yield* asks(ann, old!)).toBe(false)
     }),
   )
 

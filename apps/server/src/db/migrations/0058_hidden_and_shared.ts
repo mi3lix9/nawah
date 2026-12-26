@@ -4,8 +4,9 @@ import { SqlClient } from "effect/sql"
 /**
  * - `message_hides`: "Delete only for me". The message's place (`seq`, thread, main flow) is copied, so unread counts
  *   ask this table alone while nothing is hidden. None of it ever changes on a message.
- * - `messages.media_kind`, `messages.has_link`: what `messages.shared` lists, each with an index that holds only the
- *   messages of that kind, in the order they are paged.
+ * - `messages.media_kind`, `messages.has_link`: what `messages.shared` lists. Their two indexes are built once the
+ *   server runs (messages/searchIndexes.ts). Filling the columns for the messages there are holds a lock on `messages`:
+ *   about 8 seconds for a million.
  */
 export const hiddenAndShared = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -36,9 +37,4 @@ export const hiddenAndShared = Effect.gen(function* () {
     UPDATE messages SET has_link = true
     WHERE deleted_at IS NULL AND kind IN ('text', 'bot-reply') AND body LIKE '%https://%'
       AND regexp_replace(regexp_replace(body, ${"```.*?```"}, ' ', 'g'), ${"`[^`\\n]*`"}, ' ', 'g') ~ ${"https://[^\\s<>\"'`]"}`
-  yield* sql`
-    CREATE INDEX messages_media_kind ON messages (conversation_id, media_kind, seq DESC)
-    WHERE media_kind IS NOT NULL AND deleted_at IS NULL`
-  yield* sql`
-    CREATE INDEX messages_links ON messages (conversation_id, seq DESC) WHERE has_link AND deleted_at IS NULL`
 })

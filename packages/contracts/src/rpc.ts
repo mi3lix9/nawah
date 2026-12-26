@@ -1035,7 +1035,7 @@ export class NawahRpcs extends RpcGroup.make(
     }),
   ),
   /**
-   * A new Chat with someone who doesn't have me in their Contacts and shares no Group with me is a request
+   * A new Chat with someone who doesn't have me in their Contacts and shares no Group with me that they made or joined themselves is a request
    * (`Conversation.request`): they see it with my first message. Forbidden "<name> doesn't accept new Chats" when their
    * "Who can message me" excludes me (a Chat that exists stays open), and when either of us blocked the other.
    */

@@ -12,7 +12,8 @@ export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat", "ch
 export type ConversationKind = typeof ConversationKind.Type
 
 /**
- * A Chat that `to` hasn't accepted yet: `from` isn't in their Contacts and shares no Group with them. Until then `from`
+ * A Chat that `to` hasn't accepted yet: `from` isn't in their Contacts, and they share no Group
+ * that `to` made or joined themselves (one that somebody added them to doesn't count). Until then `from`
  * can send one message, and sees no read receipts and no presence of `to`. `to` reads it, then accepts
  * (`chats.acceptRequest`, or just by answering), deletes it (`chats.deleteRequest`) or blocks (`blocks.add`).
  */
