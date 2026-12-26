@@ -40,7 +40,7 @@ const grp = (id: string) => ({ _tag: "Group", id }) as ChatRef
 /** A 1:1 chat between two people; returns its ChatRef. */
 const chatWith = (me: Person, other: Person) =>
   Effect.gen(function* () {
-    const c = yield* (yield* ConversationService).openChat(me.id, other.id)
+    const c = yield* (yield* ConversationService).openInvitedChat(me.id, other.id)
     return conv(c.id)
   })
 

@@ -140,6 +140,13 @@ A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `conta
   - start a turn on my Bots (a level of `blocked`).
 - In Groups we share, both of us still see each other's messages. My client folds theirs to "Message from a blocked person" with Show.
 
+### Chat requests
+
+- A new Chat is a request when the other person doesn't have me in their Contacts and we share no Group (`chat_requests`; accepting deletes the row). "Who can message me" comes first: Nobody and My contacts refuse outright.
+- They see it with my first message. Until they accept I can send that one message only, nothing else I do reaches them (no edit, reaction, pin, thread name or typing), and I see their marks as "sent" and their presence as a blocked person does.
+- They accept with `chats.acceptRequest`, by answering (what an app from before requests does), by adding me to their Contacts, or by having given me their personal invite link (`ConversationService.openInvitedChat`). Joining a Group together later doesn't accept it.
+- `chats.deleteRequest` and `blocks.add` take it off their list. I'm not told, and still can't send another.
+
 ### UI
 
 Settings → **Privacy and Security** lists the six keys, each opening a page:

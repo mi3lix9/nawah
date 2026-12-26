@@ -73,6 +73,7 @@ export class PrivacySettingsService extends Context.Service<
             memberId: asMember(p.person.id),
             presence: status.presence,
             dnd: status.dnd,
+            dndUntil: null,
             custom: status.custom,
             lastSeen: status.lastSeen,
           })

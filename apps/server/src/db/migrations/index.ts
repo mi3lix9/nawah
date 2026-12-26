@@ -51,6 +51,8 @@ import { templateGallery } from "./0050_template_gallery.ts"
 import { botSummaries } from "./0051_bot_summaries.ts"
 import { push } from "./0052_push.ts"
 import { botAvatars } from "./0053_bot_avatars.ts"
+import { hiddenAndShared } from "./0058_hidden_and_shared.ts"
+import { chatRequests } from "./0059_chat_requests.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -106,4 +108,6 @@ export const migrations = {
   "0051_bot_summaries": botSummaries,
   "0052_push": push,
   "0053_bot_avatars": botAvatars,
+  "0058_hidden_and_shared": hiddenAndShared,
+  "0059_chat_requests": chatRequests,
 }

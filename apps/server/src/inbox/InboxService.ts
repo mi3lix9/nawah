@@ -100,8 +100,21 @@ export class InboxService extends Context.Service<
                   (r) => `${r.memberId}|${r.conversationId}`,
                 ),
               )
+        // A pin can be about an old message, which some may have deleted for themselves.
+        const pinned = [...new Set(all.flatMap((i) => (i.pin && i.messageId ? [i.messageId] : [])))]
+        const hidden =
+          pinned.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ memberId: string; messageId: string }>`
+                  SELECT member_id, message_id FROM message_hides WHERE ${sql.in("message_id", pinned)}`).map(
+                  (r) => `${r.memberId}|${r.messageId}`,
+                ),
+              )
         const items = all.filter(
-          (i) => !i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`),
+          (i) =>
+            (!i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`)) &&
+            !hidden.has(`${i.personId}|${i.messageId}`),
         )
         if (items.length === 0) return []
         const t = yield* now

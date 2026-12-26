@@ -157,6 +157,7 @@ import {
   MessageCaption,
   NewPost,
   PinnedMessage,
+  SharedKind,
   ThreadCursor,
   ThreadSummary,
   ThreadTitle,
@@ -254,6 +255,36 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+
+  // messages and Chat requests (here for the same depth limit)
+  /**
+   * "Delete only for me": the messages are gone on all my devices, and nobody else can tell. In Chats, Bot Chats and
+   * rooms I'm in, whoever wrote them; Invalid in a channel. My devices get each as a `MessageUpserted` with `hidden`.
+   * A Thread whose root I hide leaves my lists; opened from a mention, it shows its root as deleted.
+   */
+  rpc(
+    "messages.hide",
+    { messageIds: Schema.Array(MessageId).check(Schema.isMinLength(1), Schema.isMaxLength(100)) },
+    Schema.Void,
+  ),
+  /**
+   * Takes one item out of an album I sent, for everyone. The last one deletes the message (`deletedAt` is then set on
+   * the answer). Author only. NotFound when the item isn't in it.
+   */
+  rpc("messages.deleteItem", { messageId: MessageId, mediaId: MediaId }, Message),
+  /**
+   * The photos, files, links or voice messages of a conversation, Thread replies too, newest first. Whole messages: an
+   * album is one. `beforeSeq` is the last one's `seq`; fewer than `limit` is the end. Whoever may call `messages.list`.
+   */
+  rpc(
+    "messages.shared",
+    { conversationId: ConversationId, kind: SharedKind, beforeSeq: BeforeSeq, limit: Limit },
+    Schema.Array(Message),
+  ),
+  /** Accepts a request sent to me (again is fine). They now see my read receipts and presence as my privacy allows. */
+  rpc("chats.acceptRequest", { conversationId: ConversationId }, Conversation),
+  /** Takes a request off my list with its message. They aren't told, and still can't send another. */
+  rpc("chats.deleteRequest", { conversationId: ConversationId }, Schema.Void),
   // proactive Bots (specs/bot-platform/SPEC.md)
   /** The Bot's settings for proactivity, teams and gates. Owner only; left-out keys stay. */
   rpc(
@@ -450,7 +481,19 @@ export const AgentRpcs = RpcGroup.make(
 export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
-  rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
+  /**
+   * `dndUntil`: when the server ends Do not disturb; null: it stays until I end it. Left out (older apps): an end already
+   * set stays while `dnd` stays on. Means nothing without `dnd`.
+   */
+  rpc(
+    "me.setStatus",
+    {
+      custom: Schema.NullOr(CustomStatus),
+      dnd: Schema.Boolean,
+      dndUntil: Schema.optionalKey(Schema.NullOr(Millis)),
+    },
+    Status,
+  ),
   /** null removes it. Invalid when the server has no photo bucket (S3_*). Pushes PersonChanged. */
   rpc("me.setPhoto", { photo: Schema.NullOr(Photo) }, Person),
   /** A person's photo: any signed-in person. A Bot's: its owner and people who share a conversation with it. NotFound without one. */
@@ -941,7 +984,11 @@ export class NawahRpcs extends RpcGroup.make(
       receipts: Schema.Array(Receipt),
     }),
   ),
-  /** Forbidden "<name> doesn't accept new Chats" when their "Who can message me" excludes me (a Chat that exists stays open); Forbidden when either of us blocked the other. */
+  /**
+   * A new Chat with someone who doesn't have me in their Contacts and shares no Group with me is a request
+   * (`Conversation.request`): they see it with my first message. Forbidden "<name> doesn't accept new Chats" when their
+   * "Who can message me" excludes me (a Chat that exists stays open), and when either of us blocked the other.
+   */
   rpc("chats.open", { personId: PersonId }, Conversation),
   rpc("conversations.markRead", { conversationId: ConversationId, seq: Seq }, Schema.Void),
   /**

@@ -6,7 +6,7 @@ import { FolderState } from "./folders.ts"
 import { StatusRulesState } from "./statusRules.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { ChannelLink, ChannelRow, FeedPrefs } from "./channel.ts"
-import { BotId, ChannelId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
+import { BotId, ChannelId, ConversationId, GroupId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
 import { CustomStatus, LastSeen, Person, Presence } from "./person.ts"
@@ -52,6 +52,8 @@ export const LiveEvent = Schema.Union([
     memberId: MemberId,
     presence: Presence,
     dnd: Schema.Boolean,
+    /** Only on my own presence (see `Status.dndUntil`). */
+    dndUntil: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
     custom: Schema.NullOr(CustomStatus),
     /** As the viewer may see it (see `Status.lastSeen`). */
     lastSeen: Schema.NullOr(LastSeen).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),

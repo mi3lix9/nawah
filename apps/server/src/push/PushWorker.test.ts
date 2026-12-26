@@ -27,7 +27,7 @@ const app = await pushApp()
 const { state, sentTo } = app
 
 const openChat = (a: Person, b: Person) =>
-  Effect.flatMap(Effect.service(ConversationService), (c) => c.openChat(a.id, b.id))
+  Effect.flatMap(Effect.service(ConversationService), (c) => c.openInvitedChat(a.id, b.id))
 const mute = (who: PersonId, chat: ChatRef) =>
   Effect.flatMap(Effect.service(FolderService), (f) => f.mute(who, chat, MUTE_FOREVER))
 const allow = (who: PersonId, chat: ChatRef, what: { mentions?: boolean; aboutMe?: boolean; words?: string }) =>

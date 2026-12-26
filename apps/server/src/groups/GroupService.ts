@@ -44,6 +44,7 @@ import { dropRows, goneMember, joinBotRows, joinRows, memberPersons, tellBotJoin
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
+import { unreadMain } from "../messages/hides.ts"
 import { publishMessage } from "../messages/publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 
@@ -482,7 +483,7 @@ export class GroupService extends Context.Service<
             Effect.orDie,
           )
         const rooms = yield* sql<RoomRow & { unread: boolean; mentioned: boolean }>`
-          SELECT ${sql.unsafe(ROOM_COLUMNS)}, (c.last_main_seq > p.last_read_seq) AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned
+          SELECT ${sql.unsafe(ROOM_COLUMNS)}, ${unreadMain(sql)} AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned
           FROM rooms r JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${me}
           WHERE r.group_id = ${groupId} ORDER BY r.position`.pipe(Effect.orDie)

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 import { BotWithStatus } from "./bot.ts"
 import { MutedUntil } from "./folders.ts"
 import { Group } from "./group.ts"
-import { BotId, ChannelId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
+import { BotId, ChannelId, ConversationId, GroupId, MemberId, Millis, PersonId, RoomId } from "./ids.ts"
 import { Message } from "./message.ts"
 import { PersonWithStatus } from "./person.ts"
 
@@ -10,6 +10,14 @@ import { PersonWithStatus } from "./person.ts"
 /** `channel`: a Channel's posts and their comment threads (see channel.ts). */
 export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat", "channel"])
 export type ConversationKind = typeof ConversationKind.Type
+
+/**
+ * A Chat that `to` hasn't accepted yet: `from` isn't in their Contacts and shares no Group with them. Until then `from`
+ * can send one message, and sees no read receipts and no presence of `to`. `to` reads it, then accepts
+ * (`chats.acceptRequest`, or just by answering), deletes it (`chats.deleteRequest`) or blocks (`blocks.add`).
+ */
+export const ChatRequest = Schema.Struct({ from: PersonId, to: PersonId })
+export type ChatRequest = typeof ChatRequest.Type
 
 export const Conversation = Schema.Struct({
   id: ConversationId,
@@ -19,6 +27,8 @@ export const Conversation = Schema.Struct({
   botId: Schema.NullOr(BotId),
   /** Set on kind "channel"; older servers send no key. */
   channelId: Schema.NullOr(ChannelId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Set on a Chat while it is a request; null once accepted, on every other kind, and from older servers. */
+  request: Schema.NullOr(ChatRequest).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Millis,
 })
 export type Conversation = typeof Conversation.Type

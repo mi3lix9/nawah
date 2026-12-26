@@ -321,10 +321,38 @@ export const forgetGroup = (store: Store, groupId: string): Store => {
   })
 }
 
+/** "Delete only for me", from this device or another: the message goes from everything loaded (its row follows by itself). */
+export const forgetMessage = (store: Store, message: Pick<Message, "id" | "conversationId">): Store => {
+  const others = <T extends { readonly id: string }>(list: ReadonlyArray<T>) => list.filter((m) => m.id !== message.id)
+  const { conversationId } = message
+  const flow = store.messages[conversationId]
+  const roots = store.threadLists[conversationId]
+  return {
+    ...store,
+    messages: flow ? { ...store.messages, [conversationId]: others(flow) } : store.messages,
+    threads: Object.fromEntries(Object.entries(store.threads).map(([root, replies]) => [root, others(replies)])),
+    threadLists: roots ? { ...store.threadLists, [conversationId]: others(roots) } : store.threadLists,
+    pins: Object.fromEntries(
+      Object.entries(store.pins).map(([k, f]) => [
+        k,
+        { ...f, pins: f.pins.filter((x) => x.message.id !== message.id) },
+      ]),
+    ),
+    // An approval or a Bot request still waits for my answer.
+    inbox: store.inbox.filter((i) => i.messageId !== message.id || (i.kind !== "mention" && i.kind !== "reply")),
+    home: store.home.map((row) =>
+      row.type === "conversation" && row.lastMessage?.id === message.id
+        ? { ...row, lastMessage: (flow ? others(flow) : []).findLast((m) => isMainFlow(m) && !deletedGone(m)) ?? null }
+        : row,
+    ),
+  }
+}
+
 /** Folds one server event into the store. Pure: no clocks, no ids. */
 export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Store => {
   switch (event._tag) {
     case "MessageUpserted":
+      if (event.message.hidden) return forgetMessage(store, event.message)
       return applyFeedPost(applyMessage(store, event.message, ctx), event.message)
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
@@ -354,8 +382,16 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       const receipts = old ? conv.receipts.map((r) => (r === old ? merged : r)) : [...conv.receipts, merged]
       return { ...store, conversations: { ...store.conversations, [event.conversationId]: { ...conv, receipts } } }
     }
-    case "HomeRowUpserted":
-      return { ...store, home: upsertHomeRow(store.home, event.row) }
+    case "HomeRowUpserted": {
+      const next = { ...store, home: upsertHomeRow(store.home, event.row) }
+      if (event.row.type !== "conversation") return next
+      // An open Chat follows its row: a request that was accepted.
+      const { conversation } = event.row
+      const open = store.conversations[conversation.id]
+      return open
+        ? { ...next, conversations: { ...store.conversations, [conversation.id]: { ...open, conversation } } }
+        : next
+    }
     case "HomeRowRemoved": {
       if (event.groupId) return forgetGroup(store, event.groupId)
       const home = store.home.filter((row) => row.type === "group" || row.conversation.id !== event.conversationId)
@@ -425,7 +461,10 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return {
         ...store,
         presence: { ...store.presence, [event.memberId]: row },
-        me: me && sameId(me.person.id, event.memberId) ? { ...me, status: { ...me.status, ...row } } : me,
+        me:
+          me && sameId(me.person.id, event.memberId)
+            ? { ...me, status: { ...me.status, ...row, dndUntil: event.dndUntil } }
+            : me,
       }
     }
     case "PersonChanged": {

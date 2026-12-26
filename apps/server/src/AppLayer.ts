@@ -48,6 +48,8 @@ import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessagePruner } from "./messages/MessagePruner.ts"
+import { ChatRequests } from "./conversations/ChatRequests.ts"
+import { HideService } from "./messages/HideService.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
@@ -163,6 +165,7 @@ export const makeAppLayer = <E, R>(
     OverwriteService.layer,
     ThreadService.layer,
     PinService.layer,
+    ChatRequests.layer.pipe(Layer.provideMerge(HideService.layer)),
     AccountPhotos.layer,
     ProfileService.layer,
     ContactsService.layer,

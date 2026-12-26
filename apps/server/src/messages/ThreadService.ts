@@ -19,6 +19,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { dedupe, now } from "../util.ts"
 import { accessToConversation, audienceOf, channelOfConversation, topicFilter } from "../channels/shared.ts"
+import { notHidden, unreadThread } from "./hides.ts"
 import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -129,14 +130,14 @@ export class ThreadService extends Context.Service<
         // The predicates are literal SQL (not parameters) so the planner matches the partial index.
         // Followed ones start from thread_subscriptions_member: my few threads in this conversation, then sort.
         const rows = yield* sql<MessageRow & { unread: boolean; subscribed: boolean }>`
-          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq > COALESCE(tr.read_seq, 0) AS unread,
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, ${unreadThread(sql, me)} AS unread,
             ts.member_id IS NOT NULL AS subscribed
           FROM ${subscribed ? sql`thread_subscriptions ts JOIN messages m ON m.id = ts.root_id` : sql`messages m LEFT JOIN thread_subscriptions ts ON ts.root_id = m.id`}
             AND ts.member_id = ${me}
           LEFT JOIN thread_reads tr ON tr.root_id = m.id AND tr.member_id = ${me}
           WHERE m.conversation_id = ${conversationId} AND m.thread_root_id IS NULL AND m.last_reply_at IS NOT NULL
             AND ${subscribed ? sql`ts.conversation_id = ${conversationId}` : sql`TRUE`}
-            AND ${topicFilter(sql, topics)}
+            AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
             AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
             AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)

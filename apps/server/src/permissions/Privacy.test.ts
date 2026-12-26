@@ -270,7 +270,15 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
         yield* presence(ann.id).Heartbeat({ clientId: "tab", idle: false })
         yield* flush
         expect(benSees).toEqual([
-          { _tag: "PresenceChanged", memberId: ann.id, presence: "online", dnd: false, custom: null, lastSeen: null },
+          {
+            _tag: "PresenceChanged",
+            memberId: ann.id,
+            presence: "online",
+            dnd: false,
+            dndUntil: null,
+            custom: null,
+            lastSeen: null,
+          },
         ])
         expect(eveSees).toEqual([
           {
@@ -278,6 +286,7 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
             memberId: ann.id,
             presence: "offline",
             dnd: false,
+            dndUntil: null,
             custom: null,
             lastSeen: { approx: "recently" },
           },
@@ -375,9 +384,9 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
       const conversations = yield* ConversationService
       const messages = yield* MessageService
       const [ann, ben, eve, fay] = yield* folks("ann", "ben", "eve", "fay")
-      const annBen = yield* conversations.openChat(ann.id, ben.id)
-      const benEve = yield* conversations.openChat(ben.id, eve.id)
-      const benFay = yield* conversations.openChat(ben.id, fay.id)
+      const annBen = yield* conversations.openInvitedChat(ann.id, ben.id)
+      const benEve = yield* conversations.openInvitedChat(ben.id, eve.id)
+      const benFay = yield* conversations.openInvitedChat(ben.id, fay.id)
       const original = yield* send(ann.id, annBen.id, "hello")
 
       const open = yield* messages.forward(ben.id, [original.id], benEve.id, false, "forward-open")
@@ -390,7 +399,7 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
       const again = yield* messages.forward(
         eve.id,
         [open[0]!.id],
-        (yield* conversations.openChat(eve.id, fay.id)).id,
+        (yield* conversations.openInvitedChat(eve.id, fay.id)).id,
         false,
         "forward-again",
       )
@@ -398,7 +407,7 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
       const twice = yield* messages.forward(
         fay.id,
         [hidden[0]!.id],
-        (yield* conversations.openChat(fay.id, eve.id)).id,
+        (yield* conversations.openInvitedChat(fay.id, eve.id)).id,
         false,
         "forward-twice",
       )
@@ -470,8 +479,8 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy: read receipts", (it) => {
       const messages = yield* MessageService
       const settings = yield* PrivacySettingsService
       const [ann, ben, eve] = yield* folks("ann", "ben", "eve")
-      const annBen = yield* conversations.openChat(ann.id, ben.id)
-      const annEve = yield* conversations.openChat(ann.id, eve.id)
+      const annBen = yield* conversations.openInvitedChat(ann.id, ben.id)
+      const annEve = yield* conversations.openInvitedChat(ann.id, eve.id)
       const m1 = yield* send(ann.id, annBen.id, "to ben")
       const m2 = yield* send(ann.id, annEve.id, "to eve")
       const annSees = yield* listen(ann.id)
@@ -533,7 +542,7 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy: blocking", (it) => {
       yield* sql`UPDATE accounts SET handle = 'blockme_ann' WHERE id = ${ann.id}`
       yield* photos.setMine(ann.id, png)
       yield* setPresence(ann, "online")
-      const chat = yield* conversations.openChat(ben.id, ann.id)
+      const chat = yield* conversations.openInvitedChat(ben.id, ann.id)
       yield* send(ben.id, chat.id, "hi")
       const benSees = yield* listen(ben.id)
 

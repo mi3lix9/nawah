@@ -62,6 +62,8 @@ export const Status = Schema.Struct({
   personId: PersonId,
   presence: Presence,
   dnd: Schema.Boolean,
+  /** When my Do not disturb ends by itself; null: when I end it. Only ever set on my own status. Null from older servers. */
+  dndUntil: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   custom: Schema.NullOr(CustomStatus),
   /**
    * Set while the person isn't online (exact for someone allowed to see it, rounded otherwise); null while they are

@@ -125,6 +125,11 @@ export const Message = Schema.Struct({
    */
   pinnedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   pinnedBy: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * I deleted it only for me (`messages.hide`): take it off every list. Sent to my own devices alone, already emptied and
+   * with `deletedAt` set, so an app that doesn't know this field drops it like any deleted message. False from older servers.
+   */
+  hidden: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** Visibility, Connections, team handoffs, automations, Thread owner (specs/bot-platform/SPEC.md). */
   ...MessageAgentFields,
 })
@@ -184,6 +189,13 @@ export const GroupEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("pinned"), actor: MemberId, message: MessageId, excerpt: Schema.String }),
 ])
 export type GroupEvent = typeof GroupEvent.Type
+
+/**
+ * What a chat holds, by kind (`messages.shared`): "photos" are images and videos, "files" files and audio, "links" the
+ * https links people and Bots wrote (`findLinks` of the body), "voice" voice messages.
+ */
+export const SharedKind = Schema.Literals(["photos", "files", "links", "voice"])
+export type SharedKind = typeof SharedKind.Type
 
 /** Pins per flow (a conversation's main flow, or one thread): shared ones, and separately my own "for me only" ones. */
 export const MAX_PINS = 100
