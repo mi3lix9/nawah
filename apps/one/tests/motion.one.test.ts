@@ -133,6 +133,16 @@ test("a drag follows the finger 1:1 from where the value is, without the distanc
   expect(releases).toEqual([{ at: -60, velocity: -750, dragged: true }])
 })
 
+test("a press to be left alone (a mouse that selects text) neither moves nor stops the value", () => {
+  const { value, releases, handlers } = dragged({ value: Values.value(40), ignore: () => true })
+  handlers.onBegin()
+  handlers.onStart(event(12))
+  handlers.onChange(event(200))
+  handlers.onFinalize(event(200, 900), true)
+  expect(value.get()).toBe(40)
+  expect(releases).toEqual([])
+})
+
 test("a touch stops a moving value where it is, and the drag goes on from there", () =>
   withReduced(false, async () => {
     const { value, releases, handlers } = dragged()

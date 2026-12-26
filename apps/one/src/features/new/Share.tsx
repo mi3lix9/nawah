@@ -640,7 +640,7 @@ const ChatPage = ({ url, titleRef }: { url: string | null; titleRef: Ref<HTMLHea
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("share.toChat")} lead={t("share.toChatLead")} />
-      <SearchField label={t("select.search")} value={query} onChange={setQuery} className="mb-3 h-10 max-md:h-11" />
+      <SearchField label={t("select.search")} value={query} onChange={setQuery} className="mb-3" />
       {targets.length === 0 ? (
         <p role="status" className="py-6 text-center text-sm text-[var(--muted)]">
           {t("select.none")}

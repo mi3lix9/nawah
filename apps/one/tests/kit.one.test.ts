@@ -3,7 +3,7 @@ import { expect, open, test } from "one/test"
 import { closes } from "../src/ui/closes.ts"
 import { cn } from "../src/ui/cn.ts"
 import { menuKey } from "../src/ui/menuKeys.ts"
-import { place } from "../src/ui/place.ts"
+import { liftTo, place } from "../src/ui/place.ts"
 import { makeToasts, TOAST_MS } from "../src/ui/toasts.ts"
 
 const items = [
@@ -128,6 +128,39 @@ test("Undo: closing it, leaving the app and a second one each run the call once"
   toasts.flush()
   pass(TOAST_MS * 2)
   expect(log).toEqual(["a", "b"])
+})
+
+test("Undo: signing out sends what waits and waits for it; a session that is gone drops it", async () => {
+  const { clock, pass } = fake()
+  const toasts = makeToasts(clock)
+  const log: Array<string> = []
+  let sent = () => {}
+  toasts.hold("A", "Undo", {
+    commit: () => {
+      log.push("a sent")
+      return new Promise<void>((done) => (sent = done)).then(() => log.push("a done"))
+    },
+  })
+  toasts.hold("B", "Undo", { commit: () => Promise.reject(new Error("offline")) })
+  const settled = toasts.flush().then(() => log.push("signed out"))
+  expect(log).toEqual(["a sent"])
+  expect(toasts.shown().length).toBe(0)
+  sent()
+  await settled
+  expect(log).toEqual(["a sent", "a done", "signed out"])
+
+  toasts.hold("C", "Undo", { commit: () => log.push("c"), undo: () => log.push("c undone") })
+  toasts.show("Copied")
+  toasts.forget()
+  pass(TOAST_MS * 2)
+  expect(log.length).toBe(3)
+})
+
+test("lift: the pressed message stays, moves up clear of the sheet, and is cut when it is longer than the room", () => {
+  expect(liftTo({ y: 100, h: 80 }, 500)).toEqual({ top: 100, maxHeight: 464 })
+  expect(liftTo({ y: 600, h: 80 }, 500).top).toBe(408)
+  expect(liftTo({ y: 300, h: 900 }, 500)).toEqual({ top: 24, maxHeight: 464 })
+  expect(liftTo({ y: -40, h: 80 }, 500).top).toBe(24)
 })
 
 test("toasts: reaching for one stops its clock; a plain one replaces the last plain one", () => {

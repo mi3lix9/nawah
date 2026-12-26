@@ -14,15 +14,44 @@ const HUES =
 const PAINTS =
   "bg|text|border(?:-[xytrblse])?|ring|ring-offset|inset-ring|fill|stroke|from|via|to|outline|divide|placeholder|caret|accent|decoration|shadow|inset-shadow|drop-shadow"
 
+const NAMED =
+  "white|black|gr[ae]y|silver|red|maroon|orange|gold|yellow|green|lime|teal|cyan|blue|navy|purple|magenta|pink|brown"
+
 const RULES: ReadonlyArray<Rule> = [
   {
-    // After a quote, bracket, space or the like, so neither `/#add` in a URL nor `&#39;`.
-    pattern: /(?<=["'`[(,:\s_])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi,
+    // After a quote, a bracket or what comes before a color in CSS, so neither `/#add` in a URL, nor `&#39;`, nor the
+    // tag in "write #add".
+    pattern:
+      /(?<=["'`[(,:_]|[,:]\s|(?:solid|dashed|dotted|\d|px|%)\s)#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi,
     use: "a color token: bg-surface, var(--ink); in native options and canvas, themeColors() of @nawah/ui/theme",
   },
   {
     pattern: new RegExp(`(?<![\\w-])(?:${PAINTS})-(?:(?:${HUES})-\\d{2,3}|black|white)(?![\\w-])`, "g"),
     use: "a color token: bg-danger-fill, text-stage-ink, bg-scrim, text-on-color",
+  },
+  {
+    pattern: /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/g,
+    use: "a color token, or color-mix() of two tokens",
+  },
+  {
+    pattern: new RegExp(
+      `(?<=(?:color|background|fill|stroke|border|outline|shadow|tint)[\\w-]*["']?\\s*:\\s*["']?[^"';,{}]*)(?<![\\w-])(?:${NAMED})(?![\\w-])`,
+      "gi",
+    ),
+    use: "a color token: var(--ink), var(--on-color), var(--stage)",
+  },
+  {
+    pattern: /(?<![\w-])-?(?:[pm][xytrblse]?|gap(?:-[xy])?|space-[xy])-\[-?\d/g,
+    use: "a step of the space scale: p-1 (4), p-2 (8), p-3 (12), p-4 (16), p-5, p-6, p-8, p-10",
+  },
+  {
+    pattern: /(?<![\w.])(?:fontSize|border\w*Radius)\s*:\s*["'`]?\d/g,
+    use: "a class: text-name, rounded-card; or var(--type-name), var(--round-card)",
+  },
+  {
+    pattern: /(?<![\w.])stiffness\s*:/g,
+    except: /^src\/motion\//,
+    use: "snappy, smooth or bounce of src/motion",
   },
   { pattern: /(?<![\w-])text-accent(?![\w-])/g, use: "text-accent-text: --accent is for fills and borders" },
   {

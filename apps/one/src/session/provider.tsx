@@ -6,6 +6,7 @@ import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
+import { toasts } from "../ui/toasts.ts"
 import { enterAccount, leaveAccount } from "./account.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
@@ -58,6 +59,10 @@ type State = {
 const AuthCtx = createContext<Auth | null>(null)
 const SessionCtx = createContext<Session | null>(null)
 
+/** What waits behind an Undo belongs to this account: it is sent now, while the session still can. A dead server gets
+ *  3 seconds. */
+const settleUndo = () => Promise.race([toasts.flush(), new Promise<void>((done) => setTimeout(done, 3000))])
+
 /** Runs `f` on the client; rejects with its typed failure (e.g. `AuthFailed`), else a generic Error. */
 const run = <A, E>(rt: Runtime, f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
   rt
@@ -101,6 +106,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
 
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
+      toasts.forget()
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -156,6 +162,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         enter((c) => c.resetPassword(input)),
       signOut: async () => {
         const rt = await getRuntime()
+        await settleUndo()
         signedOut(null)
         leaveAccount()
         await run(rt, (c) => c.signOut)
@@ -166,6 +173,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         // Signed in: end the session on the old server first (a dead server gets 3 seconds), without the
         // "session ended" notice its closing socket would raise.
         if (current.current && old) {
+          await settleUndo()
           void current.current.dispose()
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})

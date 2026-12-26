@@ -3,7 +3,7 @@
 import { smooth, type Spring } from "@nawah/ui/tokens"
 import { useValue } from "one/values"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { Layer } from "../ui/Layer.tsx"
+import { Layer } from "../ui/Layer"
 import { type Box, flight } from "./box.ts"
 import { fadeOf, spring } from "./spring.ts"
 

@@ -6,24 +6,30 @@ import * as UI from "one/ui"
 import { useDerive, useValue, Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
-import { smooth, snappy, spring, useReducedMotion } from "../motion/index.ts"
-import { enter } from "./behind" // no extension: the platform file wins
+import { smooth, snappy, spring, useReducedMotion, useRefs } from "../motion/index.ts"
+import { enter, focused } from "./behind" // no extension: the platform file wins
 import { cn } from "./cn.ts"
 import { pushDismiss } from "./dismiss.ts"
-import { Layer } from "./Layer.tsx"
+import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
-import { type Anchor, anchorOf, place, type Placed } from "./place.ts"
+import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
+import { word } from "./words.ts"
 
 export interface SurfaceProps {
   readonly open: boolean
   readonly onClose: () => void
   /** Its name for a screen reader. */
   readonly label: string
-  /** `menu`: its content is a `role="menu"` with a name of its own, so the box has neither. */
-  readonly role?: "dialog" | "alertdialog" | "menu" | undefined
+  readonly role?: "dialog" | "alertdialog" | undefined
   /** What it opens beside when there is room: an element or a ref (it also gets the focus back), or a press. None: the middle. */
   readonly anchor?: unknown
+  /** With a press for an anchor: what was pressed, for the focus and for `lift`. */
+  readonly opener?: unknown
+  /** With one pane: what was pressed, drawn again where it is, sharp over the blurred page and clear of the sheet. */
+  readonly lift?: ReactNode
+  /** It has left the screen. */
+  readonly onGone?: (() => void) | undefined
   readonly side?: "top" | "bottom" | undefined
   readonly align?: "start" | "center" | "end" | undefined
   /** With one pane, the whole screen: a page of its own (settings). */
@@ -50,24 +56,37 @@ export function Surface(p: SurfaceProps) {
   // On its way out it keeps what it showed: the screen has often cleared that already.
   const last = useRef(p)
   if (p.open) last.current = p
+  // Asked before its content is drawn: a field in it may take the focus as it appears.
+  const had = useRef<{ open: boolean; el: unknown }>({ open: false, el: null })
+  if (p.open !== had.current.open) had.current = { open: p.open, el: p.open ? focused() : null }
   if (!shown) return null
   return (
     <Layer>
-      <Open {...last.current} open={p.open} onGone={() => setShown(false)} />
+      <Open
+        {...last.current}
+        open={p.open}
+        had={had.current.el}
+        onGone={() => {
+          setShown(false)
+          p.onGone?.()
+        }}
+      />
     </Layer>
   )
 }
 
-function Open(p: SurfaceProps & { onGone: () => void }) {
+function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   const win = useWindowSize()
   const reduced = useReducedMotion()
   const rtl = dirOf(locale()) === "rtl"
   const docked = useMobile()
   const slides = docked && !reduced
   const beside = !docked && p.anchor != null
+  const lifts = docked && p.lift != null
+  const opener = openerOf(p.opener ?? (isAnchor(p.anchor) ? null : p.anchor))
 
   const box = useRef<HTMLDivElement>(null)
-  const body = useRef<HTMLDivElement | null>(null)
+  const body = useRef<HTMLDivElement>(null)
   const height = useRef(win.height)
   const speed = useRef(0)
   const live = useRef(p)
@@ -79,6 +98,9 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
   /** 0 to 1: how far a card or popover has grown. */
   const grow = useValue(1)
   const alpha = useValue(0)
+  /** How far the pressed element has moved. */
+  const rise = useValue(0)
+  const [lifted, setLifted] = useState<(Anchor & { readonly maxHeight: number }) | null>(null)
   const scale = useDerive(() => 0.94 + 0.06 * grow.get(), [])
   /** Lighter behind a popover: the page it belongs to stays readable. */
   const dim = beside ? 0.4 : 1
@@ -128,10 +150,15 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
     setPlaced(place(at, size, { w: win.width, h: win.height }, { rtl, side: p.side, align: p.align }))
   }, [beside, p.open, p.sizeKey, win.width, win.height])
 
-  useLayoutEffect(
-    () => (p.open ? enter(box.current, isAnchor(p.anchor) ? undefined : openerOf(p.anchor)) : undefined),
-    [p.open],
-  )
+  useLayoutEffect(() => {
+    if (!lifts) return setLifted(null)
+    const at = lifted ?? anchorOf(opener)
+    const to = liftTo(at, win.height - height.current)
+    setLifted({ ...at, maxHeight: to.maxHeight })
+    void spring(rise, p.open ? to.top - at.y : 0, snappy)
+  }, [lifts, p.open, p.sizeKey, win.height])
+
+  useLayoutEffect(() => (p.open ? enter(box.current, opener, p.had) : undefined), [p.open])
   useEffect(() => (p.open ? pushDismiss(() => live.current.onClose()) : undefined), [p.open])
 
   const drag = useSheetDrag(y, {
@@ -144,6 +171,8 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
       setTimeout(() => live.current.open && void spring(y, 0, smooth, close ? 0 : v), close ? 32 : 0)
     },
   })
+
+  const bodyRef = useRefs(body, drag.body)
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
@@ -159,10 +188,30 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
       <div
         aria-hidden="true"
         data-over=""
-        className={cn("absolute inset-0 bg-scrim", !p.open && "pointer-events-none")}
+        className={cn("absolute inset-0 bg-scrim", lifts && "backdrop-blur-lg", !p.open && "pointer-events-none")}
         motion={{ opacity: scrim }}
         onClick={() => live.current.onClose()}
-      />
+      >
+        {/* Android has no backdrop filter. */}
+        {lifts && process.env.ONE_PLATFORM !== "web" ? (
+          <UI.Blur
+            intensity={30}
+            tint="dark"
+            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+          />
+        ) : null}
+      </div>
+      {lifts && lifted ? (
+        <div
+          aria-hidden="true"
+          data-lifted=""
+          className="pointer-events-none absolute overflow-hidden"
+          style={{ left: lifted.x, top: lifted.y, width: lifted.w, maxHeight: lifted.maxHeight }}
+          motion={{ translateY: rise, opacity: alpha }}
+        >
+          {p.lift}
+        </div>
+      ) : null}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center",
@@ -171,13 +220,14 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
         )}
         motion={{ bottom: lift }}
       >
-        <UI.Focus.Scope contain restore={process.env.ONE_PLATFORM !== "web"} className="contents">
+        {/* On its way out it holds nobody: what opens next has the keyboard. */}
+        <UI.Focus.Scope contain={p.open} restore={process.env.ONE_PLATFORM !== "web"} className="contents">
           <div
             ref={box}
             tabIndex={-1}
-            {...(p.role === "menu"
-              ? {}
-              : { role: p.role ?? ("dialog" as const), "aria-modal": true, "aria-label": p.label })}
+            role={p.role ?? "dialog"}
+            aria-modal
+            aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
               field.current = e.target as never
@@ -209,10 +259,7 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
               p.head
             )}
             <div
-              ref={(el: HTMLDivElement | null) => {
-                body.current = el
-                return drag.body(el)
-              }}
+              ref={bodyRef}
               className={cn(
                 "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
                 docked && p.foot == null && "pb-[env(safe-area-inset-bottom)]",
@@ -223,6 +270,12 @@ function Open(p: SurfaceProps & { onGone: () => void }) {
             {p.foot == null ? null : (
               <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
+            {/* A screen reader on a phone has no Escape, and no way to the scrim. */}
+            {p.head == null ? (
+              <button type="button" tabIndex={-1} className="sr-only" onClick={p.onClose}>
+                {word("close")}
+              </button>
+            ) : null}
           </div>
         </UI.Focus.Scope>
       </div>

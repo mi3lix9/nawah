@@ -11,7 +11,7 @@ import { word } from "./words.ts"
 export function ToastHost({ children }: { children: ReactNode }) {
   const shown = useSyncExternalStore(toasts.subscribe, toasts.shown, toasts.shown)
   // Leaving the app: what waits behind an Undo happens now, not never.
-  useEffect(() => One.AppState.subscribe((s) => s === "background" && toasts.flush()), [])
+  useEffect(() => One.AppState.subscribe((s) => s === "background" && void toasts.flush()), [])
   useEffect(() => {
     if (shown.length === 0) toasts.pause(false)
   }, [shown.length])

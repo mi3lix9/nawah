@@ -19,7 +19,6 @@ import {
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
-import { Menu as OneMenu } from "one/ui"
 import { useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { conversationHref, goHome, groupHref, openConversationId, useAppRoute } from "../../app/nav.ts"
@@ -44,7 +43,6 @@ import {
   useToast,
   SearchPill,
 } from "../../ui/index.ts"
-import { menuPopupClass } from "../../ui/Menu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { useMuteClock } from "./clock.ts"
@@ -284,54 +282,21 @@ export const Row = ({
 }
 
 /** Inside the search pill, at its end: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while
- *  one is picked. Android draws the kit's menu card. */
-const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => void }) => {
-  const label = kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`
-  const trigger = (
-    <button
-      type="button"
-      aria-label={label}
-      className={cn(
-        "relative inline-flex h-hit w-hit shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]",
-        kind === "all" ? "text-[var(--ink-2)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
-      )}
-    >
-      <Icon name="filter" size={17} />
-    </button>
-  )
-  if (process.env.ONE_PLATFORM === "android")
-    return (
-      <Menu
-        label={t("filterChats")}
-        items={LIST_KINDS.map((k) => ({ value: k, label: t(`listKind.${k}`), checked: k === kind }))}
-        onPick={(v) => pick(v as ListKind)}
-        trigger={trigger}
+ *  one is picked. */
+const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => void }) => (
+  <Menu
+    label={t("filterChats")}
+    items={LIST_KINDS.map((k) => ({ value: k, label: t(`listKind.${k}`), checked: k === kind }))}
+    onPick={(v) => pick(v as ListKind)}
+    trigger={
+      <IconButton
+        label={kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`}
+        icon="filter"
+        className={kind === "all" ? "" : "bg-accent-soft text-accent-text"}
       />
-    )
-  return (
-    <OneMenu.Root>
-      <OneMenu.Trigger render={trigger} />
-      <OneMenu.Popup aria-label={t("filterChats")} side="bottom" align="end" sideOffset={6} className={menuPopupClass}>
-        <OneMenu.RadioGroup value={kind} onValueChange={(v) => pick(v as ListKind)}>
-          {LIST_KINDS.map((k) => (
-            <OneMenu.RadioItem
-              key={k}
-              value={k}
-              closeOnClick
-              label={t(`listKind.${k}`)}
-              className="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none select-none data-[highlighted]:bg-[var(--hover)]"
-            >
-              {t(`listKind.${k}`)}
-              <OneMenu.RadioItemIndicator className="ms-auto flex text-[var(--accent)]">
-                <Icon name="check" size={15} />
-              </OneMenu.RadioItemIndicator>
-            </OneMenu.RadioItem>
-          ))}
-        </OneMenu.RadioGroup>
-      </OneMenu.Popup>
-    </OneMenu.Root>
-  )
-}
+    }
+  />
+)
 
 type ListItem =
   | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }

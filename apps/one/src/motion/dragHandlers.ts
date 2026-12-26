@@ -19,6 +19,8 @@ export interface Drag extends Pick<
 > {
   readonly value: Value<number>
   readonly axis: "x" | "y"
+  /** True leaves this press alone: a mouse that selects text. */
+  readonly ignore?: () => boolean
   /** Where the value may go for where the finger is: an end, or resistance past one. Default: anywhere. */
   readonly limit?: (at: number) => number
   readonly onMove?: (at: number, event: GestureEvent) => void
@@ -34,19 +36,24 @@ export const dragHandlers = (options: () => Drag) => {
   let slop = 0
   let caught = false
   let dragging = false
+  let ignored = false
   return {
     onBegin: () => {
-      const { value } = options()
+      const { value, ignore } = options()
+      ignored = ignore?.() === true
+      if (ignored) return
       caught = value.velocity() !== 0
       dragging = false
       value.stopAnimation()
       from = value.get()
     },
     onStart: (e: GestureEvent) => {
+      if (ignored) return
       dragging = true
       slop = e.translation[options().axis]
     },
     onChange: (e: GestureEvent) => {
+      if (ignored) return
       const { value, axis, limit, onMove } = options()
       const to = from + e.translation[axis] - slop
       const at = limit ? limit(to) : to

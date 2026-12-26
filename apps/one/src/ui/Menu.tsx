@@ -30,12 +30,8 @@ export interface MenuItem {
   readonly children?: ReadonlyArray<MenuItem>
 }
 
-/** The look of a floating surface, for the few places that draw their own. */
+/** A floating surface's look, for what draws its own. */
 export const frosted = "border border-rule bg-bg shadow-(--shadow)"
-export const menuPopupClass = cn(
-  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-control p-1 text-sub text-ink outline-none",
-  frosted,
-)
 
 /** An open menu: a bottom sheet with one pane, else beside `anchor`. Menu, ContextMenu and Select are its openers. */
 export function MenuSurface({
@@ -49,6 +45,9 @@ export function MenuSurface({
   onClose,
   byKey = false,
   still,
+  opener,
+  lift,
+  onGone,
   above,
   header,
 }: {
@@ -62,6 +61,9 @@ export function MenuSurface({
   onClose: () => void
   /** Opened from the keyboard: the first (or the picked) item has the focus. */
   byKey?: boolean
+  opener?: unknown
+  lift?: ReactNode
+  onGone?: () => void
   /** While true a press picks nothing. */
   still?: () => boolean
   /** Over the items: the reactions of a message. */
@@ -111,8 +113,10 @@ export function MenuSurface({
       open={open}
       onClose={onClose}
       label={label}
-      role={above == null && header == null ? "menu" : "dialog"}
       anchor={anchor}
+      opener={opener}
+      lift={lift}
+      onGone={onGone}
       side={side}
       align={align}
       sizeKey={`${sub ?? ""}:${list.length}:${above == null}`}
@@ -132,10 +136,7 @@ export function MenuSurface({
       }}
     >
       <div className="flex shrink-0 flex-col p-2">
-        {above == null ? null : (
-          // Screens drew their reactions floating over the card: in here they are its first row.
-          <div className="flex shrink-0 flex-col [&>*]:static! [&>*]:mb-1!">{above}</div>
-        )}
+        {above}
         {header}
         {list.length === 0 ? null : (
           <div
