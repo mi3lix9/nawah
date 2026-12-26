@@ -34,6 +34,7 @@ import {
   type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
+  searchText,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -113,6 +114,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
   }
 }
 import { FakeChannels } from "./channels.ts"
+import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
@@ -259,6 +261,8 @@ export class FakeDb {
   readonly photos = new Map<string, GroupPhoto>()
   /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
+  /** Search in every chat, levels, thread mutes and personal invite links (fake/chats.ts). */
+  readonly chats: FakeChats = new FakeChats(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -378,7 +382,7 @@ export class FakeDb {
     return ruleAllows(rule, this.meId, this.theyHaveMe.has(target))
   }
 
-  /** A status as I may see it: exact for who lets me in, offline and a rounded time for everyone else. */
+  /** A status as I may see it: exact for who lets me in; offline, no custom status and a rounded time for everyone else. */
   private statusView(personId: string): Status {
     const raw = this.status.get(personId)!
     const seen = this.lastSeenAt.get(personId)
@@ -389,6 +393,7 @@ export class FakeDb {
       ...raw,
       presence: "offline",
       dnd: false,
+      custom: null,
       lastSeen: online
         ? { approx: "recently" }
         : seen === undefined
@@ -425,6 +430,17 @@ export class FakeDb {
       parts.set(this.meId, this.messages.get(conversationId)?.at(-1)?.seq ?? 0)
     if (!parts?.has(this.meId)) throw new FakeError("Forbidden", "You are not in this conversation")
     return c
+  }
+
+  /** These people and Bots, once each, as I may see them; ids of anything else are left out. */
+  membersNamed(memberIds: ReadonlyArray<string>): ConversationMembers {
+    const ids = [...new Set(memberIds)]
+    return {
+      people: ids.filter((m) => this.people.has(m)).map((m) => this.personWithStatus(m)),
+      bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
+      guests: [],
+      former: [],
+    }
   }
 
   private membersOf(conversationId: string): ConversationMembers {
@@ -472,6 +488,7 @@ export class FakeDb {
         lastMessage: flow.length ? this.read(flow.at(-1)!) : null,
         ...this.unreadOf(c.id),
         mutedUntil: this.folders.mutedUntil({ _tag: "Conversation", id: c.id }),
+        level: this.chats.levelOf(c.id),
       })
     }
     for (const g of this.groups.values()) {
@@ -493,6 +510,11 @@ export class FakeDb {
       singleRoomConversationId: rooms.length === 1 ? rooms[0]!.conversationId : null,
       lastActivityAt: last,
       mutedUntil: this.folders.mutedUntil({ _tag: "Group", id: g.id }),
+      level: this.chats.own({ _tag: "Group", id: g.id }) ?? "all",
+      badgeRooms: rooms.filter((r, i) => this.chats.countsRoom(r.conversationId, states[i]!)).length,
+      roomNotify: rooms
+        .map((r) => this.chats.roomNotify(r.conversationId))
+        .filter((r) => r.level !== null || r.mutedUntil !== null),
     }
   }
 
@@ -825,7 +847,11 @@ export class FakeDb {
       pin: input.pin ?? false,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
-      readAt: null,
+      // Listed but not counted from a chat whose level is `nothing`, like the server's.
+      readAt:
+        input.kind !== "approval" && input.message && this.chats.levelOf(input.message.conversationId) === "nothing"
+          ? this.now()
+          : null,
     }
     this.inbox.unshift(item)
     this.emit({ _tag: "InboxCreated", item })
@@ -1412,11 +1438,11 @@ export class FakeDb {
 
   searchMessages(conversationId: string, query: string, limit: number) {
     this.conversation(conversationId)
-    const q = query.trim().toLowerCase()
+    const q = searchText(query.trim())
     if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
     return (this.messages.get(conversationId) ?? [])
       .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply" || m.kind === "bot-html"))
-      .filter((m) => messageText(m).toLowerCase().includes(q))
+      .filter((m) => searchText(messageText(m)).includes(q))
       .slice(-Math.min(limit, 50))
       .reverse()
       .map((m) => this.read(m))
@@ -1432,6 +1458,7 @@ export class FakeDb {
         .filter((m) => m.threadRootId === rootId)
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
+      mutedUntil: this.chats.threadMutedUntil(rootId),
     }
   }
 
@@ -1555,6 +1582,8 @@ export class FakeDb {
           room,
           ...this.unreadOf(room.conversationId),
           myPermissions: book.roomPermissions(room, this.meId),
+          level: this.chats.roomNotify(room.conversationId).level,
+          mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
       members: this.members.filter((m) => m.groupId === groupId),
       me,
@@ -1801,7 +1830,13 @@ export class FakeDb {
     if (this.following.has(root.id) === on) return
     if (on) this.following.add(root.id)
     else this.following.delete(root.id)
-    this.emit({ _tag: "ThreadSubscribed", conversationId: root.conversationId, rootMessageId: root.id, subscribed: on })
+    this.emit({
+      _tag: "ThreadSubscribed",
+      conversationId: root.conversationId,
+      rootMessageId: root.id,
+      subscribed: on,
+      mutedUntil: this.chats.threadMutedUntil(root.id),
+    })
   }
 
   subscribeThread(rootId: string, on: boolean) {
@@ -1834,6 +1869,7 @@ export class FakeDb {
         root: this.read(m),
         unread: (this.lastReplySeq.get(m.id) ?? 0) > (this.threadReads.get(m.id) ?? 0),
         subscribed: this.following.has(m.id),
+        mutedUntil: this.chats.threadMutedUntil(m.id),
       }))
   }
 
@@ -1864,6 +1900,7 @@ export class FakeDb {
     this.lastReplySeq.delete(rootId)
     this.threadReads.delete(rootId)
     this.following.delete(rootId)
+    this.chats.forgetThread(rootId)
     this.emit({ _tag: "ThreadDeleted", conversationId: m.conversationId, rootMessageId: m.id })
     this.replace({
       ...m,
@@ -2203,7 +2240,8 @@ export class FakeDb {
     return c
   }
 
-  openChat(personId: string) {
+  /** `invited`: I came with their personal invite link, which stands for their "Who can message me". */
+  openChat(personId: string, invited = false) {
     if (!this.people.has(personId)) throw new FakeError("NotFound", "person")
     if (this.blocked.has(personId) || this.blockedMe.has(personId))
       throw new FakeError("Forbidden", "You can't message this person")
@@ -2212,7 +2250,7 @@ export class FakeDb {
       if (c.kind === "chat" && p.has(personId) && p.has(this.meId)) return c
     }
     // "Who can message me" stops a new Chat; one that exists stays open.
-    if (!this.canSee(personId, "messages"))
+    if (!invited && !this.canSee(personId, "messages"))
       throw new FakeError("Forbidden", `${this.people.get(personId)!.displayName} doesn't accept new Chats`)
     const c = this.addConversation("chat")
     this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)

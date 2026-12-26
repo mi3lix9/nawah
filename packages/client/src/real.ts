@@ -5,8 +5,10 @@ import { tClient } from "./messages.ts"
 import {
   AgentRpcs,
   ApiError,
+  ChatRpcs,
   NawahRpcs,
   PageMeta,
+  personInvitePath,
   ServerInfo,
   SessionResponse,
   SummariesRule,
@@ -171,7 +173,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, ChatRpcs), { flatten: true }).pipe(
             Effect.provideContext(ctx),
             Scope.provide(scope),
           )
@@ -331,6 +333,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         resetPassword: (input) => session("reset-password", input),
         invitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
+        personInvitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(personInvitePath(code))}`, Schema.NullOr(PageMeta)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

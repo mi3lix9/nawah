@@ -22,7 +22,7 @@ export const LinkRoutes = Layer.unwrap(
       const card = yield* (yield* PageMetas).card(path)
       if (card === null) return HttpServerResponse.empty({ status: 404 })
       return yield* HttpServerResponse.schemaJson(PageMeta)(toPageMeta(card, path, publicUrl), {
-        headers: { "cache-control": CACHE },
+        headers: { "cache-control": card.fresh ? "no-store" : CACHE },
       }).pipe(Effect.orDie)
     })
     const photo = Effect.gen(function* () {
@@ -32,7 +32,10 @@ export const LinkRoutes = Layer.unwrap(
       if (!bytes || !contentType) return HttpServerResponse.empty({ status: 404 })
       return HttpServerResponse.uint8Array(bytes, {
         contentType,
-        headers: { "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" },
+        headers: {
+          "cache-control": card?.fresh ? "no-store" : "public, max-age=86400",
+          "x-content-type-options": "nosniff",
+        },
       })
     })
     return Layer.mergeAll(HttpRouter.add("GET", "/api/og", meta), HttpRouter.add("GET", "/api/og/photo", photo))

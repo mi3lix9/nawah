@@ -48,14 +48,17 @@ import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessagePruner } from "./messages/MessagePruner.ts"
+import { MessageSearch } from "./messages/MessageSearch.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
+import { SearchIndexes } from "./messages/searchIndexes.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
 import { ContactsService } from "./people/ContactsService.ts"
 import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
+import { PersonInvites } from "./people/PersonInvites.ts"
 import { ProfileService } from "./people/ProfileService.ts"
 import { BotAccess } from "./permissions/BotAccess.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
@@ -163,6 +166,8 @@ export const makeAppLayer = <E, R>(
     OverwriteService.layer,
     ThreadService.layer,
     PinService.layer,
+    MessageSearch.layer,
+    PersonInvites.layer,
     AccountPhotos.layer,
     ProfileService.layer,
     ContactsService.layer,
@@ -243,6 +248,7 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     MessagePruner,
+    SearchIndexes,
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,

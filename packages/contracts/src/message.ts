@@ -3,6 +3,7 @@ import { MessageAgentFields } from "./agents.ts"
 import { Content } from "./content.ts"
 import { LinkPreview } from "./link.ts"
 import { MAX_POST_TAGS } from "./group.ts"
+import { MutedUntil } from "./folders.ts"
 import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 import { PageImage } from "./pageImages.ts"
 import { MessageStoryField } from "./story.ts"
@@ -135,7 +136,13 @@ export type Message = typeof Message.Type
  * and whether I follow it (Discord-style: posting in it or being @mentioned there follows it; only followed
  * threads show in the sidebar and count as unread).
  */
-export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean, subscribed: Schema.Boolean })
+export const ThreadSummary = Schema.Struct({
+  root: Message,
+  unread: Schema.Boolean,
+  subscribed: Schema.Boolean,
+  /** This thread muted for me until then (`chats.mute`); null when not muted. */
+  mutedUntil: MutedUntil,
+})
 export type ThreadSummary = typeof ThreadSummary.Type
 
 /** A forum Post's title and tags, sent with its root message. */
