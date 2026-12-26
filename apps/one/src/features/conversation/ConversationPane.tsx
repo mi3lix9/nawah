@@ -27,10 +27,7 @@ const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
   <div data-blocked-bar="" className="glass mx-2 mb-2 flex flex-col items-center gap-2 rounded-card p-4 text-center">
     <h2 className="m-0 text-name font-semibold wrap-anywhere">{t("talk.blockedTitle", { name })}</h2>
     <p className="m-0 text-sub text-ink-2">{t("talk.blockedText")}</p>
-    <Button
-      variant="main"
-      onClick={() => openSheet({ _tag: "ConfirmBlock", personId, name, block: false })}
-    >
+    <Button variant="main" onClick={() => openSheet({ _tag: "ConfirmBlock", personId, name, block: false })}>
       {t("blocked.unblock")}
     </Button>
   </div>

@@ -40,7 +40,15 @@ export const Talk = ({
 }
 
 /** What stands in the messages' place, clear of the bar and the composer: loading, an error, nothing yet. */
-export const TalkSpace = ({ insets, className, children }: { insets: Insets; className?: string; children: ReactNode }) => (
+export const TalkSpace = ({
+  insets,
+  className,
+  children,
+}: {
+  insets: Insets
+  className?: string
+  children: ReactNode
+}) => (
   <div
     className={cn("mx-auto flex min-h-0 w-full max-w-column flex-1 flex-col overflow-y-auto px-3", className)}
     style={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }}

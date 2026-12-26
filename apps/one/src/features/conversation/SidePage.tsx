@@ -27,7 +27,11 @@ export const SidePage = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-16 shrink-0 items-center gap-1 px-2">
-        <IconButton label={t(single ? "common.back" : "common.close")} icon={single ? "back" : "close"} onClick={onClose} />
+        <IconButton
+          label={t(single ? "common.back" : "common.close")}
+          icon={single ? "back" : "close"}
+          onClick={onClose}
+        />
         <div className="flex min-w-0 flex-1 flex-col px-1">
           <h2 dir="auto" className="m-0 truncate text-title leading-tight font-bold">
             {title}

@@ -55,7 +55,11 @@ export const PinLine = ({ conversationId, threadRootId }: { conversationId: stri
     <div data-pin-line="" className="relative flex min-h-hit items-center border-t border-glass-border">
       <button
         type="button"
-        className={cn("flex min-h-hit min-w-0 flex-1 items-center gap-2 px-4 text-start text-meta", pressRow, ringInside)}
+        className={cn(
+          "flex min-h-hit min-w-0 flex-1 items-center gap-2 px-4 text-start text-meta",
+          pressRow,
+          ringInside,
+        )}
         onClick={() => {
           jumpToMessage(session, pin.message)
           setAt(nextPinIndex(pins.length, index))

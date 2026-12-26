@@ -36,8 +36,7 @@ const TagToggles = ({
 }) => (
   <div role="group" aria-label={t("forum.tags")} className="flex flex-col gap-1.5">
     <span className="px-1 text-sub font-semibold">
-      {t("forum.tags")}{" "}
-      <span className="font-normal text-muted">{t("forum.tagsHint", { count: MAX_POST_TAGS })}</span>
+      {t("forum.tags")} <span className="font-normal text-muted">{t("forum.tagsHint", { count: MAX_POST_TAGS })}</span>
     </span>
     <div className="flex flex-wrap gap-1.5">
       {room.tags.map((tag) => {

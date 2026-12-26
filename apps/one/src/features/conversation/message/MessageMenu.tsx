@@ -260,7 +260,12 @@ export const MessageMenu = ({
           </button>
         )
       })}
-      <IconButton label={t("moreReactions")} icon="plus" className="h-12 w-12 bg-field" onClick={() => setPicking(true)} />
+      <IconButton
+        label={t("moreReactions")}
+        icon="plus"
+        className="h-12 w-12 bg-field"
+        onClick={() => setPicking(true)}
+      />
     </div>
   )
   const open = (from: unknown) => show(from ?? box)

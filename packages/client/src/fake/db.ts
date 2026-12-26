@@ -358,6 +358,8 @@ export class FakeDb {
 
   /** Whether the app reaches the server; `nawahFake.setOnline(false)` pulls the plug. */
   online = true
+  /** The messages of a chat come only once this resolves: to look at a chat while it loads. */
+  hold: Promise<void> | null = null
   private readonly plugs = new Set<(online: boolean) => void>()
   setOnline(online: boolean) {
     this.online = online

@@ -24,7 +24,15 @@ export const ThreadCrumb = ({ name }: { name: string | null }) =>
   )
 
 /** The glass itself, for what stands in the bar's place too (the selection, the search). */
-export const BarGlass = ({ below, children, ...data }: { below?: ReactNode; children: ReactNode; "data-select-bar"?: string }) => (
+export const BarGlass = ({
+  below,
+  children,
+  ...data
+}: {
+  below?: ReactNode
+  children: ReactNode
+  "data-select-bar"?: string
+}) => (
   <header data-topbar="" data-glass="" className="glass relative mx-2 mt-2 overflow-hidden rounded-card" {...data}>
     <GlassFill radius={22} />
     <div className="relative flex min-h-bar items-center px-1">{children}</div>

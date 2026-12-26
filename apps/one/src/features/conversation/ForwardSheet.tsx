@@ -118,9 +118,7 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
                 label={<bdi>{x.title}</bdi>}
                 sub={x.sub}
                 check={to.some((c) => c.conversationId === x.conversationId)}
-                onToggle={(on) =>
-                  setTo(on ? [...to, x] : to.filter((c) => c.conversationId !== x.conversationId))
-                }
+                onToggle={(on) => setTo(on ? [...to, x] : to.filter((c) => c.conversationId !== x.conversationId))}
               />
             ))}
           </RowGroup>

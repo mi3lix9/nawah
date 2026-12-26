@@ -56,7 +56,13 @@ const useMembersToggle = () => {
 }
 
 /** Everything else about this chat, with words. */
-const ChatMenu = ({ view, settings }: { view: ConversationView; settings: MenuItem & { readonly run: () => void } }) => {
+const ChatMenu = ({
+  view,
+  settings,
+}: {
+  view: ConversationView
+  settings: MenuItem & { readonly run: () => void }
+}) => {
   const { store } = useSessionState()
   const c = view.conversation
   const fresh = useFreshThreads(c.id)
@@ -92,9 +98,7 @@ const ChatMenu = ({ view, settings }: { view: ConversationView; settings: MenuIt
       { value: "search", label: t("search.chat"), icon: "search" },
       ...(row ? chatFolderItems(store, row, null, now).map((i, n) => (n === 0 ? { ...i, separated: true } : i)) : []),
       { ...settings, separated: true },
-      !room && other
-        ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true }
-        : null,
+      !room && other ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
   return (
@@ -117,7 +121,12 @@ const ChatMenu = ({ view, settings }: { view: ConversationView; settings: MenuIt
               return openSearch(c.id)
             case "block":
               return other
-                ? openSheet({ _tag: "ConfirmBlock", personId: other.person.id, name: shownName(other.person), block: true })
+                ? openSheet({
+                    _tag: "ConfirmBlock",
+                    personId: other.person.id,
+                    name: shownName(other.person),
+                    block: true,
+                  })
                 : undefined
             default:
               return settings.run()

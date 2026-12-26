@@ -17,14 +17,7 @@ test("each day has its line, named after its first message", () => {
   const list = [say(1, noon - DAY), say(2, noon), say(3, noon + 60_000)]
   expect(keys(rows(list))).toEqual(["day-m1", "m1", "day-m2", "m2", "m3"])
   // An older page with the same day: that line goes and another comes, so no row seems to move to the top.
-  expect(keys(rows([say(0, noon - DAY - 60_000), ...list]))).toEqual([
-    "day-m0",
-    "m0",
-    "m1",
-    "day-m2",
-    "m2",
-    "m3",
-  ])
+  expect(keys(rows([say(0, noon - DAY - 60_000), ...list]))).toEqual(["day-m0", "m0", "m1", "day-m2", "m2", "m3"])
 })
 
 test("the unread line comes after the day's, and only others' newer messages are fresh", () => {

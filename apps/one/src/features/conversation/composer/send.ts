@@ -168,12 +168,7 @@ export const reloadStickers = async (
 }
 
 /** `refitted`: this is the second try, with the stickers' new emoji. */
-const post = (
-  session: Session,
-  p: Pending,
-  draftKey: string,
-  refitted = false,
-): Promise<void> => {
+const post = (session: Session, p: Pending, draftKey: string, refitted = false): Promise<void> => {
   // What went up already, so a second try sends it instead of uploading every file again.
   let uploaded: NewContent | null = null
   return mediaOf(session, p)

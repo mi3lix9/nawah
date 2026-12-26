@@ -275,7 +275,10 @@ export const fakeHandlers = (db: FakeDb) =>
       "conversations.markDelivered": ({ marks }) => run(() => db.markDelivered(marks)),
       "conversations.markAllDelivered": () => run(() => db.markAllDelivered()),
       "conversations.typing": () => Effect.void,
-      "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
+      "messages.list": ({ conversationId, beforeSeq, limit }) =>
+        Effect.promise(() => db.hold ?? Promise.resolve()).pipe(
+          Effect.andThen(run(() => db.list(conversationId, beforeSeq, limit))),
+        ),
       "messages.search": ({ conversationId, query, limit }) =>
         run(() => db.searchMessages(conversationId, query, limit)),
       "messages.send": (input) =>

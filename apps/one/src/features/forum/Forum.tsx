@@ -30,7 +30,10 @@ const POSTS_PAGE = 50
 
 /** A tag on a Post: a small rounded label. */
 export const TagChip = ({ tag }: { tag: RoomTag }) => (
-  <span dir="auto" className="inline-flex shrink-0 items-center rounded-pill bg-field px-2 py-px text-tiny font-semibold text-ink-2">
+  <span
+    dir="auto"
+    className="inline-flex shrink-0 items-center rounded-pill bg-field px-2 py-px text-tiny font-semibold text-ink-2"
+  >
     {tag.name}
   </span>
 )
@@ -59,7 +62,10 @@ export const TagPill = ({
   >
     <span
       dir="auto"
-      className={cn("flex h-9 items-center gap-1.5 rounded-pill px-3", on ? "bg-ink text-bg" : cn(sheet ? "bg-field" : "talk-pill", "text-ink"))}
+      className={cn(
+        "flex h-9 items-center gap-1.5 rounded-pill px-3",
+        on ? "bg-ink text-bg" : cn(sheet ? "bg-field" : "talk-pill", "text-ink"),
+      )}
     >
       {on ? <Icon name="check" size={14} /> : null}
       {label}

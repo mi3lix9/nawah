@@ -12,6 +12,7 @@ import type { Row } from "./MessageList.tsx"
 import { setTabStop } from "./message/tabStop.ts"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
+import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -32,6 +33,8 @@ const nodeOf = (r: Row) => r.node
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
 const REST = 150
+/** Long enough for the rows around the first unread message to be measured; a slow device shows them then as they are. */
+const SETTLE = 500
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -84,7 +87,7 @@ export const Scroller = ({
   useLayoutEffect(() => {
     if (settled) return
     let frame = 0
-    let tries = 0
+    const start = performance.now()
     let still = 0
     let was = Number.NaN
     const step = () => {
@@ -93,7 +96,7 @@ export const Scroller = ({
       const now = (tops.current.get(latest.current.rows[index]!.key) ?? 0) - at.current.offset
       still = Math.abs(now - was) < 1 ? still + 1 : 0
       was = now
-      if (still >= 2 || ++tries > 24) return setSettled(true)
+      if (still >= 2 || performance.now() - start > SETTLE) return setSettled(true)
       if (still === 0)
         list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
       frame = requestAnimationFrame(step)
@@ -160,6 +163,7 @@ export const Scroller = ({
           role="log"
           aria-live="off"
           aria-label={label}
+          inert={!settled}
           className="flex min-h-0 flex-1 flex-col"
           style={{ opacity: settled ? 1 : 0 }}
         >
@@ -221,6 +225,11 @@ export const Scroller = ({
           />
         </div>
       </Fade>
+      {settled ? null : (
+        <div className="absolute inset-0 flex">
+          <TalkSkeleton insets={insets} />
+        </div>
+      )}
       <DayFloat show={showDay} top={insets.top} />
       <JumpButton
         shown={away && settled}

@@ -16,9 +16,7 @@ export const jumpToMessage = (
   },
 ) => {
   if (m.threadRootId === null)
-    return void loadUntil(session, m.conversationId, (x) => x.seq <= m.seq).then(() =>
-      revealMessage(m.id, "main"),
-    )
+    return void loadUntil(session, m.conversationId, (x) => x.seq <= m.seq).then(() => revealMessage(m.id, "main"))
   // A Bot chat's Thread is its page, not beside it.
   const page = isBotThreads(session.getState().store, m.conversationId)
   if (getUi().threadRootId !== m.threadRootId) {
@@ -30,7 +28,6 @@ export const jumpToMessage = (
 
 /** Goes to a quoted message, of which only the id is known. A Thread's replies are all there. */
 export const jumpToQuoted = (session: Session, messageId: string, conversationId: string, pane: Where) =>
-  void (pane === "thread"
-    ? Promise.resolve()
-    : loadUntil(session, conversationId, (m) => m.id === messageId)
-  ).then(() => revealMessage(messageId, pane))
+  void (pane === "thread" ? Promise.resolve() : loadUntil(session, conversationId, (m) => m.id === messageId)).then(
+    () => revealMessage(messageId, pane),
+  )

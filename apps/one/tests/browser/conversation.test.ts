@@ -16,7 +16,9 @@ const focus = (app: App) =>
 const openChat = async (app: App, name: string) => {
   await app.tap(name)
   await sleep(SLIDE)
-  await until("the messages", () => inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'))
+  await until("the messages", () =>
+    inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'),
+  )
 }
 const type = (app: App, text: string) => app.view.cdp("Input.insertText", { text })
 const shiftTab = (app: App) => app.view.press("Tab", { modifiers: ["Shift"] })
@@ -52,7 +54,10 @@ test(
     await app.read('named("41 new messages") ?? 0')
     await until("the way back", () => app.read<boolean>('return document.querySelector("[data-jump]") !== null'))
     await app.read('document.querySelector("[data-jump]").click()')
-    await comes(() => inChat<boolean>(app, 'return said("One more")?.getBoundingClientRect().bottom < innerHeight'), true)
+    await comes(
+      () => inChat<boolean>(app, 'return said("One more")?.getBoundingClientRect().bottom < innerHeight'),
+      true,
+    )
   },
   LONG,
 )
@@ -125,7 +130,9 @@ test(
     await sleep(300)
     await app.key("t")
     await until("the Thread's composer", () =>
-      app.read<boolean>('return pane("side").contains(document.activeElement) && document.activeElement.isContentEditable'),
+      app.read<boolean>(
+        'return pane("side").contains(document.activeElement) && document.activeElement.isContentEditable',
+      ),
     )
   },
   LONG,

@@ -1,6 +1,5 @@
 import type { LinkPreview } from "@nawah/contracts"
 import { Link } from "one"
-import { t } from "../../../i18n.ts"
 import { cn } from "../../../ui/index.ts"
 import { useMediaUrl } from "./useMediaUrl.ts"
 
@@ -22,7 +21,6 @@ export const LinkCard = ({ preview, mine }: { preview: LinkPreview; mine: boolea
       href={preview.url as never}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={t("link.open", { site: preview.siteName })}
       data-link-preview=""
       className={cn(
         "relative flex w-80 max-w-full min-w-0 flex-col overflow-hidden rounded-tight bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-start text-meta leading-snug no-underline hover:bg-[color-mix(in_srgb,currentColor_13%,transparent)]",
@@ -40,10 +38,7 @@ export const LinkCard = ({ preview, mine }: { preview: LinkPreview; mine: boolea
       ) : null}
       <span className="flex min-w-0 items-start gap-2 py-1.5 ps-3 pe-2">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span
-            dir="auto"
-            className={cn("truncate text-tiny font-semibold", mine ? "opacity-90" : "text-accent-text")}
-          >
+          <span dir="auto" className={cn("truncate text-tiny font-semibold", mine ? "opacity-90" : "text-accent-text")}>
             {preview.siteName}
           </span>
           {preview.title ? (

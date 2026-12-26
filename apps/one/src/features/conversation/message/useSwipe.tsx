@@ -95,8 +95,7 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
       const by = pull(at)
       move(true)
       const next = by >= MORE && actions.length > 1 ? "more" : by >= REPLY ? "reply" : "none"
-      const index =
-        next === "more" ? Math.max(0, Math.min(actions.length - 1, Math.round(-e.translation.y / STEP))) : 0
+      const index = next === "more" ? Math.max(0, Math.min(actions.length - 1, Math.round(-e.translation.y / STEP))) : 0
       if (next === stage.current && index === picked.current) return
       if (next !== "none") haptic("select")
       stage.current = next

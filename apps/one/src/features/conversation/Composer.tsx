@@ -196,13 +196,7 @@ const Strip = (p: {
         </span>
       ) : null}
     </div>
-    <IconButton
-      label={p.close}
-      icon="close"
-      size={16}
-      className="shrink-0"
-      onClick={p.onClose}
-    />
+    <IconButton label={p.close} icon="close" size={16} className="shrink-0" onClick={p.onClose} />
   </div>
 )
 
@@ -566,7 +560,8 @@ export const Composer = (p: ComposerProps) => {
     if (sendSticker(session, draftKey, sticker)) setEmojiOpen(false)
   }
   /** From the panel: big when there is nothing written, else into the text. */
-  const pickSticker = (sticker: Sticker) => (draft.trim() === "" && editing === null ? sendBig(sticker) : insertSticker(sticker))
+  const pickSticker = (sticker: Sticker) =>
+    draft.trim() === "" && editing === null ? sendBig(sticker) : insertSticker(sticker)
   /** From the strip: big in place of a lone emoji, else in the emoji's place. */
   const pickSuggested = (sticker: Sticker, start: number) => {
     if (editing !== null || draft.slice(0, start).trim() !== "") return insertSticker(sticker, start, " ")
@@ -623,10 +618,7 @@ export const Composer = (p: ComposerProps) => {
   // An empty composer's circle is the mic (hold to record), as in Telegram.
   const mic =
     draft.trim() === "" && !full && editing === null ? (
-      <VoiceButton
-        onState={setRecording}
-        onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "")}
-      />
+      <VoiceButton onState={setRecording} onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "")} />
     ) : null
   const expand = (
     <IconButton

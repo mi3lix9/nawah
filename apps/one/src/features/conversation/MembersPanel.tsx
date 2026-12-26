@@ -454,7 +454,8 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
     if (side !== null) closeSide()
   }
   const { rooms, group } = (room.conversation.groupId && store.groups[room.conversation.groupId]) || {}
-  const name = rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
+  const name =
+    rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
   return (
     <SidePage title={t("members.title")} sub={name} onClose={hide}>
       <div data-members-panel="" className="flex flex-col pb-4">
