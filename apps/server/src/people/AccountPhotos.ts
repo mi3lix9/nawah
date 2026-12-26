@@ -18,6 +18,9 @@ import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
 import { PeopleService } from "./PeopleService.ts"
 
+/** Where an account's photo is in the PhotoStore. */
+export const accountPhotoKey = (id: string) => `accounts/${id}`
+
 /** Photos of people and Bots: the image is in the PhotoStore, `accounts.photo_updated_at` is its cache key. */
 export class AccountPhotos extends Context.Service<
   AccountPhotos,
@@ -38,7 +41,7 @@ export class AccountPhotos extends Context.Service<
       const bots = yield* BotService
       const privacy = yield* Privacy
 
-      const key = (id: string) => `accounts/${id}`
+      const key = accountPhotoKey
 
       const write = Effect.fn("AccountPhotos.write")(function* (id: string, photo: Photo | null) {
         if (photo === null) {

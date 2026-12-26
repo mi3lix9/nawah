@@ -25,6 +25,8 @@ export const FAILURES = {
   "turn-not-yours": "This isn't your turn",
   "chat-not-yours": "This isn't your chat",
   "rules-not-yours": "Only the Bot's owner can see or change its rules",
+  "chat-request-waiting": "They haven't accepted your chat yet",
+  "chat-request-open": "Accept the chat first",
 } as const
 export type FailureCode = keyof typeof FAILURES
 /** The fields of a known failure: `new Invalid(known("computer-offline"))`. */

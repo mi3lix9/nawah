@@ -34,6 +34,10 @@ import {
   type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
+  FAILURES,
+  type FailureCode,
+  type SharedKind,
+  searchText,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -113,7 +117,9 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
   }
 }
 import { FakeChannels } from "./channels.ts"
+import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
+import { FakeGroupLife } from "./groupLife.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
@@ -158,10 +164,14 @@ const NO_PLACE: Required<PlacePatch> = {
   instructions: "",
 }
 
+/** A failure the server names with a code. */
+const refuse = (tag: "Forbidden" | "Invalid", code: FailureCode) => new FakeError(tag, FAILURES[code], code)
+
 export class FakeError extends Error {
   constructor(
     readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict",
     message: string,
+    readonly code?: FailureCode,
   ) {
     super(message)
   }
@@ -217,6 +227,13 @@ export class FakeDb {
     pinnedBy: string
     owner: string | null
   }> = []
+  /** Messages I deleted only for me (server: message_hides). */
+  readonly hidden = new Set<string>()
+  /** `groupId personId` of whoever I added to a Group (server: group_members.added_by). */
+  readonly putIn = new Set<string>()
+  /** Chat requests whose one message was sent, and the ones I deleted (server: chat_requests). */
+  private readonly requestSent = new Set<string>()
+  private readonly requestDeleted = new Set<string>()
   /** Thread root → its newest reply's seq, and how far I read it (server: last_reply_seq, thread_reads). */
   private readonly lastReplySeq = new Map<string, number>()
   private readonly threadReads = new Map<string, number>()
@@ -259,6 +276,10 @@ export class FakeDb {
   readonly photos = new Map<string, GroupPhoto>()
   /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
+  /** Search in every chat, levels, thread mutes and personal invite links (fake/chats.ts). */
+  readonly chats: FakeChats = new FakeChats(this)
+  /** Adding people, invite links, deleted Groups, members page by page (fake/groupLife.ts). */
+  readonly groupLife: FakeGroupLife = new FakeGroupLife(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -376,7 +397,8 @@ export class FakeDb {
   }
 
   emit(e: LiveEvent) {
-    if (e._tag === "MessageUpserted") e = { ...e, message: this.read(e.message) }
+    if (e._tag === "MessageUpserted" && this.hidden.has(e.message.id) && !e.message.hidden) return
+    if (e._tag === "MessageUpserted" && !e.message.hidden) e = { ...e, message: this.read(e.message) }
     for (const f of this.listeners) f(e)
   }
 
@@ -388,6 +410,8 @@ export class FakeDb {
   canSee(target: string, key: PrivacyKey): boolean {
     if (target === this.meId) return true
     if (this.blockedMe.has(target)) return false
+    // Someone I asked to chat with shows me no presence until they accept.
+    if (key === "lastSeen" && [...this.conversations.values()].some((c) => c.request?.to === target)) return false
     // Reciprocity: hiding my last seen from everybody leaves me only rounded times.
     if (key === "lastSeen" && this.myPrivacy.lastSeen.base === "nobody" && this.myPrivacy.lastSeen.allow.length === 0)
       return false
@@ -395,7 +419,7 @@ export class FakeDb {
     return ruleAllows(rule, this.meId, this.theyHaveMe.has(target))
   }
 
-  /** A status as I may see it: exact for who lets me in, offline and a rounded time for everyone else. */
+  /** A status as I may see it: exact for who lets me in; offline, no custom status and a rounded time for everyone else. */
   private statusView(personId: string): Status {
     const raw = this.status.get(personId)!
     const seen = this.lastSeenAt.get(personId)
@@ -406,6 +430,7 @@ export class FakeDb {
       ...raw,
       presence: "offline",
       dnd: false,
+      custom: null,
       lastSeen: online
         ? { approx: "recently" }
         : seen === undefined
@@ -444,6 +469,17 @@ export class FakeDb {
     return c
   }
 
+  /** These people and Bots, once each, as I may see them; ids of anything else are left out. */
+  membersNamed(memberIds: ReadonlyArray<string>): ConversationMembers {
+    const ids = [...new Set(memberIds)]
+    return {
+      people: ids.filter((m) => this.people.has(m)).map((m) => this.personWithStatus(m)),
+      bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
+      guests: [],
+      former: [],
+    }
+  }
+
   private membersOf(conversationId: string): ConversationMembers {
     const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
     return {
@@ -461,7 +497,9 @@ export class FakeDb {
   }
 
   private mainFlow(conversationId: string) {
-    return (this.messages.get(conversationId) ?? []).filter((m) => m.threadRootId === null || m.alsoSentToRoom)
+    return (this.messages.get(conversationId) ?? []).filter(
+      (m) => (m.threadRootId === null || m.alsoSentToRoom) && !this.hidden.has(m.id),
+    )
   }
 
   private unreadOf(conversationId: string) {
@@ -479,6 +517,8 @@ export class FakeDb {
     const rows: Array<HomeRow> = []
     for (const c of this.conversations.values()) {
       if (c.kind === "room" || c.kind === "channel" || !this.participants.get(c.id)?.has(this.meId)) continue
+      // A request shows once it has its message, until I delete it.
+      if (this.requestDeleted.has(c.id) || (c.request?.to === this.meId && !this.requestSent.has(c.id))) continue
       const all = this.membersOf(c.id)
       const members = { ...all, people: all.people.filter((p) => p.person.id !== this.meId) }
       const flow = this.mainFlow(c.id)
@@ -489,6 +529,7 @@ export class FakeDb {
         lastMessage: flow.length ? this.read(flow.at(-1)!) : null,
         ...this.unreadOf(c.id),
         mutedUntil: this.folders.mutedUntil({ _tag: "Conversation", id: c.id }),
+        level: this.chats.levelOf(c.id),
       })
     }
     for (const g of this.groups.values()) {
@@ -510,6 +551,11 @@ export class FakeDb {
       singleRoomConversationId: rooms.length === 1 ? rooms[0]!.conversationId : null,
       lastActivityAt: last,
       mutedUntil: this.folders.mutedUntil({ _tag: "Group", id: g.id }),
+      level: this.chats.own({ _tag: "Group", id: g.id }) ?? "all",
+      badgeRooms: rooms.filter((r, i) => this.chats.countsRoom(r.conversationId, states[i]!)).length,
+      roomNotify: rooms
+        .map((r) => this.chats.roomNotify(r.conversationId))
+        .filter((r) => r.level !== null || r.mutedUntil !== null),
     }
   }
 
@@ -691,8 +737,16 @@ export class FakeDb {
     const q = quotedId ? this.find(quotedId) : null
     // The shared pin only; a pin for me only never shows on the message.
     const shared = this.pinList.find((p) => p.messageId === m.id && p.owner === null)
+    const gone = q !== null && (q.deletedAt !== null || this.hidden.has(q.id))
+    const hiddenReplies = m.replyCount
+      ? (this.messages.get(m.conversationId) ?? []).filter(
+          (r) => r.threadRootId === m.id && this.hidden.has(r.id) && r.deletedAt === null && r.ref !== GROUP_EVENT_REF,
+        ).length
+      : 0
     return {
       ...this.channels.mask(m),
+      replyCount: Math.max(0, m.replyCount - hiddenReplies),
+      ...this.maskPinned(m),
       pinnedAt: shared?.pinnedAt ?? null,
       pinnedBy: shared ? id<Message["authorId"]>(shared.pinnedBy) : null,
       ...(m.content ? { content: this.project(m.id, m.content) } : {}),
@@ -700,10 +754,19 @@ export class FakeDb {
       replyTo: q && {
         id: q.id,
         authorId: q.authorId,
-        excerpt: q.deletedAt === null ? messageText(q).slice(0, REPLY_EXCERPT) : "",
-        deleted: q.deletedAt !== null,
+        excerpt: gone ? "" : messageText(q).slice(0, REPLY_EXCERPT),
+        deleted: gone,
       },
     }
+  }
+
+  /** A pin notice about a message I hid says nothing of it. */
+  private maskPinned(m: Message): Partial<Message> {
+    if (m.ref !== GROUP_EVENT_REF || m.body === "") return {}
+    const event = JSON.parse(m.body) as GroupEvent
+    return event.type === "pinned" && this.hidden.has(event.message)
+      ? { body: JSON.stringify({ ...event, excerpt: "" }) }
+      : {}
   }
 
   /** A poll's tallies and my votes, or a to-do list's marks, as I read them now. */
@@ -842,7 +905,11 @@ export class FakeDb {
       pin: input.pin ?? false,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
-      readAt: null,
+      // Listed but not counted from a chat whose level is `nothing`, like the server's.
+      readAt:
+        input.kind !== "approval" && input.message && this.chats.levelOf(input.message.conversationId) === "nothing"
+          ? this.now()
+          : null,
     }
     this.inbox.unshift(item)
     this.emit({ _tag: "InboxCreated", item })
@@ -869,6 +936,10 @@ export class FakeDb {
     if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
     if (c.kind === "chat" && this.chatBlocked(c.id)) throw new FakeError("Forbidden", "You can't message this person")
+    if (c.request?.from === this.meId) {
+      if (this.requestSent.has(c.id)) throw refuse("Forbidden", "chat-request-waiting")
+      if (!this.canSee(c.request.to, "messages")) throw new FakeError("Forbidden", "You can't message this person")
+    }
     if (input.body === "" && !input.content && !input.story?.reaction)
       throw new FakeError("Invalid", "Write something first")
     const room = c.roomId ? this.rooms.get(c.roomId) : undefined
@@ -904,6 +975,9 @@ export class FakeDb {
       if (!sameFlow) throw new FakeError("Invalid", "You can only reply to a message here")
       if (q.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     }
+    // Answering accepts.
+    if (c.request?.to === this.meId) this.acceptRequest(c.id)
+    if (c.request?.from === this.meId) this.requestSent.add(c.id)
     const message = this.insertMessage({
       ...input,
       content,
@@ -960,7 +1034,7 @@ export class FakeDb {
     hideSender: boolean
     clientId: string
   }) {
-    const target = this.conversation(input.toConversationId)
+    let target = this.conversation(input.toConversationId)
     const key = `${target.id}:${input.clientId}`
     const first = this.forwardedByClientId.get(key)
     if (first) return first.map((m) => this.read(this.find(m.id) ?? m))
@@ -971,6 +1045,10 @@ export class FakeDb {
         throw new FakeError("Invalid", "This message can't be forwarded")
       return m
     })
+    if (target.request?.from === this.meId) {
+      if (sources.length > 1 || this.requestSent.has(target.id)) throw refuse("Forbidden", "chat-request-waiting")
+      this.requestSent.add(target.id)
+    } else if (target.request) target = this.acceptRequest(target.id)
     const copies = sources.map((m) => {
       const copy = this.insertMessage({
         conversationId: target.id,
@@ -1016,6 +1094,8 @@ export class FakeDb {
       this.startTurn(botId, c, message)
       return
     }
+    // Whoever I asked to chat with reads it unseen, and takes their time (see `accepted`).
+    if (c.request) return
     const other = parts.find((p) => p.startsWith("p_") && p !== this.meId && p !== "p_mama")
     const replier = other ?? parts.find((p) => p.startsWith("p_") && p !== this.meId)
     if (!replier) return
@@ -1429,11 +1509,11 @@ export class FakeDb {
 
   searchMessages(conversationId: string, query: string, limit: number) {
     this.conversation(conversationId)
-    const q = query.trim().toLowerCase()
+    const q = searchText(query.trim())
     if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
     return (this.messages.get(conversationId) ?? [])
       .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply" || m.kind === "bot-html"))
-      .filter((m) => messageText(m).toLowerCase().includes(q))
+      .filter((m) => !this.hidden.has(m.id) && searchText(messageText(m)).includes(q))
       .slice(-Math.min(limit, 50))
       .reverse()
       .map((m) => this.read(m))
@@ -1444,12 +1524,30 @@ export class FakeDb {
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
     return {
-      root: this.read(root),
+      root: this.hidden.has(root.id) ? this.tombstone(root) : this.read(root),
       replies: (this.messages.get(root.conversationId) ?? [])
-        .filter((m) => m.threadRootId === rootId)
+        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id))
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
+      mutedUntil: this.chats.threadMutedUntil(rootId),
     }
+  }
+
+  /** `messages.shared`: photos, files, links or voice messages, newest first. */
+  shared(conversationId: string, kind: SharedKind, beforeSeq: number | null, limit: number) {
+    this.conversation(conversationId)
+    const is = (m: Message) => {
+      if (kind === "links") return (m.kind === "text" || m.kind === "bot-reply") && findLinks(m.body).length > 0
+      const first = m.content?._tag === "media" ? m.content.items[0]?.kind : undefined
+      if (first === undefined) return false
+      return kind === (first === "voice" ? "voice" : first === "image" || first === "video" ? "photos" : "files")
+    }
+    return (this.messages.get(conversationId) ?? [])
+      .filter((m) => m.deletedAt === null && !this.hidden.has(m.id) && is(m))
+      .filter((m) => beforeSeq === null || m.seq < beforeSeq)
+      .slice(-limit)
+      .reverse()
+      .map((m) => this.read(m))
   }
 
   conversationInfo(conversationId: string) {
@@ -1479,7 +1577,14 @@ export class FakeDb {
   }
 
   private receiptsOf(conversationId: string) {
-    return this.rawReceiptsOf(conversationId).map((r) => (this.readsShown(r.memberId) ? r : { ...r, readSeq: 0 }))
+    const asked = this.conversations.get(conversationId)?.request?.to
+    return this.rawReceiptsOf(conversationId).map((r) =>
+      r.memberId === (asked as string | undefined)
+        ? { ...r, deliveredSeq: 0, readSeq: 0 }
+        : this.readsShown(r.memberId)
+          ? r
+          : { ...r, readSeq: 0 },
+    )
   }
 
   /** Moves another member's mark up (never down), stamps the messages it newly covers, and tells my sessions. */
@@ -1497,6 +1602,7 @@ export class FakeDb {
       times.set(memberId, field === "readSeq" ? { deliveredAt: at, ...t, readAt: at } : { ...t, deliveredAt: at })
       this.markTimes.set(m.id, times)
     }
+    if (this.conversations.get(conversationId)?.request?.to === (memberId as string)) return
     const receipt = this.receiptsOf(conversationId).find((r) => r.memberId === memberId)!
     this.emit({ _tag: "ReceiptChanged", conversationId: id(conversationId), receipt })
   }
@@ -1523,7 +1629,9 @@ export class FakeDb {
     if (!m) throw new FakeError("NotFound", "message")
     this.conversation(m.conversationId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can see who has a message")
+    const asked = this.conversations.get(m.conversationId)?.request?.to as string | undefined
     return this.receiptsOf(m.conversationId).map((r) => {
+      if (r.memberId === asked) return { memberId: r.memberId, state: "sent", deliveredAt: null, readAt: null }
       const t = this.now() - m.createdAt > RECEIPT_TIMES_MS ? null : (this.markTimes.get(m.id)?.get(r.memberId) ?? {})
       const delivered = r.deliveredSeq >= m.seq
       const read = r.readSeq >= m.seq
@@ -1572,6 +1680,8 @@ export class FakeDb {
           room,
           ...this.unreadOf(room.conversationId),
           myPermissions: book.roomPermissions(room, this.meId),
+          level: this.chats.roomNotify(room.conversationId).level,
+          mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
       members: this.members.filter((m) => m.groupId === groupId),
       me,
@@ -1643,7 +1753,7 @@ export class FakeDb {
     this.conversation(conversationId)
     return this.flowPins(conversationId, threadRootId).flatMap((p) => {
       const m = this.find(p.messageId)
-      return m && m.deletedAt === null
+      return m && m.deletedAt === null && !this.hidden.has(m.id)
         ? [{ message: this.read(m), pinnedAt: p.pinnedAt, pinnedBy: id(p.pinnedBy), onlyForMe: p.owner !== null }]
         : []
     })
@@ -1655,6 +1765,7 @@ export class FakeDb {
     const owner = forEveryone ? null : by
     if (!forEveryone && c.kind !== "chat") throw new FakeError("Invalid", "Only a Chat has pins for me only")
     if (forEveryone && !this.mayPin(c, by)) throw new FakeError("Forbidden", "You can't pin messages here")
+    if (forEveryone) this.acceptedFirst(c)
     const at = this.pinList.findIndex((p) => p.messageId === m.id && p.owner === owner)
     if (!pinned) {
       if (at < 0) return this.pinned(flow.conversationId, flow.threadRootId)
@@ -1716,7 +1827,8 @@ export class FakeDb {
       const root = this.find(m.threadRootId)
       if (root) this.emit({ _tag: "MessageUpserted", message: root })
     }
-    if (notify && by !== this.meId) this.addInbox({ kind: "mention", pin: true, actorId: by, message: m })
+    if (notify && by !== this.meId && !this.hidden.has(m.id))
+      this.addInbox({ kind: "mention", pin: true, actorId: by, message: m })
   }
 
   // ---- writes ------------------------------------------------------------------
@@ -1736,8 +1848,9 @@ export class FakeDb {
   }
 
   edit(messageId: string, body: string, spans?: ReadonlyArray<StickerSpan>) {
-    const { m } = this.owned(messageId)
+    const { m, c } = this.owned(messageId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can edit a message")
+    this.acceptedFirst(c)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     if (body === "" && !m.content) throw new FakeError("Invalid", "A message can't be empty")
     const edited = this.replace({
@@ -1755,7 +1868,8 @@ export class FakeDb {
 
   /** Any member; a root only. Mirrors MessageService.rename. */
   renameThread(rootId: string, title: string | null) {
-    const { m } = this.owned(rootId)
+    const { m, c } = this.owned(rootId)
+    this.acceptedFirst(c)
     if (m.threadRootId !== null) throw new FakeError("Invalid", "Only a thread's first message has a name")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     return this.replace({ ...m, threadTitle: title?.trim() || null })
@@ -1818,7 +1932,13 @@ export class FakeDb {
     if (this.following.has(root.id) === on) return
     if (on) this.following.add(root.id)
     else this.following.delete(root.id)
-    this.emit({ _tag: "ThreadSubscribed", conversationId: root.conversationId, rootMessageId: root.id, subscribed: on })
+    this.emit({
+      _tag: "ThreadSubscribed",
+      conversationId: root.conversationId,
+      rootMessageId: root.id,
+      subscribed: on,
+      mutedUntil: this.chats.threadMutedUntil(root.id),
+    })
   }
 
   subscribeThread(rootId: string, on: boolean) {
@@ -1838,6 +1958,7 @@ export class FakeDb {
         (m) =>
           m.threadRootId === null &&
           m.lastReplyAt !== null &&
+          !this.hidden.has(m.id) &&
           (m.threadClosedAt !== null) === closed &&
           (!subscribed || this.following.has(m.id)),
       )
@@ -1849,8 +1970,17 @@ export class FakeDb {
       .slice(0, Math.min(limit, 100))
       .map((m) => ({
         root: this.read(m),
-        unread: (this.lastReplySeq.get(m.id) ?? 0) > (this.threadReads.get(m.id) ?? 0),
+        unread:
+          (this.lastReplySeq.get(m.id) ?? 0) > (this.threadReads.get(m.id) ?? 0) &&
+          (this.messages.get(conversationId) ?? []).some(
+            (r) =>
+              r.threadRootId === m.id &&
+              r.seq > (this.threadReads.get(m.id) ?? 0) &&
+              r.ref !== GROUP_EVENT_REF &&
+              !this.hidden.has(r.id),
+          ),
         subscribed: this.following.has(m.id),
+        mutedUntil: this.chats.threadMutedUntil(m.id),
       }))
   }
 
@@ -1881,6 +2011,7 @@ export class FakeDb {
     this.lastReplySeq.delete(rootId)
     this.threadReads.delete(rootId)
     this.following.delete(rootId)
+    this.chats.forgetThread(rootId)
     this.emit({ _tag: "ThreadDeleted", conversationId: m.conversationId, rootMessageId: m.id })
     this.replace({
       ...m,
@@ -1920,9 +2051,154 @@ export class FakeDb {
     this.republishReplies(m.id)
   }
 
+  /** `messages.deleteItem`: one item of my album; the last one deletes the message. */
+  deleteItem(messageId: string, mediaId: string): Message {
+    const { m } = this.owned(messageId)
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can delete an album's items")
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (m.content?._tag !== "media") throw new FakeError("Invalid", "This message has no files")
+    const items = m.content.items.filter((i) => i.id !== (mediaId as string))
+    if (items.length === m.content.items.length) throw new FakeError("NotFound", "media")
+    if (items.length === 0) this.delete(m.id)
+    else {
+      this.replace({ ...m, content: { _tag: "media", items } })
+      this.republishReplies(m.id)
+    }
+    return this.read(this.find(m.id)!)
+  }
+
+  private tombstone(m: Message): Message {
+    return {
+      ...m,
+      hidden: true,
+      kind: "text",
+      ref: null,
+      body: "",
+      replyTo: null,
+      content: null,
+      linkPreview: null,
+      mentions: [],
+      stickers: [],
+      reactions: [],
+      replyCount: 0,
+      lastReplyAt: null,
+      threadTitle: null,
+      deletedAt: this.now(),
+      pinnedAt: null,
+      pinnedBy: null,
+    }
+  }
+
+  /** `messages.hide`: "Delete only for me". */
+  hide(messageIds: ReadonlyArray<string>) {
+    const all = messageIds.map((x) => this.owned(x))
+    if (all.some(({ c }) => c.kind === "channel"))
+      throw new FakeError("Invalid", "A channel's posts can't be deleted only for you")
+    const fresh = all.filter(({ m }) => !this.hidden.has(m.id))
+    for (const { m } of fresh) this.hidden.add(m.id)
+    for (let i = this.pinList.length - 1; i >= 0; i--)
+      if (this.pinList[i]!.owner === this.meId && this.hidden.has(this.pinList[i]!.messageId)) this.pinList.splice(i, 1)
+    for (let i = this.inbox.length - 1; i >= 0; i--) {
+      const item = this.inbox[i]!
+      if ((item.kind === "mention" || item.kind === "reply") && item.messageId && this.hidden.has(item.messageId))
+        this.inbox.splice(i, 1)
+    }
+    for (const { m } of fresh) {
+      this.emit({ _tag: "MessageUpserted", message: this.tombstone(m) })
+      this.follow(m, false)
+      const root = m.threadRootId ? this.find(m.threadRootId) : null
+      if (root) this.emit({ _tag: "MessageUpserted", message: root })
+    }
+    for (const conversationId of new Set(fresh.map(({ c }) => c.id as string))) {
+      this.emitHomeFor(conversationId)
+      if (!this.unreadOf(conversationId).unread)
+        this.emit({
+          _tag: "Read",
+          marker: {
+            conversationId: id(conversationId),
+            memberId: id(this.meId),
+            seq: this.participants.get(conversationId)!.get(this.meId) ?? 0,
+          },
+        })
+    }
+  }
+
+  // ---- Chat requests (server: chat_requests) ------------------------------------
+
+  /** While a Chat is a request, its one message is all either of us says there. */
+  private acceptedFirst(c: Conversation) {
+    if (c.request) throw refuse("Invalid", c.request.to === this.meId ? "chat-request-open" : "chat-request-waiting")
+  }
+
+  private accept(c: Conversation): Conversation {
+    if (!c.request) return c
+    const other = c.request.to === this.meId ? c.request.from : c.request.to
+    const plain = { ...c, request: null }
+    this.conversations.set(c.id, plain)
+    this.requestSent.delete(c.id)
+    this.requestDeleted.delete(c.id)
+    this.emitHomeFor(c.id)
+    if ((other as string) === (c.request.to as string)) {
+      const seen = this.statusView(other)
+      this.emit({
+        _tag: "PresenceChanged",
+        memberId: id(other),
+        presence: seen.presence,
+        dnd: seen.dnd,
+        dndUntil: null,
+        custom: seen.custom,
+        lastSeen: seen.lastSeen,
+      })
+      const receipt = this.receiptsOf(c.id).find((r) => r.memberId === (other as string))
+      if (receipt) this.emit({ _tag: "ReceiptChanged", conversationId: c.id, receipt })
+    }
+    return plain
+  }
+
+  acceptRequest(conversationId: string): Conversation {
+    const c = this.conversation(conversationId)
+    if (c.request?.from === this.meId) throw new FakeError("Forbidden", "Only they can accept your chat")
+    return this.accept(c)
+  }
+
+  deleteRequest(conversationId: string) {
+    const c = this.conversation(conversationId)
+    if (!c.request) throw new FakeError("Invalid", "This Chat isn't a request")
+    if (c.request.to !== this.meId) throw new FakeError("Forbidden", "Only they can delete it")
+    // Again is fine.
+    if (this.requestDeleted.has(c.id)) return
+    this.requestDeleted.add(c.id)
+    this.hide((this.messages.get(c.id) ?? []).map((m) => m.id))
+    this.emit({ _tag: "HomeRowRemoved", conversationId: c.id, groupId: null })
+  }
+
+  /** The request between me and this person, whoever sent it. */
+  private requestWith(personId: string) {
+    return [...this.conversations.values()].find(
+      (c) => c.request && ((c.request.from as string) === personId || (c.request.to as string) === personId),
+    )
+  }
+
+  /** For tests and demos: a stranger starts a Chat with me, with this message. */
+  receiveRequest(personId: string, body: string): Conversation {
+    const c = this.addConversation("chat")
+    const asked = { ...c, request: { from: id<never>(personId), to: id<never>(this.meId) } }
+    this.conversations.set(c.id, asked)
+    this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
+    this.requestSent.add(c.id)
+    this.publish(this.insertMessage({ conversationId: c.id, authorId: personId, body }))
+    return asked
+  }
+
+  /** For tests and demos: the person I asked accepts. */
+  accepted(conversationId: string) {
+    this.accept(this.conversation(conversationId))
+  }
+
   /** The message as a live poll or to-do list; anything else, or a deleted message, is Invalid. */
   private rich<T extends "poll" | "todo">(messageId: string, tag: T) {
-    const { m } = this.owned(messageId)
+    const { m, c } = this.owned(messageId)
+    this.acceptedFirst(c)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     if (m.content?._tag !== tag)
       throw new FakeError("Invalid", `This message has no ${tag === "poll" ? "poll" : "to-do list"}`)
@@ -1976,7 +2252,8 @@ export class FakeDb {
   }
 
   reactTo(messageId: string, emoji: string, on: boolean, stickerId: string | null = null) {
-    const { m } = this.owned(messageId)
+    const { m, c } = this.owned(messageId)
+    this.acceptedFirst(c)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     // A sticker is one kind of its own, whatever its emoji.
     const same = (r: Message["reactions"][number]) =>
@@ -1993,10 +2270,10 @@ export class FakeDb {
   }
 
   /** A status I pick by hand: it wins over my status rules until its `until`, or until the next rule starts. */
-  setStatus(custom: Status["custom"], dnd: boolean): Status {
-    const status = this.statusRules.setManual(custom, dnd)
-    if (custom?.until !== undefined) {
-      const at = custom.until
+  setStatus(custom: Status["custom"], dnd: boolean, dndUntil?: number | null): Status {
+    const status = this.statusRules.setManual(custom, dnd, dndUntil)
+    for (const at of [custom?.until, status.dndUntil]) {
+      if (at === undefined || at === null) continue
       setTimeout(
         // Cleared: back to the rules, or to no status at all (an expired status never comes back).
         () => this.statusRules.evaluate(),
@@ -2052,6 +2329,7 @@ export class FakeDb {
         continue
       }
       this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now(), roleIds: [] })
+      this.putIn.add(`${group.id} ${p}`)
     }
     const room = this.addRoom(group.id, firstRoomName, null, null)
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
@@ -2213,6 +2491,7 @@ export class FakeDb {
       groupId: id(extra.groupId ?? null),
       botId: id(extra.botId ?? null),
       channelId: id(extra.channelId ?? null),
+      request: null,
       createdAt: extra.createdAt ?? this.now(),
     }
     this.conversations.set(c.id, c)
@@ -2220,21 +2499,37 @@ export class FakeDb {
     return c
   }
 
-  openChat(personId: string) {
+  /** `invited`: I came with their personal invite link: it stands for their "Who can message me", and there is no request. */
+  openChat(personId: string, invited = false) {
     if (!this.people.has(personId)) throw new FakeError("NotFound", "person")
     if (this.blocked.has(personId) || this.blockedMe.has(personId))
       throw new FakeError("Forbidden", "You can't message this person")
     for (const c of this.conversations.values()) {
       const p = this.participants.get(c.id)!
-      if (c.kind === "chat" && p.has(personId) && p.has(this.meId)) return c
+      if (c.kind === "chat" && p.has(personId) && p.has(this.meId) && invited) return this.accept(c)
+      if (c.kind === "chat" && p.has(personId) && p.has(this.meId))
+        return this.requestDeleted.has(c.id) ? { ...c, request: null } : c
     }
     // "Who can message me" stops a new Chat; one that exists stays open.
-    if (!this.canSee(personId, "messages"))
+    if (!invited && !this.canSee(personId, "messages"))
       throw new FakeError("Forbidden", `${this.people.get(personId)!.displayName} doesn't accept new Chats`)
     const c = this.addConversation("chat")
+    const opened =
+      invited || this.knownTo(personId) ? c : { ...c, request: { from: id<never>(this.meId), to: id<never>(personId) } }
+    this.conversations.set(c.id, opened)
     this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
     this.emitHomeFor(c.id)
-    return c
+    return opened
+  }
+
+  /** They have me in their Contacts, or we share a Group they made or joined themselves: my Chat isn't a request. */
+  private knownTo(personId: string) {
+    const groups = new Set(
+      this.members
+        .filter((m) => m.memberId === (personId as string) && !this.putIn.has(`${m.groupId} ${personId}`))
+        .map((m) => m.groupId),
+    )
+    return this.theyHaveMe.has(personId) || this.members.some((m) => m.memberId === this.meId && groups.has(m.groupId))
   }
 
   openBotChat(botId: string) {
@@ -2276,9 +2571,8 @@ export class FakeDb {
 
   previewInvite(code: string) {
     const invite = this.invites.get(code)
-    if (!invite || invite.expiresAt < this.now() || (invite.maxUses !== null && invite.uses >= invite.maxUses)) {
+    if (!invite || this.groupLife.whyDead(code) !== null)
       throw new FakeError("NotFound", "This invite link is expired or used up")
-    }
     const group = this.groups.get(invite.groupId)!
     return {
       group,
@@ -2319,7 +2613,7 @@ export class FakeDb {
     return this.joinGroup(groupId, botId)
   }
 
-  /** The Bot joins; the caller checked it may. */
+  /** The Bot or person I add joins; the caller checked it may. */
   joinGroup(groupId: string, botId: string): GroupMember {
     const member: GroupMember = {
       groupId: id(groupId),
@@ -2356,6 +2650,7 @@ export class FakeDb {
     const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === memberId)
     const target = this.members[at]!
     this.members.splice(at, 1)
+    this.putIn.delete(`${groupId} ${memberId}`)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
     this.emit({ _tag: "MemberChanged", member: { ...target, role: "member", joinedAt: this.now() }, removed: true })
@@ -2751,6 +3046,8 @@ export class FakeDb {
       name: name === undefined ? (existing?.name ?? null) : name,
       createdAt: existing?.createdAt ?? this.now(),
     })
+    const asked = this.requestWith(personId)
+    if (asked?.request?.to === this.meId) this.accept(asked)
     return this.personWithStatus(personId)
   }
 
@@ -2793,6 +3090,8 @@ export class FakeDb {
     if (!this.blocked.has(personId) && this.blocked.size >= MAX_BLOCKS)
       throw new FakeError("Invalid", `You can block ${MAX_BLOCKS} people at most`)
     if (!this.blocked.has(personId)) this.blocked.set(personId, this.now())
+    const asked = this.requestWith(personId)
+    if (asked?.request?.to === this.meId && !this.requestDeleted.has(asked.id)) this.deleteRequest(asked.id)
   }
 
   removeBlock(personId: string) {
@@ -2810,6 +3109,7 @@ export class FakeDb {
       memberId: id("p_hassan"),
       presence: seen.presence,
       dnd: seen.dnd,
+      dndUntil: null,
       custom: s.custom,
       lastSeen: seen.lastSeen,
     })
@@ -2860,7 +3160,7 @@ export class FakeDb {
         contact: null,
       }
       this.people.set(p.id, p)
-      this.status.set(p.id, { personId: p.id, presence, dnd: false, custom, lastSeen: null })
+      this.status.set(p.id, { personId: p.id, presence, dnd: false, dndUntil: null, custom, lastSeen: null })
       return p.id as string
     }
     const ali = person("ali", "ali", "Ali Al-Shaikh", "#1a8478", "online")

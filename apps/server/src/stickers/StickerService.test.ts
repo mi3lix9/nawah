@@ -104,7 +104,7 @@ const fill = (sticker: Sticker, count: number) =>
 
 const chat = (a: Person, b: Person) =>
   Effect.gen(function* () {
-    return (yield* (yield* ConversationService).openChat(a.id, b.id)).id
+    return (yield* (yield* ConversationService).openInvitedChat(a.id, b.id)).id
   })
 
 const over = (s: Pick<Sticker, "id" | "tags">, start = 0) => ({

@@ -9,6 +9,7 @@ import {
   type RoomWithUnread,
 } from "@nawah/contracts"
 import { shownName } from "./contacts.ts"
+import { countedRooms, rowCounts } from "./notify.ts"
 import { homeRowTitle, orderedRooms, presenceOf, unreadConversations } from "./select.ts"
 import { type GroupView, sortHome, type Store } from "./store.ts"
 
@@ -41,10 +42,10 @@ export const workspaceChats = (store: Store): ReadonlyArray<ChatRow> =>
 export const homeUnread = (store: Store, now: number = Date.now()): number => {
   if (!isWorkspace(store)) return unreadConversations(store, now)
   const id = homeGroupId(store)
-  const chats = workspaceChats(store).filter((r) => r.unread && !isMuted(r.mutedUntil, now)).length
+  const chats = workspaceChats(store).filter((r) => rowCounts(store, r, now)).length
   const row = store.home.find((r) => r.type === "group" && r.group.id === id)
   if (row?.type !== "group" || isMuted(row.mutedUntil, now)) return chats
-  return chats + (homeGroup(store)?.rooms.filter((r) => r.unread).length ?? row.unreadRooms)
+  return chats + countedRooms(store, row, now)
 }
 
 /** What was typed in a search, ready to compare: lowercase, without a leading `@` or `#`. */
