@@ -63,6 +63,8 @@ export class AccountPhotos extends Context.Service<
       const setBot = Effect.fn("AccountPhotos.setBot")(function* (me: PersonId, botId: BotId, photo: Photo | null) {
         yield* bots.requireOwner(me, botId)
         yield* write(botId, photo)
+        // The avatar is shown over the photo, so a new photo takes its place.
+        if (photo !== null) yield* sql`UPDATE bots SET avatar = NULL WHERE id = ${botId}`.pipe(Effect.orDie)
         return yield* bots.announce(botId)
       })
 

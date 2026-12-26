@@ -1,4 +1,5 @@
 import { initials, type Dot } from "@nawah/ui/names"
+import type { ReactNode } from "react"
 import { Icon } from "./Icon.tsx"
 import { StatusDot, dotColor } from "./StatusDot.tsx"
 
@@ -16,18 +17,29 @@ export interface AvatarProps {
   /** An image URL shown instead of the initials; `alt` names it (decorative without). */
   photo?: string | null
   alt?: string
+  /** A character drawn at this size, over a circle of `color`, instead of the photo or the initials. */
+  face?: ((size: number) => ReactNode) | null
 }
 
-export function Avatar({ name, color, shape, size = 40, dot, bot, ring, emoji, photo, alt }: AvatarProps) {
+export function Avatar({ name, color, shape, size = 40, dot, bot, ring, emoji, photo, alt, face }: AvatarProps) {
   const radius = shape === "square" ? Math.round(size * 0.28) : 9999
   const boxShadow = ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[ring]}` : undefined
   return (
     <span
       className="relative inline-flex shrink-0"
       style={{ width: size, height: size }}
-      aria-hidden={photo && alt ? undefined : true}
+      aria-hidden={(photo || face) && alt ? undefined : true}
     >
-      {photo ? (
+      {face ? (
+        <span
+          role={alt ? "img" : undefined}
+          aria-label={alt || undefined}
+          className="flex h-full w-full items-center justify-center"
+          style={{ borderRadius: radius, background: color, boxShadow }}
+        >
+          {face(Math.round(size * 0.86))}
+        </span>
+      ) : photo ? (
         <img
           src={photo}
           alt={alt ?? ""}

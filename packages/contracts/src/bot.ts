@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { AutomationId, BotAgentFields, type Gates } from "./agents.ts"
+import { BotAvatar } from "./botAvatar.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
@@ -233,6 +234,8 @@ export const Bot = Schema.Struct({
   model: Schema.NullOr(ModelSelection),
   /** When the photo last changed, null without one. Also the cache key for `accounts.photo`. */
   photoUpdatedAt: Schema.NullOr(Millis),
+  /** Its drawn character, shown over the photo; null: its photo, or the Bot icon. */
+  avatar: Schema.NullOr(BotAvatar).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Millis,
   /** Proactivity, teams and gates (specs/bot-platform/SPEC.md); all default for older servers. */
   ...BotAgentFields,
@@ -275,6 +278,8 @@ export const GroupBot = Schema.Struct({
   handle: Handle,
   displayName: DisplayName,
   photoUpdatedAt: Schema.NullOr(Millis),
+  /** Its drawn character, shown over the photo; null: its photo, or the Bot icon. */
+  avatar: Schema.NullOr(BotAvatar).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Whose Bot it is, and whose computer it runs on. */
   ownerId: PersonId,
   ownerName: Schema.String,

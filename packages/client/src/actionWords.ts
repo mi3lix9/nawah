@@ -61,6 +61,7 @@ const en = {
   "tool.wake_done": "Finish its run",
   "tool.notes_read": "Read its notes",
   "tool.notes_write": "Write its notes",
+  "tool.avatar_set": "Change its avatar",
   "tool.approvals_request": "Ask you for approval",
   "tool.media_upload": "Upload a file",
   // Titles.
@@ -222,6 +223,7 @@ const ar: Translation<typeof en> = {
   "tool.wake_done": "إنهاء مهمته",
   "tool.notes_read": "قراءة ملاحظاته",
   "tool.notes_write": "كتابة ملاحظاته",
+  "tool.avatar_set": "تغيير صورته الرمزية",
   "tool.approvals_request": "طلب موافقتك",
   "tool.media_upload": "رفع ملف",
   "act.asks": "{bot} يريد أن يفعل هذا في Nawah",
@@ -546,6 +548,7 @@ const TOLD: Record<NawahTool, (r: Reader) => Told> = {
   wake_done: () => ({ title: [tAction("tool.wake_done")] }),
   notes_read: () => ({ title: [tAction("tool.notes_read")] }),
   approvals_request: () => ({ title: [tAction("tool.approvals_request")] }),
+  avatar_set: () => ({ title: [tAction("tool.avatar_set")] }),
 
   home_list: () => ({ title: phrase("act.home_list") }),
   automations_list: () => ({ title: phrase("act.automations_list") }),

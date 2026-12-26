@@ -48,6 +48,7 @@ export const NAWAH_TOOLS = [
   "wake_done",
   "notes_read",
   "notes_write",
+  "avatar_set",
   "approvals_request",
   "media_upload",
 ] as const

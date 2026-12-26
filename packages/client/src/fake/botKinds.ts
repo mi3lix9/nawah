@@ -178,6 +178,7 @@ export class FakeBotKinds {
           handle: bot.handle,
           displayName: bot.displayName,
           photoUpdatedAt: bot.photoUpdatedAt,
+          avatar: bot.avatar,
           ownerId: bot.ownerId,
           ownerName: this.db.people.get(bot.ownerId)?.displayName ?? "",
           kind: bot.kind,

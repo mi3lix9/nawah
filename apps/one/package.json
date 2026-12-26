@@ -21,6 +21,7 @@
     "clsx": "2.1.1",
     "effect": "catalog:",
     "one": "3.11.1",
+    "open-bot-avatar": "0.5.2",
     "react": "19.3.0",
     "tailwind-merge": "3.3.1"
   },

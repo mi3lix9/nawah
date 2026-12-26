@@ -101,7 +101,7 @@ export class TemplateBots extends Context.Service<
         })
         for (const one of pkg.automations)
           yield* automations.save(me, id, null, yield* automationDraft(id, one, timeZone))
-        yield* setPhoto(me, id, pkg)
+        if (!own.avatar) yield* setPhoto(me, id, pkg)
         return yield* bots.announce(id)
       })
 

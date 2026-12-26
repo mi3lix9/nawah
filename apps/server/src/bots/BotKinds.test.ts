@@ -677,6 +677,7 @@ it.layer(TestApp, { timeout: 120_000 })("Settings per Group", (it) => {
         handle: w.bot.handle,
         displayName: "Pony",
         photoUpdatedAt: null,
+        avatar: null,
         ownerId: w.ann.id,
         ownerName: "ann",
         kind: "everywhere",

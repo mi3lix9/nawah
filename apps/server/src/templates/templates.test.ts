@@ -2,6 +2,7 @@ import { it } from "@effect/vitest"
 import {
   type AutomationDraft,
   type Bot,
+  BOT_AVATARS,
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_SKILLS,
@@ -151,7 +152,13 @@ it.layer(app, { timeout: 120_000 })("Bot templates", (it) => {
 
       const made = yield* make({ kind: "me" })
       expect(made).toMatchObject({ ownFolder: true, template: { skills: ["triage"], version: null } })
-      expect(made.photoUpdatedAt).not.toBeNull()
+      expect(made).toMatchObject({ photoUpdatedAt: expect.any(Number), avatar: null })
+      // An avatar picked for it is what it looks like, not the template's photo.
+      const [avatar] = BOT_AVATARS
+      expect(yield* make({ kind: "me", handle: "drawn" as never, avatar })).toMatchObject({
+        avatar,
+        photoUpdatedAt: null,
+      })
       expect(yield* annRpc["automations.list"]({ botId: made.id })).toMatchObject([
         { ...MORNING, enabled: false, nextAt: null, timeZone: "Asia/Riyadh", target: { _tag: "bot-chat" } },
       ])

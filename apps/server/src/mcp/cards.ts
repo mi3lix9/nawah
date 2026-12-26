@@ -64,6 +64,8 @@ const CARDS: Record<NawahTool, Card> = {
   wake_done: "none",
   // One place's notes, its own.
   notes_read: "none",
+  // Only how it looks, only when its owner asked, and undone in one tap.
+  avatar_set: "none",
   // The Approval it asks for is the card.
   approvals_request: "none",
   automations_list: "here",

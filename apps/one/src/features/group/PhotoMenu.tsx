@@ -17,6 +17,8 @@ export const PhotoMenu = ({
   pick,
   view,
   remove,
+  choose,
+  removeLabel,
   rounded = "rounded-full",
   side = "bottom",
 }: {
@@ -25,6 +27,10 @@ export const PhotoMenu = ({
   /** null while there is no photo. */
   view: (() => void) | null
   remove: (() => void) | null
+  /** A Bot: opens the characters it can have instead of a photo. */
+  choose?: () => void
+  /** What `remove` takes away, when it isn't the photo. */
+  removeLabel?: string
   /** The overlay's corners: round for people, the Group photo's square corners for Groups. */
   rounded?: string
   /** Where the menu opens: below the photo, or beside it (Group settings, over the name rather than the tabs). */
@@ -56,7 +62,7 @@ export const PhotoMenu = ({
     rounded,
   )
   // No photo: a menu of one item is a detour, so the photo is the picker itself.
-  if (view === null && remove === null)
+  if (view === null && remove === null && !choose)
     return (
       <button type="button" aria-label={t("settings.changePhoto")} className={button} onClick={pick}>
         {face}
@@ -69,12 +75,13 @@ export const PhotoMenu = ({
       align="start"
       items={[
         ...(view ? [{ value: "view", label: t("settings.viewPhoto"), icon: "image" as const }] : []),
+        ...(choose ? [{ value: "choose", label: t("ava.choose"), icon: "bot" as const }] : []),
         { value: "change", label: t("settings.changePhoto"), icon: "camera" },
         ...(remove
-          ? [{ value: "remove", label: t("settings.removePhoto"), icon: "trash" as const, danger: true }]
+          ? [{ value: "remove", label: removeLabel ?? t("settings.removePhoto"), icon: "trash" as const, danger: true }]
           : []),
       ]}
-      onPick={(v) => (v === "view" ? view?.() : v === "remove" ? remove?.() : pick())}
+      onPick={(v) => (v === "view" ? view?.() : v === "remove" ? remove?.() : v === "choose" ? choose?.() : pick())}
       trigger={
         <button type="button" aria-label={t("settings.photoOptions")} className={button}>
           {face}

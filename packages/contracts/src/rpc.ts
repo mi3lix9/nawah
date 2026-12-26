@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { BotAvatar } from "./botAvatar.ts"
 import {
   Answers,
   Approval,
@@ -1172,6 +1173,8 @@ export class NawahRpcs extends RpcGroup.make(
       instructions: Schema.optionalKey(Instructions),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
+      /** Its character. Left out: none, or the template's photo. Invalid when it can't be drawn. */
+      avatar: Schema.optionalKey(Schema.NullOr(BotAvatar)),
       /** Left out: "everywhere". "group" needs `homeGroupId` and `AddBots` there; the Bot joins it as it is made. */
       kind: Schema.optionalKey(BotKind),
       homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
@@ -1202,6 +1205,8 @@ export class NawahRpcs extends RpcGroup.make(
       instructions: Schema.optionalKey(Instructions),
       runtimeMode: Schema.optionalKey(RuntimeMode),
       model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+      /** null: back to its photo, or the Bot icon. Invalid when it can't be drawn. */
+      avatar: Schema.optionalKey(Schema.NullOr(BotAvatar)),
     },
     Bot,
   ),
@@ -1223,7 +1228,7 @@ export class NawahRpcs extends RpcGroup.make(
    * its computer is offline or too old to list them.
    */
   rpc("bots.skills", { botId: BotId }, Schema.Array(BotSkill)),
-  /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
+  /** Owner only; null removes it. A new photo takes the avatar's place. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */

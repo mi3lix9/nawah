@@ -9,6 +9,7 @@ import {
   type SaveBot,
   saveBotEdit,
   savePlaceEdit,
+  withBotCopy,
   withPlace,
 } from "@nawah/client"
 import type { Bot, BotGroupPlace } from "@nawah/contracts"
@@ -17,7 +18,6 @@ import { onForgetAccount } from "../../../session/account.ts"
 import { useSession } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
 import { useToast } from "../../../ui/index.ts"
-import { withBot } from "../../agents/data.ts"
 
 // ---- "Saving…", "Saved", "Not saved" --------------------------------------------------------------------------
 
@@ -79,7 +79,7 @@ const saverOf = (session: Session, bot: Bot): SaveBot => {
     mine.get(bot.id) ??
     makeSaver({
       read: () => session.getState().store.bots.find((b) => b.bot.id === bot.id)?.bot ?? bot,
-      show: (next) => session.update((s) => withBot(s, next)),
+      show: (next) => session.update((s) => withBotCopy(s, next)),
       send: (base, patch) => send(session, base, patch),
     })
   mine.set(bot.id, saver)

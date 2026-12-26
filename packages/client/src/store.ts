@@ -362,13 +362,18 @@ export const sortHome = (rows: ReadonlyArray<HomeRow>): ReadonlyArray<HomeRow> =
 export const upsertHomeRow = (rows: ReadonlyArray<HomeRow>, row: HomeRow): ReadonlyArray<HomeRow> =>
   sortHome([...rows.filter((r) => homeRowKey(r) !== homeRowKey(row)), row])
 
-/** A Bot changed: every copy of it is replaced (my list, members and guests of loaded conversations). */
+/** A Bot changed: every copy of it is replaced (my list, the chat list, members and guests of loaded conversations). */
 export const withBotCopy = (store: Store, bot: Bot): Store => {
   const swap = (list: ReadonlyArray<BotWithStatus>): ReadonlyArray<BotWithStatus> =>
     list.some((b) => b.bot.id === bot.id) ? list.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)) : list
   return {
     ...store,
     bots: swap(store.bots),
+    home: store.home.map((row) => {
+      if (row.type !== "conversation") return row
+      const bots = swap(row.members.bots)
+      return bots === row.members.bots ? row : { ...row, members: { ...row.members, bots } }
+    }),
     conversations: Object.fromEntries(
       Object.entries(store.conversations).map(([id, view]) => {
         const [bots, guests] = [swap(view.members.bots), swap(view.members.guests)]

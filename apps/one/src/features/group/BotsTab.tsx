@@ -80,12 +80,7 @@ export const GroupBotsTab = ({ view }: { view: GroupView }) => {
                       ))}
                     </>
                   }
-                  lead={
-                    <BotAvatar
-                      bot={{ id: bot.botId, displayName: bot.displayName, photoUpdatedAt: bot.photoUpdatedAt }}
-                      size={36}
-                    />
-                  }
+                  lead={<BotAvatar bot={{ ...bot, id: bot.botId }} size={36} />}
                   value={bot.limitMode ?? NONE}
                   shown={bot.limitMode === null ? t("gb.noLimit") : t("gb.limit", { mode: modeWord(bot.limitMode) })}
                   options={[
