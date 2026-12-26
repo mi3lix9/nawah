@@ -96,6 +96,15 @@ export const open = async (path: string, width: number, height: number) => {
       await mouse("mousePressed", at.x + at.w / 2, at.y + at.h / 2)
       await mouse("mouseReleased", at.x + at.w / 2, at.y + at.h / 2)
     },
+    /** Picks what starts with this in the open menu ("More" is also the start of "More reactions"). */
+    pick: async (name: string) => {
+      await until(name, () =>
+        read<boolean>(
+          `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith(${JSON.stringify(name)})); i?.click(); return i !== undefined`,
+        ),
+      )
+      await sleep(400)
+    },
     drag: async (from: readonly [number, number], by: number) => {
       const [x, y] = from
       await mouse("mousePressed", x, y)

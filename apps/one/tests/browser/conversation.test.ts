@@ -144,14 +144,7 @@ test(
 const pick = async (app: App, words: string, ...items: ReadonlyArray<string>) => {
   await goTo(app, words)
   await app.key("Enter")
-  for (const item of items) {
-    await until(item, () =>
-      app.read<boolean>(
-        `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${item}")); i?.click(); return i !== undefined`,
-      ),
-    )
-    await sleep(300)
-  }
+  for (const item of items) await app.pick(item)
 }
 
 test(
@@ -236,12 +229,7 @@ test(
     const muted = () => app.read<boolean>('return pane("side").querySelector("[aria-label=Muted]") !== null')
     const choose = async (...names: ReadonlyArray<string>) => {
       await app.tap("Thread actions")
-      for (const name of names) {
-        await sleep(400)
-        await app.read(
-          `[...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${name}")).click()`,
-        )
-      }
+      for (const name of names) await app.pick(name)
     }
     await choose("Mute", "For 8 hours")
     await comes(muted, true)
