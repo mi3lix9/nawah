@@ -15,6 +15,8 @@ export const pushState = (): PushState =>
         ? "blocked"
         : "ask"
 
+const PATIENCE_MS = 20_000
+
 const webKey = (session: Session) => session.call("push.server", {}).then((s) => s.webKey)
 
 export const canPush = (session: Session): Promise<boolean> =>
@@ -54,7 +56,9 @@ export const turnOnPush = async (session: Session): Promise<PushAnswer> => {
   const answer = await Notification.requestPermission()
   if (answer === "denied") return "blocked"
   if (answer !== "granted") return "later"
-  return signUp(session).then(
+  // The browser's push service can stay silent for good (a network that blocks it): the person gets an answer.
+  const patience = new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), PATIENCE_MS))
+  return Promise.race([signUp(session), patience]).then(
     () => "on" as const,
     () => "failed" as const,
   )

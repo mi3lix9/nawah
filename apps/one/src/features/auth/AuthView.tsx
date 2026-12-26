@@ -256,7 +256,7 @@ const InviteField = ({ s }: { s: Start }) => (
     label={t("start.inviteLink")}
     inputMode="url"
     autoComplete="off"
-    placeholder="https://…/join/…"
+    placeholder={"\u2066https://…/join/…\u2069"}
   />
 )
 
@@ -324,7 +324,7 @@ const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
       <Email s={s} />
       <Password s={s} />
       {s.askInvite ? <InviteField s={s} /> : null}
-      <div className="-ms-1 -mt-3">
+      <div className="-ms-1 -my-2">
         <TextButton label={t("start.forgot")} onClick={() => s.open("forgot", { password: "" })} />
       </div>
     </StartPage>

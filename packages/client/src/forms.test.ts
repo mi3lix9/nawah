@@ -62,7 +62,7 @@ describe("forms", () => {
     expect(signUpErrors({ ...form, password: "12345" }).password).toContain("3 more")
     expect(signUpErrors({ ...form, handle: "ab" }).handle).toContain("at least 3")
     expect(signUpErrors({ ...form, handle: "ann.lee" }).handle).toContain("only English letters")
-    expect(signInErrors({ email: "ann@test.dev", password: "" })).toEqual({ password: "Enter your password." })
+    expect(signInErrors({ email: "ann@test.dev", password: "" })).toEqual({ password: "Write your password here." })
   })
 })
 

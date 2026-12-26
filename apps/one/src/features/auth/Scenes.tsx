@@ -1,6 +1,7 @@
 // The welcome's four scenes, made of the app's own pieces: bubbles, a Group's Rooms, a Bot's question. Nobody presses
 // anything in them, so they are pictures to a screen reader.
 import { colorFor } from "@nawah/ui/names"
+import { nameColor } from "@nawah/ui/theme"
 import { Values } from "one/values"
 import { type ReactNode, useEffect, useState } from "react"
 import { t } from "../../i18n.ts"
@@ -32,7 +33,9 @@ const Said = ({ at, by, text }: { at: number; by: { name: string; bot?: boolean 
       <Photo kind={by.bot ? "bot" : "person"} name={by.name} color={by.bot ? "var(--bot)" : colorFor(by.name)} size={32} />
     ) : null}
     <div className={cn("min-w-0 rounded-bubble px-3 py-2", by ? "bg-bubble text-bubble-ink" : "bubble-me")}>
-      {by ? <span className="block text-sub font-semibold">{by.name}</span> : null}
+      {by ? <span className="block text-sub font-semibold" style={{ color: nameColor(colorFor(by.name)) }}>
+          {by.name}
+        </span> : null}
       <span className="block text-body wrap-anywhere">{text}</span>
     </div>
   </Rise>

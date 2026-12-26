@@ -1,6 +1,6 @@
 // Phones only (useAuth().pickable): which server this one talks to. An address is checked (GET /api/info) before it is
 // used; an invite link brings its server and its invite.
-import { type Invite, inviteOf, invitePath, probeServer } from "@nawah/client"
+import { type Invite, invitePath, probeServer } from "@nawah/client"
 import { Cause, Effect, Exit, Option } from "effect"
 import { useState } from "react"
 import { replace } from "../../app/nav.ts"
@@ -9,6 +9,7 @@ import { demoAllowed } from "../../session/backend.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { demo, hostOf, type Server } from "../../session/server.ts"
 import { Button, Field, Icon, ownErrors, Sheet } from "../../ui/index.ts"
+import { readServer } from "../join/links.ts"
 import { TextButton } from "./StartPage.tsx"
 
 export const serverLabel = (s: Server | null) =>
@@ -24,14 +25,6 @@ const probeError = (cause: Cause.Cause<{ readonly _tag: string; readonly message
     : e.value._tag === "NotANawahServer"
       ? t("server.notNawah", { url })
       : e.value.message
-}
-
-/** What was typed: a server, and the invite when it was one's link. */
-export const readServer = (typed: string): { readonly address: string; readonly invite: Invite | null } => {
-  const text = typed.trim()
-  const invite = inviteOf(text)
-  // A bare code names no server, so it is read as an address.
-  return invite?.origin ? { address: invite.origin, invite } : { address: text, invite: null }
 }
 
 export const ServerSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {

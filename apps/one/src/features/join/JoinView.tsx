@@ -7,21 +7,11 @@ import { goHome, groupHref, replace } from "../../app/nav.ts"
 import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
-import type { Session } from "../../session/session.ts"
 import { Failed } from "../../ui/index.ts"
 import { DeadInvite, InvitePage, OpeningInvite } from "./InvitePage.tsx"
+import { joinGroup } from "./links.ts"
 
 type Failure = Error & { readonly _tag?: string }
-
-/** Joins and gives the Group's id; someone who is in it already (signing up with the invite joined them) just gets it. */
-export const joinGroup = (session: Pick<Session, "call">, code: string): Promise<string> =>
-  session.call("groups.join", { code }).then(
-    (group) => group.id,
-    (e: Failure) => {
-      if (e._tag !== "Conflict") throw e
-      return session.call("groups.previewInvite", { code }).then((p) => p.group.id)
-    },
-  )
 
 export const JoinView = ({ code }: { code: string }) => {
   const session = useSession()

@@ -42,7 +42,7 @@ export function Field({
     id,
     value,
     // Empty, dir=auto is LTR: follow the page until something is typed.
-    ...(value === "" ? {} : { dir: "auto" as const }),
+    ...(before ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),

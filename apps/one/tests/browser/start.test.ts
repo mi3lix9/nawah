@@ -1,0 +1,100 @@
+// Signing up and in with the keyboard alone, and the errors on the way. Fake accounts: an email that starts with ali or
+// sami exists, and a password that starts with "wrong" is wrong (packages/client/src/fake/backend.ts).
+import { afterAll, expect, test } from "bun:test"
+import { comes, open, stop, until } from "./app.ts"
+
+afterAll(stop)
+
+const PHONE = [390, 844] as const
+const start = (path: string) => open(path, ...PHONE, 'document.querySelector("main h1") !== null')
+type App = Awaited<ReturnType<typeof open>>
+
+const title = (app: App) => app.read<string>('return document.querySelector("main h1")?.textContent ?? ""')
+const focused = (app: App) => app.read<string>('return document.activeElement?.getAttribute("name") ?? ""')
+const field = (app: App, name: string) =>
+  app.read<Record<string, string>>(
+    `const e = document.querySelector('[name="${name}"]'); return { type: e.type, autocomplete: e.autocomplete, key: e.enterKeyHint }`,
+  )
+const alert = (app: App) => app.read<string>('return document.querySelector("[role=alert]")?.textContent ?? ""')
+
+test("signs up with the keyboard alone and lands on the first chats", async () => {
+  const app = await start("/?signedout")
+  await app.tap("Get started")
+  await comes(() => focused(app), "email")
+  expect(await field(app, "email")).toEqual({ type: "email", autocomplete: "username", key: "next" })
+  expect(await field(app, "password")).toEqual({ type: "password", autocomplete: "new-password", key: "go" })
+  await app.type("lina@example.com")
+  await app.key("Enter")
+  await comes(() => focused(app), "password")
+  await app.type("a good password")
+  await app.key("Enter")
+  await comes(() => focused(app), "displayName")
+  await app.type("Lina Haddad")
+  await app.key("Enter")
+  await until("the first chats", () =>
+    app.read<boolean>('return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent.includes("Lina"))'),
+  )
+  await app.view.close?.()
+})
+
+test("the same door signs in an account that exists", async () => {
+  const app = await start("/?signedout")
+  await app.tap("Get started")
+  await comes(() => focused(app), "email")
+  await app.type("sami@example.com")
+  await app.key("Enter")
+  await app.type("a good password")
+  await app.key("Enter")
+  await until("the chats", () => app.read<boolean>('return pane("list") !== null'))
+  await app.view.close?.()
+})
+
+test("a known email with another password ends at sign-in, with its email kept and the reason", async () => {
+  const app = await start("/?signedout")
+  await app.tap("Get started")
+  await comes(() => focused(app), "email")
+  await app.type("sami@example.com")
+  await app.key("Enter")
+  await app.type("wrong password")
+  await app.key("Enter")
+  await comes(() => focused(app), "displayName")
+  await app.type("Sami")
+  await app.key("Enter")
+  await comes(() => title(app), "Welcome back")
+  expect(await alert(app)).toContain("already has an account")
+  await comes(() => focused(app), "password")
+  expect(await app.read<string>("return document.querySelector('[name=email]').value")).toBe("sami@example.com")
+  await app.view.close?.()
+})
+
+test("an invite shows its Group first and is joined by signing up, with no second Join", async () => {
+  const app = await start("/join/welcome?signedout")
+  await until("the Group", () => app.has("Join Group"))
+  expect(await title(app)).toBe("Nawah Team")
+  await app.tap("Join Group")
+  await comes(() => focused(app), "email")
+  await app.type("lina@example.com")
+  await app.key("Enter")
+  await app.type("a good password")
+  await app.key("Enter")
+  await comes(() => focused(app), "displayName")
+  await app.type("Lina Haddad")
+  await app.key("Enter")
+  await until("the Group's address", async () => (await app.path()).startsWith("/g/"))
+  await app.view.close?.()
+})
+
+test("a dead invite says so before anyone signs up", async () => {
+  const app = await start("/join/nope123?signedout")
+  await comes(() => title(app), "This invite no longer works")
+  await app.tap("Continue without an invite")
+  await until("the welcome", () => app.has("Get started"))
+  expect(await app.path()).not.toContain("join")
+  await app.view.close?.()
+})
+
+test("a silent server is said before anything is asked for", async () => {
+  const app = await start("/?signedout&down")
+  await comes(() => title(app), "Can't reach the server")
+  await app.view.close?.()
+})

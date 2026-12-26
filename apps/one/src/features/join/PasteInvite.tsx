@@ -1,22 +1,11 @@
 // "I have an invite link": paste it, and it opens as if it had been pressed.
-import { type Invite, inviteOf, invitePath } from "@nawah/client"
+import { inviteOf, invitePath } from "@nawah/client"
 import { useState } from "react"
-import { homeHref, navigate } from "../../app/nav.ts"
+import { navigate } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
-import type { Server } from "../../session/server.ts"
 import { Button, Field, ownErrors, Sheet } from "../../ui/index.ts"
-import { absoluteHref } from "../shell/platform.ts"
-
-/** The other server's address when a link isn't for this one; null when it is, or can't be told. */
-export const elsewhere = (invite: Invite, server: Server | null): string | null => {
-  if (invite.origin === null || server?.kind !== "real") return null
-  const host = (url: string) => new URL(url).host
-  // In the browser the app may stand at another address than its server; links name the app's.
-  const page = absoluteHref(homeHref)
-  const here = [server.url, ...(page === homeHref ? [] : [page])].map(host)
-  return here.includes(host(invite.origin)) ? null : host(invite.origin)
-}
+import { elsewhere } from "./links.ts"
 
 export const PasteInvite = ({ onClose }: { onClose: () => void }) => {
   const { server } = useAuth()
@@ -52,7 +41,7 @@ export const PasteInvite = ({ onClose }: { onClose: () => void }) => {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="https://…/join/…"
+          placeholder={"\u2066https://…/join/…\u2069"}
           value={link}
           onChange={(v) => {
             setLink(v)

@@ -382,7 +382,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         />
         <StoryStack shown={folded || short} />
       </TabHeader>
-      {rail || short ? null : <StoryRow folded={folded} />}
+      {rail || short || store.home.length === 0 ? null : <StoryRow folded={folded} />}
       {rail ? null : (
         <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
           <FolderTabs store={store} folderId={folderId} now={now} />

@@ -138,6 +138,7 @@ export const StartPage = (p: StartPageProps) => {
   const inside = p.info === null
   const wide = size === "short" && width >= 640
   const card = !inside && size !== "compact" && size !== "short"
+  const together = inside && size !== "compact" && size !== "short"
   const title = useRef<HTMLHeadingElement>(null)
   // A page of words has no field to start in: a keyboard and a screen reader start at its title.
   useEffect(() => {
@@ -156,7 +157,9 @@ export const StartPage = (p: StartPageProps) => {
       </header>
       <div
         className={cn(
-          "flex min-h-0 flex-1",
+          "flex",
+          // Inside the app on a wide pane the words and their buttons stay together, in the middle.
+          !together && "flex-1",
           wide ? "flex-row items-center gap-8" : "flex-col gap-5",
           card || wide ? "pt-2" : "pt-4",
         )}
@@ -166,7 +169,7 @@ export const StartPage = (p: StartPageProps) => {
           className={cn(
             "flex flex-col gap-2",
             wide && "min-w-0 flex-1",
-            p.words && !wide && "flex-1",
+            p.words && !wide && !together && "flex-1",
             p.words && "items-center justify-center text-center",
             p.words && card && "py-4",
           )}
@@ -185,7 +188,7 @@ export const StartPage = (p: StartPageProps) => {
           {p.sub ? <p className="m-0 text-body text-pretty wrap-anywhere text-ink-2">{p.sub}</p> : null}
           {p.under}
         </div>
-        <div className={cn("flex flex-col gap-4", wide && "min-w-0 flex-1")}>
+        <div className={cn("flex flex-col", wide ? "min-w-0 flex-1 gap-2" : "gap-4")}>
           {p.children}
           <div className="flex flex-col gap-2">{p.acts}</div>
         </div>
@@ -196,7 +199,7 @@ export const StartPage = (p: StartPageProps) => {
     "relative flex w-full flex-col text-ink",
     card
       ? "glass w-110 rounded-sheet px-8 pt-4 pb-8"
-      : cn("min-h-full flex-1 px-5", !inside && "bg-pane", inside && !wide && "m-auto max-w-110"),
+      : cn("px-5", !together && "min-h-full flex-1", !inside && "bg-pane", inside && !wide && "m-auto max-w-110"),
     wide && "mx-auto max-w-210",
   )
   const insets = card

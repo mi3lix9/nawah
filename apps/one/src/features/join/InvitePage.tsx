@@ -73,7 +73,7 @@ export const InvitePage = ({
             <p
               key={p.id}
               dir="auto"
-              className="m-0 line-clamp-2 rounded-control bg-bubble px-4 py-3 text-start text-sub wrap-anywhere text-bubble-ink"
+              className="m-0 line-clamp-2 rounded-control bg-field px-4 py-3 text-start text-sub wrap-anywhere text-ink"
             >
               {p.body}
             </p>
