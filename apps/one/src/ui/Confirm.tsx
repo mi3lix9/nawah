@@ -1,0 +1,55 @@
+import { Button } from "./Button.tsx"
+import { Surface } from "./Surface.tsx"
+import { word } from "./words.ts"
+
+/** Asks once, before what can't be undone: what happens, a solid button that says it, and Cancel under it. */
+export function Confirm({
+  open,
+  onClose,
+  title,
+  text,
+  action,
+  cancel,
+  danger = true,
+  onConfirm,
+}: {
+  open: boolean
+  onClose: () => void
+  title: string
+  text?: string
+  /** The button: the verb itself ("Delete"), never "OK". */
+  action: string
+  cancel?: string
+  danger?: boolean
+  onConfirm: () => void
+}) {
+  return (
+    <Surface
+      open={open}
+      onClose={onClose}
+      label={text ? `${title} ${text}` : title}
+      role="alertdialog"
+      className="md:max-w-100"
+    >
+      <div className="flex shrink-0 flex-col gap-2 p-4 text-center">
+        <h2 className="m-0 text-title leading-tight font-bold wrap-anywhere">{title}</h2>
+        {text ? <p className="m-0 text-sub wrap-anywhere text-(--ink-2)">{text}</p> : null}
+        <Button
+          variant={danger ? "danger" : "main"}
+          wide
+          className="mt-3"
+          onClick={() => {
+            onClose()
+            onConfirm()
+          }}
+        >
+          {action}
+        </Button>
+        {/* A stray Enter cancels. */}
+        <Button wide data-autofocus="" onClick={onClose}>
+          {cancel ?? word("cancel")}
+        </Button>
+      </div>
+    </Surface>
+  )
+}

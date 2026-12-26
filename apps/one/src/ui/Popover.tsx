@@ -1,9 +1,9 @@
 import type { PartElementProps } from "one/jsx"
-import { Popover as OnePopover } from "one/ui"
-import type { ReactElement, ReactNode } from "react"
-import { cn } from "./cn.ts"
+import { type ReactElement, type ReactNode, useRef, useState } from "react"
+import { opener } from "./Menu.tsx"
+import { Surface } from "./Surface.tsx"
 
-/** shadcn's Popover: `trigger` opens a card anchored to it. */
+/** A `Sheet` with its opener: `trigger` opens it, and it sits beside it when there is room. */
 export function Popover({
   label,
   trigger,
@@ -23,24 +23,29 @@ export function Popover({
   className?: string
   children: ReactNode
 }) {
+  const el = useRef<unknown>(null)
+  const [own, setOwn] = useState(false)
+  const shown = open ?? own
+  const set = (next: boolean) => {
+    setOwn(next)
+    onOpenChange?.(next)
+  }
+  // `className` is for the content; the box takes only its width, and only where it is a popover.
+  const width = /(?:^|\s)(w-\S+)/.exec(className ?? "")?.[1]
   return (
-    <OnePopover.Root
-      {...(open === undefined ? {} : { open })}
-      {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}
-    >
-      <OnePopover.Trigger render={trigger} />
-      <OnePopover.Popup
-        aria-label={label}
-        side={side}
+    <>
+      {opener(trigger, el, shown, "dialog", () => set(!shown))}
+      <Surface
+        label={label}
+        open={shown}
+        onClose={() => set(false)}
+        anchor={el}
+        side={side === "top" ? "top" : "bottom"}
         align={align}
-        sideOffset={4}
-        className={cn(
-          "z-50 w-72 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-4 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none",
-          className,
-        )}
+        className={width ? `sm:${width}` : ""}
       >
-        {children}
-      </OnePopover.Popup>
-    </OnePopover.Root>
+        <div className={(className ?? "p-4").replace(/(?:^|\s)(?:\S+:)?w-\S+/g, "")}>{children}</div>
+      </Surface>
+    </>
   )
 }

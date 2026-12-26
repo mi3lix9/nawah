@@ -1,9 +1,15 @@
-import type { PartElementProps } from "one/jsx"
+import { dirOf, locale } from "@nawah/ui/i18n"
 import { router } from "one"
-import { Menu as OneMenu } from "one/ui"
-import type { ReactElement, ReactNode } from "react"
+import type { PartElementProps } from "one/jsx"
+import { cloneElement, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react"
+import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
+import { menuKey } from "./menuKeys.ts"
+import { useTwoPanes } from "./panes.ts"
+import { pressRow, ringInside } from "./press.ts"
+import { Surface } from "./Surface.tsx"
+import { word } from "./words.ts"
 
 export interface MenuItem {
   readonly value: string
@@ -18,73 +24,189 @@ export interface MenuItem {
   readonly heading?: string
   /** The picked one of a choice (Select, filters, "Add to folder"): a check at the end. */
   readonly checked?: boolean
-  /** A submenu ("Mute ›"): its items open beside it (web), or in its place with a Back row (Android). */
+  /** One key, shown at the end with a pointer; it runs the item while the menu is open. */
+  readonly shortcut?: string
+  /** A submenu ("Mute ›"): it opens in the menu's place, with a Back row. */
   readonly children?: ReadonlyArray<MenuItem>
 }
 
-/** A frosted surface, like Telegram's menus: the chat shows through, blurred. */
-export const frosted =
-  "border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_80%,transparent)] shadow-[var(--shadow)] backdrop-blur-xl backdrop-saturate-150"
-
+/** The look of a floating surface, for the few places that draw their own. */
+export const frosted = "border border-(--rule) bg-(--bg) shadow-(--shadow)"
 export const menuPopupClass = cn(
-  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-xl p-1 text-sm text-[var(--ink)] outline-none",
+  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-control p-1 text-sub text-(--ink) outline-none",
   frosted,
 )
 
-const itemClass = (i: MenuItem) =>
-  cn(
-    "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none select-none data-[highlighted]:bg-[var(--hover)] [&_svg]:text-[var(--muted)]",
-    i.danger === true && "text-[var(--danger)] [&_svg]:text-[var(--danger)]",
-  )
+/** An open menu: a bottom sheet with one pane, else beside `anchor`. Menu, ContextMenu and Select are its openers. */
+export function MenuSurface({
+  label,
+  items,
+  open,
+  anchor,
+  side,
+  align,
+  onPick,
+  onClose,
+  byKey = false,
+  above,
+  header,
+}: {
+  label: string
+  items: ReadonlyArray<MenuItem>
+  open: boolean
+  anchor: unknown
+  side?: "top" | "bottom"
+  align?: "start" | "center" | "end"
+  onPick: (value: string) => void
+  onClose: () => void
+  /** Opened from the keyboard: the first (or the picked) item has the focus. */
+  byKey?: boolean
+  /** Over the items: the reactions of a message. */
+  above?: ReactNode
+  /** Between those and the items. */
+  header?: ReactNode
+}) {
+  const wide = useTwoPanes()
+  const [sub, setSub] = useState<string | null>(null)
+  /** Opened from the keyboard, the focus lands here; else on the menu itself, with no ring to explain. */
+  const first = byKey ? Math.max(0, items.findIndex((i) => i.checked)) : -1
+  const parent = items.find((i) => i.value === sub && i.children) ?? null
+  const list = parent?.children ?? items
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const focus = (i: number) => refs.current[i]?.focus?.()
 
-const itemIcon = (i: MenuItem) =>
-  i.icon ? (
-    <OneMenu.ItemIcon className="flex">
-      <Icon name={i.icon} size={16} />
-    </OneMenu.ItemIcon>
-  ) : null
+  useEffect(() => {
+    if (!open) return
+    setSub(null)
+    haptic("select")
+  }, [open])
 
-/** The items of a Menu or ContextMenu (the parts are the same). */
-export function menuItems(items: ReadonlyArray<MenuItem>, onPick: (value: string) => void): ReactNode {
-  return items.map((i) => [
-    i.separated ? <OneMenu.Separator key={`${i.value}-sep`} className="-mx-1 my-1 h-px bg-[var(--rule)]" /> : null,
-    i.heading ? (
-      <div
-        key={`${i.value}-head`}
-        role="presentation"
-        className="px-2 pt-1 pb-1 text-xs font-medium text-[var(--muted)]"
-      >
-        {i.heading}
+  const into = (i: MenuItem) => {
+    setSub(i.value)
+    setTimeout(() => focus(0))
+  }
+  const out = () => {
+    const at = items.findIndex((i) => i.value === sub)
+    setSub(null)
+    setTimeout(() => focus(at))
+  }
+  const run = (i: MenuItem) => {
+    if (i.children) return into(i)
+    onClose()
+    if (i.href === undefined) onPick(i.value)
+    else router.push(i.href as never)
+  }
+
+  return (
+    <Surface
+      open={open}
+      onClose={onClose}
+      label={label}
+      role={above == null && header == null ? "menu" : "dialog"}
+      anchor={anchor}
+      {...(side ? { side } : {})}
+      {...(align ? { align } : {})}
+      sizeKey={`${sub ?? ""}:${list.length}:${above == null}`}
+      className={wide && above == null && header == null ? "w-75" : ""}
+      onKeyDown={(e) => {
+        const t = (e as unknown as { target: { tagName?: string } }).target
+        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return
+        const k = e as typeof e & { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }
+        if (k.ctrlKey || k.metaKey || k.altKey) return
+        const at = refs.current.findIndex((el) => el !== null && el === (t as unknown))
+        const move = menuKey(e.key, list, at, dirOf(locale()) === "rtl", parent !== null)
+        if (!move) return
+        e.preventDefault()
+        if (move._tag === "Out") out()
+        else if (move._tag === "Focus") focus(move.index)
+        else run(list[move.index]!)
+      }}
+    >
+      <div className={cn("flex shrink-0 flex-col p-2", !wide && "pt-0")}>
+        {above == null ? null : (
+          // Screens drew their reactions floating over the card: in here they are its first row.
+          <div className="flex shrink-0 flex-col [&>*]:static! [&>*]:mb-1!">{above}</div>
+        )}
+        {header}
+        {list.length === 0 ? null : (
+          <div
+            role="menu"
+            aria-label={parent?.label ?? label}
+            tabIndex={-1}
+            className="flex flex-col outline-none"
+            {...(first < 0 ? { "data-autofocus": "" } : {})}
+          >
+            {parent ? (
+              <>
+                <button
+                  type="button"
+                  className={cn(itemClass(wide), "font-semibold")}
+                  aria-label={`${word("back")}: ${parent.label}`}
+                  role="menuitem"
+                  onClick={out}
+                >
+                  <Icon name="back" size={20} className="text-(--ink-2)" />
+                  <span className="min-w-0 flex-1 wrap-anywhere">{parent.label}</span>
+                </button>
+                <Rule />
+              </>
+            ) : null}
+            {list.map((i, n) => [
+              i.separated && n > 0 ? <Rule key={`${i.value}-rule`} /> : null,
+              i.heading ? (
+                <div
+                  key={`${i.value}-heading`}
+                  role="presentation"
+                  className="px-3 pt-3 pb-1 text-meta font-semibold text-(--muted)"
+                >
+                  {i.heading}
+                </div>
+              ) : null,
+              <button
+                key={i.value}
+                ref={(el: HTMLButtonElement | null) => {
+                  refs.current[n] = el
+                }}
+                {...(n === first && !parent ? { "data-autofocus": "" } : {})}
+                type="button"
+                role={i.checked === undefined ? "menuitem" : "menuitemradio"}
+                {...(i.checked === undefined ? {} : { "aria-checked": i.checked })}
+                {...(i.children ? { "aria-haspopup": "menu" as const } : {})}
+                {...(i.shortcut && wide ? { "aria-keyshortcuts": i.shortcut } : {})}
+                className={cn(itemClass(wide), i.danger && "text-(--danger)")}
+                onClick={() => run(i)}
+              >
+                {i.icon ? (
+                  <Icon name={i.icon} size={22} className={i.danger ? "text-(--danger)" : "text-(--ink-2)"} />
+                ) : null}
+                <span className="min-w-0 flex-1 wrap-anywhere">{i.label}</span>
+                {i.checked ? <Icon name="check" size={20} className="text-(--accent-text)" /> : null}
+                {i.shortcut && wide ? (
+                  <span aria-hidden="true" className="shrink-0 text-tiny text-(--muted)">
+                    {i.shortcut}
+                  </span>
+                ) : null}
+                {i.children ? <Icon name="chevronRight" size={18} className="text-(--muted)" /> : null}
+              </button>,
+            ])}
+          </div>
+        )}
       </div>
-    ) : null,
-    i.children ? (
-      <OneMenu.SubmenuRoot key={i.value}>
-        <OneMenu.SubmenuTrigger label={i.label} className={itemClass(i)}>
-          {itemIcon(i)}
-          <span className="min-w-0 flex-1 truncate">{i.label}</span>
-          <Icon name="chevronRight" size={14} className="rtl:-scale-x-100" />
-        </OneMenu.SubmenuTrigger>
-        <OneMenu.Popup aria-label={i.label} className={menuPopupClass}>
-          {menuItems(i.children, onPick)}
-        </OneMenu.Popup>
-      </OneMenu.SubmenuRoot>
-    ) : (
-      <OneMenu.Item
-        key={i.value}
-        label={i.label}
-        destructive={i.danger === true}
-        className={itemClass(i)}
-        onClick={() => (i.href === undefined ? onPick(i.value) : router.push(i.href as never))}
-      >
-        {itemIcon(i)}
-        <span className="min-w-0 flex-1 truncate">{i.label}</span>
-        {i.checked ? <Icon name="check" size={15} className="text-[var(--accent)]!" /> : null}
-      </OneMenu.Item>
-    ),
-  ])
+    </Surface>
+  )
 }
 
-/** shadcn's DropdownMenu: `trigger` is the element that opens it (an IconButton, a Button). */
+const Rule = () => <div role="separator" className="mx-3 my-1 h-px shrink-0 bg-(--rule)" />
+
+const itemClass = (wide: boolean) =>
+  cn(
+    "flex w-full shrink-0 items-center gap-3 rounded-control px-3 py-1.5 text-start text-body text-(--ink)",
+    wide ? "min-h-hit" : "min-h-12.5",
+    pressRow,
+    ringInside,
+  )
+
+/** A button that opens a menu. */
 export function Menu({
   label,
   items,
@@ -104,15 +226,58 @@ export function Menu({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const el = useRef<unknown>(null)
+  const [own, setOwn] = useState(false)
+  const [byKey, setByKey] = useState(false)
+  const shown = open ?? own
+  const set = (next: boolean) => {
+    setOwn(next)
+    onOpenChange?.(next)
+  }
   return (
-    <OneMenu.Root
-      {...(open === undefined ? {} : { open })}
-      {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}
-    >
-      <OneMenu.Trigger render={trigger} />
-      <OneMenu.Popup aria-label={label} side={side} align={align} sideOffset={4} className={menuPopupClass}>
-        {menuItems(items, onPick)}
-      </OneMenu.Popup>
-    </OneMenu.Root>
+    <>
+      {opener(trigger, el, shown, "menu", (e) => {
+        setByKey(e.detail === 0)
+        set(!shown)
+      })}
+      <MenuSurface
+        label={label}
+        items={items}
+        onPick={onPick}
+        open={shown}
+        onClose={() => set(false)}
+        anchor={el}
+        side={side === "top" ? "top" : "bottom"}
+        align={align}
+        byKey={byKey}
+      />
+    </>
   )
+}
+
+/** The trigger with what an opener needs: a ref (it keeps its own), the state, the press (after its own). */
+export const opener = (
+  trigger: ReactElement<PartElementProps>,
+  el: { current: unknown },
+  open: boolean,
+  popup: "menu" | "dialog",
+  onPress: (e: { detail: number }) => void,
+) => {
+  const was = trigger.props as {
+    ref?: ((el: unknown) => unknown) | { current: unknown } | null
+    onClick?: (e: unknown) => void
+  }
+  return cloneElement(trigger, {
+    "aria-haspopup": popup,
+    "aria-expanded": open,
+    ref: (node: unknown) => {
+      el.current = node
+      if (typeof was.ref === "function") was.ref(node)
+      else if (was.ref) was.ref.current = node
+    },
+    onClick: (e: { detail: number }) => {
+      was.onClick?.(e)
+      onPress(e)
+    },
+  } as never)
 }
