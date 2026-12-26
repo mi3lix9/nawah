@@ -50,6 +50,7 @@ import { botTemplates } from "./0049_bot_templates.ts"
 import { templateGallery } from "./0050_template_gallery.ts"
 import { botSummaries } from "./0051_bot_summaries.ts"
 import { push } from "./0052_push.ts"
+import { botAvatars } from "./0053_bot_avatars.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -104,4 +105,5 @@ export const migrations = {
   "0050_template_gallery": templateGallery,
   "0051_bot_summaries": botSummaries,
   "0052_push": push,
+  "0053_bot_avatars": botAvatars,
 }

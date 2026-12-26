@@ -227,6 +227,18 @@ export const describe = (e: unknown): string => {
   return String(e)
 }
 
+/** Bots without their drawings, at any depth: kilobytes of path that tell an agent nothing. */
+const withoutAvatars = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(withoutAvatars)
+    : typeof value === "object" && value !== null
+      ? Object.fromEntries(
+          Object.entries(value).flatMap(([k, v]) =>
+            k === "avatar" && "photoUpdatedAt" in value ? [] : [[k, withoutAvatars(v)]],
+          ),
+        )
+      : value
+
 /**
  * Runs one endpoint as the Bot, through the same handlers as a person's socket: decodes `args`
  * with the endpoint's payload schema, and encodes what it answers to JSON. An unknown tool, bad
@@ -259,7 +271,7 @@ export const callBotTool = (botId: BotId, name: string, args: unknown) =>
     const json = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(rpc.successSchema))(value).pipe(
       Effect.mapError((e) => `Could not encode the answer: ${e.message}`),
     )
-    return { ok: true, value: json } satisfies ToolOutcome
+    return { ok: true, value: withoutAvatars(json) } satisfies ToolOutcome
   }).pipe(
     Effect.catch((error: string) => Effect.succeed({ ok: false, error } satisfies ToolOutcome)),
     // A defect (database, cluster) is the server's fault, not the agent's: log it, answer a tool error.

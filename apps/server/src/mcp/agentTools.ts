@@ -1,6 +1,11 @@
 import {
   AutomationId,
   AutomationTrigger,
+  AVATAR_COLORS,
+  AvatarColor,
+  AvatarDefinition,
+  BOT_AVATARS,
+  type BotAvatar,
   MAX_NOTES_LENGTH,
   MAX_PROMPT_LENGTH,
   MAX_SCRATCH_LENGTH,
@@ -10,6 +15,7 @@ import {
   type ApprovalId,
   type GroupId,
   type NawahTool,
+  type PersonId,
   type Gates,
   type RuntimeMode,
   type TurnId,
@@ -17,6 +23,7 @@ import {
 import { Duration, Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { BotService } from "../bots/BotService.ts"
 import { gatesLine } from "../bots/prompt.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
@@ -52,6 +59,11 @@ const WakeDoneArgs = Schema.Struct({
   scratch: Schema.optional(Schema.String.check(Schema.isMaxLength(MAX_SCRATCH_LENGTH))),
 })
 const NotesArgs = Schema.Struct({ notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)) })
+const AvatarArgs = Schema.Struct({
+  shape: Schema.optional(Schema.Literals(BOT_AVATARS.map((a) => a.definition.id))),
+  drawing: Schema.optional(AvatarDefinition),
+  color: Schema.optional(AvatarColor),
+})
 const ApprovalArgs = Schema.Struct({
   kind: Schema.Literals(["promise", "spend", "send-outside", "other"]),
   summary: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
@@ -66,6 +78,8 @@ interface AgentTool {
   readonly wakeOnly: boolean
   /** Only where the Bot keeps notes. */
   readonly notes?: true
+  /** What it reads and changes, everyone who sees the Bot sees: the turn learns nothing of its owner's alone. */
+  readonly open?: true
 }
 
 const AGENT_TOOLS = {
@@ -109,6 +123,21 @@ const AGENT_TOOLS = {
     ownerOnly: true,
     wakeOnly: false,
     notes: true,
+  },
+  avatar_set: {
+    description: [
+      "Change how you look in Nawah: your avatar, a small character with two eyes that everyone who sees you sees. Use it when your owner asks you to change your look.",
+      "Give `shape` (a ready-made one) or `drawing` (your own), and `color` (#rrggbb, lowercase). Only `color`: the character you have, in another color.",
+      'A drawing is {"version":1,"id":"slug","name":"Name","body":{"path":"M… Z"},"eyes":{"x":50,"y":46,"spacing":15,"scale":1}}: one filled SVG path in a 0 0 100 100 box (y down) and the center of the eyes.',
+      "Draw the object's silhouette only, soft and chunky, recognizable at 28 px: at most 7 rounded parts, each at least 5 units thick, all within 8..92. Close every subpath and wind it clockwise; a counter-clockwise subpath inside another is a hole.",
+      "The biggest part carries the face: about 36 x 25 units of solid fill around the eyes, which sit a little above its center. Spacing 15-18, scale 1-1.15. No mouth, text or small details.",
+      `Example: ${JSON.stringify(BOT_AVATARS.find((a) => a.definition.id === "mug")!.definition)}`,
+      "If it is refused, the answer says why: fix the drawing and try again.",
+    ].join(" "),
+    args: AvatarArgs,
+    ownerOnly: true,
+    wakeOnly: false,
+    open: true,
   },
   approvals_request: {
     description:
@@ -169,7 +198,11 @@ export const callAgentTool = (
   thread: BotThread,
   name: string,
   args: unknown,
-): Effect.Effect<ToolOutcome, never, SqlClient.SqlClient | AutomationService | ApprovalService | ShardingOf> =>
+): Effect.Effect<
+  ToolOutcome,
+  never,
+  SqlClient.SqlClient | AutomationService | ApprovalService | BotService | ShardingOf
+> =>
   Effect.gen(function* () {
     const tool = AGENT_TOOLS[name]
     if (!tool) return { ok: false, error: `Unknown tool ${name}` } satisfies ToolOutcome
@@ -189,7 +222,7 @@ export const callAgentTool = (
         Schema.SchemaError
       >
     ).pipe(Effect.mapError((e) => `Invalid arguments: ${e.message}`))
-    if (tool.ownerOnly) yield* sawPrivate(thread)
+    if (tool.ownerOnly && !tool.open) yield* sawPrivate(thread)
     const automations = yield* AutomationService
     const value: unknown = yield* Effect.gen(function* () {
       switch (name) {
@@ -232,6 +265,19 @@ export const callAgentTool = (
             (decoded as typeof NotesArgs.Type).notes,
           )
           return "Saved."
+        case "avatar_set": {
+          const a = decoded as typeof AvatarArgs.Type
+          if (a.shape !== undefined && a.drawing !== undefined)
+            return yield* Effect.fail("Give a shape or a drawing, not both.")
+          const bots = yield* BotService
+          const ready = BOT_AVATARS.find((one) => one.definition.id === a.shape)
+          const now = (yield* bots.list(thread.ownerId as PersonId)).find((b) => b.bot.id === thread.botId)?.bot.avatar
+          const definition = a.drawing ?? ready?.definition ?? now?.definition
+          if (!definition) return yield* Effect.fail("You have no avatar yet: give a shape or a drawing.")
+          const avatar: BotAvatar = { definition, color: a.color ?? ready?.color ?? now?.color ?? AVATAR_COLORS[5] }
+          yield* bots.update(thread.ownerId as PersonId, thread.botId, { avatar })
+          return `Done. You are now ${definition.name}, in ${avatar.color}.`
+        }
         case "approvals_request": {
           const a = decoded as typeof ApprovalArgs.Type
           if (!thread.turnId) return yield* Effect.fail("No running turn to ask from.")

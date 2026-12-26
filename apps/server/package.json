@@ -14,7 +14,8 @@
     "@effect/sql-pg": "catalog:",
     "@nawah/contracts": "workspace:*",
     "@nawah/templates": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "open-bot-avatar": "0.5.2"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

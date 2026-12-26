@@ -137,7 +137,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
     person && !sameId(person.person.id, me)
       ? Object.values(store.groups).filter((g) => g.members.some((m) => sameId(m.memberId, person.person.id)))
       : []
-  const key = photoKey(subject)
+  const key = bot?.bot.avatar ? null : photoKey(subject)
   // Someone else (never me, never a Bot): Contacts and blocking apply.
   const other = person && !sameId(person.person.id, me) ? person.person : null
   const contact = other !== null && isContact(store, other.id)
@@ -151,7 +151,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
       render={(s) => <PersonAvatar person={person.person} size={s} dot={ring ? null : dot} />}
     />
   ) : (
-    <BotAvatar bot={bot!.bot} size={112} dot={dot} />
+    <BotAvatar bot={bot!.bot} size={112} live dot={dot} />
   )
   const copy = () =>
     void One.Clipboard.setString(`@${subject.handle}`).then(

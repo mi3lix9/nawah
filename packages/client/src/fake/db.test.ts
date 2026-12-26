@@ -257,6 +257,16 @@ describe("FakeDb account photos", () => {
     refuses(() => d.accountPhoto("b_reviewer"), "NotFound")
   })
 
+  it("a new photo takes a Bot's avatar's place; an avatar is shown over the photo, which stays", () => {
+    const d = db()
+    const avatar = d.bots.get("b_atlas")!.avatar
+    assert.isNotNull(avatar)
+    assert.isNull(d.setBotPhoto("b_atlas", photo).avatar)
+    const drawn = d.updateBot("b_atlas", { avatar })
+    assert.deepStrictEqual(drawn.avatar, avatar)
+    assert.isNumber(drawn.photoUpdatedAt)
+  })
+
   it("without a photo bucket, both are Invalid", () => {
     const d = db({ photoBucket: false })
     refuses(() => d.setMyPhoto(photo), "Invalid", /Photos need a bucket/)

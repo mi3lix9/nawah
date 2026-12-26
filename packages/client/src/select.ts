@@ -12,7 +12,7 @@ import {
   type Room,
   type RoomTag,
 } from "@nawah/contracts"
-import { GROUP_EVENT_REF } from "@nawah/contracts"
+import { type BotAvatar, GROUP_EVENT_REF } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
@@ -61,6 +61,8 @@ export interface Who {
   readonly color: string
   readonly bot: boolean
   readonly photoUpdatedAt: number | null
+  /** A Bot's character, shown over its photo. */
+  readonly avatar?: BotAvatar | null
 }
 
 export const botWho = (b: BotWithStatus): Who => ({
@@ -70,6 +72,7 @@ export const botWho = (b: BotWithStatus): Who => ({
   color: "#4f46e5",
   bot: true,
   photoUpdatedAt: b.bot.photoUpdatedAt,
+  avatar: b.bot.avatar,
 })
 
 /** Everyone the store knows about, by member id. */

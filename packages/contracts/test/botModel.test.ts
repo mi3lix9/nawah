@@ -122,7 +122,12 @@ const oldRule = { id: "x_1", botId: "b_1", tool: "command", pattern: "git status
 
 describe("wire: a new client with an older server", () => {
   it("a Bot, its event, an approval and a rule without the new keys", () => {
-    expect(decode(Bot, oldBot)).toMatchObject({ ownFolder: false, computerName: null, gatesFollowMode: false })
+    expect(decode(Bot, oldBot)).toMatchObject({
+      ownFolder: false,
+      computerName: null,
+      gatesFollowMode: false,
+      avatar: null,
+    })
     expect(decode(Bot, { ...oldBot, runsOn: "user" })).toMatchObject({ id: "b_1" })
     expect(decode(LiveEvent, { _tag: "BotStatusChanged", status })).toEqual({ _tag: "BotStatusChanged", status })
     expect(decode(LiveEvent, { _tag: "RunnerStatusChanged", status })).toMatchObject({ _tag: "RunnerStatusChanged" })

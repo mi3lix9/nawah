@@ -346,7 +346,7 @@ export class FakeTemplates {
     this.made.set(bot.id, made)
     for (const automation of pkg.automations)
       this.db.agents.save(bot.id, null, this.automationDraft(bot, automation, template.timeZone ?? "UTC"))
-    this.setPhoto(bot.id, pkg)
+    if (!bot.avatar) this.setPhoto(bot.id, pkg)
     return this.db.saveBot({ ...this.db.bots.get(bot.id)!, template: this.info(kept, made) })
   }
 

@@ -7,6 +7,7 @@ import {
   NotFound,
   type Bot,
   type BotActivityItem,
+  type BotAvatar,
   type BotId,
   type BotKind,
   type BotStatus,
@@ -40,6 +41,7 @@ import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import type { TemplateOriginRow } from "../templates/source.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
+import { drawable } from "./avatar.ts"
 import { lockBots } from "./kinds.ts"
 import { loadBots } from "./rows.ts"
 
@@ -86,6 +88,7 @@ export interface NewBot {
   readonly instructions?: string | undefined
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
+  readonly avatar?: BotAvatar | null | undefined
   /** Left out: "everywhere". */
   readonly kind?: BotKind | undefined
   /** A "group" Bot's Group, which it joins as it is made. */
@@ -111,7 +114,7 @@ export type BotChange = {
       | "runtimeMode"
       | "model"
   ]?: BotRow[K] | undefined
-}
+} & { readonly avatar?: BotAvatar | null | undefined }
 
 /** Where a Bot moves to, checked. */
 export interface BotMove {
@@ -238,6 +241,7 @@ export class BotService extends Context.Service<
         const kind = input.kind ?? "everywhere"
         const home = yield* homeOf(kind, input.homeGroupId)
         yield* requireOpen(kind, input)
+        const avatar = input.avatar ? JSON.stringify(yield* drawable(input.avatar)) : null
         const projectName = yield* connectors.projectName(me, input.connectorId, input.t3ProjectId)
         if (isReservedHandle(input.handle)) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
@@ -254,12 +258,12 @@ export class BotService extends Context.Service<
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
-                                soul, instructions, recipe_version, runtime_mode, model, kind, home_group_id, created_at,
+                                soul, instructions, recipe_version, runtime_mode, model, avatar, kind, home_group_id, created_at,
                                 template_source, template_package, template_skills)
               VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${projectName}, ${input.replyIn},
                       ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
                       ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0},
-                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb,
+                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${avatar}::jsonb,
                       ${kind}, ${home}, ${t}, ${from ? JSON.stringify(from.source) : null}::jsonb,
                       ${from ? JSON.stringify(from.package) : null}::jsonb,
                       ${JSON.stringify(from?.package.skills ?? [])}::jsonb)`
@@ -282,6 +286,7 @@ export class BotService extends Context.Service<
           yield* withinCap(rules, change.runtimeMode)
         const { soul = null, instructions = null } = change
         const model = change.model ? JSON.stringify(change.model) : null
+        const avatar = change.avatar ? JSON.stringify(yield* drawable(change.avatar)) : null
         const levelCaps = change.levelCaps ? JSON.stringify(change.levelCaps) : null
         yield* sql
           .withTransaction(
@@ -304,7 +309,8 @@ export class BotService extends Context.Service<
                                   WHEN ${soul}::text <> soul OR ${instructions}::text <> instructions THEN 1 ELSE 0 END,
                                 soul = COALESCE(${soul}, soul),
                                 instructions = COALESCE(${instructions}, instructions),
-                                model = CASE WHEN ${change.model === undefined} THEN model ELSE ${model}::jsonb END
+                                model = CASE WHEN ${change.model === undefined} THEN model ELSE ${model}::jsonb END,
+                                avatar = CASE WHEN ${change.avatar === undefined} THEN avatar ELSE ${avatar}::jsonb END
                 WHERE id = ${botId}`
             }),
           )

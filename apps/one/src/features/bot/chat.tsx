@@ -236,7 +236,7 @@ const BotTitle = ({ bot: b, size }: { bot: BotWithStatus; size: number }) => {
   return (
     <ChatTitle
       // Like a person's photo in a header: the state is the dot, no ring.
-      avatar={<BotAvatar bot={b.bot} size={size} dot={status.state} />}
+      avatar={<BotAvatar bot={b.bot} size={size} live dot={status.state} />}
       name={b.bot.displayName}
       after={<BotBadge />}
       sub={botStateWords(status.state, status.detail)}
@@ -524,7 +524,7 @@ const StartScreen = ({ conversationId, bot: b }: { conversationId: string; bot: 
         <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 px-4 py-8">
           {/* Who the Bot is, on a small glass card over the wallpaper (Telegram's empty chat). */}
           <div className="glass mx-auto flex max-w-sm flex-col items-center gap-2 rounded-3xl px-6 py-5 text-center">
-            <BotAvatar bot={b.bot} size={64} ring={status.state} dot={status.state} />
+            <BotAvatar bot={b.bot} size={64} live ring={status.state} dot={status.state} />
             <h2 dir="auto" className="text-xl font-semibold tracking-tight">
               {t("botChat.start", { name: b.bot.displayName })}
             </h2>

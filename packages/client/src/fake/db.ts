@@ -5,6 +5,7 @@ import {
   type Sticker,
   type StickerSpan,
   keepStickers,
+  BOT_AVATARS,
   BOT_AGENT_DEFAULTS,
   MESSAGE_AGENT_DEFAULTS,
   bitOf,
@@ -2111,8 +2112,8 @@ export class FakeDb {
     this.ownBot(botId)
     this.storePhoto(botId, photo)
     const bot = { ...this.bots.get(botId)!, photoUpdatedAt: photo ? this.now() : null }
-    this.bots.set(botId, bot)
-    return bot
+    // Like the server: a new photo takes the avatar's place.
+    return this.saveBot(photo ? { ...bot, avatar: null } : bot)
   }
 
   accountPhoto(memberId: string) {
@@ -2426,6 +2427,7 @@ export class FakeDb {
     instructions?: string | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
+    avatar?: Bot["avatar"] | undefined
     kind?: Bot["kind"] | undefined
     homeGroupId?: string | null | undefined
     template?: NewBotTemplate | undefined
@@ -2458,6 +2460,7 @@ export class FakeDb {
       recipeVersion: soul || instructions ? 1 : 0,
       runtimeMode: input.runtimeMode,
       model: input.model,
+      avatar: input.avatar ?? null,
       photoUpdatedAt: null,
       createdAt: this.now(),
     }
@@ -2855,6 +2858,7 @@ export class FakeDb {
       ownerId: string,
       connectorId: string,
       project: string,
+      shape: (typeof BOT_AVATARS)[number]["definition"]["id"],
     ) => {
       const b: Bot = {
         ...BOT_AGENT_DEFAULTS,
@@ -2872,6 +2876,7 @@ export class FakeDb {
         ...BOT_ACCESS_DEFAULTS,
         runtimeMode: "auto",
         model: null,
+        avatar: BOT_AVATARS.find((a) => a.definition.id === shape)!,
         photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
@@ -2879,8 +2884,8 @@ export class FakeDb {
       this.botStatus.set(b.id, { botId: b.id, state: "idle", detail: null })
       return b.id as string
     }
-    const atlas = bot("atlas", "atlas", "Atlas", ali, laptop.id, "nawah")
-    const reviewer = bot("reviewer", "reviewer", "Codex Reviewer", hussein, "k_hussein", "gateway")
+    const atlas = bot("atlas", "atlas", "Atlas", ali, laptop.id, "nawah", "cat")
+    const reviewer = bot("reviewer", "reviewer", "Codex Reviewer", hussein, "k_hussein", "gateway", "magnifier")
 
     const at = (agoMs: number) => t0 - agoMs
     const say = (

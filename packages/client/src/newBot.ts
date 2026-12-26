@@ -2,6 +2,7 @@
 // hold, and making the Bot.
 import {
   type Bot,
+  type BotAvatar,
   type BotKind,
   CAPABILITY_BOT_RECIPES,
   type Connector,
@@ -33,6 +34,8 @@ export interface NewBotForm {
   readonly instructions: string
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
+  /** Its character; null: a photo, or the Bot icon. */
+  readonly avatar: BotAvatar | null
 }
 
 export const EMPTY_NEW_BOT: NewBotForm = {
@@ -47,6 +50,7 @@ export const EMPTY_NEW_BOT: NewBotForm = {
   instructions: "",
   runtimeMode: "auto",
   model: null,
+  avatar: null,
 }
 
 /** Where on this computer the Bot can work, and why its own folder can't be. */
@@ -103,6 +107,7 @@ export const createBot = (
     replyIn: "mention",
     runtimeMode: form.runtimeMode,
     model: form.model,
+    ...(form.avatar ? { avatar: form.avatar } : {}),
     // A template brings its own soul and instructions.
     ...(from
       ? { ...from.create, chatMode: from.chatMode }

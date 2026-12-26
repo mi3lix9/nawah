@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest"
-import { MAX_PHOTO_BYTES, type Person, type Photo } from "@nawah/contracts"
+import { BOT_AVATARS, MAX_PHOTO_BYTES, type Person, type Photo } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -103,7 +103,16 @@ it.layer(TestApp, { timeout: 120_000 })("AccountPhotos", (it) => {
       expect(yield* photos.photo(ben.id, asMember(bot.id))).toEqual(png)
       expect((yield* Effect.flip(photos.photo(eve.id, asMember(bot.id))))._tag).toBe("Forbidden")
 
-      expect((yield* photos.setBot(owner.id, bot.id, null)).photoUpdatedAt).toBeNull()
+      // An avatar is shown over the photo; a new photo takes its place, removing one leaves it.
+      const bots = yield* BotService
+      const [avatar] = BOT_AVATARS
+      expect(yield* bots.update(owner.id, bot.id, { avatar })).toMatchObject({
+        avatar,
+        photoUpdatedAt: expect.any(Number),
+      })
+      expect((yield* photos.setBot(owner.id, bot.id, png)).avatar).toBeNull()
+      yield* bots.update(owner.id, bot.id, { avatar })
+      expect(yield* photos.setBot(owner.id, bot.id, null)).toMatchObject({ avatar, photoUpdatedAt: null })
       expect((yield* Effect.flip(photos.photo(owner.id, asMember(bot.id))))._tag).toBe("NotFound")
     }),
   )

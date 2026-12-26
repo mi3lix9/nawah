@@ -183,6 +183,7 @@ const CARDS: Record<NawahTool, readonly [unknown, ReadonlyArray<string>]> = {
     { notes: "plum" },
     ["Write its notes for Nawah Team", "The notes, in place of all it has there now | plum"],
   ],
+  avatar_set: [{ color: "#1f7cf2" }, ["Change its avatar", "color | #1f7cf2"]],
   media_upload: [
     { path: "/home/ann/plan.pdf" },
     ["Upload a file from the computer to Nawah", "File | /home/ann/plan.pdf"],

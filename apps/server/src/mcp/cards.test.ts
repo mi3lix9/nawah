@@ -12,6 +12,7 @@ import { AGENT_TOOL_NAMES } from "./agentTools.ts"
 
 const FREE = [
   "approvals_request",
+  "avatar_set",
   "bots_ask",
   "bots_roster",
   "nawah_context",

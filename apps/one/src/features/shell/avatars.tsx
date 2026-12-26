@@ -2,10 +2,12 @@
 // while there is none (or it hasn't loaded). Photos load once per `photoKey` into a page-wide cache, as data URLs
 // (object URLs are web-only).
 import type { Who } from "@nawah/client"
-import type { Bot, Channel, Group, Person } from "@nawah/contracts"
+import type { Bot, BotAvatar as Look, Channel, Group, Person } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
+import { Character } from "../bot/avatar/Character.tsx"
+import { behind, canDraw, type CharacterState } from "../bot/avatar/draw.ts"
 import { Avatar, type AvatarProps } from "../../ui/index.ts"
 import { useMobile } from "../../app/mobile.ts"
 
@@ -81,13 +83,47 @@ export const PersonAvatar = ({
 
 export const BOT_COLOR = "#4f46e5"
 
-export const BotAvatar = ({ bot, ...o }: { bot: Pick<Bot, "id" | "displayName" | "photoUpdatedAt"> } & Extra) => (
-  <Avatar name={bot.displayName} color={BOT_COLOR} bot photo={usePhoto(bot)} {...o} />
+const STATES: Partial<Record<NonNullable<AvatarProps["dot"]>, CharacterState>> = {
+  idle: "idle",
+  working: "working",
+  "needs-you": "waiting",
+}
+
+/** What draws a Bot's character; null: it has none, or this app can't draw it. `live` moves it as the Bot's state does. */
+export const lookOf = (avatar: Look | null | undefined, live?: AvatarProps["dot"] | "follow") =>
+  avatar && canDraw(avatar)
+    ? {
+        color: behind(avatar.color),
+        face: (size: number) => (
+          <Character
+            avatar={avatar}
+            size={size}
+            state={live === "follow" ? "idle" : live ? (STATES[live] ?? null) : null}
+            follow={live === "follow"}
+          />
+        ),
+      }
+    : null
+
+/** `live`: a large one, alone on its screen, that moves; in lists they stay still. */
+export const BotAvatar = ({
+  bot,
+  live = false,
+  ...o
+}: { bot: Pick<Bot, "id" | "displayName" | "photoUpdatedAt" | "avatar">; live?: boolean } & Extra) => (
+  <Avatar
+    name={bot.displayName}
+    color={BOT_COLOR}
+    bot
+    photo={usePhoto(bot)}
+    {...lookOf(bot.avatar, live ? (o.dot ?? "follow") : null)}
+    {...o}
+  />
 )
 
 /** Anyone in the member directory (a message's author, an Inbox actor, a mention). */
 export const WhoAvatar = ({ who, ...o }: { who: Who } & Extra) => (
-  <Avatar name={who.name} color={who.color} bot={who.bot} photo={usePhoto(who)} {...o} />
+  <Avatar name={who.name} color={who.color} bot={who.bot} photo={usePhoto(who)} {...lookOf(who.avatar)} {...o} />
 )
 
 /** A channel's photo or initials; `badge` adds the small 📢 on the photo (a channel row among chats). */

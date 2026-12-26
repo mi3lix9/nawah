@@ -25,8 +25,9 @@ import { conversationHref, goHome, navigate, roomHref } from "../../app/nav.ts"
 import { getUi, type NewBotPage, openSheet, type Sheet, setDraft, setUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, Input, Menu, Skeleton, useToast } from "../../ui/index.ts"
+import { Avatar, Button, cn, Icon, Input, Menu, Skeleton, useToast } from "../../ui/index.ts"
 import { deviceZone, loadModels, loadProjects, useLoad } from "../agents/data.ts"
+import { AvatarPicker, anyAvatar } from "../bot/avatar/AvatarPicker.tsx"
 import { KindCards } from "../bot/KindCards.tsx"
 import { RecipeFields } from "../bot/RecipeFields.tsx"
 import {
@@ -48,6 +49,8 @@ import {
 } from "../bot/settings/parts.tsx"
 import { ModeNotes } from "../bot/settings/modes.tsx"
 import { loadMePage } from "../settings/data.ts"
+import { photoKey, pickPhoto, putPhoto } from "../settings/photo.ts"
+import { BOT_COLOR, lookOf } from "../shell/avatars.tsx"
 import { LinkBox, useConnectLink } from "../settings/pages.tsx"
 import { runSetting } from "./BotFields.tsx"
 import { Gallery, LinkPage, useGallery } from "./Gallery.tsx"
@@ -216,7 +219,82 @@ const Connect = ({ first }: { first: boolean }) => {
   )
 }
 
+/** What the new Bot looks like: a character, a photo of mine, or the template's photo. */
+const Look = ({
+  form,
+  set,
+  photo,
+  setPhoto,
+  templatePhoto,
+}: {
+  form: NewBotForm
+  set: (patch: Partial<NewBotForm>) => void
+  photo: string | null
+  setPhoto: (photo: string | null) => void
+  templatePhoto: string | null
+}) => {
+  const [choosing, setChoosing] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const upload = async () => {
+    setProblem(null)
+    const r = await pickPhoto().catch(() => ({ problem: "notImage" as const }))
+    if (!r) return
+    if ("problem" in r) return setProblem(t(r.problem === "notImage" ? "wallpaperNotImage" : "wallpaperTooBig"))
+    setPhoto(r.data)
+    set({ avatar: null })
+    setChoosing(false)
+  }
+  return (
+    <div className="mt-6 flex flex-col gap-3">
+      <div className="flex items-center gap-4">
+        <Avatar
+          name={form.displayName}
+          color={BOT_COLOR}
+          bot
+          size={76}
+          photo={photo ? `data:image/jpeg;base64,${photo}` : templatePhoto}
+          {...lookOf(form.avatar, "follow")}
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <span className="text-sm font-semibold">{t("ava.title")}</span>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              className="max-md:h-11"
+              aria-expanded={choosing}
+              onClick={() => setChoosing(!choosing)}
+            >
+              <Icon name="bot" size={15} />
+              {t("ava.choose")}
+            </Button>
+            <Button variant="secondary" className="max-md:h-11" onClick={() => void upload()}>
+              <Icon name="camera" size={15} />
+              {t("ava.photo")}
+            </Button>
+          </div>
+        </div>
+      </div>
+      {problem ? (
+        <p role="alert" className="text-[13px] text-[var(--danger)]">
+          {problem}
+        </p>
+      ) : null}
+      {choosing ? (
+        <AvatarPicker
+          value={form.avatar}
+          pick={(avatar) => {
+            setPhoto(null)
+            set({ avatar })
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 const MakePage = ({
+  photo,
+  setPhoto,
   form,
   runs,
   set,
@@ -227,6 +305,9 @@ const MakePage = ({
   cancel,
   titleRef,
 }: {
+  /** A photo of mine for it, base64 JPEG. */
+  photo: string | null
+  setPhoto: (photo: string | null) => void
   form: NewBotForm
   /** The mode that runs on the model picked; the form keeps the one chosen. */
   runs: RuntimeMode
@@ -388,7 +469,19 @@ const MakePage = ({
         </div>
       ) : null}
 
-      <div className="mt-6 grid gap-3 md:grid-cols-2">
+      <Look
+        form={form}
+        set={set}
+        photo={photo}
+        setPhoto={setPhoto}
+        templatePhoto={
+          template?.package.photo
+            ? `data:${template.package.photo.mediaType};base64,${template.package.photo.data}`
+            : null
+        }
+      />
+
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
         <div ref={at("name")}>
           <Field label={t("new.name")}>
             <Input
@@ -490,8 +583,10 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
   const titleRef = usePageFocus(pageKey(page))
   const [form, setForm] = useState<NewBotForm>(() => ({
     ...EMPTY_NEW_BOT,
+    avatar: anyAvatar(),
     ...(s.homeGroupId ? { kind: "group", homeGroupId: s.homeGroupId as never } : {}),
   }))
+  const [photo, setPhoto] = useState<string | null>(null)
   /** What was picked to make the Bot from, exactly as it was shown. */
   const [template, setTemplate] = useState<TemplatePreview | null>(null)
   /** Templates as they were last shown, by key. */
@@ -556,7 +651,10 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
     setTemplate(picked)
     setError(null)
     const { name } = picked.package
+    setPhoto(null)
     set({
+      // A template with a photo looks like it, unless another look is picked.
+      avatar: picked.package.photo ? null : anyAvatar(),
       displayName: name,
       handle: botHandleInput(name),
       soul: "",
@@ -585,6 +683,12 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
     try {
       if (await showNewer()) return
       const bot = await session.run((call) => createBot(call, shown, template, deviceZone()))
+      if (photo)
+        await session.call("bots.setPhoto", { botId: bot.id, photo: { contentType: "image/jpeg", data: photo } }).then(
+          (next) => putPhoto(photoKey(next), `data:image/jpeg;base64,${photo}`),
+          // The Bot is made: its photo can be set again in its settings.
+          (e: Error) => toast(e.message),
+        )
       const task = template?.package.firstTask ?? null
       void loadMePage(session).catch(() => {})
       // A server from before kinds makes a Bot for everywhere, whatever was asked.
@@ -644,13 +748,15 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
           template={template}
           dropTemplate={() => {
             setTemplate(null)
-            set({ displayName: "", handle: "" })
+            set({ displayName: "", handle: "", avatar: form.avatar ?? anyAvatar() })
           }}
           go={go}
           titleRef={titleRef}
         />
       ) : page._tag === "make" ? (
         <MakePage
+          photo={photo}
+          setPhoto={setPhoto}
           form={shown}
           runs={mode.runs}
           set={set}

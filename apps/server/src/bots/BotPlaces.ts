@@ -139,7 +139,7 @@ export class BotPlaces extends Context.Service<
             Pick<BotGroupPlace, "mode" | "memberMode"> &
             Pick<Bot, "runtimeMode" | "levelCaps">
         >`
-          SELECT b.id AS bot_id, a.handle, a.display_name, a.photo_updated_at, b.owner_id, o.display_name AS owner_name, b.kind,
+          SELECT b.id AS bot_id, a.handle, a.display_name, a.photo_updated_at, b.avatar, b.owner_id, o.display_name AS owner_name, b.kind,
                  b.runtime_mode, b.level_caps, p.mode, p.member_mode, p.limit_mode
           FROM group_members m JOIN bots b ON b.id = m.member_id JOIN accounts a ON a.id = b.id
             JOIN accounts o ON o.id = b.owner_id

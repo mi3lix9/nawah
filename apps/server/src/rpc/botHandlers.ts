@@ -6,6 +6,7 @@ import {
   type ApprovalDecision,
   type ApprovalId,
   type ApprovalRuleId,
+  type BotAvatar,
   type BotId,
   type BotKind,
   type BotPlace,
@@ -82,6 +83,7 @@ export const botHandlers = Effect.gen(function* () {
       instructions?: string
       runtimeMode: RuntimeMode
       model: ModelSelection | null
+      avatar?: BotAvatar | null
       kind?: BotKind
       homeGroupId?: GroupId | null
       template?: NewBotTemplate

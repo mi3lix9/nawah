@@ -1,6 +1,7 @@
 import { BOT_AGENT_DEFAULTS } from "@nawah/contracts"
 import type {
   AskAccess,
+  BotAvatar,
   BotId,
   BotKind,
   GroupId,
@@ -46,6 +47,7 @@ interface BotRow {
   readonly runtimeMode: string
   readonly model: ModelSelection | null
   readonly photoUpdatedAt: number | null
+  readonly avatar: BotAvatar | null
   readonly createdAt: number
   readonly state: string | null
   readonly detail: string | null
@@ -74,7 +76,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
              CASE WHEN b.owner_id = ${viewer} THEN b.t3_project_name END AS t3_project_name,
              b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused,
              CASE WHEN b.owner_id = ${viewer} THEN b.soul ELSE '' END AS soul,
-             CASE WHEN b.owner_id = ${viewer} THEN b.instructions ELSE '' END AS instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
+             CASE WHEN b.owner_id = ${viewer} THEN b.instructions ELSE '' END AS instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.avatar, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
              b.initiative, b.gates, b.gates_follow_mode, b.kind, b.home_group_id,
              CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name,
@@ -123,6 +125,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
         runtimeMode: r.runtimeMode as RuntimeMode,
         model: r.model,
         photoUpdatedAt: r.photoUpdatedAt,
+        avatar: r.avatar,
         createdAt: r.createdAt,
       },
       status: { botId: r.id as BotId, state: (r.state ?? "off") as BotWithStatus["status"]["state"], detail: r.detail },

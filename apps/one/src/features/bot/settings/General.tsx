@@ -13,6 +13,7 @@ import { runSetting } from "../../new/BotFields.tsx"
 import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
+import { AvatarPicker } from "../avatar/AvatarPicker.tsx"
 import { Kind } from "./Kind.tsx"
 import { useAskToOpen } from "./modes.tsx"
 import {
@@ -132,6 +133,7 @@ export const General = ({
   const save = useSaveBot(bot)
   const { guard, dialog } = useAskToOpen(bot.id)
   const [photoError, setPhotoError] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const connectorId = bot.connectorId
 
@@ -220,13 +222,20 @@ export const General = ({
       <Heading>{t("bs.nameAndPhoto")}</Heading>
       <div className="flex items-center gap-3">
         <PhotoMenu
-          avatar={<BotAvatar bot={bot} size={60} alt={t("groupPhoto", { name: bot.displayName })} />}
+          avatar={<BotAvatar bot={bot} size={60} live alt={t("groupPhoto", { name: bot.displayName })} />}
           pick={() => void pick()}
-          view={key ? () => openSheet({ _tag: "PhotoView", key, name: bot.displayName }) : null}
-          remove={key ? () => setPhoto(null) : null}
+          choose={() => setChoosing(true)}
+          view={key && !bot.avatar ? () => openSheet({ _tag: "PhotoView", key, name: bot.displayName }) : null}
+          remove={bot.avatar ? () => void save({ avatar: null }) : key ? () => setPhoto(null) : null}
+          {...(bot.avatar ? { removeLabel: t("ava.remove") } : {})}
         />
         <Name bot={bot} save={save} />
       </div>
+      {choosing ? (
+        <div className="mt-3">
+          <AvatarPicker value={bot.avatar} pick={(avatar) => void save({ avatar })} />
+        </div>
+      ) : null}
       {photoError ? (
         <div className="mt-3">
           <PhotoError reason={photoError} />

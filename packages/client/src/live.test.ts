@@ -29,6 +29,16 @@ const teamStore = (): { db: FakeDb; store: Store } => {
   }
 }
 
+it("a Bot's new look reaches its row in the chat list too", () => {
+  const { db, store } = teamStore()
+  const { bot, status } = { bot: { ...db.bots.get("b_atlas")!, avatar: null }, status: db.botStatus.get("b_atlas")! }
+  const looks = (s: Store) =>
+    s.home.flatMap((r) => (r.type === "conversation" ? r.members.bots : [])).filter((b) => b.bot.id === bot.id)
+  assert.isNotEmpty(looks(store).filter((b) => b.bot.avatar !== null))
+  const next = applyLive(store, { _tag: "BotStatusChanged", status, bot }, none)
+  assert.isEmpty(looks(next).filter((b) => b.bot.avatar !== null))
+})
+
 let seq = 100
 const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId">): Message => ({
   ...MESSAGE_AGENT_DEFAULTS,

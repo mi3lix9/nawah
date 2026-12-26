@@ -107,18 +107,6 @@ export const saveConnection = (session: Session, groupId: string, id: string | n
     return c
   })
 
-/** A saved Bot replaces its copies: my list and every loaded conversation's members. */
-export const withBot = (s: Store, bot: Bot): Store => ({
-  ...s,
-  bots: s.bots.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)),
-  conversations: Object.fromEntries(
-    Object.entries(s.conversations).map(([id, v]) => [
-      id,
-      { ...v, members: { ...v.members, bots: v.members.bots.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)) } },
-    ]),
-  ),
-})
-
 /** The editable part of a saved automation. */
 export const draftOf = (a: Automation): AutomationDraft => ({
   name: a.name,
