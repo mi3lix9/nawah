@@ -40,4 +40,4 @@ export const ROOM_CAN = [
   "UseBots",
 ] as const satisfies ReadonlyArray<Permission>
 
-export const flagWords = (flag: Permission) => ({ label: t(`gs.flag.${flag}`), sub: t(`gs.about.${flag}`) })
+export const flagWords = (flag: Permission) => ({ label: t(`perm.flag.${flag}`), sub: t(`gs.about.${flag}`) })

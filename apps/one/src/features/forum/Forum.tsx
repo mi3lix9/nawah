@@ -20,7 +20,7 @@ import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, pressRow, Segmented, Skeleton } from "../../ui/index.ts"
+import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, press, Segmented, Skeleton } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
 
@@ -52,7 +52,7 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
     <button
       type="button"
       data-post={post.id}
-      className={cn("flex w-full gap-3 rounded-bubble bg-bubble px-4 py-3 text-start text-ink shadow-xs", pressRow)}
+      className={cn("flex w-full gap-3 rounded-bubble bg-bubble px-4 py-3 text-start text-ink shadow-xs", press)}
       onClick={() => {
         if (fresh) markThreadRead(session, post.id)
         openThread(post.id)

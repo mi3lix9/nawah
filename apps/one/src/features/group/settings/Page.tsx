@@ -98,7 +98,7 @@ export const Denied = ({ view, title, flag }: { view: GroupView; title: string; 
       <Empty
         icon="lock"
         title={t("gs.needsTitle")}
-        text={t("gs.needs", { flag: t(`gs.flag.${flag}`), who })}
+        text={t("gs.needs", { flag: t(`perm.flag.${flag}`), who })}
         action={<Button onClick={() => openGroupSettings(view.group.id, "members")}>{t("gs.seeMembers")}</Button>}
       />
     </Page>

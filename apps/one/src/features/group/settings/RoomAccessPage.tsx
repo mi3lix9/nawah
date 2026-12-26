@@ -71,7 +71,7 @@ export const RoomAccessPage = ({ view, roomId }: { view: GroupView; roomId: stri
       ) : null}
       <div className="pt-2">
         <Lead>{t(some ? "gs.seeSomeText" : "gs.seeAllText")}</Lead>
-        {closes || some ? null : <Lead>{t("gs.cantClose", { flag: t("gs.flag.Administrator") })}</Lead>}
+        {closes || some ? null : <Lead>{t("gs.cantClose", { flag: t("perm.flag.Administrator") })}</Lead>}
       </div>
       {some ? (
         <RowGroup>
