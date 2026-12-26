@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest"
-import type { MessageId, ThreadCursor, ThreadSummary } from "@nawah/contracts"
+import { type MessageId, MUTE_FOREVER, type Person, type ThreadCursor, type ThreadSummary } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -143,6 +143,7 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
           conversationId: c,
           rootMessageId: root.id,
           subscribed: true,
+          mutedUntil: null,
         })
         // Dee sees it in the full list, not followed.
         const [all] = yield* threads.inConversation(dee!.id, c, false, false, null, 10)
@@ -157,6 +158,7 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
           conversationId: c,
           rootMessageId: root.id,
           subscribed: false,
+          mutedUntil: null,
         })
         // The root's author follows only when the thread starts: a later reply doesn't drag her back in.
         yield* send(ben!.id, c, "more", { threadRootId: root.id })
@@ -357,6 +359,40 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       const mine = (m: { content?: unknown }) => (m.content as { mine: ReadonlyArray<string> }).mine
       expect(mine(yield* threads.setClosed(ann!.id, poll.id, true))).toEqual(["b"])
       expect(mine(yield* threads.setClosed(ann!.id, poll.id, false))).toEqual(["b"])
+    }),
+  )
+
+  it.effect("muting a thread is mine alone, shows in its list, and goes with the thread", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const messages = yield* MessageService
+      const { people, rooms } = yield* groupWith(["ann", "ben"])
+      const [ann, ben] = people as [Person, Person]
+      const cat = yield* person("cat")
+      const c = rooms[0]!.conversationId
+      const root = yield* send(ann.id, c, "Plan")
+      expect((yield* Effect.flip(threads.mute(ann.id, root.id, MUTE_FOREVER)))._tag).toBe("Invalid")
+      yield* send(ben.id, c, "First", { threadRootId: root.id })
+      const seen = yield* listen(ann.id)
+      yield* threads.mute(ann.id, root.id, MUTE_FOREVER)
+      yield* flush
+      expect(seen).toMatchObject([
+        { _tag: "ThreadSubscribed", rootMessageId: root.id, subscribed: true, mutedUntil: MUTE_FOREVER },
+      ])
+      const listed = (who: Person) => threads.inConversation(who.id, c, false, false, null, 10)
+      expect((yield* listed(ann))[0]!.mutedUntil).toBe(MUTE_FOREVER)
+      expect((yield* listed(ben))[0]!.mutedUntil).toBeNull()
+      expect((yield* messages.thread(ann.id, root.id, null, 10)).mutedUntil).toBe(MUTE_FOREVER)
+      // Following it again keeps the mute.
+      yield* threads.subscribe(ann.id, root.id, false)
+      yield* threads.subscribe(ann.id, root.id, true)
+      yield* flush
+      expect(seen.at(-1)).toMatchObject({ subscribed: true, mutedUntil: MUTE_FOREVER })
+      expect((yield* Effect.flip(threads.mute(ann.id, root.id, 0)))._tag).toBe("Invalid")
+      expect((yield* Effect.flip(threads.mute(cat.id, root.id, MUTE_FOREVER)))._tag).toBe("Forbidden")
+      yield* threads.delete(ann.id, root.id)
+      yield* send(ben.id, c, "Anew", { threadRootId: root.id })
+      expect((yield* listed(ann))[0]!.mutedUntil).toBeNull()
     }),
   )
 })

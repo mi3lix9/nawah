@@ -90,9 +90,12 @@ describe("homeUnread", () => {
 
   it("uses the Group's own count until its rooms are loaded", () => {
     const store = withChats({ ...quiet(demo().store), groups: {} }, (r) =>
-      r.type === "group" ? { ...r, unreadRooms: 4 } : r,
+      r.type === "group" ? { ...r, unreadRooms: 4, badgeRooms: 3 } : r,
     )
-    assert.strictEqual(homeUnread(store, NOW), 4)
+    assert.strictEqual(homeUnread(store, NOW), 3)
+    // A server from before levels sends only `unreadRooms`.
+    const older = withChats(store, (r) => (r.type === "group" ? { ...r, badgeRooms: null } : r))
+    assert.strictEqual(homeUnread(older, NOW), 4)
   })
 
   it("is the old count on an open server", () => {
