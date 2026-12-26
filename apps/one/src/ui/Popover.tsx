@@ -1,5 +1,7 @@
 import type { PartElementProps } from "one/jsx"
 import { type ReactElement, type ReactNode, useRef, useState } from "react"
+import { useMobile } from "../app/layout.ts"
+import { cn } from "./cn.ts"
 import { opener } from "./Menu.tsx"
 import { Surface } from "./Surface.tsx"
 
@@ -30,8 +32,8 @@ export function Popover({
     setOwn(next)
     onOpenChange?.(next)
   }
-  // `className` is for the content; the box takes only its width, and only where it is a popover.
-  const width = /(?:^|\s)(w-\S+)/.exec(className ?? "")?.[1]
+  // `className` is the content's, width and all: a popover is as wide as that, a sheet as the window.
+  const sheet = useMobile()
   return (
     <>
       {opener(trigger, el, shown, "dialog", () => set(!shown))}
@@ -42,9 +44,9 @@ export function Popover({
         anchor={el}
         side={side === "top" ? "top" : "bottom"}
         align={align}
-        className={width ? `sm:${width}` : ""}
+        className={sheet ? undefined : "w-max"}
       >
-        <div className={(className ?? "p-4").replace(/(?:^|\s)(?:\S+:)?w-\S+/g, "")}>{children}</div>
+        <div className={cn("w-72 p-4", className, sheet && "w-full")}>{children}</div>
       </Surface>
     </>
   )

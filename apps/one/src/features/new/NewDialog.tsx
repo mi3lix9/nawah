@@ -153,7 +153,6 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
         placeholder={t("new.searchPlaceholder")}
         value={query}
         onChange={changeQuery}
-        className="h-10"
       />
       {!typing && people.length > 0 ? (
         <h3 className="-mb-2 px-2 text-xs font-medium text-[var(--muted)]">{t("recentPeople")}</h3>

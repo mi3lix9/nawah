@@ -308,47 +308,73 @@ export const gradientStops = (colors: ReadonlyArray<string>, rotation: number) =
 }
 
 // ── tokens ──────────────────────────────────────────────────────────────────
-/** Everything a theme decides in one scheme, before it is written as CSS. */
-const resolve = (t: NawahTheme, s: Scheme) => {
-  const look = t[s] ?? {}
+/** Which scheme's text a paper takes: a pasted theme can have light paper at night. */
+const toneOf = (bg: string): Scheme => (contrastRatio(BLACK, bg) >= contrastRatio(WHITE, bg) ? "light" : "dark")
+
+/** The scheme whose colors a theme's own paper asks for in `s`: `s` itself unless the paper is the other kind. What
+ *  follows `color-scheme` (names' `light-dark()`, scrollbars) should follow this. */
+export const paperScheme = (t: NawahTheme, s: Scheme): Scheme => {
+  const { bg, ink } = t[s] ?? {}
+  return bg && ink ? toneOf(bg) : s
+}
+
+/** A theme's papers and what lies on them, in one scheme. */
+const papers = (t: NawahTheme, s: Scheme, look: SchemeLook, wall: ReadonlyArray<string>) => {
+  const tone = paperScheme(t, s)
   const chrome = chromeTokens(look)
-  const base = palette[s]
-  const a = accentTokens(look.accent ?? t.accent, s, chrome.bg ?? BG[s])
-  const wall = t.wallpaper ? wallColors(t.wallpaper.colors, s, look.fill) : []
+  const base = palette[tone]
+  const a = accentTokens(look.accent ?? t.accent, tone, chrome.bg ?? BG[tone])
   const bg = chrome.bg ?? base.bg
   const surface2 = chrome["surface-2"] ?? base["surface-2"]
-  const bubble = bubbleOf(s, bg, surface2, wall)
-  const paneTint = s === "dark" && wall.length > 0 ? wall.at(-1)! : bg
-  const on = surfacesOf(
-    s,
-    { bg, surface: chrome.surface ?? base.surface, surface2, ink: chrome.ink ?? base.ink },
-    bubble,
-    paneTint,
-    wall,
-  )
-  const to = s === "light" ? BLACK : WHITE
+  const bubble = bubbleOf(tone, bg, surface2, wall)
+  // By night a pane takes the wallpaper's last color, which is dark there; light paper keeps its own.
+  const paneTint = s === "dark" && tone === "dark" && wall.length > 0 ? wall.at(-1)! : bg
+  const surface = chrome.surface ?? base.surface
+  const on = surfacesOf(s, { bg, surface, surface2, ink: chrome.ink ?? base.ink }, bubble, paneTint, wall)
+  return { tone, chrome, base, a, bg, bubble, paneTint, on }
+}
+
+/** Everything a theme decides in one scheme, before it is written as CSS. */
+const resolve = (t: NawahTheme, s: Scheme) => {
+  const wall = t.wallpaper ? wallColors(t.wallpaper.colors, s, t[s]?.fill) : []
+  let look = t[s] ?? {}
+  let p = papers(t, s, look, wall)
+  const [to, away] = p.tone === "light" ? [BLACK, WHITE] : [WHITE, BLACK]
+  // A middling paper, or a card of the other kind, has no text color that reads everywhere: it moves out of the middle.
+  const reads = () =>
+    [...Object.values(p.on).flat(), p.a["accent-soft"], p.a.selected].every((c) => contrastRatio(to, c) >= 4.5)
+  for (let i = 0; i < 25 && look.bg && look.ink && !reads(); i++) {
+    const surface = look.surface && contrastRatio(to, look.surface) < 7 ? mix(look.surface, away, 0.2) : look.surface
+    look = {
+      ...look,
+      bg: mix(look.bg, away, 0.08),
+      ink: readable(look.ink, to, [look.bg], 4.5),
+      ...(surface && { surface }),
+    }
+    p = papers(t, s, look, wall)
+  }
+  const { tone, chrome, base, a, bg, bubble, paneTint, on } = p
+  const ink = chrome.ink ?? base.ink
   const text = (c: string, under: ReadonlyArray<string>) => readable(c, to, under, 4.5)
+  const paper = [...on.page, ...on.glass, ...on.pane]
   return {
-    chrome,
+    // The other scheme's whole palette with it: its amber, red and grey are made for this paper.
+    chrome: {
+      ...(tone !== s && base),
+      ...chrome,
+      ...(chrome.ink && { ink: text(ink, paper), "ink-2": text(chrome["ink-2"]!, paper) }),
+    },
     a,
     wall,
     bubble,
     paneTint,
     on,
     ink: {
-      "accent-text": text(a.accent, [
-        ...on.page,
-        a["accent-soft"],
-        a.selected,
-        ...on.glass,
-        ...on.pane,
-        ...on.field,
-        ...on.group,
-      ]),
-      muted: text(chrome.muted ?? base.muted, [...on.page, a.selected, ...on.glass, ...on.pane, ...on.field]),
+      "accent-text": text(a.accent, [...paper, a["accent-soft"], a.selected, ...on.field, ...on.group]),
+      muted: text(chrome.muted ?? base.muted, [...paper, a.selected, ...on.field]),
       warn: text(base.warn, [...on.page, base["warn-soft"], ...on.pane]),
-      danger: text(base.danger, [...on.page, base["danger-soft"], ...on.glass, ...on.pane, ...on.button]),
-      control: readable(base.control, to, [bg, bubble, ...on.pane, mix(bg, chrome.ink ?? base.ink, 0.045)], 3),
+      danger: text(base.danger, [...paper, base["danger-soft"], ...on.button]),
+      control: readable(base.control, to, [bg, bubble, ...on.pane, mix(bg, ink, 0.045)], 3),
     },
   }
 }
@@ -362,7 +388,7 @@ export const themeSurfaces = (t: NawahTheme, s: Scheme): Surfaces => resolve(t, 
 export const themeTokens = (
   t: NawahTheme,
   s: Scheme,
-): Record<TokenName, string> & Partial<Record<ChromeToken, string>> => {
+): Record<TokenName, string> & Partial<Record<PaletteColor, string>> => {
   const { chrome, a, wall, bubble: others, paneTint, ink } = resolve(t, s)
   const bubble = t[s]?.bubble ?? t.bubble
   const b = bubble ? fitBubble(bubble) : { ink: a["accent-ink"], colors: [a.accent] }

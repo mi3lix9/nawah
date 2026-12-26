@@ -1,5 +1,7 @@
 import { Gestures, useGesture } from "one/gestures"
 import { type ReactNode, useRef, useState } from "react"
+import { useMobile } from "../app/layout.ts"
+import { useRefs } from "../motion/index.ts"
 import { type MenuItem, MenuSurface } from "./Menu.tsx"
 import type { Anchor } from "./place.ts"
 
@@ -19,8 +21,9 @@ export function ContextMenu({
   above,
   className,
   children,
+  lift = false,
 }: {
-  /** Of the old Android menu, which lifted the pressed message; the sheet leaves the message where it is. */
+  /** With one pane, what was pressed stands sharp above the blurred page, clear of the menu (Telegram). */
   lift?: boolean
   label: string
   items: ReadonlyArray<ContextMenuItem>
@@ -36,10 +39,14 @@ export function ContextMenu({
   const [at, setAt] = useState<{ anchor: unknown; byKey: boolean } | null>(null)
   const [own, setOwn] = useState(false)
   const shown = own && (open ?? true)
+  const lifts = useMobile() && lift
+  /** Its copy is up: the page shows its place empty, until the copy is back. */
+  const [away, setAway] = useState(false)
   const show = (anchor: unknown, byKey = false) => {
     if (shown) return
     setAt({ anchor, byKey })
     setOwn(true)
+    setAway(lifts)
     onOpenChange?.(true)
   }
   /** The finger that opened it is still down: letting go picks nothing from the menu that is now under it. */
@@ -61,14 +68,13 @@ export function ContextMenu({
       },
     }),
   )
+  const ref = useRefs(box, gesture)
   return (
     <>
       <div
-        ref={(el: HTMLDivElement | null) => {
-          box.current = el
-          return gesture(el)
-        }}
+        ref={ref}
         className={className}
+        style={away && lifts ? { opacity: 0 } : undefined}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -90,6 +96,9 @@ export function ContextMenu({
         onPick={onPick}
         open={shown}
         still={() => held.current}
+        opener={box}
+        lift={lifts ? children : undefined}
+        onGone={() => setAway(false)}
         onClose={() => {
           if (held.current) return
           setOwn(false)

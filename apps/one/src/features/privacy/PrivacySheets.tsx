@@ -233,7 +233,7 @@ export const PeoplePickerSheet = ({ s }: { s: Of<"PickPeople"> }) => {
   const count = picked.length
   return (
     <div className="flex min-h-0 flex-col gap-3 p-5 pt-3">
-      <SearchField label={t("picker.search")} value={query} onChange={setQuery} className="h-10" autoFocus />
+      <SearchField label={t("picker.search")} value={query} onChange={setQuery} autoFocus />
       {people.length === 0 ? (
         <p role="status" className="py-8 text-center text-sm text-[var(--muted)]">
           {t("picker.none")}

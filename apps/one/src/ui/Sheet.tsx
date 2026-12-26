@@ -14,7 +14,7 @@ export function Sheet({
   onBack,
   foot,
   ...surface
-}: Omit<SurfaceProps, "onClose" | "role" | "head" | "onKeyDown"> & {
+}: Omit<SurfaceProps, "onClose" | "role" | "head" | "onKeyDown" | "lift" | "opener" | "onGone"> & {
   onCancel: () => void
   title?: ReactNode
   /** A step before this one: Back in the top row. */

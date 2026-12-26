@@ -60,3 +60,8 @@ textarea,
     linear-gradient(#000 0 0) content-box exclude,
     linear-gradient(#000 0 0);
 }
+
+/* SearchPill has its own Clear, 44 wide and with a name. */
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}

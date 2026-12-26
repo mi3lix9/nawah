@@ -31,9 +31,9 @@ export const GlassFill = ({ radius = 9999, strong = false }: { radius?: number; 
         className="pointer-events-none absolute inset-0"
         style={{
           borderRadius: radius,
-          backgroundColor: dark ? `rgba(23,23,23,${strong ? 0.55 : 0.45})` : `rgba(255,255,255,${strong ? 0.6 : 0.5})`,
+          backgroundColor: `color-mix(in srgb, var(--surface) ${strong ? 60 : 50}%, transparent)`,
           borderWidth: 1,
-          borderColor: dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+          borderColor: "var(--glass-border)",
         }}
       />
     </>

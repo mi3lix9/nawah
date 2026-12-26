@@ -25,6 +25,14 @@ export const useDrag = (options: Drag): Gesture => {
     return { latest, handlers: dragHandlers(() => latest.current) }
   })
   held.latest.current = options
-  const { value: _value, axis: _axis, limit: _limit, onMove: _onMove, onRelease: _onRelease, ...pan } = options
+  const {
+    value: _value,
+    axis: _axis,
+    limit: _limit,
+    onMove: _onMove,
+    ignore: _ignore,
+    onRelease: _onRelease,
+    ...pan
+  } = options
   return Gestures.pan({ ...pan, ...(WEB && { hitSlop: ANYWHERE }), ...held.handlers })
 }

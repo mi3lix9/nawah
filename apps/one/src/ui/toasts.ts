@@ -11,7 +11,7 @@ export interface ToastEntry {
 }
 /** The real call, held until the toast goes; Undo drops it. */
 export interface Held {
-  readonly commit: () => void
+  readonly commit: () => unknown
   readonly undo?: () => void
 }
 
@@ -113,9 +113,12 @@ export const makeToasts = (clock: Clock = real) => {
         }
       }
     },
-    /** The app is going away: everything that waits happens now. */
-    flush: () => {
-      for (const t of [...live]) if (t.held) close(t.entry.id)
+    /** The app is going away, or the account is: everything that waits happens now. Resolves once all of it has
+     *  ended, well or not. */
+    flush: () => Promise.allSettled(live.filter((t) => t.held).map(async (t) => drop(t.entry.id)?.held?.commit())),
+    /** The account is gone already: what waited was its own, and must not reach the next one. */
+    forget: () => {
+      for (const t of live) if (t.held) drop(t.entry.id)
     },
   }
 }

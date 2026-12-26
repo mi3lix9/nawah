@@ -13,13 +13,13 @@ import "../src/styles/app.css"
 import "../src/styles/browser.web.css"
 import "../src/app/shell.web.css"
 import { Slot, usePathname } from "one"
-import { PortalHost } from "one/ui"
 import { useEffect } from "react"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
 import { ToastHost } from "../src/ui/index.ts"
 import { replace } from "../src/app/nav.ts"
 import { Shell } from "../src/app/Shell.tsx"
+import { OverlayHost } from "../src/ui/OverlayHost"
 import { useReducedMotion } from "../src/motion/index.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
 
@@ -64,7 +64,7 @@ export default function RootLayout() {
             )}
             {/* Full-screen layers (the attach sheet, the media viewer) draw here, above the shell; empty, it takes no taps. */}
             <div className="pointer-events-none fixed inset-0 z-50">
-              <PortalHost name="overlay" style={{ position: "absolute", inset: 0 }} />
+              <OverlayHost />
             </div>
           </SessionProvider>
         </ToastHost>

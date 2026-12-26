@@ -241,7 +241,7 @@ export const ForwardPicker = ({ ids }: { ids: ReadonlyArray<string> }) => {
         <SenderChoice on={!hideSender} label={t("select.showNames")} onClick={() => setHideSender(false)} />
         <SenderChoice on={hideSender} label={t("select.hideNames")} onClick={() => setHideSender(true)} />
       </div>
-      <SearchField label={t("select.search")} value={query} onChange={setQuery} className="h-10" />
+      <SearchField label={t("select.search")} value={query} onChange={setQuery} />
       {targets.length === 0 ? (
         <p role="status" className="py-6 text-center text-sm text-[var(--muted)]">
           {t("select.none")}

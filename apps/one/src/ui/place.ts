@@ -66,3 +66,13 @@ export const place = (
     ? { left, bottom: win.h - at.y + GAP, maxHeight: over, transformOrigin: `${originX}px bottom` }
     : { left, top: at.y + at.h + GAP, maxHeight: under, transformOrigin: `${originX}px top` }
 }
+
+/** Where a pressed element stands while its menu is a sheet: where it was, or as far up as clears the sheet; its top
+ *  stays on screen, and what is longer than the room is cut. */
+export const liftTo = (at: { readonly y: number; readonly h: number }, sheetTop: number) => {
+  const top = 2 * GUTTER
+  return {
+    top: Math.max(top, Math.min(at.y, sheetTop - GUTTER - at.h)),
+    maxHeight: Math.max(0, sheetTop - GUTTER - top),
+  }
+}

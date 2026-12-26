@@ -16,10 +16,12 @@ import {
   patternSvg,
   PRESETS,
   strokeOver,
+  themeSurfaces,
   themeTokens,
   type Scheme,
   WALLPAPERS,
 } from "./theme.ts"
+import { palette } from "./tokens.ts"
 
 const BG = { light: "#ffffff", dark: "#0f1212" }
 const SCHEMES: Scheme[] = ["light", "dark"]
@@ -95,6 +97,42 @@ describe("theme", () => {
       }
       for (const s of SCHEMES) check(t, s)
     }
+  })
+
+  it("random pasted papers, light ones at night and dark ones by day: every text reads", () => {
+    const r = seeded()
+    const missing: Array<string> = []
+    for (let i = 0; i < 400; i++) {
+      const look = { bg: rhex(r), ink: rhex(r), ...(r() < 0.5 && { surface: rhex(r) }) }
+      const t: NawahTheme = {
+        v: 2,
+        name: `paper ${i}`,
+        accent: rhex(r),
+        light: look,
+        dark: look,
+        ...(r() < 0.7 && { wallpaper: { colors: [rhex(r), rhex(r)], rotation: 45 as const } }),
+      }
+      for (const s of SCHEMES) {
+        const k = { ...palette[s], ...themeTokens(t, s) }
+        const on = themeSurfaces(t, s)
+        const at = (name: string, ink: string, under: ReadonlyArray<string>) => {
+          const worst = Math.min(...under.map((c) => contrast(ink, c)))
+          if (worst < 4.5) missing.push(`${t.name} ${s}: ${name} ${ink} is ${worst.toFixed(2)}`)
+        }
+        const paper = [...on.page, ...on.pane, ...on.glass]
+        at("ink", k.ink, paper)
+        at("ink-2", k["ink-2"], paper)
+        at("muted", k.muted, [...paper, ...on.field])
+        at("accent-text", k["accent-text"], [...paper, k["accent-soft"], ...on.group])
+        at("mention", k.mention, on.page)
+        at("warn", k.warn, [...on.page, k["warn-soft"], ...on.pane])
+        at("danger", k.danger, [...paper, k["danger-soft"], ...on.button])
+        at("bot", k.bot, [k["bot-soft"]])
+        at("accent-ink", k["accent-ink"], [k.accent])
+        at("bubble-me-ink", k["bubble-me-ink"], hexes(k["bubble-me-bg"]))
+      }
+    }
+    assert.deepStrictEqual(missing.slice(0, 8), [], `${missing.length} pairs under 4.5`)
   })
 
   it("the default is Classic, after Telegram: AA blue with white text, green bubble by day, Night's by night", () => {

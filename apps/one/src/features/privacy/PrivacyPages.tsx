@@ -267,7 +267,7 @@ export const ContactsPage = () => {
   )
   return (
     <>
-      <SearchField label={t("contacts.search")} value={query} onChange={setQuery} className="h-10" />
+      <SearchField label={t("contacts.search")} value={query} onChange={setQuery} />
       <SettingsGroup
         label={t("contacts.title")}
         title={all.length > 0 ? t("contacts.count", { count: all.length }) : undefined}

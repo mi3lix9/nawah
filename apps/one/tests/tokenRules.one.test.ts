@@ -28,12 +28,25 @@ test("raw values are found with their line", () => {
   expect(found("x.setSource(Values.spring(0))\nx.setSource(Values.timing(1, { duration: 220 }))").length).toBe(2)
 })
 
+test("color functions, named colors, odd spacing, inline type and radii, springs", () => {
+  expect(found('style={{ color: "white", background: "rgb(0 0 0 / 0.5)" }}')).toEqual(["1 rgb(0", "1 white"])
+  expect(found("a { border: 1px solid black; box-shadow: 0 1px hsl(0 0% 0%); }", "src/a.css").length).toBe(2)
+  expect(found('<i className="p-[13px] -mt-[3px] gap-x-[0.4rem] space-y-[5px]" />').length).toBe(4)
+  expect(found("style={{ fontSize: 13, borderTopLeftRadius: 8, borderRadius: '10px' }}").length).toBe(3)
+  expect(found("const s = { stiffness: 380, damping: 32 }")).toEqual(["1 stiffness:"])
+  expect(found("const s = { stiffness: 380 }", "src/motion/spring.ts")).toEqual([])
+})
+
 test("tokens, layout and data pass", () => {
   const fine = [
     '<p className="p-3 text-name text-accent-text bg-accent rounded-card h-hit ease-snappy duration-snappy" />',
     '<p className="bg-ink/8 rounded-full text-center w-[42px] text-base" />',
     'const a = { href: "/feed#add", id: "a#bcd-e", accept: "image/*", ok: "https://x.dev/#fade" }',
     "setTimeout(close, 200)",
+    'const a = "write #add or #fade", b = <p>a #bed for the guest</p>',
+    '<p className="pb-[env(safe-area-inset-bottom)] p-[max(1rem,3vw)]" />',
+    'const words = { colorName: t("theme.red"), green: true, background: "var(--bg)" }',
+    "style={{ borderRadius: radius, fontSize: size * 0.5, border: '1px solid var(--rule)' }}",
     "const m = { durationMs: 1200, bytes: 5 }",
     "background: linear-gradient(90deg, var(--bg), transparent)",
     "void spring(x, 0, snappy, velocity)",

@@ -65,10 +65,11 @@ const Line = ({ children }: { children: ReactNode }) => (
 function Overlays() {
   const toast = useToast()
   const opener = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState<"" | "card" | "long" | "beside" | "full" | "confirm">("")
+  const [open, setOpen] = useState<"" | "card" | "field" | "long" | "beside" | "full" | "confirm">("")
   const [step, setStep] = useState(0)
   const [last, setLast] = useState("—")
   const [name, setName] = useState("")
+  const [find, setFind] = useState("")
   const [here, setHere] = useState(true)
   const close = () => setOpen("")
   return (
@@ -78,6 +79,7 @@ function Overlays() {
         <Button ref={opener} onClick={() => setOpen("beside")}>
           {tr("Sheet beside its button", "نافذة بجانب زرها")}
         </Button>
+        <Button onClick={() => setOpen("field")}>{tr("Sheet with a field", "نافذة فيها حقل")}</Button>
         <Button onClick={() => setOpen("long")}>{tr("Long sheet", "نافذة طويلة")}</Button>
         <Button onClick={() => setOpen("full")}>{tr("Full sheet", "نافذة كاملة")}</Button>
         <Button onClick={() => setOpen("confirm")}>{tr("Ask first", "اسأل أولًا")}</Button>
@@ -110,7 +112,7 @@ function Overlays() {
           </Button>
         ) : null}
       </Line>
-      <ContextMenu label={tr("Message", "الرسالة")} items={messageItems()} onPick={setLast}>
+      <ContextMenu lift label={tr("Message", "الرسالة")} items={messageItems()} onPick={setLast}>
         <button
           type="button"
           className="w-full rounded-bubble bg-bubble px-4 py-3 text-start text-body text-bubble-ink"
@@ -168,6 +170,17 @@ function Overlays() {
       >
         <div className="px-3 pb-3">
           <Who />
+        </div>
+      </Sheet>
+      <Sheet
+        label={tr("Find people", "ابحث عن أشخاص")}
+        title={tr("Find people", "ابحث عن أشخاص")}
+        open={open === "field"}
+        onCancel={close}
+      >
+        <div className="flex flex-col gap-3 px-3 pb-3">
+          <SearchPill label={tr("Name or handle", "الاسم أو المعرّف")} value={find} onChange={setFind} autoFocus />
+          <People />
         </div>
       </Sheet>
       <Sheet

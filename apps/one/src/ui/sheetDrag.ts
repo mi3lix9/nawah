@@ -2,7 +2,7 @@
 import { type GestureControl, type GestureEvent, Gestures, useGesture } from "one/gestures"
 import type { Value } from "one/values"
 import { useRef } from "react"
-import { useDrag } from "../motion/index.ts"
+import { byMouse, useDrag } from "../motion/index.ts"
 import { closes } from "./closes.ts"
 
 /** One's web recognizer compares a touch with the box from before it moved (see src/motion/drag.ts). */
@@ -27,6 +27,7 @@ export const useSheetDrag = (
       enabled: o.enabled,
       activeOffsetY: [-6, 6],
       limit: down,
+      ignore: byMouse,
       // A touch that only stopped it on its way sends it on.
       onRelease: ({ at, velocity, dragged }) =>
         live.current.onRelease(dragged && closes(at, live.current.height(), velocity), velocity),
@@ -55,11 +56,11 @@ export const useSheetDrag = (
       },
       // Still on its way: it stops under the finger, wherever that is.
       onBegin: () => {
-        if (y.velocity() !== 0) take(0)
+        if (y.velocity() !== 0 && !byMouse()) take(0)
       },
       onChange: (e: GestureEvent) => {
         if (!pull.current.on) {
-          if (e.delta.y <= 0 || (scroll.current?.offset.y ?? 0) > 0) return
+          if (byMouse() || e.delta.y <= 0 || (scroll.current?.offset.y ?? 0) > 0) return
           take(e.translation.y - e.delta.y)
         }
         scroll.current?.hold({ y: 0 })

@@ -42,6 +42,13 @@ export function SearchPill({
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         {...input}
+        onKeyDown={(e) => {
+          input.onKeyDown?.(e)
+          if (e.key !== "Escape" || value === "" || e.nativeEvent.isComposing) return
+          // The first Escape clears it; the next one closes what it is in.
+          e.preventDefault()
+          onChange("")
+        }}
       />
       {value === "" ? null : (
         <IconButton
