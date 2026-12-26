@@ -4,25 +4,31 @@ import {
   Invalid,
   type MemberId,
   type PersonId,
+  RateLimited,
   type SearchCursor,
   type SearchHit,
   type SearchPage,
+  searchText,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { topicFilter } from "../channels/shared.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
+import { slidingLimiter } from "../connections/limiter.ts"
 import {
   CONVERSATION_COLUMNS,
   ConversationService,
   type ConversationRow,
   toConversation,
 } from "../conversations/ConversationService.ts"
-import { dedupe, likeEscape } from "../util.ts"
+import { dedupe, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
+import { bodyMatches } from "./bodyMatches.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 const MAX_PAGE = 50
+/** Enough to search as one types and to page on; one search may read every message of a server without its indexes. */
+const SEARCHES = { limit: 60, windowMs: 60_000 }
 const NOBODY: ConversationMembers = { people: [], bots: [], guests: [], former: [] }
 
 interface ChannelSeen {
@@ -42,7 +48,7 @@ export class MessageSearch extends Context.Service<
       query: string,
       before: SearchCursor | null,
       limit: number,
-    ): Effect.Effect<SearchPage, Invalid>
+    ): Effect.Effect<SearchPage, Invalid | RateLimited>
   }
 >()("@nawah/server/messages/MessageSearch") {
   static readonly layer = Layer.effect(
@@ -52,6 +58,7 @@ export class MessageSearch extends Context.Service<
       const workspace = yield* Workspace
       const conversations = yield* ConversationService
       const { rules } = yield* OwnerSettingsRef
+      const searches = slidingLimiter(SEARCHES.limit, SEARCHES.windowMs)
 
       /**
        * What `ConversationService.require` and a Channel's `accessTo` let me read, asked for every chat at once. A
@@ -87,7 +94,9 @@ export class MessageSearch extends Context.Service<
         limit: number,
       ) {
         const text = query.trim()
-        if (text.length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
+        if (searchText(text).length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
+        const t = yield* now
+        if (!searches.hit(me, t)) return yield* new RateLimited({ retryAfterMs: searches.wait(me, t) })
         const { whole, byTopic } = yield* readable(me).pipe(Effect.orDie)
         const size = Math.min(limit, MAX_PAGE)
         const places = [
@@ -96,11 +105,11 @@ export class MessageSearch extends Context.Service<
             ([id, topics]) => sql`(m.conversation_id = ${id} AND ${topicFilter(sql, { topics: dedupe(topics) })})`,
           ),
         ]
-        // The kinds and `deleted_at` are literal SQL, so the planner matches the partial indexes (0055): it walks
-        // messages_newest for a word that is everywhere and takes messages_body_trgm for a rarer one.
+        // The kinds and `deleted_at` are literal SQL, so the planner matches the partial indexes (searchIndexes.ts):
+        // it walks messages_newest for a word that is everywhere and takes messages_search_trgm for a rarer one.
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-          WHERE m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND m.body ILIKE ${`%${likeEscape(text)}%`}
+          WHERE m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND ${bodyMatches(sql, text)}
             AND ${sql.or(places)}
             AND ${before ? sql`(m.created_at, m.id) < (${before.createdAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.created_at DESC, m.id DESC LIMIT ${size + 1}`.pipe(Effect.orDie)

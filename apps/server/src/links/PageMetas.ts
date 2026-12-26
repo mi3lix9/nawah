@@ -38,7 +38,7 @@ export const pageOf = (path: string) => {
  * What a Nawah link shows when it is shared outside Nawah (`GET /api/og`). Only what anyone holding the link can
  * already see in the app without an account's rights: a public channel, and the channel or Group an invite code
  * opens (as `previewInvite` shows them), and the name behind a personal invite link, with the photo when everyone may
- * see it. Chats, rooms, threads and private channels by id answer null.
+ * see it: to whoever has the link, also someone they blocked, since nobody is known to ask. Chats, rooms, threads and private channels by id answer null.
  */
 export class PageMetas extends Context.Service<
   PageMetas,

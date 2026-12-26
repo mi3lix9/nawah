@@ -95,6 +95,8 @@ export class ConversationService extends Context.Service<
     conversationRow(me: PersonId, conversationId: ConversationId): Effect.Effect<HomeRow | null>
     /** The home row of one Group for one person, if they are in it. */
     groupRow(me: PersonId, groupId: GroupId): Effect.Effect<HomeRow | null>
+    /** The home row that shows this conversation to `me`: its own, or for a Room its Group's. */
+    rowOf(me: PersonId, conversationId: ConversationId): Effect.Effect<HomeRow | null>
     /** `groupRow` for several Groups of one person, in one query. The Groups they aren't in are left out. */
     groupRows(me: PersonId, groupIds: ReadonlyArray<GroupId>): Effect.Effect<Array<HomeRow>>
     /** `invited`: `me` came with the other's personal invite link, which stands for their "Who can message me". */
@@ -680,6 +682,12 @@ export class ConversationService extends Context.Service<
         conversationRow: (me, conversationId) =>
           homeRows(me, conversationId).pipe(Effect.map((rows) => rows[0] ?? null)),
         groupRow: (me, groupId) => groupHomeRows(me, [groupId]).pipe(Effect.map((rows) => rows[0]?.row ?? null)),
+        rowOf: Effect.fn("ConversationService.rowOf")(function* (me, conversationId) {
+          const [room] = yield* sql<{ groupId: GroupId }>`
+            SELECT group_id FROM conversations WHERE id = ${conversationId} AND group_id IS NOT NULL`.pipe(Effect.orDie)
+          if (room) return (yield* groupHomeRows(me, [room.groupId]))[0]?.row ?? null
+          return (yield* homeRows(me, conversationId))[0] ?? null
+        }),
         groupRows: (me, groupIds) => groupHomeRows(me, groupIds).pipe(Effect.map((rows) => rows.map((r) => r.row))),
         openChat,
         openBotChat,

@@ -68,6 +68,7 @@ export const ChatRpcs = RpcGroup.make(
    * `messages.search` in every chat of mine at once, thread replies too, newest first: my Chats, Bot Chats and the
    * Rooms I can see, the Channels I subscribe to and those linked into my Groups (only the topics I may read). A public
    * Channel I'm not in isn't searched. At most 50 a page; `before` is the last page's `next`, with the same `query`.
+   * Matches as `searchText` compares, as `messages.search` does. RateLimited past 60 a minute.
    */
   rpc(
     "messages.searchAll",
@@ -89,8 +90,9 @@ export const ChatRpcs = RpcGroup.make(
   /** A new code; the old link stops working at once. Chats it opened stay. RateLimited past 10 an hour. */
   rpc("people.resetInvite", {}, Schema.String),
   /**
-   * Whose link it is. NotFound for a dead link, and the same when either of us blocked the other. RateLimited past 30 a
-   * minute, together with `people.openInvite`.
+   * Whose link it is. NotFound for a dead link, and the same when either of us blocked the other. That holds for this
+   * call and `people.openInvite`; the public card of the link doesn't know who looks and shows the name to anyone who
+   * has it. RateLimited past 30 a minute, together with `people.openInvite`.
    */
   rpc("people.previewInvite", { code: InviteCode }, PersonInvitePreview),
   /**
