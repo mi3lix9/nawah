@@ -23,7 +23,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "oxlint . && oxfmt --check .",
+    "lint": "oxlint . && oxfmt --check . && bun apps/one/scripts/tokens-check.ts",
     "fix": "oxlint --fix . && oxfmt .",
     "check": "bun run lint && turbo run typecheck test build",
     "db:up": "docker compose up -d --wait"

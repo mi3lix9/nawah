@@ -6,9 +6,10 @@ import { ATTACH_TABS, type AttachTab, attachInitial, attachReduce, formatDuratio
 import type { NewContent } from "@nawah/contracts"
 import { useWindowSize } from "one"
 import { Gestures, useGesture } from "one/gestures"
-import { useValue, Values } from "one/values"
+import { useValue } from "one/values"
 import { useEffect, useReducer, useState } from "react"
 import { t } from "../../../i18n.ts"
+import { smooth, spring } from "../../../motion/index.ts"
 import { cn, Icon, IconButton, type IconName, Layer, useDismiss, useToast } from "../../../ui/index.ts"
 import { ContactForm, LocationForm, PollForm, TodoForm } from "./AttachForms.tsx"
 import { exportRecent, pickFiles, pickGallery, type Recent, recentMedia, takePhoto } from "./pick.ts"
@@ -91,7 +92,7 @@ export const AttachSheet = (p: AttachSheetProps) => {
     Gestures.pan({
       outputs: { translationY: drag },
       onEnd: (e) => {
-        drag.setSource(Values.spring(0))
+        void spring(drag, 0, smooth, e.velocity.y)
         if (e.translation.y < -40) dispatch({ _tag: "Expand", expanded: true })
         else if (e.translation.y > 60 && s.expanded) dispatch({ _tag: "Expand", expanded: false })
         else if (e.translation.y > 60) p.onClose()

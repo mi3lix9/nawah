@@ -6,6 +6,7 @@ import { One } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import { Values, useValue } from "one/values"
 import { useRef, useState } from "react"
+import { snappy, spring } from "../../motion/index.ts"
 import { cn, Icon, type IconName } from "../../ui/index.ts"
 
 export interface SwipeAction {
@@ -57,7 +58,7 @@ export const useSwipeReply = (enabled: boolean, actions: ReadonlyArray<SwipeActi
         }
       }
     },
-    onEnd: () => {
+    onEnd: (e) => {
       const s = stage.current
       if (s === "reply") list.current[0]?.run()
       else if (s === "more") list.current[pickedRef.current]?.run()
@@ -65,7 +66,7 @@ export const useSwipeReply = (enabled: boolean, actions: ReadonlyArray<SwipeActi
       pickedRef.current = 0
       setPicked(0)
       setOpen(false)
-      x.setSource(Values.spring(0, { stiffness: 380, damping: 32, mass: 1 }))
+      void spring(x, 0, snappy, e.velocity.x)
     },
   })
   const tap = Gestures.tap({

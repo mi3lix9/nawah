@@ -118,3 +118,10 @@ button {
 .lift-in {
   animation: lift-in 240ms ease-out both;
 }
+
+/* The springs of tokens.css as cubic curves (within 5% and 3% of them): `linear()` is not documented for native. On the
+   root <div>, since app.css, which sets them on `:root`, loads after this file. */
+[data-wallpaper] {
+  --spring-snappy: cubic-bezier(0.35, 0.6, 0, 1);
+  --spring-smooth: cubic-bezier(0.3, 0.55, 0.05, 1);
+}

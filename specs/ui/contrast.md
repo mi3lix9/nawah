@@ -20,11 +20,12 @@ Light: `#74be96` and `#e1e6ba`. Dark: `#0a1728` and `#122232`.
 | `--warn` | `#b45309` | `#a64c08` | `#f59e0b` | keep | "Approval" in the list |
 | `--danger` (text) | `#dc2626` | `#b72020` | `#f87171` | `#f98080` | Red text on gray or glass |
 | `--danger-fill` (new) | | `#dc2626` | | `#dc2626` | Solid confirm button, white text: 4.83. White on today's dark `--danger` is 2.77 |
-| `--control` (new) | | `#8a8a8c` | | `#69696f` | Lines of checkboxes and switches that are off |
+| `--control` (new) | | `#8a8a8c` | | `#6f6f75` | Lines of checkboxes and switches that are off. `#69696f` had 2.78 on others' bubbles (`#1c2733`), where a poll draws them |
 
 In code: replace `color: var(--accent)` with `var(--accent-text)`; leave `background` and `border` alone.
 The accent can be changed by the person's theme, so `--accent-text` must be computed: darken the accent until it has
-4.5:1 on the worst surface below. A fixed value only fixes the default theme.
+4.5:1 on the worst surface below. A fixed value only fixes the default theme. `themeTokens` does the same for `--muted`,
+`--warn`, `--danger` and `--control`: the values above are where it starts, and Classic's.
 
 ## Failing pairs, light
 
@@ -58,7 +59,7 @@ The accent can be changed by the person's theme, so `--accent-text` must be comp
 |---|---|---|
 | Placeholder text (the kit sets no color, so the browser's `#757575` shows) | light 3.48 (search), 3.86 (composer); dark 4.08 | `::placeholder { color: var(--muted); opacity: 1 }` |
 | Time in my bubble, dark (`.bub .at`, opacity .62) | 4.24 | opacity .7. The other bubbles pass: 5.19 to 6.47 |
-| Checkbox line (`--rule-strong`) | light 1.48, dark 1.90 (needs 3) | `--control`: 3.13, 3.06 |
+| Checkbox line (`--rule-strong`) | light 1.48, dark 1.90 (needs 3) | `--control`: 3.13, 3.03 |
 | Switch that is off | light 1.34, dark 1.75 (needs 3) | `--control` |
 
 ## Not solved by a token
