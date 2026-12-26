@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect"
 import { BotWithStatus } from "./bot.ts"
-import { MutedUntil } from "./folders.ts"
+import { MutedUntil, NotifyLevelField, RoomLevelField } from "./folders.ts"
 import { Group } from "./group.ts"
-import { BotId, ChannelId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
+import { BotId, ChannelId, ConversationId, GroupId, MemberId, Millis, PersonId, RoomId } from "./ids.ts"
 import { Message } from "./message.ts"
 import { PersonWithStatus } from "./person.ts"
 
@@ -10,6 +10,15 @@ import { PersonWithStatus } from "./person.ts"
 /** `channel`: a Channel's posts and their comment threads (see channel.ts). */
 export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat", "channel"])
 export type ConversationKind = typeof ConversationKind.Type
+
+/**
+ * A Chat that `to` hasn't accepted yet: `from` isn't in their Contacts, and they share no Group
+ * that `to` made or joined themselves (one that somebody added them to doesn't count). Until then `from`
+ * can send one message, and sees no read receipts and no presence of `to`. `to` reads it, then accepts
+ * (`chats.acceptRequest`, or just by answering), deletes it (`chats.deleteRequest`) or blocks (`blocks.add`).
+ */
+export const ChatRequest = Schema.Struct({ from: PersonId, to: PersonId })
+export type ChatRequest = typeof ChatRequest.Type
 
 export const Conversation = Schema.Struct({
   id: ConversationId,
@@ -19,6 +28,8 @@ export const Conversation = Schema.Struct({
   botId: Schema.NullOr(BotId),
   /** Set on kind "channel"; older servers send no key. */
   channelId: Schema.NullOr(ChannelId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Set on a Chat while it is a request; null once accepted, on every other kind, and from older servers. */
+  request: Schema.NullOr(ChatRequest).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Millis,
 })
 export type Conversation = typeof Conversation.Type
@@ -36,6 +47,14 @@ export const ConversationMembers = Schema.Struct({
 })
 export type ConversationMembers = typeof ConversationMembers.Type
 
+/** My level and mute of one Room of a Group. `level` null: it follows the Group. */
+export const RoomNotify = Schema.Struct({
+  conversationId: ConversationId,
+  level: RoomLevelField,
+  mutedUntil: MutedUntil,
+})
+export type RoomNotify = typeof RoomNotify.Type
+
 /** One row of the home list. A Group row stands for all its rooms. */
 export const HomeRow = Schema.Union([
   Schema.Struct({
@@ -48,6 +67,7 @@ export const HomeRow = Schema.Union([
     mentioned: Schema.Boolean,
     /** Muted for me until then (`MUTE_FOREVER` for Forever); null when not muted. */
     mutedUntil: MutedUntil,
+    level: NotifyLevelField,
   }),
   Schema.Struct({
     type: Schema.Literal("group"),
@@ -60,6 +80,14 @@ export const HomeRow = Schema.Union([
     lastActivityAt: Millis,
     /** The whole Group muted for me until then; null when not muted. */
     mutedUntil: MutedUntil,
+    level: NotifyLevelField,
+    /**
+     * Rooms that count in a badge by their level and their own mute (see NotifyLevel), when the row was made; the
+     * Group's own mute isn't in it. Null from older servers: `unreadRooms`.
+     */
+    badgeRooms: Schema.NullOr(Schema.Number).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+    /** The Rooms with a level or a running mute of their own; the others follow the Group. */
+    roomNotify: Schema.Array(RoomNotify).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),
 ])
 export type HomeRow = typeof HomeRow.Type

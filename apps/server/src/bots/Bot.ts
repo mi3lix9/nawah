@@ -2439,7 +2439,8 @@ export const BotEntityLayer = Bot.toLayer(
             // A held post may still go out though the Bot Chat with its card closed: its owner gets another card.
             const unseen = yield* sql<{ id: ApprovalId; ownerId: PersonId }>`
               SELECT a.id, b.owner_id FROM approvals a JOIN bots b ON b.id = a.bot_id
-              WHERE a.bot_id = ${botId} AND a.state = 'pending' AND a.t3_request_id LIKE 'nawah:post:%' AND NOT EXISTS (
+              WHERE a.bot_id = ${botId} AND a.state = 'pending' AND a.t3_request_id LIKE 'nawah:post:%'
+                AND ${workspace.conversationShown(sql`a.conversation_id`)} AND NOT EXISTS (
                 SELECT 1 FROM messages m JOIN participants p ON p.conversation_id = m.conversation_id
                 WHERE m.kind = 'approval' AND m.ref = a.id AND p.member_id = b.owner_id)`
             for (const { id, ownerId } of unseen) {

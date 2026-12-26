@@ -117,6 +117,8 @@ export class StickerService extends Context.Service<
     changes(me: PersonId): Stream.Stream<"changed">
     /** The person joined or left the Group: they are told, if it has packs. */
     memberMoved(groupId: GroupId, member: string): Effect.Effect<void>
+    /** The Group was deleted or brought back: `people`, who were or are in it, and everyone who added one of its packs are told. */
+    groupMoved(groupId: GroupId, people: ReadonlyArray<PersonId>): Effect.Effect<void>
     /** The Group's name changed, which its packs show: everyone who has one of them is told. */
     groupRenamed(groupId: GroupId): Effect.Effect<void>
     /** Tells everyone who has my packs: my name shows on them. */
@@ -297,6 +299,20 @@ export class StickerService extends Context.Service<
 
       const memberMoved = Effect.fn("StickerService.memberMoved")(function* (groupId: GroupId, member: string) {
         if (member.startsWith("p_") && (yield* livePacks(groupId)).length > 0) yield* signal([member])
+      }, Effect.orDie)
+
+      const groupMoved = Effect.fn("StickerService.groupMoved")(function* (
+        groupId: GroupId,
+        people: ReadonlyArray<PersonId>,
+      ) {
+        const packs = yield* sql<{ id: string }>`
+          SELECT id FROM sticker_packs WHERE group_id = ${groupId} AND deleted_at IS NULL`
+        if (packs.length === 0) return
+        yield* tell(
+          null,
+          packs.map((p) => p.id),
+          people,
+        )
       }, Effect.orDie)
 
       const groupRenamed = Effect.fn("StickerService.groupRenamed")(function* (groupId: GroupId) {
@@ -731,6 +747,7 @@ export class StickerService extends Context.Service<
         save,
         changes,
         memberMoved,
+        groupMoved,
         groupRenamed,
         ownerRenamed,
         editorsChange,

@@ -168,6 +168,7 @@ const messageNotice = Effect.fnUntraced(function* (
       (SELECT count(*) FROM (
         SELECT 1 FROM messages x
         WHERE x.conversation_id = c.id AND x.author_id <> ${me} AND x.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = ${me} AND mh.message_id = x.id)
           AND x.kind IN ('text', 'bot-reply', 'bot-html')
           AND CASE WHEN ${s.mainFlow}
             THEN (x.thread_root_id IS NULL OR x.also_sent_to_room)
@@ -212,7 +213,7 @@ const approvalNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, h
     FROM inbox_items i JOIN approvals a ON a.id = i.approval_id JOIN bots b ON b.id = a.bot_id
     JOIN accounts ac ON ac.id = b.id LEFT JOIN person_status ps ON ps.person_id = i.person_id
     WHERE i.id = ${d.inboxItemId} AND i.person_id = ${me} AND i.read_at IS NULL
-      AND a.state = 'pending' AND b.owner_id = ${me} AND NOT COALESCE(ps.dnd, false)
+      AND a.state = 'pending' AND b.owner_id = ${me} AND NOT (COALESCE(ps.dnd, false) AND COALESCE(ps.dnd_until > ${yield* now}, true))
       AND ${workspace.conversationShown(sql`a.conversation_id`)}`
   if (!a) return null
   return makeNotice(

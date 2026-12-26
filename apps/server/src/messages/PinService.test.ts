@@ -61,7 +61,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       const conversations = yield* ConversationService
       const ann = yield* person("ann")
       const ben = yield* person("ben")
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       const m = yield* send(ann.id, chat.id, "the plan")
       const annSeen = yield* listen(ann.id)
       const benSeen = yield* listen(ben.id)
@@ -109,7 +109,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       const conversations = yield* ConversationService
       const ann = yield* person("ann")
       const ben = yield* person("ben")
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       const m = yield* send(ben.id, chat.id, "secret note")
       const benSeen = yield* listen(ben.id)
       const annSeen = yield* listen(ann.id)
@@ -317,7 +317,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       const sql = yield* SqlClient.SqlClient
       const ann = yield* person("ann")
       const ben = yield* person("ben")
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       // 101 messages written straight in (sending them would hit the rate limit); the first 100 are pinned.
       const t = 1_000
       const ids = Array.from({ length: MAX_PINS + 1 }, (_, i) => `m_pin_${i.toString().padStart(3, "0")}`)
@@ -402,7 +402,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       const conversations = yield* ConversationService
       const ann = yield* person("ann")
       const ben = yield* person("ben")
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       const m = yield* send(ann.id, chat.id, "hi")
       yield* pins.pin(ann.id, m.id, true, true, true)
       expect(yield* inbox.list(ben.id, null, 20)).toHaveLength(0)
@@ -476,7 +476,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
 
       // In a Chat, my own pins go too, the other person's stay.
       const cy = yield* person("cy")
-      const chat = yield* conversations.openChat(ann!.id, cy.id)
+      const chat = yield* conversations.openInvitedChat(ann!.id, cy.id)
       const x = yield* send(ann!.id, chat.id, "x")
       const y = yield* send(ann!.id, chat.id, "y")
       yield* pins.pin(ann!.id, x.id, true, false, false)

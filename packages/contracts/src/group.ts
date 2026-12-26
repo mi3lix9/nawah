@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Photo } from "./photo.ts"
+import { MutedUntil, RoomLevelField } from "./folders.ts"
 import { ConversationId, GroupId, MemberId, Millis, PersonId, RoleId, RoomId, SectionId } from "./ids.ts"
 import { EVERYONE_DEFAULT, PermissionSet } from "./permissions.ts"
 
@@ -127,5 +128,9 @@ export const RoomWithUnread = Schema.Struct({
   mentioned: Schema.Boolean,
   /** What I may do in this room. */
   myPermissions: MyPermissions,
+  /** My own level for this room; null: it follows the Group's (the Group's HomeRow `level`). */
+  level: RoomLevelField,
+  /** This room muted for me until then, apart from a mute of the whole Group; null when not muted. */
+  mutedUntil: MutedUntil,
 })
 export type RoomWithUnread = typeof RoomWithUnread.Type
