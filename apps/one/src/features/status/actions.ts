@@ -2,7 +2,7 @@
 import { type ClearAfter, customStatus } from "@nawah/client"
 import type { CustomStatus } from "@nawah/contracts"
 import { myStatus } from "../../app/select.ts"
-import { setUi } from "../../app/ui.ts"
+import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
@@ -23,7 +23,9 @@ export const useStatusActions = () => {
       .call("me.setStatus", { custom, dnd, ...(dndUntil === undefined ? {} : { dndUntil: dndUntil as never }) })
       .then((status) => {
         session.update((s) => (s.me ? { ...s, me: { ...s.me, status } } : s))
-        setUi((u) => (u.sheet?._tag === "Status" ? { sheet: null } : {}))
+        // A row or a switch shows it by itself; a sheet that closes says it.
+        if (getUi().sheet?._tag !== "Status") return
+        setUi({ sheet: null })
         toast(t("me.statusUpdated"))
       })
       .catch((e: Error) => toast(e.message))

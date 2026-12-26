@@ -1,6 +1,6 @@
 // Settings › Notifications: on or off for all my devices, what they show on a locked screen, which chats are muted, and
 // where they arrive. What stands in the way (this device, the server) is said first, with the way out.
-import { homeRowTitle, mutedNow, ownLevels, type OwnNotify, rowTime } from "@nawah/client"
+import { homeRowTitle, mutedNow, ownLevels, type OwnNotify, roomLevel, rowTime } from "@nawah/client"
 import { MUTE_FOREVER, type NotifyLevel } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
@@ -142,6 +142,12 @@ const Here = ({ state, on, check }: { state: Permission | null; on: boolean; che
 const refKey = (x: OwnNotify) => `${x.ref._tag}:${x.ref.id}`
 const nameOf = (x: OwnNotify) => (x.room ? `${homeRowTitle(x.row)} › ${x.room.name ?? t("room")}` : homeRowTitle(x.row))
 
+/** What holds for it: its own answer, else its Group's. */
+const levelOf = ({ row, room, ref }: OwnNotify) =>
+  room && row.type === "group"
+    ? roomLevel(row.roomNotify.find((r) => r.conversationId === ref.id)?.level ?? null, row.level)
+    : row.level
+
 /** The Rooms' names are in their Groups: loads those that aren't. */
 const useRoomNames = (list: ReadonlyArray<OwnNotify>) => {
   const session = useSession()
@@ -268,7 +274,7 @@ const Muted = () => {
               key={refKey(x)}
               lead={<ChatAvatar row={x.row} size={36} />}
               label={<bdi>{nameOf(x)}</bdi>}
-              sub={x.row.type === "group" ? `${until}. ${t("push.mentionsArrive")}` : until}
+              sub={x.row.type === "group" && levelOf(x) !== "nothing" ? `${until}. ${t("push.mentionsArrive")}` : until}
               end={
                 <Button
                   aria-label={`${t("mute.unmute")} ${nameOf(x)}`}

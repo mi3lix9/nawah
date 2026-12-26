@@ -106,7 +106,6 @@
   "src/features/new/parts.tsx": 4,
   "src/features/profile/ProfileSheet.tsx": 13,
   "src/features/settings/parts.tsx": 11,
-  "src/features/settings/photo.web.ts": 1,
   "src/features/shell/ContactsList.tsx": 8,
   "src/features/shell/HomeList.tsx": 13,
   "src/features/shell/PeopleList.tsx": 5,
