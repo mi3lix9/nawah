@@ -271,6 +271,14 @@ export interface Ui {
   readonly threadRename: string | null
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
+  /** Search from every screen, in the chat list's place; null while it is closed. */
+  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  /** What I looked for last, newest first. Kept on this device, and gone with the account. */
+  readonly lastSearches: ReadonlyArray<string>
+  /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
+  readonly picking: ReadonlyArray<string> | null
+  /** Which chats the list shows. */
+  readonly listKind: import("./select.ts").ListKind
   /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
   readonly search: {
     readonly conversationId: string
@@ -386,6 +394,10 @@ let state: Ui = {
   pinsPanel: null,
   threadRename: null,
   startingThread: null,
+  find: null,
+  lastSearches: parseRecent(readPref("searches")),
+  picking: null,
+  listKind: "all",
   search: null,
   botThreadsQuery: "",
   botDrawer: false,
@@ -419,6 +431,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
+  lastSearches: ["searches", (v) => (v.length === 0 ? null : JSON.stringify(v))],
   recentStickers: ["sticker.recent", (v) => JSON.stringify(v)],
   suggestStickers: ["sticker.suggest", (v) => (v ? "1" : "0")],
   panelTab: ["emoji.tab", (v) => v],
@@ -454,7 +467,7 @@ export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => {
 onForgetAccount(() => {
   const { celebrate, joined } = state // set by the sign-in or sign-up that is under way
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
-  setUi({ ...initial, ...device, celebrate, joined })
+  setUi({ ...initial, ...device, lastSearches: [], celebrate, joined })
 })
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */

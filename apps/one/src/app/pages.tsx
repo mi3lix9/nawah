@@ -8,6 +8,7 @@ import { ChannelPane } from "../features/channels/ChannelPane.tsx"
 import { FeedPane } from "../features/channels/Feed.tsx"
 import { ChannelInvitePane } from "../features/channels/sheets.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
+import { InboxPage } from "../features/shell/InboxPage.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
@@ -78,6 +79,8 @@ export const pageOf = (
       }
     case "ChannelInvite":
       return card(`cj:${route.code}`, invited(o.single, gated(<ChannelInvitePane code={route.code} />)))
+    case "Inbox":
+      return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)

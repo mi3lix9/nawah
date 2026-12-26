@@ -2,6 +2,16 @@
    one pane at a time, `md:` is panes side by side. */
 @custom-variant md (&:where([data-panes="2"], [data-panes="2"] *, [data-panes="3"], [data-panes="3"] *));
 @custom-variant max-md (&:where([data-panes="1"], [data-panes="1"] *));
+/* A phone on its side: every line over a list is a row less. */
+@custom-variant short (&:where([data-size="short"], [data-size="short"] *));
+
+/* A row that scrolls sideways: no bar, and its end fades to say that there is more. */
+.fade-end {
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - 20px), transparent);
+}
+[dir="rtl"] .fade-end {
+  mask-image: linear-gradient(to left, var(--ink) calc(100% - 20px), transparent);
+}
 
 /* A pane on a card floating over the wallpaper; its glass is a layer of its own, so what is `fixed` inside a pane still
    belongs to the window. */
@@ -45,4 +55,24 @@
   margin-inline: 6px;
   padding: 4px;
   gap: 8px;
+}
+
+/* A row's menu button: for a pointer over it and for the keyboard; it never covers the time under a finger. */
+.row-dots {
+  opacity: 0;
+  pointer-events: none;
+}
+.row-dots:focus-within,
+.row-dots-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .group\/row:hover > .row-dots {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+[data-rail] .row-dots {
+  display: none;
 }

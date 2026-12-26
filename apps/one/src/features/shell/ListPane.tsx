@@ -3,6 +3,7 @@
 import { isWorkspace } from "@nawah/client"
 import { useLayout } from "../../app/layout.ts"
 import { STRIP } from "../../app/panes.ts"
+import { useUi } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
 import { FeedList } from "../channels/Feed.tsx"
@@ -29,6 +30,8 @@ export const ListPane = ({
 }) => {
   const short = useLayout().size === "short"
   const workspace = isWorkspace(useSessionState().store)
+  const rail = strip ? (closed ? "closed" : "rooms") : null
+  const picking = useUi((u) => u.picking !== null)
   return (
     <>
       <div
@@ -46,7 +49,7 @@ export const ListPane = ({
           data-rail={strip ? "" : undefined}
           style={strip ? { width } : {}}
         >
-          {workspace ? <WorkspaceList rail={strip} /> : <HomeList rail={strip} />}
+          {workspace ? <WorkspaceList rail={rail} /> : <HomeList rail={rail} />}
         </div>
         {tab === "settings" ? (
           <SettingsNav />
@@ -61,7 +64,7 @@ export const ListPane = ({
         ) : null}
       </div>
       {/* On a phone on its side the photos need the height: the tabs come back with the list. */}
-      {closed && short ? null : <TabBar tab={tab} stacked={closed} />}
+      {(closed && short) || (picking && tab === "chats" && !strip) ? null : <TabBar tab={tab} stacked={closed} />}
     </>
   )
 }

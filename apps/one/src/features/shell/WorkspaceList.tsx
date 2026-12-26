@@ -27,11 +27,16 @@ import { StoryRow } from "../stories/StoryRow.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useMuteClock } from "./clock.ts"
-import { mergeChannels, Row } from "./HomeList.tsx"
+import { ChatRow } from "./ChatRow.tsx"
+import { FindField } from "./FindField.tsx"
+import { FindPage } from "./FindPage.tsx"
+import { mergeChannels } from "./HomeList.tsx"
+import { NeedCard } from "./NeedCard.tsx"
+import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { BotRow, PersonRow } from "./PeopleList.tsx"
 import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
 import { useListTop } from "./listTop.ts"
-import { TabHeader } from "./TabHeader.tsx"
+import { type Rail, TabHeader } from "./TabHeader.tsx"
 
 /** The server's logo, or the Group's photo without one (or when it doesn't load). */
 const CompanyLogo = ({ view, size }: { view: GroupView; size: number }) => {
@@ -132,7 +137,7 @@ const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => 
 )
 
 /** `rail`: closed to its icons and photos (desktop). */
-export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
+export const WorkspaceList = ({ rail }: { rail: Rail }) => {
   const top = useListTop("chats")
   const { store, connection } = useSessionState()
   const route = useAppRoute()
@@ -219,11 +224,12 @@ export const WorkspaceList = ({ rail = false }: { rail?: boolean }) => {
                       active={route._tag === "Channel" && route.channelId === item.row.channel.id}
                     />
                   ) : item.row.type === "conversation" ? (
-                    <Row
+                    <ChatRow
                       key={item.row.conversation.id}
                       row={item.row}
                       active={open === item.row.conversation.id}
-                      mobile={mobile}
+                      touch={!rail}
+                      picked={null}
                       pinned={false}
                       folderId={null}
                       now={now}

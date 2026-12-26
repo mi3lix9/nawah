@@ -1,70 +1,38 @@
-// The folder bar under the search pill (Telegram's tabs): All chats, then each folder with its emoji, name and unread
-// count; the last item opens Settings › Chat folders. Right click or a long press on a folder opens its menu. One
-// component on desktop, phone web and Android.
+// Over the chats: All chats, Unread, then my Folders, and the way to edit them. A swipe on the row, or a tap, changes
+// which chats show. A Folder's own menu is on a right click or a long press; the same is in Edit Folders.
 import { folderUnread, type Store } from "@nawah/client"
 import type { Folder } from "@nawah/contracts"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { AlertDialog, cn, ContextMenu, Icon } from "../../ui/index.ts"
+import { Chip, cn, Confirm, ContextMenu, IconButton } from "../../ui/index.ts"
 import { useFolderActions } from "./actions.ts"
 
-/** A folder tab (Chats, and the Feed's folders). */
+/** A tab of the Feed's own row. */
 export const tabClass = (active: boolean) =>
   cn(
-    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap max-md:h-9 max-md:px-3.5 max-md:text-[15px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)]",
-    active
-      ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
-      : "font-medium text-[var(--ink-2)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+    "inline-flex min-h-hit shrink-0 items-center gap-1.5 rounded-pill px-3 text-sub font-medium whitespace-nowrap",
+    active ? "bg-ink text-bg" : "text-ink",
   )
 
-const Count = ({ n, active }: { n: number; active: boolean }) =>
-  n > 0 ? (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-semibold max-md:h-5 max-md:min-w-5 max-md:text-[12px]",
-        active ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--rule-strong)] text-[var(--ink-2)]",
-      )}
-    >
-      {n}
-    </span>
-  ) : null
-
-const Tab = ({
-  label,
-  emoji,
-  count,
-  active,
-  onClick,
+export const FolderTabs = ({
+  store,
+  folderId,
+  unread,
+  now,
+  before,
 }: {
-  label: string
-  emoji: string | null
-  count: number
-  active: boolean
-  onClick: () => void
-}) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={active}
-    aria-label={count > 0 ? t("folders.tab", { name: label, count }) : label}
-    className={tabClass(active)}
-    onClick={onClick}
-  >
-    {emoji ? <span aria-hidden="true">{emoji}</span> : null}
-    <span dir="auto">{label}</span>
-    <Count n={count} active={active} />
-  </button>
-)
-
-/** `folderId`: the open folder (null: All chats). Shown only when I have at least one folder. */
-export const FolderTabs = ({ store, folderId, now }: { store: Store; folderId: string | null; now: number }) => {
+  store: Store
+  /** The open Folder; null: All chats. */
+  folderId: string | null
+  /** Only unread chats show. */
+  unread: boolean
+  now: number
+  before?: ReactNode
+}) => {
   const act = useFolderActions()
   const [deleting, setDeleting] = useState<Folder | null>(null)
-  const folders = store.folders.folders
-  if (folders.length === 0) return null
   const pick = (f: Folder, v: string) => {
     switch (v) {
       case "edit":
@@ -79,23 +47,33 @@ export const FolderTabs = ({ store, folderId, now }: { store: Store; folderId: s
         return setDeleting(f)
     }
   }
+  const count = (id: string | null) => {
+    const n = folderUnread(store, id, now)
+    return n > 0 ? { count: n, countLabel: t("folders.tab", { name: "", count: n }).replace(/^[,،]\s*/, "") } : {}
+  }
   return (
-    <>
+    <div className="flex items-center pe-2">
       <div
-        role="tablist"
+        role="group"
         aria-label={t("folders.bar")}
-        className="flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 pb-2 [scrollbar-width:none]"
-        // The row scrolls sideways without a bar, like Telegram's.
+        className="no-scrollbar fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 py-1 short:py-0"
         style={{ scrollbarWidth: "none" }}
       >
-        <Tab
+        {before}
+        <Chip
+          quiet
           label={t("folders.all")}
-          emoji={null}
-          count={folderUnread(store, null, now)}
-          active={folderId === null}
-          onClick={() => setUi({ folderId: null })}
+          on={folderId === null && !unread}
+          onClick={() => setUi({ folderId: null, listKind: "all" })}
         />
-        {folders.map((f) => (
+        <Chip
+          quiet
+          label={t("list.unread")}
+          on={unread}
+          {...count(folderId)}
+          onClick={() => setUi({ listKind: unread ? "all" : "unread" })}
+        />
+        {store.folders.folders.map((f) => (
           <ContextMenu
             key={f.id}
             label={t("folders.menu")}
@@ -109,37 +87,24 @@ export const FolderTabs = ({ store, folderId, now }: { store: Store; folderId: s
             ]}
             onPick={(v) => pick(f, v)}
           >
-            <Tab
-              label={f.name}
-              emoji={f.emoji}
-              count={folderUnread(store, f.id, now)}
-              active={folderId === f.id}
-              onClick={() => setUi({ folderId: f.id })}
+            <Chip
+              quiet
+              label={f.emoji ? `${f.emoji} ${f.name}` : f.name}
+              on={folderId === f.id && !unread}
+              onClick={() => setUi({ folderId: f.id, listKind: "all" })}
             />
           </ContextMenu>
         ))}
-        <button
-          type="button"
-          aria-label={t("folders.edit")}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)]"
-          onClick={() => void navigate(settingsHref("folders"))}
-        >
-          <Icon name="more" size={16} />
-        </button>
       </div>
-      <AlertDialog
+      <IconButton label={t("list.editFolders")} icon="folder" onClick={() => void navigate(settingsHref("folders"))} />
+      <Confirm
         open={deleting !== null}
-        onOpenChange={(o) => (o ? undefined : setDeleting(null))}
+        onClose={() => setDeleting(null)}
         title={t("folders.deleteName", { name: deleting?.name ?? "" })}
-        description={t("folders.deleteBody")}
-        confirmLabel={t("folders.delete")}
-        cancelLabel={t("common.cancel")}
-        danger
-        onConfirm={() => {
-          if (deleting) void act.remove(deleting.id)
-          setDeleting(null)
-        }}
+        text={t("folders.deleteBody")}
+        action={t("folders.delete")}
+        onConfirm={() => deleting && void act.remove(deleting.id)}
       />
-    </>
+    </div>
   )
 }

@@ -10,3 +10,8 @@
   inherits: false;
   initial-value: 1;
 }
+
+/* A row that scrolls sideways has no bar (shell.css `.fade-end`). */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

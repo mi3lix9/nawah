@@ -29,6 +29,7 @@ import { cn, Icon } from "../../ui/index.ts"
 import { AccountMenu } from "./AccountMenu.tsx"
 import { PersonAvatar } from "./avatars.tsx"
 import { useMuteClock } from "./clock.ts"
+import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
 import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
@@ -113,6 +114,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
       else listToTop(tab)
       if (side === null && path === ROOTS[tab]) e.preventDefault()
+      closeFind()
     },
   }
   const { store } = useSessionState()

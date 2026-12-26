@@ -1,72 +1,59 @@
-// The top of every tab's list (Chats, Feed, Contacts, Settings). With one pane: a big title with its actions, then the
-// search under it. Beside a conversation, or on a phone on its side, one row: the search, then the action. The search
-// keeps its place in the tree, so folding the window doesn't take the keyboard from it.
+// The top of every tab's list: one row with the search and the tab's action, the same at every size, so folding the
+// window doesn't take the keyboard from the search. A tab without a search shows its name there.
 import type { ReactNode } from "react"
-import { useLayout } from "../../app/layout.ts"
 import { backToChats } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { cn, IconButton } from "../../ui/index.ts"
 
+/** The strip of photos: all there is of a closed list, or beside an open Group's Rooms. */
+export type Rail = "closed" | "rooms" | null
+
 export const TabHeader = ({
   title,
+  lead,
   menu,
   action,
-  rail = false,
+  rail = null,
   titled = false,
   children,
 }: {
   title: ReactNode
+  /** Before the search: my photo. */
+  lead?: ReactNode
   /** Buttons before the action (the Feed's search and ⋯). */
   menu?: ReactNode
   action?: ReactNode
-  /** The strip of photos: only the way back to all chats. */
-  rail?: boolean
-  /** The title stays beside a conversation too (a company's name, which opens its menu). */
+  rail?: Rail
+  /** The title has a row of its own over the search (a company's name, which opens its menu). */
   titled?: boolean
   children?: ReactNode
 }) => {
-  const { panes, size } = useLayout()
-  const single = panes === 1
-  const short = size === "short"
-  const stacked = !rail && !short && (single || titled)
-  if (!stacked && !rail && !children && !menu && !action) return null
+  const { toggleList } = useShell()
+  const stacked = titled && children !== undefined && rail === null
   return (
-    <header
-      className={cn(
-        "shrink-0",
-        single && stacked
-          ? "flex flex-col gap-3 px-4 pt-2 pb-3"
-          : stacked
-            ? "px-3 pt-1.5 pb-2"
-            : "flex h-14 items-center px-3",
-      )}
-    >
+    <header className="flex shrink-0 flex-col px-3 pt-3 pb-2 short:pt-1.5 short:pb-0.5">
+      {rail ? (
+        // A closed list opens again and keeps the open chat; beside a Group's Rooms it is the way out of the Group.
+        <IconButton
+          label={t(rail === "closed" ? "showList" : "folders.all")}
+          icon="back"
+          className={cn("-ms-1 shrink-0", rail === "closed" && "-scale-x-100")}
+          onClick={rail === "closed" ? toggleList : backToChats}
+        />
+      ) : null}
       {stacked ? (
-        <div className="flex h-11 items-center gap-2">
-          <h1
-            className={cn(
-              "m-0 min-w-0 flex-1 truncate font-bold",
-              single ? "text-page text-accent-text" : "text-name text-ink",
-            )}
-          >
-            {title}
-          </h1>
+        <div className="flex min-h-hit items-center gap-2 pb-2">
+          <h1 className="m-0 min-w-0 flex-1 text-title font-bold">{title}</h1>
           {menu}
           {action}
         </div>
-      ) : rail ? (
-        <IconButton
-          label={t("common.backToChats")}
-          icon="back"
-          size={20}
-          className="-ms-2.5 h-11 w-11 shrink-0 rounded-full"
-          onClick={backToChats}
-        />
       ) : null}
-      <div className={cn("flex min-w-0 items-center gap-2", !stacked && "rail-fade flex-1")} inert={rail}>
-        {children ?? <span className="flex-1" />}
-        {stacked || rail ? null : menu}
-        {stacked || rail ? null : action}
+      <div className={cn("flex min-w-0 items-center gap-2", rail && "hidden")}>
+        {lead}
+        {children || <h1 className="m-0 min-h-hit min-w-0 flex-1 truncate px-1 py-2 text-title font-bold">{title}</h1>}
+        {stacked ? null : menu}
+        {stacked ? null : action}
       </div>
     </header>
   )

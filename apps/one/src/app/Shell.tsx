@@ -13,7 +13,8 @@ import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
-import { useListShortcut } from "../features/shell/platform.ts"
+import { useFindShortcut, useListShortcut } from "../features/shell/platform.ts"
+import { closeFind, openFind } from "../features/shell/findState.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
 import { tabLabel, tabOf } from "../features/shell/TabBar.tsx"
 import { StoryHost } from "../features/stories/StoryHost.tsx"
@@ -77,6 +78,16 @@ const useKept = <A,>(now: A | null, moving: boolean): A | null => {
 /** Under this, a top bar joins its title and actions, and the pinned message takes a line of its own. */
 const NARROW = 600
 
+/** Ends what is only on this screen, not in the address. False when there is nothing to end. */
+const endLocal = () => {
+  const { selecting, picking, find } = getUi()
+  if (selecting) setUi({ selecting: null })
+  else if (picking) setUi({ picking: null })
+  else if (find) closeFind()
+  else return false
+  return true
+}
+
 const sideKey = (side: Side) => (side._tag === "thread" ? `thread:${side.rootId}` : side._tag)
 
 /** Loads the Group in the address and leaves it when it is gone. Nothing to draw. */
@@ -106,6 +117,8 @@ export const Shell = () => {
   const membersOpen = useUi((u) => u.membersOpen)
   const gone = useUi((u) => u.missing)
 
+  // Search stands in the list's place: with one pane the list comes back over what is open, which stays as it is.
+  const finding = useUi((u) => u.find !== null)
   const single = layout.panes === 1
   const groupId = groupOf(route)
   const home = groupId !== null && isWorkspace(store) && homeGroupId(store) === groupId
@@ -118,11 +131,12 @@ export const Shell = () => {
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
   const canHide = page?.kind === "chat" && route._tag !== "Feed"
-  const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  const address = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  const open = finding ? { rooms: false, main: address.main && !single, side: address.side && !single } : address
   // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
-  const want = { ...open, rooms: open.rooms || (bot && !single) }
+  const want = { ...open, rooms: open.rooms || (bot && !single && !finding) }
   const dock = isRoom && membersOpen
-  const hidden = !listOpen && canHide
+  const hidden = !listOpen && canHide && !finding
   const placed = useMemo(
     () => placePanes(layout, want, { dock, hidden }),
     [layout, want.rooms, want.main, want.side, dock, hidden],
@@ -198,11 +212,11 @@ export const Shell = () => {
 
   // ── Back ──
   const parent = parentOf(route, side, path, rooms)
-  const selecting = useUi((u) => u.selecting !== null)
+  const selecting = useUi((u) => u.selecting !== null || u.picking !== null || u.find !== null)
   const goesBack = selecting || (web ? (single ? top !== "list" : side !== null) : parent !== null)
   useEffect(
-    // Escape and the system's Back end a selection first.
-    () => (goesBack ? bindBack(() => (getUi().selecting ? setUi({ selecting: null }) : back())) : undefined),
+    // Escape and the system's Back end a selection, then the search, first.
+    () => (goesBack ? bindBack(() => endLocal() || back()) : undefined),
     [goesBack],
   )
   useEffect(() => {
@@ -218,6 +232,7 @@ export const Shell = () => {
     setUi({ listOpen: displaced || !getUi().listOpen })
   }
   useListShortcut(toggleList)
+  useFindShortcut(openFind)
 
   // ── what each pane holds ──
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
@@ -244,7 +259,7 @@ export const Shell = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [single, listShown, canDock, narrow, sideWidth, displaced],
   )
-  const tab = tabOf(route)
+  const tab = finding ? "chats" : tabOf(route)
   const roomsLabel = roomsKept?.group
     ? t("groupRooms", { name: store.groups[roomsKept.group]?.group.name ?? "" })
     : t("botChat.threadsOf", {

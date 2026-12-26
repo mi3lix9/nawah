@@ -60,6 +60,8 @@ export type AppRoute =
   | { readonly _tag: "BotTemplate"; readonly templateId: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
+  /** What waits for me: Approvals, mentions, replies. Under the Chats tab. */
+  | { readonly _tag: "Inbox" }
   | { readonly _tag: "Settings" }
   | { readonly _tag: "SettingsPage"; readonly page: SettingsPage }
   /** The old Me page: shows Settings. */
@@ -83,6 +85,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
+  if (a === "inbox" && p.length === 1) return { _tag: "Inbox" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
   if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
     return { _tag: "SettingsPage", page: b as SettingsPage }
@@ -121,6 +124,7 @@ export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
 export const contactsHref = "/contacts"
+export const inboxHref = "/inbox"
 export const feedHref = "/feed"
 /** A channel, opened from Chats (`/ch/…`) or the Feed (`/feed/…`). */
 export const channelHref = (channelId: string, from: "chats" | "feed" = "chats") =>
