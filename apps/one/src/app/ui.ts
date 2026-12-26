@@ -205,6 +205,10 @@ export type Sheet =
   | { readonly _tag: "PostEmoji"; readonly messageId: string }
   /** Find people, to write to or to add to my Contacts. */
   | { readonly _tag: "AddPerson"; readonly query?: string }
+  /** My own link: whoever opens it lands in a chat with me. */
+  | { readonly _tag: "InvitePerson" }
+  /** How much a chat tells me. */
+  | { readonly _tag: "ChatLevel"; readonly chat: import("@nawah/contracts").ChatRef; readonly name: string }
   /** My story: add one, look at what shows now, my past ones. `groupId`: one for that Group. */
   | { readonly _tag: "MyStory"; readonly groupId?: string }
   /** A pack, from a tapped sticker or a pack link (`sticker` null). Only the sticker shows when the pack is private. */

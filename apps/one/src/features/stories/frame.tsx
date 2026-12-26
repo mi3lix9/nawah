@@ -37,7 +37,10 @@ export const StoryCard = ({
   className?: string
   ref?: Ref<HTMLDivElement>
 }) => (
-  <div ref={ref} className={cn("relative h-full w-full overflow-hidden rounded-card bg-stage-ctl select-none", className)}>
+  <div
+    ref={ref}
+    className={cn("relative h-full w-full overflow-hidden rounded-card bg-stage-ctl select-none", className)}
+  >
     {children}
   </div>
 )
@@ -46,4 +49,4 @@ export const StoryCard = ({
 export const SHADE = "from-[color-mix(in_srgb,var(--stage)_73%,transparent)] to-transparent"
 /** A field and a soft button on black. */
 export const FIELD =
-  "bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink placeholder:text-[color-mix(in_srgb,var(--stage-ink)_75%,var(--stage))] placeholder:opacity-100"
+  "bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink placeholder:text-stage-ink placeholder:opacity-75"

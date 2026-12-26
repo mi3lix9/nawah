@@ -101,7 +101,9 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
                     onClick: mute,
                   },
                 ]
-              : [{ icon: "plus" as const, label: t("prof.add"), main: true, onClick: () => act.startJoin(channel.id) }]),
+              : [
+                  { icon: "plus" as const, label: t("prof.add"), main: true, onClick: () => act.startJoin(channel.id) },
+                ]),
           {
             icon: "search",
             label: t("ch.searchTile"),
@@ -120,7 +122,12 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
           </RowGroup>
           <Section title={t("ch.posts")}>
             <RowGroup>
-              <Row icon="tag" label={t("channel.topics")} value={String(channel.topics.length)} onClick={go("topics")} />
+              <Row
+                icon="tag"
+                label={t("channel.topics")}
+                value={String(channel.topics.length)}
+                onClick={go("topics")}
+              />
               <Row icon="user" label={t("channel.signPosts")} sub={t("ch.signSub")} {...flag("signPosts")} />
               <Row icon="chat" label={t("channel.commentsOn")} sub={t("ch.commentsSub")} {...flag("comments")} />
             </RowGroup>

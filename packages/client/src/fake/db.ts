@@ -3056,7 +3056,11 @@ export class FakeDb {
       const personId = id<PersonId>(`p_crowd${i}`)
       const displayName = `${first[i % first.length]} ${last[Math.floor(i / first.length) % last.length]} ${i + 1}`
       this.people.set(personId, { ...base, id: personId, handle: `crowd_${i + 1}`, displayName, photoUpdatedAt: null })
-      this.status.set(personId, { ...this.status.get("p_mahdi")!, personId, presence: i % 9 === 0 ? "online" : "offline" })
+      this.status.set(personId, {
+        ...this.status.get("p_mahdi")!,
+        personId,
+        presence: i % 9 === 0 ? "online" : "offline",
+      })
       this.contacts.set(personId, { name: null, createdAt: this.now() })
     }
     this.channels.crowd("ch_tech", n)

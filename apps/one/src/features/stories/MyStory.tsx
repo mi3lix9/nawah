@@ -22,15 +22,7 @@ const Thumb = ({ draft }: { draft: Draft }) =>
     </span>
   )
 
-export const MyStory = ({
-  open,
-  onClose,
-  groupId,
-}: {
-  open: boolean
-  onClose: () => void
-  groupId: string | null
-}) => {
+export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: () => void; groupId: string | null }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()

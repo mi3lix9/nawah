@@ -3,10 +3,8 @@ import { useEffect, useState } from "react"
 import { channelInviteHref } from "../../../app/nav.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
-import { Button, Confirm, Failed, Icon, Row, RowGroup, Skeleton, useToast } from "../../../ui/index.ts"
-import { absoluteHref } from "../../shell/platform.ts"
-import { copyLink } from "../data.ts"
-import { canShare, share } from "../share"
+import { Confirm, Failed, Icon, Row, RowGroup, useToast } from "../../../ui/index.ts"
+import { InviteBox } from "../InviteBox.tsx"
 import { SidePage } from "../SidePage.tsx"
 
 export const InvitePage = ({ channel }: { channel: Channel }) => {
@@ -37,32 +35,7 @@ export const InvitePage = ({ channel }: { channel: Channel }) => {
         <Failed title={t("ch.noLink")} onRetry={() => setTries((n) => n + 1)} />
       ) : (
         <>
-          <div className="flex flex-col gap-3 rounded-card bg-bubble p-4">
-            {href ? (
-              <p dir="ltr" data-invite="" className="m-0 text-center text-sub font-semibold wrap-anywhere select-text">
-                {absoluteHref(href)}
-              </p>
-            ) : (
-              <Skeleton className="mx-auto h-4 w-3/5" />
-            )}
-            <div className="flex gap-2">
-              <Button
-                variant="main"
-                className="flex-1"
-                disabled={!href}
-                onClick={() => href && copyLink(href, toast)}
-              >
-                <Icon name="copy" size={20} />
-                {t("post.copy")}
-              </Button>
-              {canShare ? (
-                <Button className="flex-1" disabled={!href} onClick={() => href && void share(absoluteHref(href))}>
-                  <Icon name="share" size={20} />
-                  {t("story.share")}
-                </Button>
-              ) : null}
-            </div>
-          </div>
+          <InviteBox path={href} />
           <RowGroup>
             <Row
               icon="ban"

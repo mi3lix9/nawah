@@ -108,6 +108,8 @@ export type Side =
   | { readonly _tag: "threads" }
   | { readonly _tag: "pins" }
   | { readonly _tag: "members" }
+  /** The chat's photos, files, links and voice messages. */
+  | { readonly _tag: "media" }
   /** A Channel's own page: `?side=channel`, `?side=channel-topics`. */
   | { readonly _tag: "channel"; readonly page: ChannelPage }
 
@@ -117,7 +119,7 @@ export const sideOf = (query: { readonly thread?: unknown; readonly side?: unkno
   if (side === "channel") return { _tag: "channel", page: "about" }
   const page = CHANNEL_PAGES.find((x) => x !== "about" && side === `channel-${x}`)
   if (page) return { _tag: "channel", page }
-  return side === "threads" || side === "pins" || side === "members" ? { _tag: side } : null
+  return side === "threads" || side === "pins" || side === "members" || side === "media" ? { _tag: side } : null
 }
 
 /** `path` with this side pane open. */

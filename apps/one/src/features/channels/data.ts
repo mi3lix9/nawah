@@ -27,7 +27,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 import { toasts } from "../../ui/toasts.ts"
 import { loadOlder } from "../conversation/load.ts"
-import { absoluteHref } from "../shell/platform.ts"
+import { appOrigin } from "../group/origin"
 
 /** The channel (mine, a peek, or a linked Group's). It is asked for on every visit, so its settings are never stale. */
 export const useChannel = (channelId: string) => {
@@ -108,7 +108,7 @@ const copy = (text: string, done: string, toast: (text: string) => void) =>
     () => toast(t("copyFailed")),
   )
 export const copyLink = (href: string, toast: (text: string) => void) =>
-  copy(absoluteHref(href), t("post.linkCopied"), toast)
+  copy(`${appOrigin()}${href}`, t("post.linkCopied"), toast)
 export const copyText = (text: string, toast: (text: string) => void) => copy(text, t("common.copied"), toast)
 
 /** One page of the Feed (`source`), the first or the next. Answers how many arrived. */
@@ -282,7 +282,9 @@ export const useChannelActions = () => {
 
 /** The posts of a channel's main flow, as loaded, oldest first. */
 export const postsOf = (store: Store, conversationId: string): ReadonlyArray<Message> =>
-  (store.messages[conversationId] ?? []).filter((m) => m.channelId !== null && m.threadRootId === null && m.deletedAt === null)
+  (store.messages[conversationId] ?? []).filter(
+    (m) => m.channelId !== null && m.threadRootId === null && m.deletedAt === null,
+  )
 
 /** "2,418 subscribers". */
 export const subscribersLabel = (c: Channel) => t("channel.subscribers", { count: c.subscriberCount })

@@ -15,7 +15,7 @@ import type { GroupRole, PersonWithStatus } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { One } from "one"
 import { type ReactNode, useEffect, useState } from "react"
-import { groupHref, navigate, useAppRoute } from "../../app/nav.ts"
+import { conversationHref, groupHref, navigate, openSide, useAppRoute, withSide } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -25,6 +25,7 @@ import { loadContactsList } from "../privacy/actions.ts"
 import { GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 import { openStories, useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
+import { chatRowWith } from "./chat.ts"
 import { ProfileStories } from "../stories/StoryGrid.tsx"
 
 /** Someone from any list I have: a chat, a Room, my Contacts, those I blocked. */
@@ -103,12 +104,15 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
   const { store } = useSessionState()
   const toast = useToast()
   const act = usePersonActions()
+  const route = useAppRoute()
   const now = useNow()
   const { person } = p
   const me = sameId(person.id, store.me?.person.id)
   const name = shownName(person)
   const contact = isContact(store, person.id)
   const blocked = isBlockedByMe(store, person.id)
+  /** Our chat, when there is one: what it holds, and how much it tells me. */
+  const chat = me ? null : chatRowWith(store, person.id)
   const custom = customOf(store, p)
   const ring = blocked ? null : ownerRing(store, person.id, now)
   const key = photoKey(person)
@@ -123,7 +127,9 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
   const seePhoto = () => openSheet({ _tag: "PhotoView", key, name, color: person.avatarColor })
   const askBlock = (block: boolean) => openSheet({ _tag: "ConfirmBlock", personId: person.id, name, block })
   const tiles: ReadonlyArray<Tile> = [
-    ...(me ? [] : [{ icon: "chat" as const, label: t("prof.message"), main: true, onClick: () => void act.message(person.id) }]),
+    ...(me
+      ? []
+      : [{ icon: "chat" as const, label: t("prof.message"), main: true, onClick: () => void act.message(person.id) }]),
     ...(ring ? [{ icon: "play" as const, label: t("prof.story"), onClick: story }] : []),
     ...(me
       ? []
@@ -170,15 +176,39 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
           onClick={() => copyHandle(person.handle, toast)}
         />
         <Row icon="eye" label={t("prof.photo")} onClick={seePhoto} />
+        {chat ? (
+          <>
+            <Row
+              icon="image"
+              label={t("media.shared")}
+              onClick={() => {
+                openSheet(null)
+                // Beside this page, or beside the chat itself.
+                if (route._tag === "Person") openSide({ _tag: "media" })
+                else void navigate(withSide(conversationHref(chat.conversation.id), { _tag: "media" }))
+              }}
+            />
+            <Row
+              icon={chat.level === "nothing" ? "bellOff" : "bell"}
+              label={t("level.title")}
+              value={t(`level.${chat.level}`)}
+              onClick={() =>
+                openSheet({
+                  _tag: "ChatLevel",
+                  chat: { _tag: "Conversation", id: chat.conversation.id },
+                  name,
+                })
+              }
+            />
+          </>
+        ) : null}
         {person.contact?.name && person.contact.name !== person.displayName ? (
           <Row icon="user" label={t("prof.theirName")} value={<bdi>{person.displayName}</bdi>} />
         ) : null}
         {custom && !blocked ? (
           <Row icon="smile" label={t("profile.status")} value={`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()} />
         ) : null}
-        {role && role !== "member" ? (
-          <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} />
-        ) : null}
+        {role && role !== "member" ? <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} /> : null}
         <Row
           icon="clock"
           label={t("profile.joined")}
@@ -207,9 +237,7 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
           {contact ? (
             <Row icon="trash" tone="danger" label={t("con.remove")} onClick={() => act.remove(person)} />
           ) : null}
-          {blocked ? null : (
-            <Row icon="ban" tone="danger" label={t("con.block")} onClick={() => askBlock(true)} />
-          )}
+          {blocked ? null : <Row icon="ban" tone="danger" label={t("con.block")} onClick={() => askBlock(true)} />}
         </RowGroup>
       )}
     </div>

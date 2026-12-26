@@ -75,7 +75,12 @@ export const Viewers = ({ story, open, onClose }: { story: Story; open: boolean;
         {more && Array.isArray(list) ? (
           <Button
             className="self-center"
-            onClick={() => void load(list.length).then((page) => setList([...list, ...page]), () => {})}
+            onClick={() =>
+              void load(list.length).then(
+                (page) => setList([...list, ...page]),
+                () => {},
+              )
+            }
           >
             {t("ch.moreSubs")}
           </Button>

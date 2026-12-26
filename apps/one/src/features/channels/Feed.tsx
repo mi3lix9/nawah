@@ -176,7 +176,9 @@ export const FeedList = () => {
   )
 }
 
-const Dot = () => <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
+const Dot = () => (
+  <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
+)
 
 /** One line of the list: a feed, or what to do about Channels. `rail`: only its icon. */
 const Line = ({

@@ -51,12 +51,10 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
     setList((l) => (Array.isArray(l) ? l.filter((x: Shown) => x.groupId !== link.groupId) : l))
     toasts.hold(t("ch.unlinked", { name: iso(link.groupName) }), t("con.undo"), {
       commit: () =>
-        session
-          .call("channels.unlink", { channelId: channel.id, groupId: link.groupId as never })
-          .catch((e: Error) => {
-            back()
-            toast(e.message)
-          }),
+        session.call("channels.unlink", { channelId: channel.id, groupId: link.groupId as never }).catch((e: Error) => {
+          back()
+          toast(e.message)
+        }),
       undo: back,
     })
   }
@@ -83,7 +81,9 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
               key={l.groupId}
               lead={
                 <GroupAvatar
-                  group={photoOf(l.groupId) ?? { id: l.groupId as never, name: l.groupName as never, photoUpdatedAt: null }}
+                  group={
+                    photoOf(l.groupId) ?? { id: l.groupId as never, name: l.groupName as never, photoUpdatedAt: null }
+                  }
                   size={36}
                 />
               }

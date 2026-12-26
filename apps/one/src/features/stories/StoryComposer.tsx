@@ -1,12 +1,6 @@
 // Making a Story: a photo, a video or a text on a color, then who sees it and for how long, then Post.
 import { directory } from "@nawah/client"
-import {
-  STORY_CAPTION_MAX,
-  STORY_HOURS,
-  STORY_TEXT_MAX,
-  type StoryAudience,
-  type StoryHours,
-} from "@nawah/contracts"
+import { STORY_CAPTION_MAX, STORY_HOURS, STORY_TEXT_MAX, type StoryAudience, type StoryHours } from "@nawah/contracts"
 import { STORY_BACKGROUNDS, storyBackground } from "@nawah/ui/stories"
 import { useState } from "react"
 import { setUi, type Ui, useUi } from "../../app/ui.ts"
@@ -76,9 +70,7 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
   const session = useSession()
   const { store, connection } = useSessionState()
   const toast = useToast()
-  const [draft, setDraft] = useState<Draft>(
-    file ? { _tag: "media", file } : { _tag: "text", text: "", background: 0 },
-  )
+  const [draft, setDraft] = useState<Draft>(file ? { _tag: "media", file } : { _tag: "text", text: "", background: 0 })
   const [caption, setCaption] = useState("")
   const [asking, setAsking] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -142,7 +134,10 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
                 dir={caption === "" ? undefined : "auto"}
                 aria-label={t("sto.caption")}
                 placeholder={t("sto.caption")}
-                className={cn("h-13 w-full min-w-0 rounded-pill px-5 text-body outline-none focus-visible:ring-2 focus-visible:ring-stage-ink", FIELD)}
+                className={cn(
+                  "h-13 w-full min-w-0 rounded-pill px-5 text-body outline-none focus-visible:ring-2 focus-visible:ring-stage-ink",
+                  FIELD,
+                )}
                 onChange={(e) => setCaption(e.currentTarget.value)}
               />
             )}
@@ -153,7 +148,8 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
             >
               <Icon name={groupId ? "users" : icons[who.tag]} size={20} />
               <span className="min-w-0 flex-1 wrap-anywhere">
-                {groupId ? t("sto.everyMember") : t(`story.audience.${who.tag}`)} · {t("sto.hours", { count: who.hours })}
+                {groupId ? t("sto.everyMember") : t(`story.audience.${who.tag}`)} ·{" "}
+                {t("sto.hours", { count: who.hours })}
               </span>
               <b className="font-semibold">{t("sto.change")}</b>
             </button>
@@ -223,7 +219,10 @@ const Backgrounds = ({ value, onPick }: { value: number; onPick: (i: number) => 
         >
           <span
             aria-hidden="true"
-            className={cn("h-7 w-7 rounded-pill ring-offset-2 ring-offset-stage", value === i ? "ring-3 ring-stage-ink" : "ring-1 ring-stage-ctl")}
+            className={cn(
+              "h-7 w-7 rounded-pill ring-offset-2 ring-offset-stage",
+              value === i ? "ring-3 ring-stage-ink" : "ring-1 ring-stage-ctl",
+            )}
             style={{ background: storyBackground(i) }}
           />
         </button>

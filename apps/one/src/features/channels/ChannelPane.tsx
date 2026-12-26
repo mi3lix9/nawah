@@ -1,28 +1,27 @@
 // A Channel: its posts over the wallpaper, the newest at the end. Its bar floats over them with the Topics; under them the
 // admins' composer, Mute for a subscriber, or Join. The same in Chats, in the Feed and in a Group.
-import {
-  amChannelAdmin,
-  channelMuted,
-  dayLabel,
-  followsTopic,
-  postsInTopic,
-  sameDay,
-  topicLabel,
-} from "@nawah/client"
+import { amChannelAdmin, channelMuted, dayLabel, followsTopic, postsInTopic, sameDay, topicLabel } from "@nawah/client"
 import type { Channel, ChannelRow } from "@nawah/contracts"
 import { type ReactNode, useMemo, useState } from "react"
-import {
-  channelHref,
-  type ChannelPage,
-  openSide,
-  quitPage,
-  sideNow,
-} from "../../app/nav.ts"
+import { channelHref, type ChannelPage, openSide, quitPage, sideNow } from "../../app/nav.ts"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, Capsule, cn, Empty, Failed, Icon, IconButton, Menu, type MenuItem, press, ScrollRow, useToast } from "../../ui/index.ts"
+import {
+  Button,
+  Capsule,
+  cn,
+  Empty,
+  Failed,
+  Icon,
+  IconButton,
+  Menu,
+  type MenuItem,
+  press,
+  ScrollRow,
+  useToast,
+} from "../../ui/index.ts"
 import { Composer } from "../conversation/Composer.tsx"
 import { useOpenConversation } from "../conversation/load.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
@@ -113,15 +112,7 @@ export const useChannelMenu = (channel: Channel, row: ChannelRow | null) => {
   return { items, pick, muted }
 }
 
-const Head = ({
-  channel,
-  row,
-  topicId,
-}: {
-  channel: Channel
-  row: ChannelRow | null
-  topicId: string | null
-}) => {
+const Head = ({ channel, row, topicId }: { channel: Channel; row: ChannelRow | null; topicId: string | null }) => {
   const { connection } = useSessionState()
   const menu = useChannelMenu(channel, row)
   const admin = amChannelAdmin(row)
@@ -179,7 +170,10 @@ const Writing = ({ channel }: { channel: Channel }) => {
         <button
           type="button"
           aria-label={`${t("channel.postTopic")}: ${label}`}
-          className={cn("glass flex min-h-hit min-w-0 items-center gap-1.5 rounded-pill px-3 font-medium text-ink", press)}
+          className={cn(
+            "glass flex min-h-hit min-w-0 items-center gap-1.5 rounded-pill px-3 font-medium text-ink",
+            press,
+          )}
           onClick={() => openSheet({ _tag: "PostTopic", messageId: null, channelId: channel.id })}
         >
           <Icon name="tag" size={18} className="text-ink-2" />
@@ -250,18 +244,16 @@ const Loaded = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) 
   })
   const rows = useMemo(() => {
     const posts = postsInTopic(postsOf(store, conversationId), topicId)
-    return posts.map(
-      (m, i): PostRow => ({
-        key: m.id,
-        posts: [m.id],
-        node: (
-          <div className="mx-auto flex w-full max-w-166 flex-col gap-3 px-3 pt-3">
-            {i === 0 || !sameDay(posts[i - 1]!.createdAt, m.createdAt) ? <Day at={m.createdAt} /> : null}
-            <PostCard m={m} channel={channel} />
-          </div>
-        ),
-      }),
-    )
+    return posts.map((m, i): PostRow => ({
+      key: m.id,
+      posts: [m.id],
+      node: (
+        <div className="mx-auto flex w-full max-w-166 flex-col gap-3 px-3 pt-3">
+          {i === 0 || !sameDay(posts[i - 1]!.createdAt, m.createdAt) ? <Day at={m.createdAt} /> : null}
+          <PostCard m={m} channel={channel} />
+        </div>
+      ),
+    }))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the posts of this conversation
   }, [loaded, topicId, channel])
   const all: ReadonlyArray<PostRow> = [

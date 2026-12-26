@@ -2,18 +2,29 @@
 import { isContact, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useEffect, useState } from "react"
+import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, SearchPill, Sheet, SkeletonRows } from "../../ui/index.ts"
+import { Button, cn, Empty, Failed, Row, RowGroup, SearchPill, Section, Sheet, SkeletonRows } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { usePersonActions } from "./actions.ts"
+import { LinkedPerson } from "./LinkedPerson.tsx"
+import { inviteIn } from "./links.ts"
 
 /** Long enough that a name isn't asked for letter by letter. */
 const PAUSE = 250
 type Found = ReadonlyArray<PersonWithStatus> | "loading" | "failed" | null
 
-export const AddPerson = ({ open, onClose, query: first = "" }: { open: boolean; onClose: () => void; query?: string }) => {
+export const AddPerson = ({
+  open,
+  onClose,
+  query: first = "",
+}: {
+  open: boolean
+  onClose: () => void
+  query?: string
+}) => {
   const session = useSession()
   const { store, connection } = useSessionState()
   const act = usePersonActions()
@@ -22,14 +33,15 @@ export const AddPerson = ({ open, onClose, query: first = "" }: { open: boolean;
   const [tries, setTries] = useState(0)
   const [adding, setAdding] = useState<string | null>(null)
   const offline = connection === "offline"
-  const q = query.trim().replace(/^@/, "")
+  const code = inviteIn(query)
+  const q = code === null ? query.trim().replace(/^@/, "") : ""
   useEffect(() => {
     if (q.length < 2 || offline) return setFound(null)
     let live = true
     setFound((was) => (Array.isArray(was) ? was : "loading"))
     const timer = setTimeout(
       () =>
-        session.call("people.search", { query: q, limit: 30 }).then(
+        session.call("people.search", { query: q.slice(0, 60), limit: 30 }).then(
           (people) => live && setFound(people),
           () => live && setFound("failed"),
         ),
@@ -48,12 +60,14 @@ export const AddPerson = ({ open, onClose, query: first = "" }: { open: boolean;
           label={t("con.findField")}
           value={query}
           onChange={setQuery}
-          maxLength={60}
+          maxLength={300}
           autoComplete="off"
           data-autofocus=""
         />
         {offline ? (
           <Empty icon="offline" title={t("con.offlineTitle")} text={t("con.findOffline")} />
+        ) : code !== null ? (
+          <LinkedPerson key={code} code={code} />
         ) : found === null ? (
           <p className="m-0 px-2 py-4 text-sub text-ink-2">{t("con.findHow")}</p>
         ) : found === "loading" ? (
@@ -105,6 +119,20 @@ export const AddPerson = ({ open, onClose, query: first = "" }: { open: boolean;
                 )
               })}
           </ul>
+        )}
+        {offline || code !== null ? null : (
+          <div className="mt-auto [--bubble:var(--field)]">
+            <Section title={t("con.notHere")}>
+              <RowGroup>
+                <Row
+                  icon="link"
+                  label={t("con.someone")}
+                  sub={t("con.someoneSub")}
+                  onClick={() => openSheet({ _tag: "InvitePerson" })}
+                />
+              </RowGroup>
+            </Section>
+          </div>
         )}
       </div>
     </Sheet>

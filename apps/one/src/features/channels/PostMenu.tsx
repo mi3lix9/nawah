@@ -101,14 +101,20 @@ const usePostMenu = (m: Message, channel: Channel) => {
     canIn(store, m.conversationId, "React") ? (
       <div role="group" aria-label={t("sto.react")} className="flex items-center justify-between px-1 pb-2">
         {QUICK.map((e) => {
-          const on = m.reactions.some((r) => r.emoji === e && !r.sticker && r.memberIds.some((x) => sameId(x, store.me?.person.id)))
+          const on = m.reactions.some(
+            (r) => r.emoji === e && !r.sticker && r.memberIds.some((x) => sameId(x, store.me?.person.id)),
+          )
           return (
             <button
               key={e}
               type="button"
               aria-label={t("body.react", { emoji: e })}
               aria-pressed={on}
-              className={cn("flex h-hit w-hit items-center justify-center rounded-pill text-page", on ? "bg-accent-soft" : "bg-field", press)}
+              className={cn(
+                "flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                on ? "bg-accent-soft" : "bg-field",
+                press,
+              )}
               onClick={() => {
                 close()
                 act.react(m.id, e, !on)

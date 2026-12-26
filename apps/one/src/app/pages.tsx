@@ -128,7 +128,14 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
     let live = true
     session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
       ({ root }) =>
-        live && void replace(withSide(root.channelId ? channelHref(root.channelId, "feed") : conversationHref(root.conversationId), { _tag: "thread", rootId, pins: false })),
+        live &&
+        void replace(
+          withSide(root.channelId ? channelHref(root.channelId, "feed") : conversationHref(root.conversationId), {
+            _tag: "thread",
+            rootId,
+            pins: false,
+          }),
+        ),
       () => live && setGone(true),
     )
     return () => {

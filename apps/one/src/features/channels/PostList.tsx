@@ -162,11 +162,7 @@ export const PostList = ({
         initialRowCount={8}
         motion={STILL}
         {...(fromEnd ? { followEnd: true } : {})}
-        header={
-          <div style={{ paddingTop: top }}>
-            {header}
-          </div>
-        }
+        header={<div style={{ paddingTop: top }}>{header}</div>}
         footer={<div style={{ paddingBottom: bottom }}>{footer}</div>}
         keyboardDismissMode="on-drag"
         style={{ flex: 1 }}

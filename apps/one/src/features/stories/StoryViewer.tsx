@@ -183,7 +183,10 @@ const Bars = ({
   return (
     <div aria-hidden="true" className="flex gap-1 px-1">
       {Array.from({ length: count }, (_, i) => (
-        <span key={i} className="h-0.75 flex-1 overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--stage-ink)_38%,transparent)]">
+        <span
+          key={i}
+          className="h-0.75 flex-1 overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--stage-ink)_38%,transparent)]"
+        >
           {i > at ? null : i < at ? (
             <span className="block h-full rounded-pill bg-stage-ink" />
           ) : (
@@ -406,7 +409,13 @@ const Playing = ({
       <>
         {media.url ? (
           media.media.kind === "video" ? (
-            <StoryVideo key={media.key} url={media.url} paused={!running && media.shown === "ready"} onReady={() => media.say("ready")} onFailed={() => media.say("failed")} />
+            <StoryVideo
+              key={media.key}
+              url={media.url}
+              paused={!running && media.shown === "ready"}
+              onReady={() => media.say("ready")}
+              onFailed={() => media.say("failed")}
+            />
           ) : (
             <img
               key={media.key}
@@ -477,7 +486,10 @@ const Playing = ({
                     type="button"
                     aria-label={`${t("story.unreact")}: ${story.myReaction}`}
                     aria-pressed
-                    className={cn("flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page", press)}
+                    className={cn(
+                      "flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page",
+                      press,
+                    )}
                     onClick={() => react(null)}
                   >
                     {story.myReaction}
@@ -531,7 +543,13 @@ const Playing = ({
             {media.shown === "failed" ? null : (
               <div ref={surface as never} data-story-surface="" className="absolute inset-0 touch-none" />
             )}
-            <div className={cn("pointer-events-none absolute inset-x-0 top-0 bg-linear-to-b px-2 pt-3 pb-8", SHADE, chrome)}>
+            <div
+              className={cn(
+                "pointer-events-none absolute inset-x-0 top-0 bg-linear-to-b px-2 pt-3 pb-8",
+                SHADE,
+                chrome,
+              )}
+            >
               <Bars
                 key={story.id}
                 count={ring.stories.length}
@@ -543,7 +561,10 @@ const Playing = ({
               <div className="pointer-events-auto flex items-center pt-1">
                 <button
                   type="button"
-                  className={cn("flex min-h-hit min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start", press)}
+                  className={cn(
+                    "flex min-h-hit min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start",
+                    press,
+                  )}
                   onClick={visit}
                 >
                   <OwnerAvatar owner={owner} size={36} />

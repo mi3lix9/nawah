@@ -25,7 +25,13 @@ export const ProfileSheet = ({ open, onClose, id }: { open: boolean; onClose: ()
   const person = findPerson(store, id)
   const bot = person ? null : findBot(store, id)
   return (
-    <Sheet open={open} onCancel={onClose} label={t("profile.title")} title={t("profile.title")} className="md:max-w-110">
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("profile.title")}
+      title={t("profile.title")}
+      className="md:max-w-110"
+    >
       {/* The cards of a profile are white; the sheet under them is too. */}
       <div className="flex flex-col px-3 pb-4 [--bubble:var(--field)]">
         {person ? (
@@ -87,9 +93,7 @@ const BotProfile = ({ b }: { b: BotWithStatus }) => {
           flat
           onClick={() => copyHandle(bot.handle, toast)}
         />
-        {owner ? (
-          <Row icon="user" label={t("profile.owner")} value={<bdi>{owner.person.displayName}</bdi>} />
-        ) : null}
+        {owner ? <Row icon="user" label={t("profile.owner")} value={<bdi>{owner.person.displayName}</bdi>} /> : null}
         <Row icon="laptop" label={t("bs.runsOn")} value={homePlace(store, bot)} />
       </RowGroup>
       <TemplateNotice bot={store.bots.find((x) => sameId(x.bot.id, bot.id))?.bot ?? bot} />

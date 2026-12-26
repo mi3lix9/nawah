@@ -29,7 +29,12 @@ export const FeedSettingsPage = () => {
       </Section>
       <Section title={t("feed.reading")}>
         <RowGroup>
-          <Row icon="info" label={t("feed.askOnJoin")} on={prefs.askOnJoin} onToggle={(askOnJoin) => set({ askOnJoin })} />
+          <Row
+            icon="info"
+            label={t("feed.askOnJoin")}
+            on={prefs.askOnJoin}
+            onToggle={(askOnJoin) => set({ askOnJoin })}
+          />
           <Row
             icon="eye"
             label={t("feed.markRead")}

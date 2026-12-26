@@ -11,6 +11,8 @@ import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
+import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
+import { chatWith } from "../features/profile/chat.ts"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
@@ -104,6 +106,8 @@ const SidePane = ({
       return conversationId ? <PinsPanel /> : null
     case "members":
       return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+    case "media":
+      return conversationId ? <SharedMediaPage key={conversationId} conversationId={conversationId} /> : null
     case "channel":
       return channelId ? <ChannelSide key={channelId} channelId={channelId} page={side.page} /> : null
   }
@@ -313,7 +317,7 @@ export const Shell = () => {
             {sideKept && (shownSide === null || sideReady) ? (
               <SidePane
                 side={sideKept}
-                conversationId={conversationId}
+                conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}
                 channelId={"channelId" in route ? route.channelId : null}
               />
             ) : null}
@@ -354,13 +358,15 @@ export const Shell = () => {
 const sideLabel = (side: Side | null) =>
   side?._tag === "channel"
     ? t("channel.one")
-    : side?._tag === "members"
-    ? t("members.title")
-    : side?._tag === "pins"
-      ? t("pins.titleBare")
-      : side?._tag === "threads"
-        ? t("threads.title")
-        : t("title.thread")
+    : side?._tag === "media"
+      ? t("media.shared")
+      : side?._tag === "members"
+        ? t("members.title")
+        : side?._tag === "pins"
+          ? t("pins.titleBare")
+          : side?._tag === "threads"
+            ? t("threads.title")
+            : t("title.thread")
 
 const PageFrame = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", card && "page-card")}>{children}</div>

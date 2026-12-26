@@ -91,7 +91,11 @@ const Meta = ({ m, channel, store }: { m: Message; channel: Channel; store: Stor
       {m.views !== null && m.views > 0 ? (
         <>
           <Dot />
-          <span role="img" aria-label={t("channel.views", { count: m.views })} className="inline-flex items-center gap-1">
+          <span
+            role="img"
+            aria-label={t("channel.views", { count: m.views })}
+            className="inline-flex items-center gap-1"
+          >
             <Icon name="eye" size={16} />
             {compact(m.views)}
           </span>
@@ -101,7 +105,8 @@ const Meta = ({ m, channel, store }: { m: Message; channel: Channel; store: Stor
   )
 }
 
-const chip = "relative inline-flex h-8 min-w-hit items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold"
+const chip =
+  "relative inline-flex h-8 min-w-hit items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold"
 /** 32 to look at, 44 to press. */
 const reach = "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
 
@@ -127,7 +132,11 @@ const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) 
             )}
             onClick={() => (r.sticker ? act.reactSticker(m.id, r.sticker, !mine) : act.react(m.id, r.emoji, !mine))}
           >
-            {r.sticker ? <StickerPicture sticker={r.sticker} size={22} /> : <span className="text-name">{r.emoji}</span>}
+            {r.sticker ? (
+              <StickerPicture sticker={r.sticker} size={22} />
+            ) : (
+              <span className="text-name">{r.emoji}</span>
+            )}
             <span className="tabular-nums">{r.memberIds.length}</span>
           </button>
         )
@@ -187,7 +196,11 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
                   {comments ? t("channel.comments", { count: m.replyCount }) : t("feed.comment")}
                 </span>
                 {threadIsUnread(store, m.id) ? (
-                  <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
+                  <span
+                    role="img"
+                    aria-label={t("common.unread")}
+                    className="h-2 w-2 shrink-0 rounded-pill bg-accent"
+                  />
                 ) : null}
               </button>
             ) : (

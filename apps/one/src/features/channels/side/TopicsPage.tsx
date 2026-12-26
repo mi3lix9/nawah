@@ -29,10 +29,12 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
   const save = (next: Topics) => {
     setTopics(next)
     if (badTopics(next).size > 0 || JSON.stringify(next) === JSON.stringify(channel.topics)) return
-    act.setTopics(
-      channel.id,
-      next.map((x) => ({ ...x, name: x.name.trim() })),
-    ).catch(() => {})
+    act
+      .setTopics(
+        channel.id,
+        next.map((x) => ({ ...x, name: x.name.trim() })),
+      )
+      .catch(() => {})
   }
   const edit = (id: string, patch: Partial<ChannelTopic>) =>
     latest.current.map((x) => (x.id === id ? { ...x, ...patch } : x))
@@ -145,7 +147,10 @@ const TopicLine = ({
         type="button"
         aria-label={`${t("channel.topicEmoji")}: ${topic.name}`}
         disabled={offline}
-        className={cn("flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-title", press)}
+        className={cn(
+          "flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-title",
+          press,
+        )}
         onClick={onEmoji}
       >
         {topic.emoji ?? "🏷️"}

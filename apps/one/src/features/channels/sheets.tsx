@@ -46,7 +46,16 @@ import { useMessageActions } from "../conversation/message/actions.ts"
 import { ChannelAvatar, GroupAvatar } from "../shell/avatars.tsx"
 import { useChannelMenu } from "./ChannelPane.tsx"
 import { openChannelPage, subscribersLabel, useChannel, useChannelActions } from "./data.ts"
-import { answersOf, ChannelFields, type ChannelForm, cleanHandle, errorsOf, type FormErrors, isHandle, refused } from "./form.tsx"
+import {
+  answersOf,
+  ChannelFields,
+  type ChannelForm,
+  cleanHandle,
+  errorsOf,
+  type FormErrors,
+  isHandle,
+  refused,
+} from "./form.tsx"
 import { PreviewCard } from "./PreviewCard.tsx"
 
 export interface Open {
@@ -177,9 +186,7 @@ export const FindChannel = ({ open, onClose }: Open) => {
         ) : (
           <PreviewCard
             p={found}
-            onJoin={
-              channelRowById(store, found.channel.id)?.membership ? null : () => act.startJoin(found.channel.id)
-            }
+            onJoin={channelRowById(store, found.channel.id)?.membership ? null : () => act.startJoin(found.channel.id)}
             onLook={() => {
               onClose()
               void navigate(channelHref(found.channel.id, "feed"))
@@ -225,7 +232,9 @@ const MyChannel = ({ channel, onClose }: { channel: Channel; onClose: () => void
     <Row
       lead={<ChannelAvatar channel={channel} size={44} />}
       label={<bdi>{channel.name}</bdi>}
-      sub={[amChannelAdmin(row) ? t("channel.role.admin") : null, subscribersLabel(channel)].filter(Boolean).join(" · ")}
+      sub={[amChannelAdmin(row) ? t("channel.role.admin") : null, subscribersLabel(channel)]
+        .filter(Boolean)
+        .join(" · ")}
       value={row && channelMuted(row, Date.now()) ? <Icon name="bellOff" size={18} /> : undefined}
       flat
       onClick={() => {
@@ -306,7 +315,11 @@ export const ShowIn = ({ open, onClose, s }: Open & { s: Of<"ShowIn"> }) => {
   const [preview, setPreview] = useState<Channel | null>(null)
   // A private Channel is only readable by its invite until I'm in it.
   useEffect(() => {
-    if (s.code) session.call("channels.previewInvite", { code: s.code }).then((p) => setPreview(p.channel), () => {})
+    if (s.code)
+      session.call("channels.previewInvite", { code: s.code }).then(
+        (p) => setPreview(p.channel),
+        () => {},
+      )
   }, [session, s.code])
   const shown = channel ?? preview
   const [showIn, setShowIn] = useState<ChannelShowIn>(row?.membership?.showIn ?? store.feedPrefs.defaultShowIn)
@@ -730,7 +743,9 @@ export const PostTopic = ({ open, onClose, s }: Open & { s: Of<"PostTopic"> }) =
   const channel = channelById(store, s.channelId)
   const writing = useUi((u) => (channel ? (u.channelTopic[channel.conversationId] ?? null) : null))
   const message = s.messageId
-    ? (store.messages[channel?.conversationId ?? ""] ?? Object.values(store.feed).flat()).find((m) => m.id === s.messageId)
+    ? (store.messages[channel?.conversationId ?? ""] ?? Object.values(store.feed).flat()).find(
+        (m) => m.id === s.messageId,
+      )
     : null
   const value = s.messageId === null ? writing : (message?.tags[0] ?? null)
   const pick = (id: string) => {
@@ -741,7 +756,13 @@ export const PostTopic = ({ open, onClose, s }: Open & { s: Of<"PostTopic"> }) =
     onClose()
   }
   return (
-    <Sheet open={open} onCancel={onClose} label={t("channel.postTopic")} title={t("channel.postTopic")} className={WIDE}>
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("channel.postTopic")}
+      title={t("channel.postTopic")}
+      className={WIDE}
+    >
       <Pad>
         <Choice
           label={t("channel.postTopic")}
@@ -753,11 +774,7 @@ export const PostTopic = ({ open, onClose, s }: Open & { s: Of<"PostTopic"> }) =
           ]}
         />
         <RowGroup>
-          <Row
-            icon="plus"
-            label={t("channel.addTopic")}
-            onClick={() => openChannelPage(s.channelId, "topics")}
-          />
+          <Row icon="plus" label={t("channel.addTopic")} onClick={() => openChannelPage(s.channelId, "topics")} />
         </RowGroup>
       </Pad>
     </Sheet>

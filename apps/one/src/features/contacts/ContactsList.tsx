@@ -161,7 +161,12 @@ export const ContactsList = () => {
       {offline ? <Note className="mx-2 mb-2">{t("con.offline")}</Note> : null}
       {searching ? null : (
         <button type="button" className={rowLook} onClick={() => addPerson()}>
-          <span className={cn("flex h-photo w-photo shrink-0 items-center justify-center rounded-pill bg-accent-soft text-accent-text", press)}>
+          <span
+            className={cn(
+              "flex h-photo w-photo shrink-0 items-center justify-center rounded-pill bg-accent-soft text-accent-text",
+              press,
+            )}
+          >
             <Icon name="userPlus" size={22} />
           </span>
           <span className="text-name font-semibold text-accent-text">{t("con.add")}</span>
@@ -213,9 +218,12 @@ export const ContactsList = () => {
             title={t("con.addKnown")}
             text={t("con.addKnownText")}
             action={
-              <Button variant="main" onClick={() => addPerson()}>
-                {t("con.add")}
-              </Button>
+              <>
+                <Button variant="main" onClick={() => addPerson()}>
+                  {t("con.add")}
+                </Button>
+                <Button onClick={() => openSheet({ _tag: "InvitePerson" })}>{t("con.someone")}</Button>
+              </>
             }
           />
         ) : (

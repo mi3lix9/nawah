@@ -50,11 +50,7 @@ export const OpenFeed = ({ feed, ...place }: { feed: FeedItem } & Place) => {
 const Part = ({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) => (
   <div className={cn("mx-auto w-full max-w-170 px-3", first && "pt-3")}>
     <div
-      className={cn(
-        "overflow-hidden bg-bubble text-bubble-ink",
-        first && "rounded-t-card",
-        last && "rounded-b-card",
-      )}
+      className={cn("overflow-hidden bg-bubble text-bubble-ink", first && "rounded-t-card", last && "rounded-b-card")}
     >
       {children}
     </div>
@@ -64,7 +60,11 @@ const Part = ({ first, last, children }: { first: boolean; last: boolean; childr
 const From = ({ channel, fresh }: { channel: Channel; fresh: boolean }) => (
   <button
     type="button"
-    className={cn("flex min-h-13 w-full items-center gap-2.5 rounded-t-card px-4 pt-2 text-start", pressRow, ringInside)}
+    className={cn(
+      "flex min-h-13 w-full items-center gap-2.5 rounded-t-card px-4 pt-2 text-start",
+      pressRow,
+      ringInside,
+    )}
     onClick={() => void navigate(channelHref(channel.id, "feed"))}
   >
     <ChannelAvatar channel={channel} size={36} />
@@ -233,10 +233,7 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
     }
   }
 
-  const { fresh, older } = useMemo(
-    () => (mark ? splitFeed(posts, mark) : { fresh: NONE, older: NONE }),
-    [posts, mark],
-  )
+  const { fresh, older } = useMemo(() => (mark ? splitFeed(posts, mark) : { fresh: NONE, older: NONE }), [posts, mark])
   if (posts.length === 0) {
     if (state === "first" && !offline) return <Waiting top={top} />
     if (state === "failed" || offline)
@@ -299,10 +296,7 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
         }
       />
       {away && unread > 0 ? (
-        <div
-          className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
-          style={{ top: top + 8 }}
-        >
+        <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-center" style={{ top: top + 8 }}>
           <button
             type="button"
             data-new-posts=""
