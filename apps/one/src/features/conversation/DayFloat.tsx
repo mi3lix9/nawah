@@ -1,11 +1,11 @@
-// The day floating at the top of a message list while it scrolls (Telegram): the day of the topmost message on screen,
-// fading out a moment after the scroll stops. The list has no day dividers; this is how people find a date.
+// The day floating under the top bar while a list scrolls: the day of the topmost message on screen. It fades out a moment
+// after the scroll stops.
 import { dayLabel } from "@nawah/client"
-import { type Ref, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { cn } from "../../ui/index.ts"
-import { DayChip } from "./message/parts.tsx"
+import { Pill } from "./message/lines.tsx"
 
-const IDLE_MS = 1200
+const IDLE = 1200
 
 export const useFloatingDay = () => {
   const [label, setLabel] = useState<string | null>(null)
@@ -18,20 +18,20 @@ export const useFloatingDay = () => {
     setLabel(dayLabel(at, Date.now()))
     setShown(true)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => setShown(false), IDLE_MS)
+    timer.current = setTimeout(() => setShown(false), IDLE)
   }
   return { label, shown, show }
 }
 
-export const DayFloat = (o: { label: string | null; shown: boolean; ref?: Ref<HTMLDivElement> }) => (
+export const DayFloat = ({ label, shown, top }: { label: string | null; shown: boolean; top: number }) => (
   <div
-    ref={o.ref}
-    aria-hidden
+    aria-hidden="true"
     className={cn(
-      "day-float pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-300",
-      o.shown && o.label ? "opacity-100" : "opacity-0",
+      "pointer-events-none absolute inset-x-0 z-10 flex justify-center transition-opacity duration-fade",
+      shown && label ? "opacity-100" : "opacity-0",
     )}
+    style={{ top: top + 4 }}
   >
-    {o.label ? <DayChip label={o.label} /> : null}
+    {label ? <Pill>{label}</Pill> : null}
   </div>
 )

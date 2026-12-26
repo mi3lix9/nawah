@@ -32,14 +32,25 @@ import type { Session } from "../../../session/session.ts"
 import { t } from "../../../i18n.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
+import { findMessage } from "../message/find.ts"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
+/** The draft of a message being changed. */
+export const editKey = (messageId: string) => `e:${messageId}`
 
-/** Where a draft goes: `t:<rootId>` is a thread, anything else a conversation id. */
+/** The row of each message I sent from here: it stays the same row once the server has it, so nothing blinks. */
+const rows = new Map<string, string>()
+export const sentAs = (messageId: string) => rows.get(messageId)
+
+/** Where a draft goes: `t:<rootId>` is a thread, `e:<id>` a message being changed, anything else a conversation id. */
 export const draftTarget = (
   store: Store,
   key: string,
 ): { readonly conversationId: string; readonly threadRootId: string | null } | null => {
+  if (key.startsWith("e:")) {
+    const m = findMessage(store, key.slice(2))
+    return m ? { conversationId: m.conversationId, threadRootId: m.threadRootId } : null
+  }
   if (!key.startsWith("t:")) return { conversationId: key, threadRootId: null }
   const rootId = key.slice(2)
   for (const [conversationId, list] of Object.entries(store.messages)) {
@@ -98,6 +109,11 @@ const chatModeOf = (store: Store, conversationId: string) => {
   if (view?.conversation.kind !== "bot-chat") return null
   const member = view.members.bots[0]
   return (store.bots.find((b) => sameId(b.bot.id, member?.bot.id)) ?? member)?.bot.chatMode ?? "threads"
+}
+
+const counted = (counts: Readonly<Record<string, number>>, p: Pending) => {
+  const where = p.threadRootId ?? p.conversationId
+  return { ...counts, [where]: (counts[where] ?? 0) + 1 }
 }
 
 const setPending = (clientId: string, f: (p: Pending) => Partial<Pending>) =>
@@ -201,6 +217,7 @@ const post = (
 /** The server confirmed a send. The message may already be here from the live stream. */
 const sent = (session: Session, clientId: string, message: Message, draftKey: string) => {
   if (!getUi().pending[clientId]) return // its sender signed out
+  rows.set(message.id, `pending-${clientId}`)
   session.update((s) =>
     applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
   )
@@ -279,6 +296,7 @@ const sendBody = (session: Session, key: string, what: StickerBody, toast: (text
     replyingTo,
     alsoSendToRoom: false,
     pending: { ...u.pending, [p.clientId]: p },
+    sentCounts: counted(u.sentCounts, p),
   }))
   void post(session, p, key, toast)
   return true
@@ -313,7 +331,7 @@ export const sendContent = (
     topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
-  setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p } }))
+  setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p }, sentCounts: counted(u.sentCounts, p) }))
   void post(session, p, key, toast)
   return true
 }

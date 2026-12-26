@@ -51,17 +51,19 @@ import { GlassFill } from "../../ui/GlassFill"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
 import { StickerButton, StickerPicture } from "../stickers/Sticker.tsx"
-import { editingOf } from "./message/actions.ts"
+import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
 import type { Sel } from "./composer/editing.ts"
 import { LiveEditor } from "./composer/LiveEditor"
 import { Attach } from "./attach/Attach.tsx"
 import { RoleDot, roleInk } from "../group/roles/parts.tsx"
 import { useRoles } from "../group/roles/useRoles.ts"
 import { type Recording, RecordingStrip, VoiceButton } from "./attach/Voice.tsx"
+import { findMessage } from "./message/find.ts"
 import { useMediaUrl } from "./message/useMediaUrl.ts"
 import {
   dismissLink,
   draftLink,
+  editKey,
   draftTarget,
   mountedComposers,
   sendContent,
@@ -123,14 +125,6 @@ const mentionMembers = (store: Store, dir: ReadonlyMap<string, Who>, conversatio
   return members
     ? [...members.people.map((p) => whoOf(dir, p.person.id)), ...members.bots.map((b) => whoOf(dir, b.bot.id))]
     : []
-}
-
-const findMessage = (store: Store, id: string) => {
-  for (const list of [...Object.values(store.messages), ...Object.values(store.threads)]) {
-    const m = list.find((x) => x.id === id)
-    if (m) return m
-  }
-  return undefined
 }
 
 /** The placeholder and the "Also send to …" label, as the web's conversation, thread and Bot views give them. */
@@ -216,7 +210,20 @@ const Strip = (p: {
 const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir: ReadonlyMap<string, Who> }) => {
   const replyId = useUi((u) => u.replyingTo[draftKey])
   const starting = useUi((u) => u.startingThread === draftKey)
+  const editing = useUi((u) => (u.editing && editKey(u.editing.messageId) === draftKey ? u.editing.messageId : null))
   const q = replyId ? findMessage(store, replyId) : undefined
+  const was = editing ? findMessage(store, editing) : undefined
+  if (editing !== null)
+    return (
+      <Strip
+        label={t("talk.editing")}
+        icon="edit"
+        title={t("talk.editing")}
+        sub={was ? oneLine(messageText(was)) : null}
+        close={t("talk.cancelEdit")}
+        onClose={cancelEdit}
+      />
+    )
   return (
     <>
       {starting ? (
@@ -441,7 +448,11 @@ export const Composer = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
-  const draftKey = p.threadRootId ? threadKey(p.threadRootId) : p.conversationId
+  const placeKey = p.threadRootId ? threadKey(p.threadRootId) : p.conversationId
+  // A message being changed takes this composer; what was being written here waits under its own key.
+  const editing = useUi((u) => (u.editing?.key === placeKey ? u.editing.messageId : null))
+  const draftKey = editing === null ? placeKey : editKey(editing)
+  const { saveEdit } = useMessageActions()
   const draft = useUi((u) => u.drafts[draftKey] ?? "")
   const full = useUi((u) => u.fullEditor === draftKey)
   const recent = useUi((u) => u.recentEmoji)
@@ -513,7 +524,8 @@ export const Composer = (p: ComposerProps) => {
   }
   const index = Math.min(mentionIndex, Math.max(0, total - 1))
   const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
-  const { placeholder, alsoSend } = labels(store, p.conversationId, p.threadRootId)
+  const { placeholder, alsoSend: also } = labels(store, p.conversationId, p.threadRootId)
+  const alsoSend = editing === null ? also : null
 
   useEffect(() => {
     mountedComposers.add(draftKey)
@@ -529,7 +541,7 @@ export const Composer = (p: ComposerProps) => {
     pickSel(next)
     setMentionIndex(0)
     setDraft(draftKey, value)
-    if (target && value !== "") sendTyping(session, target)
+    if (target && value !== "" && editing === null) sendTyping(session, target)
   }
   const pickMention = (handle: string) => q && change(applyMention(draft, q.start, handle))
   const format = (f: Format) => {
@@ -555,19 +567,21 @@ export const Composer = (p: ComposerProps) => {
     if (sendSticker(session, draftKey, sticker, toast)) setEmojiOpen(false)
   }
   /** From the panel: big when there is nothing written, else into the text. */
-  const pickSticker = (sticker: Sticker) => (draft.trim() === "" ? sendBig(sticker) : insertSticker(sticker))
+  const pickSticker = (sticker: Sticker) => (draft.trim() === "" && editing === null ? sendBig(sticker) : insertSticker(sticker))
   /** From the strip: big in place of a lone emoji, else in the emoji's place. */
   const pickSuggested = (sticker: Sticker, start: number) => {
-    if (draft.slice(0, start).trim() !== "") return insertSticker(sticker, start, " ")
+    if (editing !== null || draft.slice(0, start).trim() !== "") return insertSticker(sticker, start, " ")
     change("")
     sendBig(sticker)
   }
   const submit = () => {
+    if (editing !== null) return saveEdit()
     if (submitDraft(session, draftKey, toast)) pickSel(null)
   }
   const escape = () => {
     if (emojiOpen) setEmojiOpen(false)
     else if (full) setUi({ fullEditor: null })
+    else if (editing !== null) cancelEdit()
     else if (getUi().startingThread === draftKey) setUi({ startingThread: null })
     else if (getUi().replyingTo[draftKey]) setReplyTo(draftKey, null)
     else return false
@@ -588,10 +602,10 @@ export const Composer = (p: ComposerProps) => {
   )
   const disabled = body === "" || overLimit(body)
   const send = (
-    <Tooltip label={full ? t("sendCmdEnter") : t("sendEnter")}>
+    <Tooltip label={editing !== null ? t("common.save") : full ? t("sendCmdEnter") : t("sendEnter")}>
       <button
         type="button"
-        aria-label={t("composer.send")}
+        aria-label={t(editing === null ? "composer.send" : "common.save")}
         disabled={disabled}
         onMouseDown={keepFocus}
         onClick={submit}
@@ -602,14 +616,14 @@ export const Composer = (p: ComposerProps) => {
               "glass glass-send inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition-colors"
         }
       >
-        <Icon name="send" size={17} />
+        <Icon name={editing === null ? "send" : "check"} size={editing === null ? 17 : 20} />
       </button>
     </Tooltip>
   )
-  const attach = <Attach draftKey={draftKey} drop={p.threadRootId === null} />
+  const attach = editing === null ? <Attach draftKey={draftKey} drop={p.threadRootId === null} /> : null
   // An empty composer's circle is the mic (hold to record), as in Telegram.
   const mic =
-    draft.trim() === "" && !full ? (
+    draft.trim() === "" && !full && editing === null ? (
       <VoiceButton
         onState={setRecording}
         onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "", toast)}
@@ -660,7 +674,7 @@ export const Composer = (p: ComposerProps) => {
       onKey={(key) => {
         if (key === "ArrowUp" && total === 0 && draft === "" && target) {
           const last = lastEditable(store, target.conversationId, target.threadRootId)
-          if (last) setUi({ editing: editingOf(last) })
+          if (last && editing === null) startEdit(last, placeKey)
           return
         }
         if (total === 0) return

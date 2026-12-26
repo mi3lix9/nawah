@@ -73,7 +73,7 @@ export const AutomationPill = ({
   const card = opens ? runWaits(store, m) : null
   return (
     <>
-      <li
+      <div
         data-message-id={m.id}
         data-automation-pill={quiet ? "quiet" : "run"}
         className="flex justify-center px-4 py-1.5"
@@ -98,7 +98,7 @@ export const AutomationPill = ({
         ) : (
           <span className={pill}>{inside}</span>
         )}
-      </li>
+      </div>
       {reply && post ? post(reply) : null}
       {card ? <Waits root={m} card={card} /> : null}
     </>
@@ -114,7 +114,7 @@ const Waits = ({ root, card }: { root: Message; card: Message }) => {
   const name = iso(whoOf(dir, card.authorId).name)
   const question = card.body === QUESTION_BODY
   return (
-    <li className="flex justify-center px-4 py-1.5" data-run-waits="">
+    <div className="flex justify-center px-4 py-1.5" data-run-waits="">
       <button
         type="button"
         className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--warn-soft)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] shadow-xs focus-visible:outline-2 focus-visible:outline-[var(--accent)] max-md:min-h-11 max-md:px-4 max-md:text-[13px]"
@@ -135,6 +135,6 @@ const Waits = ({ root, card }: { root: Message; card: Message }) => {
           <Icon name="chevronRight" size={13} />
         </span>
       </button>
-    </li>
+    </div>
   )
 }

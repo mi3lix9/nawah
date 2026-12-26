@@ -8,7 +8,6 @@ import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
 import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/BotSettings.tsx"
 import { TaskEditor } from "../bot/settings/TaskEditor.tsx"
 import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
-import { DeleteMessagesSheet, ForwardSheet } from "../conversation/select/ForwardSheet.tsx"
 import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
@@ -16,7 +15,6 @@ import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
 import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
-import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { NewPostSheet, PostTagsSheet } from "../forum/sheets.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
 import {
@@ -49,7 +47,7 @@ import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
 import { NewStickerPackSheet } from "../stickers/StickersPage.tsx"
-import { PinMessageConfirm, UnpinAllConfirm } from "../conversation/pins/Pins.tsx"
+import { ConversationSheets, isConversationSheet } from "../conversation/sheets.tsx"
 import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
 const close = () => openSheet(null)
@@ -99,8 +97,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("settings.title")
     case "ConfirmRevoke":
       return t("me.revokeTitle", { name: s.name })
-    case "DeleteThread":
-      return t("threads.delete")
     case "NewPost":
       return t("forum.newPost")
     case "PostTags":
@@ -113,14 +109,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return s.title
     case "Profile":
       return t("profile.title")
-    case "DeleteMessages":
-      return t("select.deleteTitle", { count: s.ids.length })
-    case "PinMessage":
-      return t("pins.askTitle")
-    case "UnpinAll":
-      return t("pins.unpinAllTitle")
-    case "Forward":
-      return t("select.forwardTo")
     case "DeleteRoom":
       return t("deleteRoom")
     case "RemoveMember":
@@ -162,20 +150,10 @@ const Body = ({ s }: { s: SheetT }) => {
       return <EditStatusRuleSheet key={`${s.groupId ?? "new"}-${s.ruleId}`} s={s} />
     case "EditPlace":
       return <EditPlaceSheet key={s.placeId ?? "new"} s={s} />
-    case "DeleteThread":
-      return <DeleteThreadSheet />
     case "NewPost":
       return <NewPostSheet key={s.conversationId} s={s} />
     case "PostTags":
       return <PostTagsSheet key={s.rootId} s={s} />
-    case "DeleteMessages":
-      return <DeleteMessagesSheet />
-    case "PinMessage":
-      return <PinMessageConfirm key={s.messageId} messageId={s.messageId} />
-    case "UnpinAll":
-      return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} />
-    case "Forward":
-      return <ForwardSheet />
     case "ChangePassword":
       return <ChangePasswordSheet />
     case "HtmlPage":
@@ -308,7 +286,9 @@ const backOf = (s: SheetT) =>
                 : null)
 
 export const SheetHost = () => {
-  const s = useUi((u) => u.sheet)
+  const sheet = useUi((u) => u.sheet)
+  // The conversation's draw their own frame.
+  const s = isConversationSheet(sheet) ? null : sheet
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   const roomName =
@@ -361,17 +341,13 @@ export const SheetHost = () => {
         full={full}
         className={cn(
           s?._tag === "ChangePassword" && "md:max-w-md",
-          (s?._tag === "DeleteThread" ||
-            s?._tag === "DeleteRoom" ||
+          (s?._tag === "DeleteRoom" ||
             s?._tag === "RemoveMember" ||
-            s?._tag === "DeleteMessages" ||
-            s?._tag === "PinMessage" ||
-            s?._tag === "UnpinAll" ||
             s?._tag === "EditContact" ||
             s?._tag === "ConfirmRemoveContact" ||
             s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
+          (s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
             "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
@@ -417,6 +393,7 @@ export const SheetHost = () => {
           </>
         ) : null}
       </Sheet>
+      <ConversationSheets />
       {newOpen ? <NewDialog /> : null}
     </>
   )

@@ -1,7 +1,7 @@
 // The HtmlPage sheet's body (apps/web/src/features/group/sheets.ts `HtmlPage`): a Bot's page, full screen.
 import { useUi } from "../../../app/ui.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { findMessage } from "../../conversation/message/parts.tsx"
+import { findMessage } from "../../conversation/message/find.ts"
 import { PageFrame } from "./PageFrame.tsx"
 
 export const HtmlPageSheet = () => {

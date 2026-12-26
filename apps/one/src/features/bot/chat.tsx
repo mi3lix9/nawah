@@ -30,11 +30,10 @@ import { BotAvatar } from "../shell/avatars.tsx"
 import { findRoot, loadThreads } from "../thread/actions.ts"
 import { ThreadPanel } from "../thread/ThreadPanel.tsx"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
-import { PinCapsule } from "../conversation/pins/Pins.tsx"
+import { PinLine } from "../conversation/pins/Pins.tsx"
 import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { homeLine } from "./home.ts"
 import { botOfChat, botThreadRows, type ThreadState } from "./mode.ts"
-import { GlassFill } from "../../ui/GlassFill"
 
 const statusOf = (store: Store, b: BotWithStatus) => botStateFor(store, b.bot.id) ?? b.status
 
@@ -75,7 +74,7 @@ export const NeedsYouStrip = ({ bot: b }: { bot: BotWithStatus }) => {
     <div
       role="region"
       aria-label={t("body.needsYou", { name: b.bot.displayName })}
-      className="flex items-center gap-3 border-b border-[var(--rule)] bg-[var(--warn-soft)] px-4 py-2.5"
+      className="mx-2 flex items-center gap-3 rounded-card bg-[var(--warn-soft)] px-4 py-2.5 shadow-(--glass-shadow)"
     >
       <span className="text-[var(--warn)]">
         <Icon name="hand" size={22} />
@@ -285,12 +284,10 @@ const DrawerButton = () => {
       aria-label={t("threads.title")}
       aria-haspopup="dialog"
       aria-expanded={open}
-      data-glass=""
-      className="glass-pill relative flex w-12 shrink-0 items-center justify-center text-[var(--ink)] md:hidden"
+      className="relative flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-ink md:hidden"
       onClick={() => setUi((u) => ({ botDrawer: !u.botDrawer }))}
     >
-      <GlassFill />
-      <Icon name="sidebar" size={20} />
+      <Icon name="sidebar" size={22} />
     </button>
   )
 }
@@ -336,19 +333,18 @@ export const ThreadsDrawer = ({ conversationId, bot: b }: { conversationId: stri
 
 // ---- page ------------------------------------------------------------------------
 
-const StopTurn = ({ bot: b, turnId, compact }: { bot: BotWithStatus; turnId: string; compact?: boolean }) => {
+const StopTurn = ({ bot: b, turnId }: { bot: BotWithStatus; turnId: string }) => {
   const { busy, stop } = useStop()
   return (
     <Button
       variant="danger"
-      // Phone: a round button, only its square, so the thread's name keeps the room.
-      className={cn("h-9 px-3", compact && "max-md:w-10 max-md:px-0")}
+      className="h-9 px-3"
       aria-label={t("header.stopNamed", { name: b.bot.displayName })}
       disabled={busy === turnId}
       onClick={() => stop(b.bot.id, turnId)}
     >
-      <span className="h-2.5 w-2.5 rounded-sm bg-[var(--danger)]" />
-      <span className={compact ? "max-md:sr-only" : undefined}>{t("header.stop")}</span>
+      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-xs bg-current" />
+      {t("header.stop")}
     </Button>
   )
 }
@@ -414,7 +410,7 @@ export const BotChatHeader = ({
       back={back}
       title={<BotTitle bot={b} size={40} />}
       // A single-chat Bot's main flow has pins; a threads-mode chat's pins belong to each thread.
-      pin={b.bot.chatMode === "single" ? <PinCapsule conversationId={conversationId} threadRootId={null} /> : undefined}
+      pin={b.bot.chatMode === "single" ? <PinLine conversationId={conversationId} threadRootId={null} /> : undefined}
       actions={
         first || stop ? (
           <>
@@ -439,7 +435,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
   const turn = runningTurn(store.threads[rootId] ?? [], b.bot.id)
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const root = findRoot(store, rootId)
-  const stop = turn && mine ? <StopTurn bot={b} turnId={turn.botTurnId} compact /> : null
+  const stop = turn && mine ? <StopTurn bot={b} turnId={turn.botTurnId} /> : null
   return (
     <TopBar
       // Phone: back leaves the chat, as in any chat; the threads are in the drawer.
@@ -452,7 +448,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
               <button
                 type="button"
                 aria-label={t("botChat.backTo", { name: b.bot.displayName })}
-                // Phone: the photo says whose thread it is; the name is the thread's alone.
+                // With one pane the Bot's name is the title and the Thread's is under it.
                 className="-mx-1 flex max-w-[45%] shrink-0 items-center px-1 hover:bg-[var(--hover)] max-md:hidden"
                 onClick={() => setUi({ threadRootId: null, threadRename: null })}
               >
@@ -464,10 +460,11 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
                 <ThreadCrumb name={crumb} />
               </span>
               <span dir="auto" className="min-w-0 truncate md:hidden">
-                {crumb}
+                {b.bot.displayName}
               </span>
             </h2>
             <p role="status" aria-live="polite" className="truncate text-[12.5px] leading-4 text-[var(--muted)]">
+              <span className="md:hidden">{crumb ? `${crumb} · ` : ""}</span>
               {botStateWords(status.state, status.detail)}
             </p>
           </div>
@@ -482,7 +479,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
       }
       end={<DrawerButton />}
       // The thread's own pins.
-      pin={root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} /> : undefined}
+      pin={root ? <PinLine conversationId={root.conversationId} threadRootId={rootId} /> : undefined}
       actionsDesktopOnly={stop === null}
     />
   )
@@ -525,11 +522,9 @@ const StartScreen = ({ conversationId, bot: b }: { conversationId: string; bot: 
             <p className="max-w-md text-sm text-[var(--muted)]">{t("botChat.startSub", { name: b.bot.displayName })}</p>
             <p className="text-xs text-[var(--muted)]">{homeLine(store, b.bot)}</p>
           </div>
-          <ol className="empty:hidden">
-            {tail.map((r) => (
-              <Fragment key={r.key}>{r.node}</Fragment>
-            ))}
-          </ol>
+          {tail.map((r) => (
+            <Fragment key={r.key}>{r.node}</Fragment>
+          ))}
         </div>
       </div>
       {/* The composer sits at the bottom, where it is in every chat; on a phone only for a new thread. */}

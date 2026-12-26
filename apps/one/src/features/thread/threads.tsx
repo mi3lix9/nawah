@@ -1,10 +1,9 @@
-// Port of apps/web/src/features/thread/threads.ts: the header's Threads list, a thread's right-click / long-press
-// menu, the thread panel's "…" with its closed banner, and the Delete thread confirm. Discord-style.
-import { rowTime, type Store, threadIsUnread } from "@nawah/client"
+// The Threads of a chat, in the side pane; what can be done with one; and the line over a closed one.
+import { directory, rowTime, threadIsUnread, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { closeSide, openSide, openThread } from "../../app/nav.ts"
-import { getUi, setUi, useUi } from "../../app/ui.ts"
+import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import {
@@ -12,83 +11,68 @@ import {
   cn,
   ContextMenu,
   type ContextMenuItem,
+  Empty,
   Icon,
   IconButton,
   Menu,
   type MenuItem,
-  SearchField,
+  SearchPill,
+  Segmented,
+  SkeletonRows,
 } from "../../ui/index.ts"
+import { pressRow, ringInside } from "../../ui/press.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
+import { placeName } from "../conversation/pins/Pins.tsx"
+import { SidePage } from "../conversation/SidePage.tsx"
+import { WhoAvatar } from "../shell/avatars.tsx"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
 
 const ThreadRow = ({ root }: { root: ChatMessage }) => {
   const { store } = useSessionState()
-  const current = useUi((u) => u.threadRootId === root.id)
   const act = useThreadActions()
   const fresh = threadIsUnread(store, root.id)
-  const when = root.lastReplyAt ?? root.createdAt
+  const who = whoOf(directory(store), root.authorId)
+  const name = act.name(root)
   return (
     <li>
       <button
         type="button"
-        aria-current={current ? "true" : undefined}
-        aria-label={[act.name(root), fresh ? t("common.unread") : null].filter(Boolean).join(", ")}
-        className={cn(
-          "relative flex w-full items-start gap-3 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)]",
-          current && "bg-[var(--selected)]",
-        )}
+        aria-label={[name, t("replies.count", { count: root.replyCount }), fresh ? t("common.unread") : null]
+          .filter(Boolean)
+          .join(", ")}
+        className={cn("flex min-h-row w-full items-center gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
         onClick={() => {
           if (fresh) act.markRead(root.id)
           openThread(root.id)
         }}
       >
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-[var(--muted)]">
-          <Icon name={root.threadClosedAt === null ? "thread" : "lock"} size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span
-            dir="auto"
-            className={cn(
-              "block truncate text-sm",
-              fresh ? "font-semibold text-[var(--ink)]" : "font-medium text-[var(--ink-2)]",
+        <WhoAvatar who={who} size={36} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span dir="auto" className={cn("line-clamp-2 text-sub wrap-anywhere", fresh && "font-bold")}>
+            {root.threadClosedAt === null ? null : (
+              <Icon name="lock" size={14} className="me-1 inline-block align-middle text-muted" />
             )}
-          >
-            {act.name(root)}
+            {name}
           </span>
-          <span className="block truncate text-xs text-[var(--muted)]">
-            {`${t("replies.count", { count: root.replyCount })} · ${rowTime(when, Date.now())}`}
+          <span className={cn("text-meta", fresh ? "text-ink" : "text-muted")}>
+            {`${t("replies.count", { count: root.replyCount })} · ${rowTime(root.lastReplyAt ?? root.createdAt, Date.now())}`}
           </span>
         </span>
-        {fresh ? <span aria-hidden="true" className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" /> : null}
+        {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
       </button>
     </li>
   )
 }
 
-const Tab = ({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={on}
-    className={cn(
-      "h-7 flex-1 rounded-md text-xs font-medium transition",
-      on ? "bg-[var(--bg)] text-[var(--ink)] shadow-xs" : "text-[var(--muted)] hover:text-[var(--ink)]",
-    )}
-    onClick={onClick}
-  >
-    {label}
-  </button>
-)
-
-/** The Threads list: Active / Closed, a search, newest reply first. */
-export const ThreadsList = ({ conversationId, roomName }: { conversationId: string; roomName: string | null }) => {
+/** The side pane's Threads: Active or Closed, a search, the last answered first. */
+export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
   const p = useUi((u) => (u.threadsPanel?.conversationId === conversationId ? u.threadsPanel : null))
   const act = useThreadActions()
-  // A Bot chat's threads are never closed: no Active / Closed tabs there, just every thread.
+  // A Bot chat's Threads are never closed.
   const bot = store.conversations[conversationId]?.conversation.kind === "bot-chat"
   const closed = !bot && (p?.closed ?? false)
-  // Every opening (and tab) refetches the list.
+  // Every opening (and tab) loads the list again.
   useEffect(() => {
     if (p) void act.loadThreads(conversationId, closed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,114 +80,71 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
   const loaded = store.threadLists[conversationId] !== undefined
   const query = p?.query ?? ""
   const rows = threadsOf(store, conversationId, closed, query)
-  const empty =
-    query.trim() !== ""
-      ? t("threads.noMatch", { query: query.trim() })
-      : closed
-        ? t("threads.noneClosed")
-        : t("threads.none")
-  const title = threadsTitle(roomName)
   const setPanel = (patch: Partial<{ closed: boolean; query: string }>) =>
     setUi((u) => (u.threadsPanel ? { threadsPanel: { ...u.threadsPanel, ...patch } } : {}))
+  const start = () => {
+    setUi({ startingThread: conversationId })
+    closeSide()
+    focusComposer(conversationId)
+  }
   return (
-    <>
-      <header className="flex h-[65px] shrink-0 items-center gap-2 border-b border-[var(--rule)] ps-4 pe-2">
-        <span className="text-[var(--muted)]">
-          <Icon name="thread" size={18} />
-        </span>
-        <h2 dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {title}
-        </h2>
-        <button
-          type="button"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
-          onClick={() => {
-            setUi({ startingThread: conversationId })
-            closeSide()
-            focusComposer(conversationId)
-          }}
-        >
-          <Icon name="plus" size={14} />
-          {t("header.newThread")}
-        </button>
-        <IconButton label={t("common.close")} icon="close" size={18} onClick={closeSide} />
-      </header>
-      <div className="flex flex-col gap-2 px-3 pt-3 pb-2">
-        {bot ? null : (
-          <div role="tablist" className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
-            <Tab on={!closed} label={t("threads.active")} onClick={() => setPanel({ closed: false })} />
-            <Tab on={closed} label={t("threads.closed")} onClick={() => setPanel({ closed: true })} />
-          </div>
-        )}
-        <SearchField label={t("threads.search")} value={query} onChange={(v) => setPanel({ query: v })} />
-      </div>
-      {/* flex-auto, not flex-1: in an auto-height popup a 0 basis is 0 tall on native. */}
-      <div className="min-h-0 flex-auto overflow-y-auto px-2 pb-4">
-        {!loaded ? (
-          <p role="status" className="p-4 text-sm text-[var(--muted)]">
-            {t("common.loading")}
-          </p>
-        ) : rows.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-[var(--muted)]">{empty}</p>
-        ) : (
-          <ul aria-label={t("threads.title")}>
-            {rows.map((m) => (
-              <ThreadRow key={m.id} root={m} />
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
+    <SidePage
+      title={t("threads.title")}
+      sub={placeName(store, conversationId)}
+      end={<IconButton label={t("header.newThread")} icon="plus" onClick={start} />}
+      top={
+        <>
+          {bot ? null : (
+            <Segmented
+              tabs
+              label={t("threads.title")}
+              value={closed ? "closed" : "active"}
+              options={[
+                { value: "active", label: t("threads.active") },
+                { value: "closed", label: t("threads.closed") },
+              ]}
+              onPick={(v) => setPanel({ closed: v === "closed" })}
+            />
+          )}
+          <SearchPill label={t("threads.search")} value={query} onChange={(v) => setPanel({ query: v })} />
+        </>
+      }
+    >
+      {!loaded ? (
+        <SkeletonRows />
+      ) : rows.length > 0 ? (
+        <ul aria-label={t("threads.title")} className="m-0 flex list-none flex-col p-0">
+          {rows.map((m) => (
+            <ThreadRow key={m.id} root={m} />
+          ))}
+        </ul>
+      ) : query.trim() !== "" ? (
+        <p role="status" className="m-0 px-4 py-8 text-center text-sub text-muted">
+          {t("threads.noMatch", { query: query.trim() })}
+        </p>
+      ) : closed ? (
+        <Empty icon="lock" title={t("threads.noneClosed")} />
+      ) : (
+        <Empty
+          icon="thread"
+          title={t("talk.threadsNone")}
+          text={t("talk.threadsNoneText")}
+          action={
+            <Button variant="main" onClick={start}>
+              {t("header.newThread")}
+            </Button>
+          }
+        />
+      )}
+    </SidePage>
   )
 }
 
-const threadsTitle = (roomName: string | null) => (roomName ? t("threads.in", { room: roomName }) : t("threads.title"))
-
-/** Opens (or closes) a conversation's Threads list, in the side pane. */
-export const toggleThreads = (conversationId: string) =>
-  getUi().threadsPanel?.conversationId === conversationId ? closeSide() : openSide({ _tag: "threads" })
-
-/** Whether a thread here has unread replies (the Threads button's dot). */
+/** Whether a thread here has unread replies (the dot on the chat's menu). */
 export const useFreshThreads = (conversationId: string) => {
   const { store } = useSessionState()
   return threadsOf(store, conversationId, false).some((m) => threadIsUnread(store, m.id))
 }
-
-/** The header's Threads button (a dot while a thread here has unread replies); it opens the Threads side sheet.
- *  First in the header's icon row. */
-export const ThreadsControl = ({ conversationId }: { conversationId: string }) => {
-  const open = useUi((u) => u.threadsPanel?.conversationId === conversationId)
-  const fresh = useFreshThreads(conversationId)
-  return (
-    <span className="relative inline-flex">
-      <IconButton
-        label={t("threads.title")}
-        icon="thread"
-        aria-pressed={open}
-        className={cn(open && "bg-[var(--hover)] text-[var(--ink)]")}
-        onClick={() => toggleThreads(conversationId)}
-      />
-      {fresh ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg)]"
-        />
-      ) : null}
-    </span>
-  )
-}
-
-/** The room's name for the Threads title (null outside a Room). */
-const roomNameOf = (store: Store, conversationId: string) => {
-  const c = store.conversations[conversationId]?.conversation
-  if (c?.kind !== "room" || !c.groupId) return null
-  return store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === conversationId)?.room.name ?? null
-}
-
-/** The side pane's Threads list. */
-export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => (
-  <ThreadsList conversationId={conversationId} roomName={roomNameOf(useSessionState().store, conversationId)} />
-)
 
 /**
  * A thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. A Bot chat's
@@ -230,7 +171,7 @@ export const ThreadContextMenu = ({
       { value: "open", label: t("ctx.open"), icon: "thread" },
       threadIsUnread(store, root.id) ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       bot ? { value: "rename", label: t("thread.rename"), icon: "edit" } : null,
-      { value: "leave", label: t("threads.unfollow"), icon: "bell" },
+      { value: "leave", label: t("threads.unfollow"), icon: "bellOff" },
       mod && !bot ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
       mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
@@ -276,8 +217,9 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
   const following = store.threadSubscribed[root.id] === true
   const items = (
     [
+      { value: "all", label: t("threads.all"), icon: "thread" },
       isThread
-        ? { value: "follow", label: following ? t("threads.unfollow") : t("threads.follow"), icon: "bell" }
+        ? { value: "follow", label: following ? t("threads.unfollow") : t("threads.follow"), icon: following ? "bellOff" : "bell" }
         : null,
       { value: "rename", label: t("thread.rename"), icon: "edit" },
       closable
@@ -295,7 +237,9 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
       label={t("threads.menu")}
       items={items}
       onPick={(v) =>
-        v === "follow"
+        v === "all"
+          ? openSide({ _tag: "threads" })
+          : v === "follow"
           ? void act.follow(root.id, !following)
           : v === "rename"
             ? act.startRename(root)
@@ -305,51 +249,25 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
                 ? act.askDelete(root.id)
                 : undefined
       }
-      trigger={<IconButton label={t("threads.menu")} icon="more" aria-haspopup="menu" />}
+      trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
     />
   )
 }
 
-/** Above the replies of a closed thread; Reopen shows only to who may. The slot is always there, so closing a thread
- *  doesn't shift (and remount) the composer below. */
+/** Under the bar of a closed Thread; Reopen only for who may. */
 export const ClosedBanner = ({ root }: { root: ChatMessage | undefined }) => {
   const { store } = useSessionState()
   const act = useThreadActions()
-  if (!root || root.threadClosedAt === null) return <div data-thread-banner="" />
+  if (!root || root.threadClosedAt === null) return null
   return (
-    <div
-      data-thread-banner=""
-      role="status"
-      className="flex items-center gap-2 border-b border-[var(--rule)] bg-[var(--surface-2)] px-4 py-2 text-sm text-[var(--ink-2)]"
-    >
-      <span className="text-[var(--muted)]">
-        <Icon name="lock" size={16} />
-      </span>
-      <span className="min-w-0 flex-1">{t("threads.closedBanner")}</span>
+    <div role="status" data-thread-banner="" className="glass mx-2 flex min-h-13 items-center gap-2 rounded-card ps-4 pe-2 text-sub">
+      <Icon name="lock" size={18} className="text-ink-2" />
+      <span className="min-w-0 flex-1 py-1">{t("threads.closedBanner")}</span>
       {canModerateThread(store, root) ? (
-        <Button variant="secondary" className="h-7 px-3 text-xs" onClick={() => void act.setClosed(root.id, false)}>
+        <Button className="px-4" onClick={() => void act.setClosed(root.id, false)}>
           {t("threads.reopen")}
         </Button>
       ) : null}
-    </div>
-  )
-}
-
-/** Sheet `DeleteThread`'s body (title: `threads.delete`). */
-export const DeleteThreadConfirm = ({ rootId }: { rootId: string }) => {
-  const act = useThreadActions()
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-[var(--ink-2)]">{t("threads.deleteBody")}</p>
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => setUi({ sheet: null })}>
-          {t("common.cancel")}
-        </Button>
-        <Button variant="danger" onClick={() => act.confirmDelete(rootId)}>
-          <Icon name="trash" size={16} />
-          {t("threads.delete")}
-        </Button>
-      </div>
     </div>
   )
 }

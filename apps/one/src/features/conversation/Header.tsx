@@ -1,32 +1,35 @@
-// Port of ConversationHeader (apps/web/src/features/conversation/view.ts) and MembersButton (members.ts): a room's,
-// a one-room Group's or a person's top bar. A Bot chat's is BotChatHeader (features/bot/chat.tsx).
+// The top bar of a Room, a Group with one Room, or a chat with a person. A Bot chat's is BotChatHeader (bot/chat.tsx).
 import {
   can,
-  customOf,
   type ConversationView,
+  customOf,
+  ownerRing,
   presenceOf,
-  presenceWords,
   sameId,
   shownName,
   statusWords,
-  ownerRing,
 } from "@nawah/client"
+import { useLayout } from "../../app/layout.ts"
 import { closeSide, openSide, useAddress } from "../../app/nav.ts"
-import { useShell } from "../../app/shellContext.ts"
 import { threadName } from "../../app/select.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
-import { findRoot } from "../thread/actions.ts"
-import { ThreadsControl } from "../thread/threads.tsx"
+import { IconButton, Menu, type MenuItem } from "../../ui/index.ts"
+import { useFolderActions } from "../folders/actions.ts"
+import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
-import { PinCapsule } from "./pins/Pins.tsx"
-import { SearchField } from "./Search.tsx"
+import { findRoot } from "../thread/actions.ts"
+import { useFreshThreads } from "../thread/threads.tsx"
+import { useTypingWords } from "./message/typing.ts"
+import { PinLine } from "./pins/Pins.tsx"
+import { togglePins } from "./pins/actions.ts"
+import { openSearch } from "./Search.tsx"
 import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
 
-/** The open thread's name, or null when none is open. */
+/** The open Thread's name, or null when none is open. */
 export const useOpenThreadName = () => {
   const { store } = useSessionState()
   const rootId = useUi((u) => u.threadRootId)
@@ -35,103 +38,166 @@ export const useOpenThreadName = () => {
   return (root && threadName(root)) || t("title.thread")
 }
 
-/** The top bar's Members toggle (a Room's), with the head count so it says something before it's opened. */
-export const MembersButton = ({ view }: { view: ConversationView }) => {
-  const { canDock, narrow } = useShell()
+/** Shows or hides who is in a Room: beside the conversation when it fits, and then kept open, else over it. */
+const useMembersToggle = () => {
+  const { canDock } = useShell()
   const { side } = useAddress()
-  // Beside the conversation when it fits, and then kept open; else over it, for now.
   const docked = useUi((u) => u.membersOpen) && canDock
-  const open = side === null ? docked : side._tag === "members"
-  if (view.conversation.kind !== "room") return null
-  const count = view.members.people.length + view.members.bots.length
+  return () => {
+    if (side?._tag === "members") {
+      // Opened over the conversation, they may have found room beside it since: closed is closed there too.
+      if (canDock) setUi({ membersOpen: false })
+      return closeSide()
+    }
+    if (!canDock) return openSide({ _tag: "members" })
+    if (side !== null) closeSide()
+    setUi({ membersOpen: side !== null || !docked, memberCard: null })
+  }
+}
+
+/** Everything else about this chat, with words. */
+const ChatMenu = ({ view, settings }: { view: ConversationView; settings: MenuItem & { readonly run: () => void } }) => {
+  const { store } = useSessionState()
+  const c = view.conversation
+  const fresh = useFreshThreads(c.id)
+  const folders = useFolderActions()
+  const members = useMembersToggle()
+  const room = c.kind === "room"
+  const group = c.groupId ? store.groups[c.groupId] : undefined
+  const forum = group?.rooms.find((r) => r.room.conversationId === c.id)?.room.kind === "forum"
+  const now = Date.now()
+  // Mute, pin and Folders are the chat list's; a Room of several is not a row there.
+  const row = store.home.find((r) =>
+    r.type === "group" ? r.singleRoomConversationId === c.id : r.conversation.id === c.id,
+  )
+  const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
+  const items = (
+    [
+      forum
+        ? null
+        : {
+            value: "threads",
+            label: fresh ? `${t("threads.title")} · ${t("common.unread")}` : t("threads.title"),
+            icon: "thread",
+          },
+      forum ? null : { value: "pins", label: t("talk.pinnedMessages"), icon: "pin" },
+      room
+        ? {
+            value: "members",
+            label: t("members.toggle", { count: view.members.people.length + view.members.bots.length }),
+            icon: "users",
+          }
+        : null,
+      forum ? null : { value: "select", label: t("talk.selectMessages"), icon: "check" },
+      { value: "search", label: t("search.chat"), icon: "search" },
+      ...(row ? chatFolderItems(store, row, null, now).map((i, n) => (n === 0 ? { ...i, separated: true } : i)) : []),
+      { ...settings, separated: true },
+      !room && other
+        ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true }
+        : null,
+    ] satisfies ReadonlyArray<MenuItem | null>
+  ).filter((i) => i !== null)
   return (
-    <button
-      type="button"
-      aria-pressed={open}
-      aria-label={t("members.toggle", { count })}
-      data-members-toggle=""
-      className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-        open && "bg-[var(--hover)] text-[var(--ink)]",
-      )}
-      onClick={() => {
-        if (side?._tag === "members") {
-          // Opened over the conversation, they may have found room beside it since: closed is closed there too.
-          if (canDock) setUi({ membersOpen: false })
-          return closeSide()
+    <span className="relative inline-flex">
+      <Menu
+        label={t("talk.chatMenu")}
+        items={items}
+        onPick={(v) => {
+          if (row && pickChatFolderItem(v, { store, row, folderId: null, now, act: folders })) return
+          switch (v) {
+            case "threads":
+              return openSide({ _tag: "threads" })
+            case "pins":
+              return togglePins(null)
+            case "members":
+              return members()
+            case "select":
+              return setUi({ selecting: { pane: "main", where: c.id, ids: [] } })
+            case "search":
+              return openSearch(c.id)
+            case "block":
+              return other
+                ? openSheet({ _tag: "ConfirmBlock", personId: other.person.id, name: shownName(other.person), block: true })
+                : undefined
+            default:
+              return settings.run()
+          }
+        }}
+        trigger={
+          <IconButton
+            label={fresh ? `${t("talk.chatMenu")}, ${t("threads.title")}: ${t("common.unread")}` : t("talk.chatMenu")}
+            icon="more"
+            className="text-ink"
+          />
         }
-        if (!canDock) return openSide({ _tag: "members" })
-        if (side !== null) closeSide()
-        setUi({ membersOpen: side !== null || !docked, memberCard: null })
-      }}
-    >
-      <Icon name="users" size={18} />
-      {/* A narrow bar keeps the room for the name; the count is in the button's label. */}
-      {narrow ? null : <span className="tabular-nums">{count.toLocaleString()}</span>}
-    </button>
+      />
+      {fresh ? (
+        <span aria-hidden="true" className="pointer-events-none absolute end-2 top-2 h-2 w-2 rounded-pill bg-accent" />
+      ) : null}
+    </span>
   )
 }
 
 export const ConversationHeader = ({ view }: { view: ConversationView }) => {
   const { store } = useSessionState()
+  const short = useLayout().size === "short"
   const c = view.conversation
+  const typing = useTypingWords(c.id)
+  // A low window keeps its height for the messages: Pinned messages are in the menu.
+  const pin = short ? undefined : <PinLine conversationId={c.id} threadRootId={null} />
   if (c.kind === "room") {
     const group = c.groupId ? store.groups[c.groupId] : undefined
     const room = group?.rooms.find((r) => r.room.conversationId === c.id)?.room
     const single = group?.rooms.length === 1
-    const search = <SearchField conversationId={c.id} label={t("search.room", { room: room?.name ?? "" })} />
+    const mayRoom = group && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
+    // A Room's name opens its settings (admins) or the Group's (members); one alone is its Group.
+    const ofRoom = room && !single && mayRoom
+    const open = () =>
+      group &&
+      openSheet(
+        ofRoom
+          ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
+          : { _tag: "GroupSettings", groupId: group.group.id },
+      )
+    const label = ofRoom ? t("roomSettings") : t("settings.title")
+    const name = single && group ? group.group.name : (room?.name ?? t("room"))
     return (
       <TopBar
         back={<BackPill />}
         title={
-          // A one-room Group has no rooms sidebar, so its name here opens Group settings.
-          single && group ? (
-            <ChatTitle
-              avatar={<GroupAvatar group={group.group} size={40} />}
-              name={group.group.name}
-              sub={t("group.members", { count: view.members.people.length })}
-              label={t("settings.title")}
-              onClick={() => openSheet({ _tag: "GroupSettings", groupId: group.group.id })}
-            />
-          ) : (
-            // The room's title opens its settings (admins) or the Group's (members), Telegram-style.
-            <ChatTitle
-              avatar={
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]">
+          <ChatTitle
+            avatar={
+              single && group ? (
+                <GroupAvatar group={group.group} size={36} />
+              ) : (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-accent-soft text-ink-2">
                   <RoomGlyph icon={room?.icon ?? null} kind={room?.kind} size={20} />
                 </span>
-              }
-              name={room?.name ?? t("room")}
-              sub={[group?.group.name, room?.topic].filter(Boolean).join(" · ")}
-              label={room && group && can(group.myPermissions, "ManageRooms") ? t("roomSettings") : t("settings.title")}
-              disabled={!group}
-              onClick={() =>
-                group &&
-                openSheet(
-                  room && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
-                    ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
-                    : { _tag: "GroupSettings", groupId: group.group.id },
-                )
-              }
-            />
-          )
+              )
+            }
+            name={name}
+            sub={
+              typing ??
+              (single
+                ? t("group.members", { count: view.members.people.length })
+                : [group?.group.name, room?.topic].filter(Boolean).join(" · "))
+            }
+            live={typing !== null}
+            label={label}
+            disabled={!group}
+            onClick={open}
+          />
         }
-        pin={<PinCapsule conversationId={c.id} threadRootId={null} />}
-        // Top bar controls, in order: Threads, Members, then Search.
-        actions={
-          <>
-            {/* A forum's page is its Posts list: no separate Threads list. */}
-            {room?.kind === "forum" ? null : <ThreadsControl conversationId={c.id} />}
-            <MembersButton view={view} />
-            {search}
-          </>
-        }
+        pin={pin}
+        search={{ conversationId: c.id, label: t("search.room", { room: name }) }}
+        actions={<ChatMenu view={view} settings={{ value: "settings", label, icon: "gear", run: open }} />}
       />
     )
   }
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
   const presence = other ? presenceOf(store, other) : "offline"
   const custom = other ? customOf(store, other) : null
+  const profile = () => other && openSheet({ _tag: "Profile", id: other.person.id })
   return (
     <TopBar
       back={<BackPill />}
@@ -141,28 +207,33 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
             other ? (
               <Ringed
                 tone={ownerRing(store, other.person.id, Date.now())}
-                size={40}
+                size={36}
                 render={(size) => <PersonAvatar person={other.person} size={size} dot={presence} />}
               />
             ) : null
           }
           name={other ? shownName(other.person) : t("home.chat")}
-          sub={[
-            other ? statusWords(store, other, Date.now()) : presenceWords(presence),
-            custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          sub={
+            typing ??
+            [
+              other ? statusWords(store, other, Date.now()) : null,
+              custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          }
+          live={typing !== null}
           label={t("profile.title")}
-          onClick={() => other && openSheet({ _tag: "Profile", id: other.person.id })}
+          onClick={profile}
         />
       }
-      pin={<PinCapsule conversationId={c.id} threadRootId={null} />}
+      pin={pin}
+      search={{ conversationId: c.id, label: t("search.chat") }}
       actions={
-        <>
-          <ThreadsControl conversationId={c.id} />
-          <SearchField conversationId={c.id} label={t("search.chat")} />
-        </>
+        <ChatMenu
+          view={view}
+          settings={{ value: "profile", label: t("profile.title"), icon: "user", run: () => void profile() }}
+        />
       }
     />
   )

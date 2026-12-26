@@ -1,17 +1,15 @@
-// Port of apps/web/src/features/conversation/search.ts: search in the top bar, one conversation's messages
-// (`messages.search`, thread replies included), newest first.
+// Search in a conversation (`messages.search`, Threads included), newest first.
 import { directory, messageText, rowTime, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { useEffect } from "react"
-import { useShell } from "../../app/shellContext.ts"
-import { closeSide, openThread } from "../../app/nav.ts"
-import { getUi, setUi, useUi } from "../../app/ui.ts"
+import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, SearchField as Field, useToast } from "../../ui/index.ts"
+import { cn, IconButton, SearchPill, SkeletonRows, useDismiss, useToast } from "../../ui/index.ts"
+import { pressRow, ringInside } from "../../ui/press.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
-import { loadUntil } from "./load.ts"
-import { revealMessage } from "./reveal.ts"
+import { jumpToMessage } from "./jump.ts"
+import { BarGlass } from "./topbar.tsx"
 
 /** Text split around every case-insensitive hit of `query`, for <mark>. */
 export const splitHits = (
@@ -39,17 +37,8 @@ export const snippet = (body: string, query: string, room = 40) => {
   return i > room ? `…${flat.slice(i - room)}` : flat
 }
 
-const open = (conversationId: string) => {
-  const s = getUi().search
-  setUi({
-    search:
-      s?.conversationId === conversationId
-        ? { ...s, open: true }
-        : { conversationId, query: "", results: null, open: true },
-  })
-}
-/** Phones close the field; desktop keeps the words and hides the results. */
-const close = (mobile: boolean) => setUi((u) => ({ search: mobile || !u.search ? null : { ...u.search, open: false } }))
+const open = (conversationId: string) => setUi({ search: { conversationId, query: "", results: null, open: true } })
+const close = () => setUi({ search: null })
 
 /** Runs the search 200 ms after the words settle; later words win. */
 const useSearchResults = (conversationId: string) => {
@@ -74,20 +63,11 @@ const useSearchResults = (conversationId: string) => {
 }
 
 /** A thread reply opens its thread; a main-flow message scrolls into view, loading older pages to reach it. */
-const useGoToResult = (mobile: boolean, single: boolean) => {
+const useGoToResult = () => {
   const session = useSession()
   return (m: ChatMessage) => {
-    setUi((u) => ({ search: mobile || !u.search ? null : { ...u.search, open: false } }))
-    if (m.threadRootId !== null && !m.alsoSentToRoom) {
-      openThread(m.threadRootId)
-      void revealMessage(m.id, "thread")
-      return
-    }
-    if (single) closeSide()
-    const loaded = (session.getState().store.messages[m.conversationId] ?? []).some((x) => x.id === m.id)
-    void (loaded ? Promise.resolve() : loadUntil(session, m.conversationId, m.seq)).then(() =>
-      revealMessage(m.id, "main"),
-    )
+    close()
+    jumpToMessage(session, m.alsoSentToRoom ? { ...m, threadRootId: null } : m)
   }
 }
 
@@ -100,27 +80,22 @@ const Result = ({ m, query, onPick }: { m: ChatMessage; query: string; onPick: (
       <button
         type="button"
         data-result={m.id}
-        className="flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)]"
+        className={cn("flex min-h-13 w-full items-start gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
         onClick={onPick}
       >
-        <WhoAvatar who={who} size={28} />
-        <span className="min-w-0 flex-1">
+        <WhoAvatar who={who} size={36} />
+        <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-baseline gap-2">
-            <span dir="auto" className="truncate text-sm font-medium">
+            <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
               {who.name}
             </span>
-            <span className="shrink-0 text-xs text-[var(--muted)]">{rowTime(m.createdAt, Date.now())}</span>
-            {inThread ? (
-              <span className="ms-auto inline-flex shrink-0 items-center gap-1 text-xs text-[var(--muted)]">
-                <Icon name="thread" size={12} />
-                {t("search.inThread")}
-              </span>
-            ) : null}
+            {inThread ? <span className="shrink-0 text-meta text-muted">{t("search.inThread")}</span> : null}
+            <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, Date.now())}</span>
           </span>
-          <span dir="auto" className="line-clamp-2 text-sm text-[var(--ink-2)]">
+          <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">
             {splitHits(snippet(messageText(m), query), query).map((p, i) =>
               p.hit ? (
-                <mark key={i} className="rounded-sm bg-[var(--accent-soft)] px-0.5 text-[var(--ink)]">
+                <mark key={i} className="bg-transparent font-semibold text-accent-text">
                   {p.text}
                 </mark>
               ) : (
@@ -134,87 +109,72 @@ const Result = ({ m, query, onPick }: { m: ChatMessage; query: string; onPick: (
   )
 }
 
-/**
- * The top bar's search: a field on desktop; on phones an icon that opens the field over the title.
- * Enter jumps to the newest hit, Escape closes.
- */
-export const SearchField = ({ conversationId, label }: { conversationId: string; label: string }) => {
-  const { narrow: mobile, single } = useShell()
+/** Search in this conversation, in the top bar's place: the field, and what it finds under it. Enter goes to the newest
+ *  one, Escape or Back closes. */
+export const SearchBar = ({ conversationId, label }: { conversationId: string; label: string }) => {
   const search = useUi((u) => (u.search?.conversationId === conversationId ? u.search : null))
-  const go = useGoToResult(mobile, single)
+  const go = useGoToResult()
   useSearchResults(conversationId)
-  if (mobile && !search)
-    return <IconButton label={label} icon="search" size={20} onClick={() => open(conversationId)} />
-  const showing = search !== null && search.open && search.query.trim().length >= 2
+  useDismiss(close)
   const q = search?.query.trim() ?? ""
   return (
     <>
-      {/* A click anywhere else closes the results; they stay a click away on the field. */}
-      {showing ? <div data-search-scrim="" className="fixed inset-0 z-20" onClick={() => close(mobile)} /> : null}
-      <div
-        className={cn(
-          "z-30 shrink-0",
-          mobile ? "absolute inset-0 flex items-center gap-1 rounded-pill bg-bg px-2" : "relative",
-        )}
-      >
-        {mobile ? <IconButton label={t("common.back")} icon="back" onClick={() => close(mobile)} /> : null}
+      <BarGlass>
+        <IconButton label={t("common.back")} icon="back" className="text-ink" onClick={close} />
         <form
           role="search"
-          className="relative flex-1"
+          className="min-w-0 flex-1 pe-1"
           onSubmit={(e) => {
             e.preventDefault()
             const first = search?.results?.[0]
             if (first) go(first)
           }}
         >
-          <Field
+          <SearchPill
             label={label}
             autoComplete="off"
             enterKeyHint="search"
             maxLength={100}
             data-search-field=""
-            autoFocus={mobile}
-            // Grows while focused (desktop), the header's full width on the phone.
-            className={mobile ? "h-9 w-full" : "h-8 w-56 transition-[width] focus-within:w-72"}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
             value={search?.query ?? ""}
-            onFocus={() => open(conversationId)}
-            onKeyDown={(k) => k.key === "Escape" && close(mobile)}
             onChange={(query) => setUi({ search: { conversationId, query, results: null, open: true } })}
           />
         </form>
-        {showing ? (
-          <div
-            role="region"
-            aria-label={t("search.results")}
-            data-search-results=""
-            className={cn(
-              "enter-rise absolute top-[calc(100%+6px)] end-0 z-40 max-h-[min(480px,70vh)] w-[min(420px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
-              mobile && "inset-x-0 w-auto",
-            )}
-          >
-            {search.results && search.results.length > 0 ? (
-              <p className="px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
+      </BarGlass>
+      {q.length >= 2 ? (
+        <div
+          role="region"
+          aria-label={t("search.results")}
+          data-search-results=""
+          className="relative mx-2 max-h-96 overflow-y-auto overscroll-contain rounded-card bg-bg py-1 shadow-(--shadow)"
+        >
+          {!search?.results ? (
+            <SkeletonRows label={t("search.searching")} rows={3} photo />
+          ) : search.results.length === 0 ? (
+            <p role="status" className="m-0 px-4 py-6 text-center text-sub text-muted">
+              {t("search.none", { query: q })}
+            </p>
+          ) : (
+            <>
+              <p role="status" className="m-0 px-3 pt-2 pb-1 text-meta font-semibold text-muted">
                 {t("search.count", { count: search.results.length })}
               </p>
-            ) : null}
-            {search.results === null ? (
-              <p role="status" className="px-3 py-6 text-center text-sm text-[var(--muted)]">
-                {t("search.searching")}
-              </p>
-            ) : search.results.length === 0 ? (
-              <p role="status" className="px-3 py-6 text-center text-sm text-[var(--muted)]">
-                {t("search.none", { query: q })}
-              </p>
-            ) : (
-              <ul className="p-1">
+              <ul className="m-0 flex list-none flex-col p-0">
                 {search.results.map((m) => (
-                  <Result key={m.id} m={m} query={search.query} onPick={() => go(m)} />
+                  <Result key={m.id} m={m} query={q} onPick={() => go(m)} />
                 ))}
               </ul>
-            )}
-          </div>
-        ) : null}
-      </div>
+            </>
+          )}
+        </div>
+      ) : null}
     </>
   )
 }
+SearchBar.Button = ({ conversationId, label }: { conversationId: string; label: string }) => (
+  <IconButton label={label} icon="search" className="text-ink" onClick={() => open(conversationId)} />
+)
+/** Opens it from a menu. */
+export const openSearch = open
