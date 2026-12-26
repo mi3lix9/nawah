@@ -37,10 +37,17 @@ export const SwipeRow = ({
   const [past, setPast] = useState(false)
   const open = useRef(false)
   const swiped = useRef(0)
+  /** Once it is read there is nothing left to read, but the row is still on its way back over the mark. */
+  const mark = useRef(read)
+  if (read) mark.current = read
   const shut = (velocity?: number) => {
     open.current = false
     if (closeOpen === shut) closeOpen = null
-    void spring(x, 0, snappy, velocity).then((done) => done && setSide(null))
+    void spring(x, 0, snappy, velocity).then((done) => {
+      if (!done) return
+      setSide(null)
+      setPast(false)
+    })
   }
   const live = useRef(shut)
   live.current = shut
@@ -72,7 +79,7 @@ export const SwipeRow = ({
       onRelease: ({ at, velocity, dragged }) => {
         swiped.current = Date.now()
         const to = dragged ? swipeEnd(at * SIGN, velocity * SIGN) : open.current ? "open" : "shut"
-        setPast(false)
+        if (to !== "read") setPast(false)
         if (to === "open") {
           open.current = true
           closeOpen = live.current
@@ -86,7 +93,7 @@ export const SwipeRow = ({
   if (!enabled) return <>{children}</>
   return (
     <div ref={ref} className="relative overflow-clip" style={{ touchAction: "pan-y" }}>
-      {side === "read" && read ? (
+      {side === "read" && mark.current ? (
         <div
           aria-hidden="true"
           className={cn(
@@ -94,8 +101,8 @@ export const SwipeRow = ({
             past ? "bg-accent text-accent-ink" : "bg-field text-ink",
           )}
         >
-          <Icon name={read.icon} size={20} />
-          {read.label}
+          <Icon name={mark.current.icon} size={20} />
+          {mark.current.label}
         </div>
       ) : null}
       {side === "acts" ? (
