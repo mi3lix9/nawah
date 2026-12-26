@@ -9,6 +9,7 @@ import { KeepLive } from "../../ui/index.ts"
 import { DayFloat, type ShowDay } from "./DayFloat.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
+import { setTabStop } from "./message/tabStop.ts"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
 
@@ -30,6 +31,7 @@ const nodeOf = (r: Row) => r.node
 
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
+const REST = 150
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -71,7 +73,7 @@ export const Scroller = ({
 
   /** Each row's top in the list, by key. */
   const tops = useRef(new Map<string, number>())
-  const at = useRef({ offset: 0 })
+  const at = useRef({ offset: 0, height: 0 })
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
@@ -99,6 +101,30 @@ export const Scroller = ({
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
   }, [settled])
+
+  // Once the list rests, Tab leads to the last message on screen; the arrow keys walk from there.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const rest = () => {
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      const { rows, insets } = latest.current
+      const end = at.current.offset + at.current.height - insets.bottom
+      let last: string | null = null
+      let lowest = -Infinity
+      for (const [key, y] of tops.current) {
+        const id = byKey.current.get(key)?.id
+        if (id !== undefined && y < end - 24 && y > lowest) {
+          last = id
+          lowest = y
+        }
+      }
+      setTabStop(pane, last ?? rows.findLast((r) => r.id !== undefined)?.id ?? null)
+    }, REST)
+  }
+  useEffect(() => {
+    if (settled) rest()
+    return () => clearTimeout(resting.current)
+  }, [settled, rows.length])
 
   const first = useRef(sent)
   useEffect(() => {
@@ -180,6 +206,11 @@ export const Scroller = ({
             }}
             onScrollOffsetChange={(offset) => {
               at.current.offset = offset
+              rest()
+            }}
+            onViewportLayout={(e) => {
+              at.current.height = e.height
+              rest()
             }}
             onScroll={(e) => {
               // Somebody's own scroll, not the list following its end.

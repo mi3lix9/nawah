@@ -26,9 +26,10 @@ export const SenderButton = ({
 }) => (
   <button
     type="button"
-    aria-label={t("members.profileOf", { name: who.name })}
+    {...(tab
+      ? { "aria-label": t("members.profileOf", { name: who.name }) }
+      : { "aria-hidden": true as const, tabIndex: -1 })}
     data-sender-open={who.id}
-    {...(tab ? {} : { tabIndex: -1 })}
     className={className}
     onClick={() => act.profile(who.id)}
     {...(process.env.ONE_PLATFORM === "web"

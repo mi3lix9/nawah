@@ -7,6 +7,7 @@ import { t } from "../../../i18n.ts"
 import { cn, Icon, press } from "../../../ui/index.ts"
 import { StickerPicture } from "../../stickers/Sticker.tsx"
 import type { MessageActions } from "./actions.ts"
+import { atRest } from "./atRest.ts"
 import { reach } from "./reach.ts"
 
 const chip = cn(
@@ -44,7 +45,7 @@ const Reaction = ({
     void spring(scale, 1, bounce).then((rested) => rested && setMoving(false))
   }, [picked])
   return (
-    <span className="inline-flex" motion={moving ? { scale, opacity: fadeOf(scale) } : undefined}>
+    <span className={cn("inline-flex", !moving && atRest)} motion={{ scale, opacity: fadeOf(scale) }}>
       <button
         type="button"
         aria-pressed={picked}

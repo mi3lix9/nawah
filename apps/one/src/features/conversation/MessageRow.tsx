@@ -469,11 +469,11 @@ const Talking = (p: MessageRowProps) => {
       data-side={mine ? "me" : "other"}
       // Its own row is in the Thread: a jump to the message goes there.
       data-message-id={p.run ? undefined : m.id}
-      className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75", swipe.raised && "relative z-20")}
+      className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75")}
     >
       <div
         ref={swipe.ref}
-        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse")}
+        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse", swipe.still)}
         motion={swipe.motion}
       >
         {swipe.mark}
@@ -481,9 +481,7 @@ const Talking = (p: MessageRowProps) => {
           <div className="me-2 w-8 shrink-0">
             {last ? (
               <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
-                <span aria-hidden="true">
-                  <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
-                </span>
+                <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
               </SenderButton>
             ) : null}
           </div>
@@ -523,9 +521,10 @@ const Talking = (p: MessageRowProps) => {
                   "flex max-w-full min-w-0 scroll-mt-32 scroll-mb-24 flex-col rounded-bubble",
                   mine ? "items-end" : "items-start",
                   card && "w-full",
+                  arrival.still,
                 )}
                 style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
-                motion={arrival}
+                motion={arrival.motion}
                 onFocus={() => setTabStop(pane, m.id)}
                 onKeyDown={walk}
               >

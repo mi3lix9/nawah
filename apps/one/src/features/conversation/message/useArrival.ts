@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useValue } from "one/values"
+import { atRest } from "./atRest.ts"
 import { fadeOf, snappy, spring } from "../../../motion/index.ts"
 
 /** Rows that have come in already: scrolling back to one doesn't play it again. */
@@ -16,5 +17,5 @@ export const useArrival = (key: string, at: number | null) => {
     arrived.add(key)
     if (isNew) void spring(grow, 1, snappy).then((rested) => rested && setNew(false))
   }, [])
-  return isNew ? { scale: grow, opacity: fadeOf(grow) } : undefined
+  return { motion: { scale: grow, opacity: fadeOf(grow) }, still: !isNew && atRest }
 }

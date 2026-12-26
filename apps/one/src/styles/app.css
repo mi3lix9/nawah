@@ -223,6 +223,15 @@ button:not(:disabled) {
   outline: 3px solid var(--accent-text);
   outline-offset: 2px;
 }
+/* features/conversation/message/atRest.ts */
+.at-rest {
+  transform: none !important;
+  opacity: 1 !important;
+  will-change: auto !important;
+}
+.at-rest > [data-swipe-mark] {
+  display: none;
+}
 /* The buttons beside a message: with the pointer or the keyboard on it. The last message's always show. */
 .talk-beside {
   opacity: 0;
