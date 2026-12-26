@@ -1,5 +1,6 @@
 // The production build in a headless Chrome, for what One's own locators can't do: resizing the window in the middle of
 // a slide, the mouse, keys. `bun test tests/browser`.
+import { expect } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -35,6 +36,12 @@ export const until = async <A>(what: string, f: () => Promise<A>): Promise<NonNu
     if (got) return got
   }
   throw new Error(`waited 8 s for ${what}`)
+}
+
+/** Expects `f` to give this, waiting for it while something still moves or draws. */
+export const comes = async <A extends string | number | boolean>(f: () => Promise<A>, value: A) => {
+  await until("a value", async () => (await f()) === value).catch(() => null)
+  expect(await f()).toBe(value)
 }
 
 /** What the tests read in the page: the visible things by name, and the panes. */

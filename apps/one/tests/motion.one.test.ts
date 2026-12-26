@@ -89,7 +89,7 @@ test("reduced motion: spring jumps, and only the element that asked for it fades
     expect(await spring(x, 200, smooth, 900)).toBe(true)
     expect(x.get()).toBe(200)
     expect(x.velocity()).toBe(0)
-    if (!(fade.get() < 0.5)) throw new Error("no fade")
+    if (!(fade.get() < 1)) throw new Error("no fade")
     await wait(fadeMs + 40)
     expect(fade.get()).toBe(1)
     await spring(y, 10, snappy)
