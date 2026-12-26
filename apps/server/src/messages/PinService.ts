@@ -15,6 +15,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import {
+  acceptedFirst,
   CONVERSATION_COLUMNS,
   ConversationService,
   type ConversationRow,
@@ -26,6 +27,7 @@ import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { contentSummary } from "./content.ts"
+import { notHidden } from "./hides.ts"
 import { publishPinned } from "./pins.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -118,7 +120,7 @@ export class PinService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, mp.pinned_at, mp.pinned_by, mp.member_id AS pin_member_id
           FROM message_pins mp JOIN messages m ON m.id = mp.message_id
           WHERE mp.conversation_id = ${conversationId} AND mp.thread_root_id IS NOT DISTINCT FROM ${flow}::text
-            AND (mp.member_id IS NULL OR mp.member_id = ${me}) AND m.deleted_at IS NULL
+            AND (mp.member_id IS NULL OR mp.member_id = ${me}) AND m.deleted_at IS NULL AND ${notHidden(sql, me)}
           ORDER BY mp.pinned_at DESC, m.id DESC`.pipe(Effect.orDie)
         const shared = new Set(rows.filter((r) => r.pinMemberId === null).map((r) => r.id))
         const kept = rows.filter((r) => r.pinMemberId === null || !shared.has(r.id))
@@ -169,6 +171,7 @@ export class PinService extends Context.Service<
         } else if (!(yield* mayPinShared(actor, c))) {
           return yield* new Forbidden({ message: "You can't pin messages here" })
         }
+        if (forEveryone) yield* acceptedFirst(c.conversation, actor)
         const owner = forEveryone ? null : actor
 
         if (!pinned) {

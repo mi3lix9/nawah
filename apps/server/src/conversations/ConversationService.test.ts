@@ -128,7 +128,7 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
     Effect.gen(function* () {
       const conversations = yield* ConversationService
       const [ann, ben] = yield* Effect.all([person("ann"), person("ben")])
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       for (let i = 0; i < 5; i++) yield* send(ann.id, chat.id, `m${i}`)
       const row = (yield* conversations.home(ben.id)).find((r) => r.type === "conversation")!
       expect(row).toMatchObject({ unread: true, mentioned: false, lastMessage: { body: "m4" } })
@@ -143,7 +143,7 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
       const conversations = yield* ConversationService
       const messages = yield* MessageService
       const [ann, ben] = yield* Effect.all([person("ann"), person("ben")])
-      const chat = yield* conversations.openChat(ann.id, ben.id)
+      const chat = yield* conversations.openInvitedChat(ann.id, ben.id)
       yield* send(ann.id, chat.id, "see you")
       const oops = yield* send(ann.id, chat.id, "oops")
       yield* messages.delete(ann.id, oops.id)
