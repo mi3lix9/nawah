@@ -9,7 +9,7 @@ import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Failed } from "../../ui/index.ts"
 import { DeadInvite, InvitePage, OpeningInvite } from "./InvitePage.tsx"
-import { joinGroup } from "./links.ts"
+import { firstRoomHref, joinGroup, onlyGroupHref } from "./links.ts"
 
 type Failure = Error & { readonly _tag?: string }
 
@@ -33,23 +33,23 @@ export const JoinView = ({ code }: { code: string }) => {
   const join = useCallback(() => {
     setBusy(true)
     setWords(null)
-    return joinGroup(session, code).then(
-      (id) => replace(groupHref(id)),
-      (e: Failure) => {
+    return joinGroup(session, code)
+      .then((id) => (accepted ? firstRoomHref(session, id) : groupHref(id)))
+      .then(replace, (e: Failure) => {
         setBusy(false)
         const why = inviteProblem(e)
-        // Signing up can use up an invite: they are in, and their one Group is in the chats.
-        if (accepted && why === "used" && getUi().firstRun !== null) return goHome()
-        if (why === "other") return setWords(e.message)
-        setProblem(why)
-      },
-    )
-  }, [session, code, accepted])
+        if (accepted && why === "used" && getUi().firstRun !== null) return onlyGroupHref(session).then(replace, goHome)
+        if (why !== "other") return setProblem(why)
+        setWords(e.message)
+        // Nothing was looked up yet for an accepted invite: the page comes with what went wrong and its button.
+        if (accepted) void load()
+      })
+  }, [session, code, accepted, load])
 
   useEffect(() => {
     if (getUi().joined !== null) setUi({ joined: null })
-    void load()
-    if (accepted) void join()
+    // Signing up may have used up the invite: looking it up beside joining would call it dead.
+    void (accepted ? join() : load())
   }, [load, join, accepted])
 
   if (problem === "other")

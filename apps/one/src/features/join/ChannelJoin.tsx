@@ -22,15 +22,18 @@ export const ChannelJoin = ({ code }: { code: string }) => {
 
   const load = useCallback(() => {
     setState(null)
-    session.call("channels.previewInvite", { code }).then(setState, (e: Error & { readonly _tag?: string }) =>
-      setState(e._tag === "NotFound" || e._tag === "Forbidden" ? "dead" : { failed: e.message }),
-    )
+    session
+      .call("channels.previewInvite", { code })
+      .then(setState, (e: Error & { readonly _tag?: string }) =>
+        setState(e._tag === "NotFound" || e._tag === "Forbidden" ? "dead" : { failed: e.message }),
+      )
   }, [session, code])
   useEffect(() => {
     if (getUi().joined !== null) setUi({ joined: null })
     load()
     // Failing leaves the page with its button.
-    if (accepted) act.join("", code, session.getState().store.feedPrefs.defaultShowIn, null).catch(() => setPressed(false))
+    if (accepted)
+      act.join("", code, session.getState().store.feedPrefs.defaultShowIn, null).catch(() => setPressed(false))
     // `act` is made anew on every draw.
   }, [load, accepted, session, code])
 

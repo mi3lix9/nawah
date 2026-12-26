@@ -14,4 +14,6 @@ export const turnOnPush = (_session: Session): Promise<PushAnswer> => Promise.re
 /** At every start: the server learns this device's address again (it can change, and belongs to the session). */
 export const keepPush = (_session: Session): void => {}
 /** A notification was pressed while the app is open: `open` gets the address of its chat. Returns how to stop. */
-export const onPushOpened = (_open: (path: string) => void): (() => void) => () => {}
+export const onPushOpened =
+  (_open: (path: string) => void): (() => void) =>
+  () => {}

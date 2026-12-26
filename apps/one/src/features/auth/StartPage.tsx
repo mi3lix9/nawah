@@ -72,7 +72,15 @@ export const StartIcon = ({ name, warn = false }: { name: IconName; warn?: boole
 )
 
 /** A press on words: "Already have an account? Sign in". */
-export const TextButton = ({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) => (
+export const TextButton = ({
+  label,
+  onClick,
+  disabled,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) => (
   <button
     type="button"
     disabled={disabled === true}

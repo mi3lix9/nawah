@@ -162,7 +162,9 @@ export const Welcome = ({
             style={card || wide ? {} : { paddingBottom: "max(20px, env(safe-area-inset-bottom))" }}
           >
             <div className={cn("flex flex-col gap-1.5 text-center", wide ? "pb-3" : "min-h-30 pt-4 pb-5")}>
-              <h1 className={cn("m-0 leading-tight font-bold", wide ? "text-title" : "text-page")}>{t(WORDS[at]![0])}</h1>
+              <h1 className={cn("m-0 leading-tight font-bold", wide ? "text-title" : "text-page")}>
+                {t(WORDS[at]![0])}
+              </h1>
               <p className="m-0 text-body text-balance text-ink-2">{t(WORDS[at]![1])}</p>
             </div>
             <div className="flex flex-col gap-2">

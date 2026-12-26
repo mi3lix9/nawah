@@ -142,8 +142,7 @@ export const startEn = {
   "first.linkSub": "Paste it to join",
   "first.here": "Your chats will show here.",
   "first.more": "Talk to more people",
-  "first.botAbout":
-    "A Bot is a helper you write to like a person. It can answer, look things up and work on files.",
+  "first.botAbout": "A Bot is a helper you write to like a person. It can answer, look things up and work on files.",
   "first.bot1": "It runs on your own computer, so set it up there.",
   "first.bot2": "It asks you before it changes anything.",
   "first.bot3": "It works while your computer is on.",

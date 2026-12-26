@@ -38,8 +38,21 @@ const session = (join: () => Promise<unknown>) =>
   ({ call: (tag: string) => (tag === "groups.join" ? join() : Promise.resolve({ group: { id: "g_1" } })) }) as never
 
 test("joining a Group I am in already opens it; any other refusal stays one", async () => {
-  expect(await joinGroup(session(() => Promise.resolve({ id: "g_2" })), "code")).toBe("g_2")
-  expect(await joinGroup(session(() => Promise.reject(failure("Conflict"))), "code")).toBe("g_1")
-  const refused = await joinGroup(session(() => Promise.reject(failure("Forbidden"))), "code").catch((e) => e._tag)
+  expect(
+    await joinGroup(
+      session(() => Promise.resolve({ id: "g_2" })),
+      "code",
+    ),
+  ).toBe("g_2")
+  expect(
+    await joinGroup(
+      session(() => Promise.reject(failure("Conflict"))),
+      "code",
+    ),
+  ).toBe("g_1")
+  const refused = await joinGroup(
+    session(() => Promise.reject(failure("Forbidden"))),
+    "code",
+  ).catch((e) => e._tag)
   expect(refused).toBe("Forbidden")
 })

@@ -1,9 +1,11 @@
 // Signing up and in with the keyboard alone, and the errors on the way. Fake accounts: an email that starts with ali or
 // sami exists, and a password that starts with "wrong" is wrong (packages/client/src/fake/backend.ts).
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { comes, open, stop, until } from "./app.ts"
 
 afterAll(stop)
+// The first one builds the app.
+setDefaultTimeout(30_000)
 
 const PHONE = [390, 844] as const
 const start = (path: string) => open(path, ...PHONE)
@@ -32,7 +34,9 @@ test("signs up with the keyboard alone and lands on the first chats", async () =
   await app.type("Lina Haddad")
   await app.key("Enter")
   await until("the first chats", () =>
-    app.read<boolean>('return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent.includes("Lina"))'),
+    app.read<boolean>(
+      'return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent.includes("Lina"))',
+    ),
   )
   await app.view.close?.()
 })
@@ -80,7 +84,9 @@ test("an invite shows its Group first and is joined by signing up, with no secon
   await comes(() => focused(app), "displayName")
   await app.type("Lina Haddad")
   await app.key("Enter")
-  await until("the Group's address", async () => (await app.path()).startsWith("/g/"))
+  await until("the first Room", async () => (await app.path()).includes("/r/"))
+  await app.tap("Say hi")
+  await until("the message", () => app.read<boolean>('return pane("main").textContent.includes("Hi everyone")'))
   await app.view.close?.()
 })
 

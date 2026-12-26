@@ -507,8 +507,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
-        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakePushHandlers)),
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), {
+        flatten: true,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakePushHandlers),
+        ),
       )
       let signedIn = db.options.signedOut !== true
       let needsSetup = db.options.needsSetup === true
@@ -533,7 +537,8 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
       const signIn: NawahClientShape["signIn"] = (input) =>
         Effect.suspend(() => {
           if (db.options.down) return silent
-          if (!known(input.email) || /^wrong/i.test(input.password)) return refuse("Wrong email or password", undefined, 401)
+          if (!known(input.email) || /^wrong/i.test(input.password))
+            return refuse("Wrong email or password", undefined, 401)
           const outside = db.serverRules.mode === "workspace" && /^out/i.test(input.email.trim())
           if (outside && !db.invites.has(input.inviteCode ?? ""))
             return refuse(
@@ -548,7 +553,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           if (known(input.email)) return refuse("That email already has an account. Sign in instead.", "email", 409)
           if ([...db.people.values()].some((p) => p.handle === input.handle))
             return refuse("That handle is taken. Try another.", "handle", 409)
-          if (db.serverRules.signUp === "invite" && !input.setupCode && !input.emailCode && !db.invites.has(input.inviteCode ?? ""))
+          if (
+            db.serverRules.signUp === "invite" &&
+            !input.setupCode &&
+            !input.emailCode &&
+            !db.invites.has(input.inviteCode ?? "")
+          )
             return refuse("This invite doesn't work. Ask for a new one.", "inviteCode")
           return enter(input, () => {
             const person = db.newAccount(input)

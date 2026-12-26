@@ -160,7 +160,12 @@ export const useStart = () => {
         ? a.resetting
           ? ["emailCode", "password"]
           : ["email"]
-        : [...(setup ? (["setupCode"] as const) : []), "email", "password", ...(askInvite ? (["inviteCode"] as const) : [])]
+        : [
+            ...(setup ? (["setupCode"] as const) : []),
+            "email",
+            "password",
+            ...(askInvite ? (["inviteCode"] as const) : []),
+          ]
 
   // ---- focus -----------------------------------------------------------------------------------
   const refs = useRef<Partial<Record<SignUpField, HTMLInputElement | null>>>({})

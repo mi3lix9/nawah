@@ -118,15 +118,7 @@ const Page = ({ s }: { s: Start }) => {
 }
 
 /** The server doesn't answer. It is asked again by itself; the button asks now. */
-export const ServerDown = ({
-  onRetry,
-  invited,
-  line,
-}: {
-  onRetry: () => void
-  invited: boolean
-  line: ReactNode
-}) => {
+export const ServerDown = ({ onRetry, invited, line }: { onRetry: () => void; invited: boolean; line: ReactNode }) => {
   const { info } = useAuth()
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -309,7 +301,9 @@ const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
       acts={
         <>
           <Submit s={s} label={t("start.signIn")} />
-          {open ? <Line words={t("start.newHere")} label={t("start.signUp")} onClick={() => s.open("sign-up")} /> : null}
+          {open ? (
+            <Line words={t("start.newHere")} label={t("start.signUp")} onClick={() => s.open("sign-up")} />
+          ) : null}
           {line}
         </>
       }
@@ -383,7 +377,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
   const { info, a, step } = s
   const name = info.name === null ? serverName(info) : iso(info.name)
   const company = info.rules.mode === "workspace"
-  const shared = { ...page(s, t("start.signUp")), key: step }
+  // A key goes before a spread: after it, One's Android compiler has no code for it.
+  const shared = page(s, t("start.signUp"))
   const joinName = typeof s.preview === "object" && a.accepted ? s.preview.title : company ? info.name : null
   const finish = joinName ? t("start.join", { name: iso(joinName) }) : t("start.create")
   const signIn = <Line words={t("start.already")} label={t("start.signIn")} onClick={() => s.open("sign-in")} />
@@ -391,8 +386,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "setup":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={<StartIcon name="key" />}
           title={t("start.setUp", { name })}
           sub={t("start.setUpSub")}
@@ -417,8 +412,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "invite":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={company ? <ServerTile info={info} /> : undefined}
           title={t("start.join", { name })}
           sub={t("start.inviteOnly")}
@@ -442,8 +437,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "workEmail":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={company ? <ServerTile info={info} /> : undefined}
           title={t("start.join", { name })}
           sub={t("start.workSub", { name })}
@@ -473,8 +468,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "code":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           title={t("start.checkEmail")}
           sub={t("start.codeSent", { email: iso(a.email.trim()) })}
           acts={<Submit s={s} label={t("start.continue")} />}
@@ -486,8 +481,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "last":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={company ? <ServerTile info={info} /> : undefined}
           title={t("start.lastTitle")}
           sub={t("start.lastSub", { email: iso(a.email.trim()) })}
@@ -502,8 +497,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "account":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={<Going s={s} />}
           title={t(s.setup ? "start.ownerTitle" : "start.doorTitle")}
           sub={t("start.doorSub")}
@@ -522,8 +517,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
     case "profile":
       return (
         <StartPage
-          {...shared}
           key={step}
+          {...shared}
           art={<Going s={s} />}
           title={t("start.nameTitle")}
           sub={t("start.nameSub")}

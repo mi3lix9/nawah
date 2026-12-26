@@ -1,6 +1,6 @@
 // What an invite link leads to: another server, this one, or straight into its Group. Pure, for tests.
-import { type Invite, inviteOf } from "@nawah/client"
-import { homeHref } from "../../app/route.ts"
+import { type Invite, inviteOf, orderedRooms } from "@nawah/client"
+import { groupHref, homeHref, roomHref } from "../../app/route.ts"
 import type { Server } from "../../session/server.ts"
 import type { Session } from "../../session/session.ts"
 import { absoluteHref } from "../shell/platform.ts"
@@ -31,3 +31,20 @@ export const joinGroup = (session: Pick<Session, "call">, code: string): Promise
       return session.call("groups.previewInvite", { code }).then((p) => p.group.id)
     },
   )
+
+/** Where someone new starts in a Group: its first Room, so they can write at once, not a list of Rooms. */
+export const firstRoomHref = (session: Pick<Session, "call">, groupId: string): Promise<string> =>
+  session.call("groups.get", { groupId: groupId as never }).then(
+    (view) => {
+      const room = orderedRooms(view).find((r) => r.room.kind !== "forum")
+      return room ? roomHref(groupId, room.room.id) : groupHref(groupId)
+    },
+    () => groupHref(groupId),
+  )
+
+/** Signing up used up the invite, so it can't say which Group it was: a new person is in no other. */
+export const onlyGroupHref = (session: Pick<Session, "call">): Promise<string> =>
+  session.call("home.list", {}).then((rows) => {
+    const group = rows.find((r) => r.type === "group")
+    return group?.type === "group" ? firstRoomHref(session, group.group.id) : homeHref
+  })

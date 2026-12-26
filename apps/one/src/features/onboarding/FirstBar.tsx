@@ -144,7 +144,8 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   if (!fresh) return null
   const group = groupOfConversation(store, conversationId)?.view
   const view = store.conversations[conversationId]
-  const said = sending || (store.messages[conversationId] ?? []).some((m) => (m.authorId as string) === me && m.kind === "text")
+  const said =
+    sending || (store.messages[conversationId] ?? []).some((m) => (m.authorId as string) === me && m.kind === "text")
   const step = firstStep({
     fresh,
     said,

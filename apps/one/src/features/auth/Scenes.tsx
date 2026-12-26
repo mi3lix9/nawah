@@ -30,12 +30,19 @@ const Rise = ({ at, className, children }: { at: number; className?: string; chi
 const Said = ({ at, by, text }: { at: number; by: { name: string; bot?: boolean } | null; text: string }) => (
   <Rise at={at} className={cn("items-end gap-2", by ? "pe-10" : "justify-end ps-10")}>
     {by ? (
-      <Photo kind={by.bot ? "bot" : "person"} name={by.name} color={by.bot ? "var(--bot)" : colorFor(by.name)} size={32} />
+      <Photo
+        kind={by.bot ? "bot" : "person"}
+        name={by.name}
+        color={by.bot ? "var(--bot)" : colorFor(by.name)}
+        size={32}
+      />
     ) : null}
     <div className={cn("min-w-0 rounded-bubble px-3 py-2", by ? "bg-bubble text-bubble-ink" : "bubble-me")}>
-      {by ? <span className="block text-sub font-semibold" style={{ color: nameColor(colorFor(by.name)) }}>
+      {by ? (
+        <span className="block text-sub font-semibold" style={{ color: nameColor(colorFor(by.name)) }}>
           {by.name}
-        </span> : null}
+        </span>
+      ) : null}
       <span className="block text-body wrap-anywhere">{text}</span>
     </div>
   </Rise>

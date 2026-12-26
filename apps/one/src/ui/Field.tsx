@@ -65,7 +65,9 @@ export function Field({
           // What stands in the box is on the left of a handle and at the end of a password, in Arabic too.
           <div className="relative min-w-0 flex-1" {...(before ? { dir: "ltr" } : {})}>
             {before ? (
-              <span aria-hidden="true" className="absolute inset-y-0 flex items-center text-body text-muted"
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-0 flex items-center text-body text-muted"
                 // Inline: the classes for start and end follow the page's direction, not this box's.
                 style={{ insetInlineStart: 16 }}
               >

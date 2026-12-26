@@ -1,6 +1,13 @@
 // One account per device, like apps/web: restore the stored session, else the auth screen; sign-in starts the
 // live session. The client runtime lives as long as the app (the fake keeps its signed-in flag in it).
-import { type AuthFailed, type Invite, NawahClient, type NawahClientShape, type SignIn, type SignUp } from "@nawah/client"
+import {
+  type AuthFailed,
+  type Invite,
+  NawahClient,
+  type NawahClientShape,
+  type SignIn,
+  type SignUp,
+} from "@nawah/client"
 import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
