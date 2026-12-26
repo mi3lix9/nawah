@@ -10,6 +10,9 @@ test("Back leads to the pane under this one", () => {
   expect(parent("/c/c_1", false, { thread: "m_1" })).toBe("/c/c_1")
   expect(parent("/c/c_1", false, { thread: "m_1", side: "pins" })).toBe("/c/c_1?thread=m_1")
   expect(parent("/c/c_1", false, { side: "members" })).toBe("/c/c_1")
+  expect(parent("/feed/ch_1", false, { side: "channel-topics" })).toBe("/feed/ch_1?side=channel")
+  expect(parent("/feed/ch_1", false, { side: "channel" })).toBe("/feed/ch_1")
+  expect(parent("/contacts/p_1")).toBe("/contacts")
   expect(parent("/g/g_1/r/r_1", true)).toBe("/g/g_1")
   // A Group of one Room, or a company server's, has no Rooms screen in between.
   expect(parent("/g/g_1/r/r_1")).toBe("/")

@@ -6,7 +6,7 @@ import { word } from "./words.ts"
 export const Failed = ({ title, text, onRetry }: { title?: string; text?: string; onRetry: () => void }) => (
   <Empty
     alert
-    icon="info"
+    icon="offline"
     title={title ?? word("failedTitle")}
     text={text ?? word("failedText")}
     action={

@@ -13,9 +13,10 @@ import {
 import type { Story, StoryOwner } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { useEffect, useState } from "react"
-import { setUi } from "../../app/ui.ts"
+import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
+import type { Picked } from "../conversation/attach/picked.ts"
 
 /** Now, ticking every 30 s: rings lose expired stories without a reload. */
 export const useNow = (every = 30_000) => {
@@ -81,7 +82,15 @@ export const openStories = (
     },
   })
 
-export const openComposer = (groupId: string | null = null) => setUi({ storyComposer: { groupId } })
+/** Asks what the Story is of; `groupId`: one for that Group. */
+export const openComposer = (groupId: string | null = null) =>
+  openSheet({ _tag: "MyStory", ...(groupId ? { groupId } : {}) })
+
+/** Making one: from this photo or video, or a text. */
+export const startStory = (groupId: string | null, file: Picked | null) => {
+  openSheet(null)
+  setUi({ storyComposer: { groupId, file } })
+}
 
 /** The calls of the viewer, the composer and Settings › Stories, as Promises that keep the store current. */
 export const storyActions = (session: Session) => {
@@ -113,6 +122,11 @@ export const storyActions = (session: Session) => {
     posted: story,
   }
 }
+
+/** The poster, or an admin of the Group whose Story it is: they see who viewed it, and may keep or delete it. */
+export const manages = (store: Store, s: Story) =>
+  s.authorId === store.me?.person.id ||
+  (s.owner._tag === "group" && (store.groups[s.owner.groupId]?.me.role ?? "member") !== "member")
 
 /** Groups whose member lists this session already asked for (names of people I share no Chat with). */
 const askedGroups = new WeakMap<Session, Set<string>>()

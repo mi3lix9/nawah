@@ -1,6 +1,7 @@
 // Words the web app shows. @nawah/ui and @nawah/client translate their own; user content, handles and commands stay as they are.
 import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
+import { feedAr, feedEn } from "./features/channels/words.ts"
 import { newBotAr, newBotEn } from "./features/new/words.ts"
 
 export const webEn = {
@@ -603,17 +604,17 @@ export const webEn = {
   "folders.channelsHint": "Pick channels, or only some of their topics. A folder with channels is a Feed tab too.",
   "channel.one": "Channel",
   "channel.badge": "Channel",
-  "channel.new": "New channel",
-  "channel.find": "Find a channel",
+  "channel.new": "New Channel",
+  "channel.find": "Find a Channel",
   "channel.findLabel": "Channel handle",
   "channel.findHint": "Type a public channel's @handle to see it before you join.",
   "channel.notFound": "No public channel has that handle.",
   "channel.open": "Open",
-  "channel.join": "Join channel",
-  "channel.joined": "You joined the channel",
+  "channel.join": "Join Channel",
+  "channel.joined": "You joined the Channel",
   "channel.joinedName": "Join {name}",
-  "channel.leave": "Leave channel",
-  "channel.delete": "Delete channel",
+  "channel.leave": "Leave Channel",
+  "channel.delete": "Delete Channel",
   "channel.create": "Create channel",
   "channel.name": "Name",
   "channel.namePlaceholder": "Nawah Dev",
@@ -638,9 +639,9 @@ export const webEn = {
   "channel.posts": "Posts",
   "channel.noPosts": "No posts yet",
   "channel.noPostsTopic": "No posts in this topic yet",
-  "channel.writePost": "Write a post…",
+  "channel.writePost": "Write a post",
   "channel.postTopic": "Topic of the post",
-  "channel.noTopic": "No topic",
+  "channel.noTopic": "No Topic",
   "channel.signedOn": "Signed with your name",
   "channel.signedOff": "Posted as the channel",
   "channel.mute": "Mute",
@@ -708,10 +709,10 @@ export const webEn = {
   "feed.saved": "Saved",
   "feed.savedAbout": "Only you see this",
   "feed.savedEmpty": "Save a post with its bookmark to read it later.",
-  "feed.channels": { one: "{count} channel", other: "{count} channels" },
+  "feed.channels": { one: "{count} Channel", other: "{count} Channels" },
   "feed.leftOff": "You left off here",
   "feed.newPosts": { one: "{count} new post", other: "{count} new posts" },
-  "feed.markAllRead": "Mark all as read",
+  "feed.markAllRead": "Mark all read",
   "feed.manage": "Manage channels",
   "feed.newFeed": "New feed",
   "feed.menu": "Feed options",
@@ -721,7 +722,7 @@ export const webEn = {
   "post.unsave": "Remove from Saved",
   "post.saved": "Saved",
   "post.unsaved": "Removed from Saved",
-  "feed.find": "Search channels",
+  "feed.find": "Search my Channels",
   "feed.caughtUpShort": "You're caught up",
   "feed.empty": "No posts yet. Channels you set to Feed or Both show here.",
   "feed.filter.all": "All",
@@ -3568,7 +3569,7 @@ export const webAr: Translation<typeof webEn> = {
 export const iso = (s: string) => `\u2068${s}\u2069`
 
 /** The web's own words and the ones shared with the phone app. */
-export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn }
-export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr }
+export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn, ...feedEn }
+export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr, ...feedAr }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

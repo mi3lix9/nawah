@@ -86,6 +86,15 @@ const local = {
     "M16 13h.01",
     "M10 16s.8 1 2 1c1.3 0 2-1 2-1",
   ],
+  offline: [
+    "M12 20h.01",
+    "M8.5 16.4a5 5 0 0 1 7 0",
+    "M2 8.8a15 15 0 0 1 4.2-2.6",
+    "M5 12.9a10 10 0 0 1 5.2-2.7",
+    "M19 12.9a10 10 0 0 0-2-1.5",
+    "M22 8.8a15 15 0 0 0-11.3-3.8",
+    "M2 2l20 20",
+  ],
   locate: [circle(12, 12, 3), "M12 2v3", "M12 19v3", "M2 12h3", "M19 12h3", circle(12, 12, 7)],
 } as const
 const LOCAL_FILLED = new Set<string>(["play", "pause", "bookmarkOn"])

@@ -571,17 +571,3 @@ const SectionForm = ({ s }: { s: Of<"SectionSettings"> }) => {
 }
 
 /** A photo, full size, on black. */
-export const PhotoView = ({ s }: { s: Of<"PhotoView"> }) => {
-  const url = usePhotoByKey(s.key)
-  return (
-    <div className="flex min-h-60 items-center justify-center bg-black">
-      {url ? (
-        <img src={url} alt={s.name} className="max-h-[75vh] w-full object-contain" />
-      ) : (
-        <p role="status" className="text-sm text-white/70">
-          {t("common.loading")}
-        </p>
-      )}
-    </div>
-  )
-}

@@ -6,7 +6,10 @@ import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
 import { ChannelPane } from "../features/channels/ChannelPane.tsx"
 import { FeedPane } from "../features/channels/Feed.tsx"
-import { ChannelInvitePane } from "../features/channels/sheets.tsx"
+import { ChannelInvitePane } from "../features/channels/ChannelInvitePane.tsx"
+import { NobodyPicked } from "../features/contacts/NobodyPicked.tsx"
+import { PersonPage } from "../features/profile/PersonPage.tsx"
+import { PastStoriesPage } from "../features/stories/PastStories.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
@@ -17,13 +20,14 @@ import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
 import { PageHeader } from "../ui/index.ts"
 import { NotFoundPane } from "./NotFoundPane.tsx"
-import { type AppRoute, back, conversationHref, replace, withSide } from "./nav.ts"
+import { type AppRoute, back, channelHref, conversationHref, replace, withSide } from "./nav.ts"
 
 export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
-  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. */
-  readonly kind: "chat" | "card" | "empty"
+  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. `pane`: on
+   *  the glass the list has, for pages of cards. */
+  readonly kind: "chat" | "card" | "pane" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -56,8 +60,13 @@ export const pageOf = (
       node: <ConversationPane conversationId={o.conversationId} />,
     }
   switch (route._tag) {
-    case "Home":
     case "Contacts":
+      return o.single ? null : { key: "contacts", kind: "empty", node: <NobodyPicked /> }
+    case "Person":
+      return { key: `p:${route.personId}`, kind: "pane", node: <PersonPage id={route.personId} /> }
+    case "PastStories":
+      return { key: "stories", kind: "pane", node: <PastStoriesPage /> }
+    case "Home":
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
       return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }
@@ -110,7 +119,8 @@ const Loading = () => (
   </div>
 )
 
-/** `/t/<root>`: finds the Thread's conversation and opens the Thread over it, so Back leads to the conversation. */
+/** `/t/<root>`: finds the Thread's conversation and opens the Thread over it, so Back leads to the conversation. A post
+ *  opens in its Channel, with its comments. */
 const ThreadLink = ({ rootId }: { rootId: string }) => {
   const session = useSession()
   const [gone, setGone] = useState(false)
@@ -118,7 +128,7 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
     let live = true
     session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
       ({ root }) =>
-        live && void replace(withSide(conversationHref(root.conversationId), { _tag: "thread", rootId, pins: false })),
+        live && void replace(withSide(root.channelId ? channelHref(root.channelId, "feed") : conversationHref(root.conversationId), { _tag: "thread", rootId, pins: false })),
       () => live && setGone(true),
     )
     return () => {

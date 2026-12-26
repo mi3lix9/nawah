@@ -1,5 +1,7 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
+// Its troubles: `&offline` (the connection drops after a moment), `&hold=me.sessions` and `&fail=push.settings,…` (calls that
+// never answer, or always fail). `&crowd=1200`: that many contacts and posts.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -48,6 +50,10 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           needsSetup: query.has("setup"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        for (const tag of query.get("hold")?.split(",") ?? []) db.trouble.hold.add(tag)
+        for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
+        if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1500)
+        if (query.has("crowd")) db.crowd(Number(query.get("crowd")))
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
         Object.assign(globalThis, { nawahFake: db })
         return m.layerFake(db) as Layer.Layer<never>

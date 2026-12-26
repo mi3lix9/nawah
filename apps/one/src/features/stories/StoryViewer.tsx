@@ -1,602 +1,645 @@
-// The story viewer. Desktop: a 9:16 card on a dark backdrop, the owners before and after dimmed at its sides, ‹ ›
-// beside it. Phone: the card fills the screen. Tap the end side for the next story and the start side for the one
-// before, hold to pause, swipe sideways for the next owner, swipe down (or Esc) to close; arrow keys on a keyboard.
+// Watching Stories, one after another. Its buttons do everything; a finger may also tap the sides, hold to pause, drag down to
+// close and sideways to the next person; the keyboard has the arrows and Space (./keys.web.ts).
 import { findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/client"
-import {
-  MAX_STORY_VIDEO_MS,
-  STORY_PHOTO_MS,
-  type Story,
-  type StoryAudience,
-  type StoryRing,
-  storyOwnerKey,
-} from "@nawah/contracts"
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, type StoryAudience, storyOwnerKey } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
+import { Gestures, useGesture } from "one/gestures"
+import { useValue, Values } from "one/values"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
+import { groupHref, navigate, pastStoriesHref, personHref } from "../../app/nav.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
+import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
+import { fadeOf, reducedMotion, smooth, spring, useDrag, useRefs } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, Layer, Menu, type MenuItem, useDismiss, useToast } from "../../ui/index.ts"
+import {
+  Button,
+  cn,
+  Confirm,
+  Icon,
+  IconButton,
+  type IconName,
+  Menu,
+  type MenuItem,
+  press,
+  Sheet,
+  useToast,
+} from "../../ui/index.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
-import { ownerView, storyActions, storyAgo, useNow } from "./data.ts"
-import { OwnerAvatar, StoryPicture } from "./parts.tsx"
+import { onStage, Stage } from "../profile/Stage.tsx"
+import { manages, openComposer, ownerView, storyActions, storyAgo, useNow } from "./data.ts"
+import { FIELD, SHADE, StoryCard, StoryFrame } from "./frame.tsx"
 import { bindStoryKeys } from "./keys"
+import { OwnerAvatar, StoryPicture } from "./parts.tsx"
+import { type At, step, tapped, thrown, toOwner } from "./play.ts"
 import { StoryVideo } from "./StoryVideo"
-import { ViewersPanel } from "./ViewersPanel.tsx"
+import { Viewers } from "./Viewers.tsx"
 
 const close = () => setUi({ storyViewer: null })
-const RTL = () => dirOf(locale()) === "rtl"
+const isRtl = () => dirOf(locale()) === "rtl"
+const QUICK = ["❤️", "😂", "😮", "👏", "🔥"] as const
+/** A picture that takes longer than this isn't coming. */
+const PATIENCE = 12_000
 
-/** How long a story shows: a video its own length (up to a minute), a photo or text card 5 s. */
-const durationOf = (s: Story) =>
+/** A video its own length, up to a minute; the rest five seconds. */
+const lengthOf = (s: Story) =>
   s.content._tag === "media" && s.content.media.kind === "video"
     ? Math.min(MAX_STORY_VIDEO_MS, s.content.media.durationMs ?? 15_000)
     : STORY_PHOTO_MS
 
-const audienceIcon = (a: StoryAudience) =>
-  a._tag === "contacts" ? "contacts" : a._tag === "closeFriends" ? "star" : a._tag === "selected" ? "user" : "users"
+const audienceIcon: Readonly<Record<StoryAudience["_tag"], IconName>> = {
+  contacts: "contacts",
+  closeFriends: "star",
+  selected: "userCheck",
+  groups: "users",
+}
 
-/** The rings this viewer plays, fixed when it opens so the row's reordering (a ring turning seen) doesn't move it. */
+/** What it plays, fixed as it opens: a ring that turns seen moves in the row, not here. */
 const useQueue = () => {
   const { store } = useSessionState()
   const open = useUi((u) => u.storyViewer)!
   return useMemo(() => {
     const now = Date.now()
-    if (open.stories) return [makeRing(open.stories[0]!.owner, open.stories)]
+    if (open.stories?.length) return [makeRing(open.stories[0]!.owner, open.stories)]
     const one = ringOf(store, open.ownerKey, now)
     if (open.only) return one ? [one] : []
-    // Opened on someone else's ring, it plays the row; my own story stays out of it.
-    const mine = open.ownerKey === store.me?.person.id
-    const queue = viewerQueue(store, now).filter((r) => mine || storyOwnerKey(r.owner) !== store.me?.person.id)
+    const me = store.me?.person.id
+    const queue = viewerQueue(store, now).filter((r) => open.ownerKey === me || storyOwnerKey(r.owner) !== me)
     return queue.some((r) => storyOwnerKey(r.owner) === open.ownerKey) ? queue : one ? [one] : []
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fixed at open
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fixed as it opens
   }, [open])
 }
 
 export const StoryViewer = () => {
   const open = useUi((u) => u.storyViewer)
-  if (!open) return null
-  return <Viewer key={`${open.ownerKey}:${open.storyId ?? ""}:${open.only}`} />
+  return open ? <Viewer key={`${open.ownerKey}:${open.storyId ?? ""}:${open.only}`} /> : null
 }
 
 const Viewer = () => {
   const open = useUi((u) => u.storyViewer)!
   const queue = useQueue()
-  const mobile = useMobile()
-  const [owner, setOwner] = useState(() =>
-    Math.max(
+  const [at, setAt] = useState<At>(() => {
+    const owner = Math.max(
       0,
       queue.findIndex((r) => storyOwnerKey(r.owner) === open.ownerKey),
-    ),
-  )
-  const firstAt = (ring: StoryRing | undefined, storyId: string | null) => {
-    if (!ring) return 0
-    const at = storyId ? ring.stories.findIndex((s) => s.id === storyId) : -1
-    return at >= 0 ? at : open.stories ? 0 : startIndex(ring)
-  }
-  const [at, setAt] = useState(() => firstAt(queue[owner], open.storyId))
-  useDismiss(close)
-
-  const goOwner = (next: number) => {
-    if (next < 0 || next >= queue.length) return close()
-    setOwner(next)
-    setAt(firstAt(queue[next], null))
-  }
-  const ring = queue[owner]
-  const step = (d: 1 | -1) => {
-    if (!ring) return close()
-    const n = at + d
-    if (n >= ring.stories.length) return goOwner(owner + 1)
-    if (n < 0) return owner > 0 ? goOwner(owner - 1) : setAt(0)
-    setAt(n)
-  }
-
-  // Arrow keys on a keyboard: ← → move between stories (in the reading direction), ↑ ↓ between owners.
-  const keys = useRef({ step, owner, goOwner })
-  keys.current = { step, owner, goOwner }
-  useEffect(
-    () =>
-      bindStoryKeys(RTL(), (k) => {
-        const { step, owner, goOwner } = keys.current
-        if (k === "next") step(1)
-        else if (k === "prev") step(-1)
-        else goOwner(owner + (k === "nextOwner" ? 1 : -1))
-      }),
-    [],
-  )
-
-  if (!ring) return null
-  const story = ring.stories[Math.min(at, ring.stories.length - 1)]!
-  const card = (
-    <Card
-      key={story.id}
-      ring={ring}
-      at={at}
-      story={story}
-      mobile={mobile}
-      onStep={step}
-      onOwner={(d) => goOwner(owner + d)}
-    />
-  )
-  return (
-    <Layer>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("story.viewer")}
-        className="story-viewer fixed inset-0 z-50 flex items-center justify-center bg-[#0b0b0f] text-white"
-      >
-        {mobile ? (
-          card
-        ) : (
-          <>
-            <IconButton
-              label={t("common.close")}
-              icon="close"
-              size={22}
-              className="absolute end-4 top-4 h-10 w-10 rounded-full text-white/80 hover:bg-white/10 hover:text-white"
-              onClick={close}
-            />
-            <div className="flex h-full w-full items-center justify-center gap-6 px-6">
-              <Neighbor ring={queue[owner - 1]} onOpen={() => goOwner(owner - 1)} />
-              <NavButton side="prev" hidden={owner === 0 && at === 0} onClick={() => step(-1)} />
-              {card}
-              <NavButton side="next" hidden={false} onClick={() => step(1)} />
-              <Neighbor ring={queue[owner + 1]} onOpen={() => goOwner(owner + 1)} />
-            </div>
-          </>
-        )}
-      </div>
-    </Layer>
-  )
+    )
+    const ring = queue[owner]
+    const asked = open.storyId ? (ring?.stories.findIndex((s) => s.id === open.storyId) ?? -1) : -1
+    return { owner, story: asked >= 0 ? asked : ring && !open.stories ? startIndex(ring) : 0 }
+  })
+  const story = queue[at.owner]?.stories[at.story]
+  if (!story) return <Ended />
+  return <Playing queue={queue} at={at} story={story} setAt={setAt} />
 }
 
-const NavButton = ({ side, hidden, onClick }: { side: "prev" | "next"; hidden: boolean; onClick: () => void }) => (
-  <button
-    type="button"
-    aria-label={t(side === "prev" ? "story.prev" : "story.next")}
-    onClick={onClick}
-    className={cn(
-      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20",
-      hidden && "invisible",
-    )}
-  >
-    <Icon name={side === "prev" ? "chevronLeft" : "chevronRight"} size={22} className="rtl:-scale-x-100" />
-  </button>
+/** It was there when I pressed it, and isn't any more. */
+const Ended = () => (
+  <Stage label={t("story.viewer")} onClose={close}>
+    <StoryFrame panel={null}>
+      <StoryCard>
+        <div className="absolute end-1 top-1">
+          <IconButton label={t("common.close")} icon="close" className={onStage} onClick={close} />
+        </div>
+        <Instead icon="clock" title={t("sto.ended")} text={t("sto.endedText")} />
+      </StoryCard>
+    </StoryFrame>
+  </Stage>
 )
 
-/** The owner before or after, dimmed and small: a click moves there. */
-const Neighbor = ({ ring, onOpen }: { ring: StoryRing | undefined; onOpen: () => void }) => {
-  const { store } = useSessionState()
-  if (!ring) return <div className="hidden w-[min(16vw,190px)] lg:block" />
-  const owner = ownerView(store, ring.owner)
-  const story = ring.stories[startIndex(ring)] ?? ring.stories[0]!
-  return (
-    <button
-      type="button"
-      aria-label={t("story.open", { name: owner.name })}
-      onClick={onOpen}
-      className="relative hidden aspect-[9/16] w-[min(16vw,190px)] shrink-0 overflow-hidden rounded-xl opacity-40 transition hover:opacity-60 lg:block"
-    >
-      <StoryPicture content={story.content} size="thumb" />
-      <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/30">
-        <OwnerAvatar owner={owner} size={44} />
-        <span dir="auto" className="max-w-full truncate px-2 text-sm font-semibold">
-          {owner.name}
-        </span>
-      </span>
-    </button>
-  )
+/** In the picture's place. */
+const Instead = ({
+  icon,
+  title,
+  text,
+  onRetry,
+}: {
+  icon: IconName
+  title: string
+  text: string
+  onRetry?: () => void
+}) => (
+  <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 px-10 text-center">
+    <Icon name={icon} size={36} />
+    <h2 className="m-0 text-title font-bold">{title}</h2>
+    <p className="m-0 text-sub">{text}</p>
+    {onRetry ? (
+      <Button className="mt-3 bg-stage-ctl text-stage-ink" onClick={onRetry}>
+        {t("offline.retry")}
+      </Button>
+    ) : null}
+  </div>
+)
+
+type Shown = "loading" | "ready" | "failed"
+
+/** The photo or video, and whether it has come. */
+const useMedia = (story: Story) => {
+  const media = story.content._tag === "media" ? story.content.media : null
+  const [tries, setTries] = useState(0)
+  const url = useMediaUrl(media?.id ?? null)
+  const key = `${story.id}:${tries}`
+  const [said, setSaid] = useState<{ readonly key: string; readonly shown: Shown }>({ key, shown: "loading" })
+  const shown: Shown = media === null ? "ready" : said.key === key ? said.shown : "loading"
+  const say = (next: Shown) => setSaid({ key, shown: next })
+  useEffect(() => {
+    if (shown !== "loading") return
+    const timer = setTimeout(() => say("failed"), PATIENCE)
+    return () => clearTimeout(timer)
+  }, [key, shown])
+  return { media, url, key, shown, say, retry: () => setTries((n) => n + 1) }
 }
 
-/** The bars at the top: done, the current one filling, the rest empty. */
-const Progress = ({
+/** The bars at the top: those seen, this one filling, the rest empty. `onDone`: its time is over. */
+const Bars = ({
   count,
   at,
-  duration,
-  paused,
+  length,
+  running,
   onDone,
 }: {
   count: number
   at: number
-  duration: number
-  paused: boolean
+  length: number
+  running: boolean
   onDone: () => void
 }) => {
-  const [elapsed, setElapsed] = useState(0)
+  const fill = useValue(0)
   const done = useRef(onDone)
   done.current = onDone
   useEffect(() => {
-    if (paused) return
-    const tick = 100
-    const timer = setInterval(() => setElapsed((e) => e + tick), tick)
-    return () => clearInterval(timer)
-  }, [paused])
-  useEffect(() => {
-    if (elapsed >= duration) done.current()
-  }, [elapsed, duration])
-  const fill = Math.min(1, elapsed / duration)
+    if (!running) return void fill.stopAnimation()
+    let live = true
+    void fill
+      .setSource(Values.timing(1, { duration: Math.max(1, length * (1 - fill.get())), easing: "linear" } as never))
+      .then((ended) => live && ended && fill.get() >= 1 && done.current())
+    return () => {
+      live = false
+      fill.stopAnimation()
+    }
+  }, [running, length, fill])
   return (
-    <div className="flex gap-1" aria-hidden="true">
+    <div aria-hidden="true" className="flex gap-1 px-1">
       {Array.from({ length: count }, (_, i) => (
-        <span key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/35">
-          <span
-            className="block h-full origin-left rounded-full bg-white rtl:origin-right"
-            style={{
-              transform: `scaleX(${i < at ? 1 : i > at ? 0 : fill})`,
-              transition: i === at && fill > 0 ? "transform 100ms linear" : "none",
-            }}
-          />
+        <span key={i} className="h-0.75 flex-1 overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--stage-ink)_38%,transparent)]">
+          {i > at ? null : i < at ? (
+            <span className="block h-full rounded-pill bg-stage-ink" />
+          ) : (
+            <span
+              data-filling=""
+              className="block h-full origin-left rounded-pill bg-stage-ink rtl:origin-right"
+              motion={{ scaleX: fill }}
+            />
+          )}
         </span>
       ))}
     </div>
   )
 }
 
-const Card = ({
-  ring,
+const Playing = ({
+  queue,
   at,
   story: snapshot,
-  mobile,
-  onStep,
-  onOwner,
+  setAt,
 }: {
-  ring: StoryRing
-  at: number
+  queue: ReturnType<typeof useQueue>
+  at: At
   story: Story
-  mobile: boolean
-  onStep: (d: 1 | -1) => void
-  onOwner: (d: 1 | -1) => void
+  setAt: (at: At) => void
 }) => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
   const toast = useToast()
+  const docked = useMobile()
   const now = useNow(15_000)
+  const visible = useVisible()
   const actions = storyActions(session)
-  // The story as it is now (viewed, my reaction, view count), the snapshot once it's gone.
+  const ring = queue[at.owner]!
+  // As it is now (viewed, my reaction, who saw it); as it was once it is gone.
   const story = findStory(store, snapshot.id) ?? snapshot
   const owner = ownerView(store, story.owner)
   const author = story.owner._tag === "group" ? ownerView(store, story.authorId) : null
-  const me = store.me?.person.id
-  // The poster, or an admin of the Group whose story it is: they see views, and may keep or delete it.
-  const manages =
-    story.authorId === me ||
-    (story.owner._tag === "group" && (store.groups[story.owner.groupId]?.me.role ?? "member") !== "member")
+  const mine = manages(store, story)
+  const media = useMedia(story)
+
+  const [stopped, setStopped] = useState(false)
   const [held, setHeld] = useState(false)
-  const [menu, setMenu] = useState(false)
+  const [dragging, setDragging] = useState(false)
   const [typing, setTyping] = useState(false)
-  const [panel, setPanel] = useState<"none" | "react" | "viewers">("none")
-  const [userPaused, setUserPaused] = useState(false)
+  const [over, setOver] = useState<"menu" | "viewers" | "emoji" | "delete" | null>(null)
   const [draft, setDraft] = useState("")
-  const paused = held || menu || typing || panel !== "none" || userPaused
-  const mediaUrl = useMediaUrl(story.content._tag === "media" ? story.content.media.id : null)
+  const running = media.shown === "ready" && visible && !stopped && !held && !dragging && !typing && over === null
 
   useEffect(() => {
     actions.view(story)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per story
+    setDraft("")
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per Story
   }, [story.id])
 
-  // Tap, hold, swipe: measured by hand so a hold doesn't also count as a tap.
-  const press = useRef<{ x: number; y: number; t: number; timer: ReturnType<typeof setTimeout> } | null>(null)
-  const surface = useRef<HTMLDivElement | null>(null)
-  const down = (e: { clientX: number; clientY: number }) => {
-    const timer = setTimeout(() => setHeld(true), 200)
-    press.current = { x: e.clientX, y: e.clientY, t: Date.now(), timer }
+  // ── going on ──
+  const go = (by: 1 | -1) => {
+    const next = step(queue, at, by)
+    if (next) setAt(next)
+    else if (by === 1) close()
   }
-  const up = (e: { clientX: number; clientY: number }) => {
-    const p = press.current
-    press.current = null
-    if (!p) return
-    clearTimeout(p.timer)
-    const wasHeld = held
-    setHeld(false)
-    const dx = e.clientX - p.x
-    const dy = e.clientY - p.y
-    const rtl = RTL()
-    if (dy > 100 && Math.abs(dy) > Math.abs(dx)) return close()
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) return onOwner(dx < 0 !== rtl ? 1 : -1)
-    if (wasHeld || Date.now() - p.t > 350) return
-    if (panel !== "none") return setPanel("none")
-    const box = surface.current?.getBoundingClientRect()
-    const x = box ? (e.clientX - box.left) / box.width : 1
-    onStep(x < 0.33 !== rtl ? -1 : 1)
+  const x = useValue(0)
+  const y = useValue(0)
+  const card = useRef<HTMLDivElement | null>(null)
+  const width = () => card.current?.getBoundingClientRect().width ?? 400
+  /** This person leaves to one side and the next comes in from the other. */
+  const goOwner = async (by: 1 | -1, velocity = 0) => {
+    const next = toOwner(queue, at, by)
+    if (!next) {
+      if (by === 1) return close()
+      return void spring(x, 0, smooth, velocity)
+    }
+    const away = (isRtl() ? by : -by) * (width() + 24)
+    if (!reducedMotion()) {
+      if (!(await spring(x, away, smooth, velocity))) return
+      x.set(-away)
+    }
+    setAt(next)
+    void spring(x, 0, smooth, 0)
   }
+  const keys = useRef({ go, goOwner })
+  keys.current = { go, goOwner }
+  useEffect(
+    () =>
+      over !== null
+        ? undefined
+        : bindStoryKeys(isRtl(), (k) => {
+            if (k === "next") keys.current.go(1)
+            else if (k === "prev") keys.current.go(-1)
+            else if (k === "pause") setStopped((p) => !p)
+            else void keys.current.goOwner(k === "nextOwner" ? 1 : -1)
+          }),
+    [over],
+  )
 
-  const hideFrom = () =>
-    void actions
-      .hide(story.owner, true)
-      .then(() => {
-        toast(t("story.hidden", { name: owner.name }))
-        onOwner(1)
-      })
-      .catch((e: Error) => toast(e.message))
+  // ── a finger ──
+  const sideways = useDrag({
+    value: x,
+    axis: "x",
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-12, 12],
+    onMove: () => setDragging(true),
+    onRelease: ({ at: to, velocity, dragged }) => {
+      setDragging(false)
+      if (!dragged || !thrown(to, velocity, 90)) return void spring(x, 0, smooth, velocity)
+      void goOwner(to < 0 !== isRtl() ? 1 : -1, velocity)
+    },
+  })
+  const down = useDrag({
+    value: y,
+    axis: "y",
+    activeOffsetY: [-10, 10],
+    failOffsetX: [-12, 12],
+    limit: (to) => Math.max(0, to),
+    onMove: () => setDragging(true),
+    onRelease: ({ at: to, velocity, dragged }) => {
+      setDragging(false)
+      if (dragged && velocity >= 0 && thrown(to, velocity, 120)) return close()
+      void spring(y, 0, smooth, velocity)
+    },
+  })
+  const hold = Gestures.longPress({
+    minDuration: 250,
+    onStart: () => setHeld(true),
+    onFinalize: () => setHeld(false),
+  } as never)
+  const tap = Gestures.tap({
+    onEnd: (e, ok) => {
+      if (!ok) return
+      const box = card.current?.getBoundingClientRect()
+      go(tapped(box ? (e.windowX - box.left) / box.width : 1, isRtl()))
+    },
+  })
+  const gestures = useGesture(Gestures.race(sideways, down, hold, tap))
+  const surface = useRefs(useRef<unknown>(null), gestures)
 
-  const items: Array<MenuItem> = [
-    ...(manages
+  // ── what can be done with it ──
+  const fail = (e: Error) => toast(e.message)
+  const react = (emoji: string | null) =>
+    void actions.react(story, emoji).then(() => emoji && toast(t("sto.sent")), fail)
+  const send = () => {
+    const body = draft.trim()
+    if (body === "") return
+    void actions.reply(story, body).then(() => {
+      setDraft("")
+      toast(t("sto.sent"))
+    }, fail)
+  }
+  const saves = (story.allowSaving || mine) && media.media !== null
+  const items: ReadonlyArray<MenuItem> = [
+    ...(mine
       ? [
           {
             value: "keep",
             label: t(story.keepOnProfile ? "story.unkeep" : "story.keep"),
-            icon: "pin" as const,
+            icon: "user" as const,
           },
         ]
-      : [{ value: "hide", label: t("story.hideFrom", { name: owner.name.split(" ")[0]! }), icon: "eye" as const }]),
-    ...((story.allowSaving || manages) && story.content._tag === "media"
-      ? [{ value: "save", label: t("story.save"), icon: "download" as const }]
       : []),
-    ...(manages
+    ...(saves ? [{ value: "save", label: t("sto.saveDevice"), icon: "download" as const }] : []),
+    ...(mine
       ? [{ value: "delete", label: t("story.delete"), icon: "trash" as const, danger: true, separated: true }]
-      : []),
+      : [{ value: "hide", label: t("sto.hide"), icon: "eye" as const }]),
   ]
   const pick = (v: string) => {
-    setMenu(false)
-    if (v === "keep")
-      void actions
-        .keep(story, !story.keepOnProfile)
-        .then(() => toast(t(story.keepOnProfile ? "story.unkept" : "story.kept")))
-        .catch((e: Error) => toast(e.message))
-    else if (v === "hide") hideFrom()
-    else if (v === "save" && mediaUrl && story.content._tag === "media")
-      void openUrl(mediaUrl, story.content.media.name)
-    else if (v === "delete") remove()
+    switch (v) {
+      case "keep":
+        return void actions
+          .keep(story, !story.keepOnProfile)
+          .then(() => toast(t(story.keepOnProfile ? "story.unkept" : "story.kept")), fail)
+      case "save":
+        return media.url && media.media ? void openUrl(media.url, media.media.name) : undefined
+      case "delete":
+        return setOver("delete")
+      case "hide":
+        return void actions.hide(story.owner, true).then(() => {
+          toast(t("story.hidden", { name: owner.name }))
+          void goOwner(1)
+        }, fail)
+    }
   }
-  const remove = () =>
-    void actions
-      .remove(story)
-      .then(() => {
-        toast(t("story.deleted"))
-        if (ring.stories.length <= 1) close()
-        else onStep(1)
-      })
-      .catch((e: Error) => toast(e.message))
-
-  const send = () => {
-    const body = draft.trim()
-    if (!body) return
-    setDraft("")
-    void actions
-      .reply(story, body)
-      .then(() => toast(t("story.replySent")))
-      .catch((e: Error) => toast(e.message))
+  const visit = () => {
+    close()
+    void navigate(owner.mine ? pastStoriesHref : owner.kind === "group" ? groupHref(owner.key) : personHref(owner.key))
   }
-  const react = (emoji: string | null) => {
-    setPanel("none")
-    if (emoji) setUi({ recentEmoji: [emoji, ...getUi().recentEmoji.filter((x) => x !== emoji)].slice(0, 24) })
-    void actions
-      .react(story, emoji)
-      .then(() => emoji && toast(t("story.reactionSent")))
-      .catch((e: Error) => toast(e.message))
-  }
-  // A short tap on the heart toggles ❤️; holding it opens the emoji picker.
-  const heartHold = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const heartLong = useRef(false)
 
   const time = storyAgo(story.createdAt, now)
-  const video =
-    story.content._tag === "media" && story.content.media.kind === "video" && mediaUrl ? (
-      <StoryVideo url={mediaUrl} paused={paused} />
-    ) : undefined
-
-  return (
-    <article
-      aria-label={t("story.of", { name: owner.name, time })}
+  const name = owner.mine ? t("story.mine") : owner.name
+  const words = story.caption || (story.content._tag === "text" ? story.content.text : "")
+  const chrome = cn("transition-opacity duration-fade", held && "opacity-0")
+  const arrow = (side: "prev" | "next") => (
+    <span
       className={cn(
-        "story-card relative flex flex-col overflow-hidden bg-black select-none",
-        mobile
-          ? "h-dvh w-full"
-          : "aspect-[9/16] h-[min(92dvh,880px)] max-w-[calc(100vw-220px)] shrink-0 rounded-2xl shadow-2xl",
+        "absolute top-1/2 -mt-5.5 flex rounded-pill",
+        docked ? "bg-[color-mix(in_srgb,var(--stage)_45%,transparent)]" : "bg-stage-ctl",
+        side === "prev" ? (docked ? "start-1" : "-start-16") : docked ? "end-1" : "-end-16",
+        chrome,
       )}
     >
-      <div className="absolute inset-0">
-        <StoryPicture content={story.content} video={video} />
-      </div>
-      {/* The tap and hold surface, under the header and footer. */}
-      <div
-        ref={surface}
-        className="absolute inset-0"
-        style={{ touchAction: "none" }}
-        onPointerDown={(e) => down(e)}
-        onPointerUp={(e) => up(e)}
-        onPointerCancel={() => {
-          if (press.current) clearTimeout(press.current.timer)
-          press.current = null
-          setHeld(false)
-        }}
+      <IconButton
+        label={t(side === "prev" ? "sto.prev" : "story.next")}
+        icon={side === "prev" ? "chevronLeft" : "chevronRight"}
+        className={cn(onStage, "rtl:-scale-x-100")}
+        onClick={() => go(side === "prev" ? -1 : 1)}
       />
-      <header
-        className={cn(
-          "relative flex flex-col gap-2.5 bg-gradient-to-b from-black/45 to-transparent px-3 pt-3 pb-6 transition-opacity",
-          held && "opacity-0",
-        )}
-        style={mobile ? { paddingTop: "calc(env(safe-area-inset-top) + 8px)" } : undefined}
-      >
-        <Progress
-          key={story.id}
-          count={ring.stories.length}
-          at={at}
-          duration={durationOf(story)}
-          paused={paused}
-          onDone={() => onStep(1)}
-        />
-        <div className="flex items-center gap-2.5">
-          <OwnerAvatar owner={owner} size={34} />
-          <div className="min-w-0 flex-1 leading-tight">
-            <div dir="auto" className="truncate text-sm font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,.4)]">
-              {owner.mine ? t("story.mine") : owner.name}
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-white/80">
-              <span>{author ? `${author.name} · ${time}` : time}</span>
-              {story.audience ? (
-                <span
-                  className={cn("flex items-center gap-1", story.audience._tag === "closeFriends" && "text-[#4ade80]")}
-                >
-                  <span aria-hidden="true">·</span>
-                  <Icon name={audienceIcon(story.audience)} size={12} />
-                  <span>{t(`story.audience.${story.audience._tag}`)}</span>
-                </span>
-              ) : null}
-            </div>
-          </div>
-          {mobile ? null : (
-            <IconButton
-              label={paused ? t("story.play") : t("story.pause")}
-              icon={paused ? "play" : "pause"}
-              size={16}
-              className="h-8 w-8 rounded-full text-white hover:bg-white/15 hover:text-white"
-              onClick={() => setUserPaused((p) => !p)}
+    </span>
+  )
+
+  const picture =
+    media.shown === "failed" ? (
+      <Instead
+        icon="offline"
+        title={t(connection === "offline" ? "con.offlineTitle" : "sto.failed")}
+        text={t(connection === "offline" ? "sto.offline" : "story.tryLater")}
+        onRetry={media.retry}
+      />
+    ) : media.media === null ? (
+      <StoryPicture content={story.content} />
+    ) : (
+      <>
+        {media.url ? (
+          media.media.kind === "video" ? (
+            <StoryVideo key={media.key} url={media.url} paused={!running && media.shown === "ready"} onReady={() => media.say("ready")} onFailed={() => media.say("failed")} />
+          ) : (
+            <img
+              key={media.key}
+              src={media.url}
+              alt=""
+              className="h-full w-full object-cover"
+              onLoad={() => media.say("ready")}
+              onError={() => media.say("failed")}
             />
-          )}
-          {items.length > 0 ? (
-            <Menu
-              label={t("story.actions")}
-              items={items}
-              onPick={pick}
-              open={menu}
-              onOpenChange={setMenu}
-              trigger={
-                <button
-                  type="button"
-                  aria-label={t("story.actions")}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-white hover:bg-white/15"
-                >
-                  <Icon name="more" size={18} />
-                </button>
-              }
-            />
-          ) : null}
-          {mobile ? (
-            <IconButton
-              label={t("common.close")}
-              icon="close"
-              className="h-8 w-8 rounded-full text-white hover:bg-white/15 hover:text-white"
-              onClick={close}
-            />
-          ) : null}
-        </div>
-      </header>
-      <div className="pointer-events-none flex-1" />
-      {story.caption ? (
-        <p
-          dir="auto"
-          className="pointer-events-none relative px-4 pb-3 text-center text-[15px] leading-snug [text-shadow:0_1px_6px_rgba(0,0,0,.6)]"
-        >
-          {story.caption}
-        </p>
-      ) : null}
-      <footer
-        className={cn(
-          "relative flex items-center gap-2 bg-gradient-to-t from-black/50 to-transparent px-3 pt-4 pb-3 transition-opacity",
-          held && "opacity-0",
-        )}
-        style={mobile ? { paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" } : undefined}
-      >
-        {manages ? (
-          <button
-            type="button"
-            onClick={() => setPanel("viewers")}
-            className="flex h-10 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium backdrop-blur-md hover:bg-white/25"
+          )
+        ) : null}
+        {media.shown === "loading" ? (
+          <div
+            role="status"
+            aria-label={t("sto.loading")}
+            className="absolute inset-0 flex items-center justify-center bg-stage-ctl"
           >
-            <Icon name="eye" size={16} />
-            {t("story.views", { count: story.viewCount })}
-            {story.reactionCount > 0 ? (
-              <span className="flex items-center gap-1 text-white/80">
-                <Icon name="heart" size={14} />
-                {story.reactionCount}
-              </span>
-            ) : null}
-          </button>
-        ) : (
-          <>
-            <form
-              className="min-w-0 flex-1"
-              onSubmit={(e) => {
-                e.preventDefault()
-                send()
-              }}
-            >
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.currentTarget.value)}
-                onFocus={() => setTyping(true)}
-                onBlur={() => setTyping(false)}
-                placeholder={t("story.replyTo", { name: owner.name.split(" ")[0]! })}
-                aria-label={t("story.reply")}
-                dir="auto"
-                className="h-10 w-full rounded-full border border-white/35 bg-black/20 px-4 text-sm text-white outline-none backdrop-blur-md placeholder:text-white/70 focus:border-white/70"
-              />
-            </form>
-            {draft.trim() ? (
+            <span className="h-9 w-9 animate-spin rounded-pill border-3 border-stage-ctl border-t-stage-ink motion-reduce:animate-none" />
+          </div>
+        ) : null}
+      </>
+    )
+
+  return (
+    <Stage label={t("story.viewer")} onClose={close}>
+      <StoryFrame
+        panel={
+          mine ? (
+            <div className="flex items-center gap-1 px-1 pb-1">
+              <Button className={cn(FIELD, "flex-1")} onClick={() => setOver("viewers")}>
+                <Icon name="eye" size={20} />
+                {t("sto.seenBy", { count: story.viewCount })}
+              </Button>
               <IconButton
-                label={t("story.send")}
-                icon="send"
-                className="h-10 w-10 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent)] hover:text-[var(--accent-ink)]"
-                onClick={send}
-              />
-            ) : (
-              <button
-                type="button"
-                aria-label={story.myReaction ? t("story.unreact") : t("story.like")}
-                aria-pressed={story.myReaction !== null}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90"
-                onPointerDown={() => {
-                  heartLong.current = false
-                  heartHold.current = setTimeout(() => {
-                    heartLong.current = true
-                    setPanel("react")
-                  }, 450)
-                }}
-                onPointerUp={() => heartHold.current && clearTimeout(heartHold.current)}
-                onPointerLeave={() => heartHold.current && clearTimeout(heartHold.current)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  setPanel("react")
-                }}
+                label={t("sto.add")}
+                icon="plus"
+                className={onStage}
                 onClick={() => {
-                  if (heartLong.current) return
-                  react(story.myReaction ? null : "❤️")
+                  close()
+                  openComposer(story.owner._tag === "group" ? story.owner.groupId : null)
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              <div role="group" aria-label={t("sto.react")} className="flex justify-between">
+                {QUICK.map((e) => {
+                  const on = story.myReaction === e
+                  return (
+                    <button
+                      key={e}
+                      type="button"
+                      aria-label={t("body.react", { emoji: e })}
+                      aria-pressed={on}
+                      className={cn(
+                        "flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                        press,
+                        on && "bg-stage-ctl",
+                      )}
+                      onClick={() => react(on ? null : e)}
+                    >
+                      {e}
+                    </button>
+                  )
+                })}
+                {story.myReaction && !QUICK.some((e) => e === story.myReaction) ? (
+                  <button
+                    type="button"
+                    aria-label={`${t("story.unreact")}: ${story.myReaction}`}
+                    aria-pressed
+                    className={cn("flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page", press)}
+                    onClick={() => react(null)}
+                  >
+                    {story.myReaction}
+                  </button>
+                ) : null}
+                <IconButton
+                  label={t("moreReactions")}
+                  icon="plus"
+                  className={onStage}
+                  onClick={() => setOver("emoji")}
+                />
+              </div>
+              <form
+                className={cn("flex items-center rounded-pill p-1", FIELD)}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  send()
                 }}
               >
-                {story.myReaction ? (
-                  <span className="text-[22px] leading-none">{story.myReaction}</span>
-                ) : (
-                  <Icon name="heart" size={24} />
-                )}
-              </button>
-            )}
-          </>
-        )}
-      </footer>
-      {panel === "react" ? (
-        <Panel onClose={() => setPanel("none")} label={t("moreReactions")}>
-          <div className="text-[var(--ink)]">
-            <EmojiPicker recent={getUi().recentEmoji} onPick={(c) => react(c)} />
-          </div>
-        </Panel>
-      ) : null}
-      {panel === "viewers" ? (
-        <Panel onClose={() => setPanel("none")} label={t("story.viewersTitle")}>
-          <ViewersPanel story={story} owner={owner} onDelete={remove} />
-        </Panel>
-      ) : null}
-    </article>
-  )
-}
-
-/** A sheet inside the card (viewers, reactions): the story stays behind it, paused. */
-const Panel = ({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) => {
-  useDismiss(onClose)
-  return (
-    <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/40" onClick={onClose}>
-      <section
-        aria-label={label}
-        className="enter-rise max-h-[75%] overflow-y-auto rounded-t-2xl bg-[var(--bg)] p-3 text-[var(--ink)] shadow-[var(--shadow)]"
-        onClick={(e) => e.stopPropagation()}
+                <input
+                  value={draft}
+                  maxLength={4000}
+                  dir={draft === "" ? undefined : "auto"}
+                  aria-label={t("story.reply")}
+                  placeholder={t("sto.reply")}
+                  className={cn("h-hit min-w-0 flex-1 rounded-pill bg-transparent! px-4 text-body outline-none", FIELD)}
+                  onChange={(e) => setDraft(e.currentTarget.value)}
+                  onFocus={() => setTyping(true)}
+                  onBlur={() => setTyping(false)}
+                />
+                <IconButton
+                  label={t("story.send")}
+                  icon="send"
+                  type="submit"
+                  disabled={draft.trim() === ""}
+                  className={onStage}
+                />
+              </form>
+            </>
+          )
+        }
       >
-        <div aria-hidden="true" className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--rule-strong)]" />
-        {children}
-      </section>
-    </div>
+        <div
+          ref={(el: HTMLDivElement | null) => void (card.current = el)}
+          className="relative h-full w-full"
+          motion={{ translateX: x, translateY: y, opacity: fadeOf(x) }}
+        >
+          <StoryCard>
+            <div className="absolute inset-0">{picture}</div>
+            {/* The finger's side: under the buttons, over the picture. */}
+            {media.shown === "failed" ? null : (
+              <div ref={surface as never} data-story-surface="" className="absolute inset-0 touch-none" />
+            )}
+            <div className={cn("pointer-events-none absolute inset-x-0 top-0 bg-linear-to-b px-2 pt-3 pb-8", SHADE, chrome)}>
+              <Bars
+                key={story.id}
+                count={ring.stories.length}
+                at={at.story}
+                length={lengthOf(story)}
+                running={running}
+                onDone={() => go(1)}
+              />
+              <div className="pointer-events-auto flex items-center pt-1">
+                <button
+                  type="button"
+                  className={cn("flex min-h-hit min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start", press)}
+                  onClick={visit}
+                >
+                  <OwnerAvatar owner={owner} size={36} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <b dir="auto" className="truncate text-sub leading-tight font-semibold">
+                      {name}
+                    </b>
+                    <span className="flex min-w-0 items-center gap-1 text-meta leading-tight">
+                      <span className="truncate">{author ? `${author.name} · ${time}` : time}</span>
+                      {story.audience ? (
+                        <span
+                          role="img"
+                          aria-label={t(`story.audience.${story.audience._tag}`)}
+                          className="flex shrink-0"
+                        >
+                          <Icon name={audienceIcon[story.audience._tag]} size={14} />
+                        </span>
+                      ) : null}
+                    </span>
+                  </span>
+                </button>
+                {media.shown === "failed" ? null : (
+                  <IconButton
+                    label={t(stopped ? "story.play" : "story.pause")}
+                    icon={stopped ? "play" : "pause"}
+                    className={onStage}
+                    onClick={() => setStopped(!stopped)}
+                  />
+                )}
+                <Menu
+                  label={t("sto.menu")}
+                  items={items}
+                  onPick={pick}
+                  open={over === "menu"}
+                  onOpenChange={(o) => setOver(o ? "menu" : null)}
+                  trigger={<IconButton label={t("sto.menu")} icon="more" className={onStage} />}
+                />
+                <IconButton label={t("common.close")} icon="close" className={onStage} onClick={close} />
+              </div>
+            </div>
+            {story.caption && media.shown !== "failed" ? (
+              <p
+                dir="auto"
+                className={cn(
+                  "pointer-events-none absolute inset-x-0 bottom-0 m-0 bg-linear-to-t px-5 pt-10 pb-4 text-center! text-body font-medium wrap-anywhere",
+                  SHADE,
+                  chrome,
+                )}
+              >
+                {story.caption}
+              </p>
+            ) : null}
+          </StoryCard>
+          {at.owner === 0 && at.story === 0 ? null : arrow("prev")}
+          {at.owner === queue.length - 1 && at.story === ring.stories.length - 1 ? null : arrow("next")}
+        </div>
+      </StoryFrame>
+      {/* What a screen reader hears as each one comes. */}
+      <p aria-live="polite" className="sr-only">
+        {[t("story.of", { name, time }), t("sto.position", { at: at.story + 1, count: ring.stories.length }), words]
+          .filter(Boolean)
+          .join(". ")}
+      </p>
+      <Sheet
+        open={over === "emoji"}
+        onCancel={() => setOver(null)}
+        label={t("moreReactions")}
+        title={t("moreReactions")}
+        className="md:max-w-110"
+      >
+        <div className="flex h-96 flex-col">
+          <EmojiPicker
+            recent={getUi().recentEmoji}
+            onPick={(emoji) => {
+              setOver(null)
+              setUi((u) => ({ recentEmoji: [emoji, ...u.recentEmoji.filter((e) => e !== emoji)].slice(0, 24) }))
+              react(emoji)
+            }}
+          />
+        </div>
+      </Sheet>
+      <Viewers story={story} open={over === "viewers"} onClose={() => setOver(null)} />
+      <Confirm
+        open={over === "delete"}
+        onClose={() => setOver(null)}
+        title={t("sto.deleteTitle")}
+        text={t("sto.deleteText")}
+        action={t("story.delete")}
+        onConfirm={() =>
+          void actions.remove(story).then(() => {
+            toast(t("story.deleted"))
+            if (ring.stories.length <= 1) close()
+            else go(1)
+          }, fail)
+        }
+      />
+    </Stage>
   )
 }

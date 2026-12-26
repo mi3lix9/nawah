@@ -7,10 +7,13 @@ import {
   groupChannelHref,
   conversationHref,
   parseRoute,
+  personHref,
   privacyKeyOf,
   roomHref,
   settingsRoute,
+  sideOf,
   underSecurity,
+  withSide,
 } from "../src/app/route.ts"
 
 test("parseRoute reads the web's URLs", () => {
@@ -27,7 +30,8 @@ test("parseRoute reads the web's URLs", () => {
 
 test("the Contacts tab has its own URL, outside Settings", () => {
   expect(parseRoute(contactsHref)).toEqual({ _tag: "Contacts" })
-  expect(parseRoute("/contacts/x")).toEqual({ _tag: "NotFound" })
+  expect(parseRoute(personHref("p_1"))).toEqual({ _tag: "Person", personId: "p_1" })
+  expect(parseRoute("/contacts/p_1/x")).toEqual({ _tag: "NotFound" })
   expect(settingsRoute(parseRoute(contactsHref))).toBe(null)
 })
 
@@ -57,4 +61,12 @@ test("channel and Feed URLs", () => {
   })
   expect(parseRoute(channelInviteHref("abc"))).toEqual({ _tag: "ChannelInvite", code: "abc" })
   expect(parseRoute("/settings/feed")).toEqual({ _tag: "SettingsPage", page: "feed" })
+})
+
+test("a Channel's own pages stand in the side pane, in the address", () => {
+  const topics = { _tag: "channel", page: "topics" } as const
+  expect(withSide("/feed/ch_1", { _tag: "channel", page: "about" })).toBe("/feed/ch_1?side=channel")
+  expect(withSide("/feed/ch_1", topics)).toBe("/feed/ch_1?side=channel-topics")
+  expect(sideOf({ side: "channel-topics" })).toEqual(topics)
+  expect(sideOf({ side: "channel-nope" })).toBe(null)
 })

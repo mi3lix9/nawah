@@ -81,6 +81,8 @@ export const leavePane = () => {
   const to = here.side !== null ? here.path : here.route._tag === "SettingsPage" ? settingsHref() : parentHref()
   if (to !== null) goBackTo(to)
 }
+/** Out of the page on screen, whatever stands beside it: it is no longer mine. */
+export const quitPage = () => goBackTo(parentOf(here.route, null, here.path, here.rooms) ?? homeHref)
 /** Closes an open Group: all chats. */
 export const backToChats = () => goBackTo(homeHref)
 

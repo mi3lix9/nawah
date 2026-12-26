@@ -60,6 +60,10 @@ export type AppRoute =
   | { readonly _tag: "BotTemplate"; readonly templateId: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
+  /** Somebody's profile, from the Contacts tab. */
+  | { readonly _tag: "Person"; readonly personId: string }
+  /** My stories that ended, and those on my profile. */
+  | { readonly _tag: "PastStories" }
   | { readonly _tag: "Settings" }
   | { readonly _tag: "SettingsPage"; readonly page: SettingsPage }
   /** The old Me page: shows Settings. */
@@ -83,6 +87,8 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
+  if (a === "contacts" && b && p.length === 2) return { _tag: "Person", personId: b }
+  if (a === "stories" && p.length === 1) return { _tag: "PastStories" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
   if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
     return { _tag: "SettingsPage", page: b as SettingsPage }
@@ -91,6 +97,10 @@ export const parseRoute = (pathname: string): AppRoute => {
   return { _tag: "NotFound" }
 }
 
+/** The pages of a Channel's side pane: `about` (an admin's settings) is the first, the rest open from it. */
+export const CHANNEL_PAGES = ["about", "edit", "topics", "subscribers", "invite", "groups"] as const
+export type ChannelPage = (typeof CHANNEL_PAGES)[number]
+
 /** What the side pane shows. Part of the address, so Back closes it and a link opens it. */
 export type Side =
   /** `pins`: that Thread's pinned messages, inside it. */
@@ -98,10 +108,15 @@ export type Side =
   | { readonly _tag: "threads" }
   | { readonly _tag: "pins" }
   | { readonly _tag: "members" }
+  /** A Channel's own page: `?side=channel`, `?side=channel-topics`. */
+  | { readonly _tag: "channel"; readonly page: ChannelPage }
 
 export const sideOf = (query: { readonly thread?: unknown; readonly side?: unknown }): Side | null => {
   const { thread, side } = query
   if (typeof thread === "string" && thread !== "") return { _tag: "thread", rootId: thread, pins: side === "pins" }
+  if (side === "channel") return { _tag: "channel", page: "about" }
+  const page = CHANNEL_PAGES.find((x) => x !== "about" && side === `channel-${x}`)
+  if (page) return { _tag: "channel", page }
   return side === "threads" || side === "pins" || side === "members" ? { _tag: side } : null
 }
 
@@ -111,7 +126,9 @@ export const withSide = (path: string, side: Side | null) =>
     ? path
     : side._tag === "thread"
       ? `${path}?thread=${seg(side.rootId)}${side.pins ? "&side=pins" : ""}`
-      : `${path}?side=${side._tag}`
+      : side._tag === "channel" && side.page !== "about"
+        ? `${path}?side=channel-${side.page}`
+        : `${path}?side=${side._tag}`
 
 const seg = encodeURIComponent
 export const homeHref = "/"
@@ -121,6 +138,8 @@ export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
 export const contactsHref = "/contacts"
+export const personHref = (personId: string) => `/contacts/${seg(personId)}`
+export const pastStoriesHref = "/stories"
 export const feedHref = "/feed"
 /** A channel, opened from Chats (`/ch/…`) or the Feed (`/feed/…`). */
 export const channelHref = (channelId: string, from: "chats" | "feed" = "chats") =>

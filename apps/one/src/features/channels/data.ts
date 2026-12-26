@@ -16,35 +16,100 @@ import {
   type Store,
   upsertChannel,
 } from "@nawah/client"
-import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message, SavedCursor } from "@nawah/contracts"
-import { useEffect, useState } from "react"
+import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message, Photo, SavedCursor } from "@nawah/contracts"
+import { One } from "one"
+import { useEffect, useRef, useState } from "react"
+import { channelHref, navigate, type ChannelPage, withSide } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
+import { toasts } from "../../ui/toasts.ts"
+import { loadOlder } from "../conversation/load.ts"
+import { absoluteHref } from "../shell/platform.ts"
 
-/** The channel (mine, a peek, or a linked Group's), loading it with `channels.get` the first time. */
-export const useChannel = (
-  channelId: string,
-): { row: ChannelRow | null; channel: Channel | null; missing: boolean } => {
+/** The channel (mine, a peek, or a linked Group's). It is asked for on every visit, so its settings are never stale. */
+export const useChannel = (channelId: string) => {
   const session = useSession()
   const { store } = useSessionState()
-  const [missing, setMissing] = useState(false)
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "failed">("loading")
+  const [tries, setTries] = useState(0)
   const row = channelRowById(store, channelId)
   useEffect(() => {
-    setMissing(false)
+    setState("loading")
     let live = true
     session.call("channels.get", { channelId: channelId as never }).then(
-      (r) => live && session.update((s) => upsertChannel(s, r)),
-      () => live && !channelById(session.getState().store, channelId) && setMissing(true),
+      (r) => {
+        if (!live) return
+        session.update((s) => upsertChannel(s, r))
+        setState("ready")
+      },
+      (e: { _tag?: string }) =>
+        live && setState(e._tag === "NotFound" || e._tag === "Forbidden" ? "missing" : "failed"),
     )
     return () => {
       live = false
     }
-  }, [session, channelId])
-  return { row, channel: row?.channel ?? channelById(store, channelId), missing }
+  }, [session, channelId, tries])
+  const channel = row?.channel ?? channelById(store, channelId)
+  return {
+    row,
+    channel,
+    missing: state === "missing" && channel === null,
+    failed: state === "failed" && channel === null,
+    retry: () => setTries((n) => n + 1),
+  }
 }
+
+/** Its posts, a page at a time from the newest. `useOpenConversation` loads the first page too, but doesn't say when it
+ *  can't. */
+export const usePosts = (conversationId: string) => {
+  const session = useSession()
+  const loaded = useSessionState().store.messages[conversationId]
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  const page = useRef({ busy: false, more: true })
+  const load = (before: number) => {
+    if (page.current.busy || !page.current.more) return Promise.resolve()
+    page.current.busy = true
+    return loadOlder(session, conversationId, before)
+      .then((n) => void (page.current.more = n > 0))
+      .finally(() => {
+        page.current.busy = false
+      })
+  }
+  useEffect(() => {
+    page.current = { busy: false, more: true }
+    setFailed(false)
+    if (session.getState().store.messages[conversationId]) return
+    let live = true
+    load(Number.MAX_SAFE_INTEGER).catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [session, conversationId, tries])
+  return {
+    failed: failed && !loaded,
+    retry: () => setTries((n) => n + 1),
+    older: () => void load(loaded?.[0]?.seq ?? Number.MAX_SAFE_INTEGER).catch(() => {}),
+  }
+}
+
+/** The side pane of a Channel, on one of its pages, from anywhere. */
+export const openChannelPage = (channelId: string, page: ChannelPage = "about", from: "chats" | "feed" = "feed") => {
+  openSheet(null)
+  return void navigate(withSide(channelHref(channelId, from), { _tag: "channel", page }))
+}
+
+const copy = (text: string, done: string, toast: (text: string) => void) =>
+  void One.Clipboard.setString(text).then(
+    (ok) => toast(ok === false ? t("copyFailed") : done),
+    () => toast(t("copyFailed")),
+  )
+export const copyLink = (href: string, toast: (text: string) => void) =>
+  copy(absoluteHref(href), t("post.linkCopied"), toast)
+export const copyText = (text: string, toast: (text: string) => void) => copy(text, t("common.copied"), toast)
 
 /** One page of the Feed (`source`), the first or the next. Answers how many arrived. */
 export const loadFeed = (
@@ -116,8 +181,8 @@ export const useChannelActions = () => {
           showIn: prefs.defaultShowIn,
           topics: null,
         })
-        .then(row)
-        .then(() => toast(t("channel.joined")))
+        .then((r) => (openSheet(null), row(r)))
+        .then((r) => (toast(t("channel.joined")), void navigate(channelHref(r.channel.id, "feed"))))
         .catch(fail)
     },
     join: (channelId: string, code: string | null, showIn: ChannelShowIn, topics: ReadonlyArray<string> | null) =>
@@ -130,17 +195,27 @@ export const useChannelActions = () => {
         .call("channels.setMembership", { channelId: channelId as never, showIn, topics })
         .then(row)
         .catch(fail),
-    leave: (channelId: string) =>
-      session
-        .call("channels.leave", { channelId: channelId as never })
-        .then(() => session.update((s) => removeChannel(s, channelId)))
-        .catch(fail),
+    /** Out of my lists at once; the server hears of it when Undo can't be pressed any more. */
+    leave: (channelId: string) => {
+      const before = channelRowById(session.getState().store, channelId)
+      session.update((s) => removeChannel(s, channelId))
+      const back = () => before && session.update((s) => upsertChannel(s, before))
+      toasts.hold(t("ch.left"), t("con.undo"), {
+        commit: () =>
+          session.call("channels.leave", { channelId: channelId as never }).catch((e: Error) => {
+            back()
+            toast(e.message)
+          }),
+        undo: back,
+      })
+    },
     mute: (channelId: string, choice: MuteFor | null) => {
       const until = choice === null ? null : muteUntil(choice, Date.now())
       session.update((s) => {
         const r = s.channels[channelId]
         return r?.membership ? upsertChannel(s, { ...r, membership: { ...r.membership, mutedUntil: until } }) : s
       })
+      toast(t(choice === null ? "ch.unmuted" : "ch.muted"))
       return session.call("channels.mute", { channelId: channelId as never, until }).catch(fail)
     },
     setTopics: (channelId: string, topics: Channel["topics"]) =>
@@ -168,6 +243,16 @@ export const useChannelActions = () => {
         .then(putChannel(session))
         .catch(fail)
     },
+    setPhoto: (channelId: string, photo: Photo | null) =>
+      session
+        .call("channels.setPhoto", { channelId: channelId as never, photo })
+        .then(putChannel(session))
+        .catch(fail),
+    deletePost: (messageId: string) =>
+      session.call("messages.delete", { messageId: messageId as never }).then(
+        () => toast(t("post.deleted")),
+        (e: Error) => toast(e.message),
+      ),
     /** Reads every post of a feed (a folder's channels, or all of them). */
     markFeedRead: (folderId: string | null) => {
       const unread = feedSources(session.getState().store, folderId).filter((r) => r.unreadPosts > 0 && r.lastPost)
@@ -181,7 +266,7 @@ export const useChannelActions = () => {
     setSaved: (messageId: string, saved: boolean) => {
       session.update((s) => applySaved(s, messageId, saved))
       return session.call("feed.setSaved", { messageId: messageId as never, saved }).then(
-        () => toast(t(saved ? "post.saved" : "post.unsaved")),
+        () => toast(t(saved ? "post.savedWhere" : "post.unsaved")),
         (e: Error) => {
           session.update((s) => applySaved(s, messageId, !saved))
           toast(e.message)
@@ -195,9 +280,9 @@ export const useChannelActions = () => {
   }
 }
 
-/** The newest post of a channel's main flow, as loaded (for the composer's topic default and the like). */
+/** The posts of a channel's main flow, as loaded, oldest first. */
 export const postsOf = (store: Store, conversationId: string): ReadonlyArray<Message> =>
-  (store.messages[conversationId] ?? []).filter((m) => m.channelId !== null && m.threadRootId === null)
+  (store.messages[conversationId] ?? []).filter((m) => m.channelId !== null && m.threadRootId === null && m.deletedAt === null)
 
 /** "2,418 subscribers". */
 export const subscribersLabel = (c: Channel) => t("channel.subscribers", { count: c.subscriberCount })

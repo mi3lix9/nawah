@@ -2,6 +2,7 @@
 // addresses it has seen (`trail`); a wrong guess costs a replaced entry, never a wrong screen. Pure.
 import {
   type AppRoute,
+  contactsHref,
   feedHref,
   groupHref,
   homeHref,
@@ -31,6 +32,7 @@ export const parentOf = (
   rooms: boolean,
 ): string | null => {
   if (side?._tag === "thread" && side.pins) return withSide(bare, { ...side, pins: false })
+  if (side?._tag === "channel" && side.page !== "about") return withSide(bare, { _tag: "channel", page: "about" })
   if (side !== null) return bare
   switch (route._tag) {
     case "Home":
@@ -40,6 +42,8 @@ export const parentOf = (
       return rooms ? groupHref(route.groupId) : homeHref
     case "Channel":
       return route.from === "feed" ? feedHref : homeHref
+    case "Person":
+      return contactsHref
     case "SettingsPage":
       return underSecurity(route.page)
         ? settingsHref("security")

@@ -273,6 +273,28 @@ export class FakeChannels {
     return ch
   }
 
+  /** `n` older posts, all read. */
+  crowd(channelId: string, n: number) {
+    const ch = this.get(channelId)
+    const list = this.db.messages.get(ch.conversationId)!
+    const pattern = list.find(isPost)!
+    const lines = [
+      "A short note about naming things.",
+      "Three small changes that made the build twice as fast, and one that made it slower. We kept the first three.",
+      "Reading list for the weekend.",
+      "Why the simplest index is often the right one. It is about what you leave out: every index is paid for on each write, and most of them are never read.",
+    ]
+    const old = Array.from({ length: n }, (_, i) => ({
+      ...pattern,
+      id: `${pattern.id}_${i}` as Message["id"],
+      seq: i - n,
+      body: `${n - i}. ${lines[i % lines.length]}`,
+      createdAt: pattern.createdAt - (n - i) * 3_600_000,
+      reactions: i % 4 === 0 ? pattern.reactions : [],
+    }))
+    list.unshift(...old)
+  }
+
   setMember(channelId: string, memberId: string, role: ChannelRole, joinedAt = this.db.now()) {
     const ch = this.get(channelId)
     const list = this.members.get(channelId)!

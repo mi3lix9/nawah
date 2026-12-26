@@ -7,6 +7,7 @@ import { router, Slot } from "one"
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
+import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
@@ -85,7 +86,15 @@ const GroupLoad = ({ groupId, roomId }: { groupId: string; roomId: string | unde
   return null
 }
 
-const SidePane = ({ side, conversationId }: { side: Side; conversationId: string | null }) => {
+const SidePane = ({
+  side,
+  conversationId,
+  channelId,
+}: {
+  side: Side
+  conversationId: string | null
+  channelId: string | null
+}) => {
   switch (side._tag) {
     case "thread":
       return <ThreadPanel key={side.rootId} rootId={side.rootId} />
@@ -95,6 +104,8 @@ const SidePane = ({ side, conversationId }: { side: Side; conversationId: string
       return conversationId ? <PinsPanel /> : null
     case "members":
       return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+    case "channel":
+      return channelId ? <ChannelSide key={channelId} channelId={channelId} page={side.page} /> : null
   }
 }
 
@@ -117,7 +128,7 @@ export const Shell = () => {
 
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
-  const canHide = page?.kind === "chat" && route._tag !== "Feed"
+  const canHide = page?.kind === "chat"
   const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
   // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
   const want = { ...open, rooms: open.rooms || (bot && !single) }
@@ -277,7 +288,7 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={pageKept?.kind === "card" ? "page" : "none"}
+            ground={pageKept?.kind === "card" ? "page" : pageKept?.kind === "pane" ? "glass" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (
@@ -300,7 +311,11 @@ export const Shell = () => {
             grip={single && boxes.side.shown && top === "side"}
           >
             {sideKept && (shownSide === null || sideReady) ? (
-              <SidePane side={sideKept} conversationId={conversationId} />
+              <SidePane
+                side={sideKept}
+                conversationId={conversationId}
+                channelId={"channelId" in route ? route.channelId : null}
+              />
             ) : null}
           </Pane>
           {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
@@ -337,7 +352,9 @@ export const Shell = () => {
 }
 
 const sideLabel = (side: Side | null) =>
-  side?._tag === "members"
+  side?._tag === "channel"
+    ? t("channel.one")
+    : side?._tag === "members"
     ? t("members.title")
     : side?._tag === "pins"
       ? t("pins.titleBare")

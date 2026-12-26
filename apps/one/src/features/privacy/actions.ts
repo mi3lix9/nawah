@@ -9,13 +9,23 @@ import {
   setContact,
   setPrivacy,
 } from "@nawah/client"
-import type { PrivacyKey, PrivacyRule } from "@nawah/contracts"
+import type { PersonWithStatus, PrivacyKey, PrivacyRule } from "@nawah/contracts"
 import type { Session } from "../../session/session.ts"
 
-export const loadContactsList = (session: Session) =>
-  session
-    .call("contacts.list", { offset: 0, limit: 100 })
-    .then((people) => session.update((s) => loadContacts(s, people, true)))
+/** Every contact: the server gives 100 at a time. The first ones show at once, the rest join them. */
+export const loadContactsList = async (session: Session) => {
+  const LIMIT = 100
+  const have: Array<PersonWithStatus> = []
+  for (;;) {
+    const page = await session.call("contacts.list", { offset: have.length, limit: LIMIT })
+    have.push(...page)
+    const done = page.length < LIMIT
+    // What I had stays until all of it came: a list that is open doesn't shrink under the finger.
+    if (done || have.length > session.getState().store.contacts.length)
+      session.update((s) => loadContacts(s, have, true))
+    if (done) return
+  }
+}
 
 export const loadBlockedList = (session: Session) =>
   session

@@ -117,6 +117,7 @@ import { FakeFolders } from "./folders.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
+import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
@@ -269,6 +270,7 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -2746,6 +2748,21 @@ export class FakeDb {
     if (!existing) throw new FakeError("NotFound", "contact")
     this.contacts.set(personId, { ...existing, name })
     return this.personWithStatus(personId)
+  }
+
+  /** For long lists: `n` more people in my Contacts, and `n` more posts in Tech Daily, all read. */
+  crowd(n: number) {
+    const base = this.people.get("p_mahdi")!
+    const first = ["Amal", "Basim", "Dana", "Faris", "Huda", "Jana", "Karim", "Lina", "Majid", "Nada", "Rami", "Sara"]
+    const last = ["Aziz", "Darwish", "Fahad", "Habib", "Issa", "Jaber", "Khalil", "Nasser", "Qasim", "Salem"]
+    for (let i = 0; i < n; i++) {
+      const personId = id<PersonId>(`p_crowd${i}`)
+      const displayName = `${first[i % first.length]} ${last[Math.floor(i / first.length) % last.length]} ${i + 1}`
+      this.people.set(personId, { ...base, id: personId, handle: `crowd_${i + 1}`, displayName, photoUpdatedAt: null })
+      this.status.set(personId, { ...this.status.get("p_mahdi")!, personId, presence: i % 9 === 0 ? "online" : "offline" })
+      this.contacts.set(personId, { name: null, createdAt: this.now() })
+    }
+    this.channels.crowd("ch_tech", n)
   }
 
   setPrivacy(key: PrivacyKey, rule: PrivacyRule): PrivacySettings {

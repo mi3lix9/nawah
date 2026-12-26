@@ -18,6 +18,7 @@ import {
   AuthFailed,
   type Call,
   guardSummaries,
+  type LiveSignal,
   NawahClient,
   type NawahClientShape,
   type SummarySignal,
@@ -525,7 +526,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: guardSummaries(summariesOn, client as unknown as Call),
+        call: db.trouble.through(guardSummaries(summariesOn, client as unknown as Call)),
         upload: (file, meta, onProgress) =>
           Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
             Effect.flatMap((url) =>
@@ -544,6 +545,18 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.map((event) => ({ _tag: "Event", event }) as const),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
+            Stream.merge(
+              Stream.callback<LiveSignal>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    db.trouble.listen((online) =>
+                      Queue.offerUnsafe(queue, { _tag: online ? "Connected" : "Disconnected" }),
+                    ),
+                  ),
+                  (off) => Effect.sync(off),
+                ),
+              ),
             ),
             Stream.orDie,
           ),
