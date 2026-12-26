@@ -260,8 +260,9 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             )}
             <div
               ref={bodyRef}
+              // `flex-auto`, not `flex-1`: its basis is 0, and Android gives a sheet as tall as its content none.
               className={cn(
-                "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
                 docked && p.foot == null && "pb-[env(safe-area-inset-bottom)]",
               )}
             >
