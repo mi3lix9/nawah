@@ -80,6 +80,7 @@ export const AddRoomSheet = ({ view, open, onClose }: { view: GroupView; open: b
           />
           <Section title={t("gs.whatFor")} hint={t("gs.kindFixed")}>
             <Choice
+              className="bg-field"
               label={t("gs.whatFor")}
               value={kind}
               options={KINDS.map((k) => ({

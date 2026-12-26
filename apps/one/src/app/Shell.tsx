@@ -285,11 +285,11 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={pageKept?.kind === "card" ? "page" : "none"}
+            ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (
-              <PageFrame key={pageKept.key} card={pageKept.kind === "card"}>
+              <PageFrame key={pageKept.key} card={onCard(pageKept) && !(pageKept.kind === "pane" && single)}>
                 {pageKept.node}
               </PageFrame>
             ) : page?.kind === "chat" ? (
@@ -352,6 +352,8 @@ const sideLabel = (side: Side | null) =>
       : side?._tag === "threads"
         ? t("threads.title")
         : t("title.thread")
+
+const onCard = (page: Page | null) => page?.kind === "card" || page?.kind === "pane"
 
 const PageFrame = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", card && "page-card")}>{children}</div>

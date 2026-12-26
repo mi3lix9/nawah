@@ -67,11 +67,6 @@ export const BotsPage = ({ view }: { view: GroupView }) => {
                         : t("gb.line", { owner: iso(bot.ownerName) })}
                     </span>
                     {bot.kind === "group" ? <span className="block">{t("gb.only")}</span> : null}
-                    {modeLines(bot).map((line) => (
-                      <span key={line} className="block">
-                        {line}
-                      </span>
-                    ))}
                   </>
                 }
                 value={bot.limitMode === null ? t("gs.usesNone") : modeWord(bot.limitMode)}
@@ -90,7 +85,16 @@ export const BotsPage = ({ view }: { view: GroupView }) => {
       >
         {open ? (
           <div className="flex flex-col gap-2 px-3 pb-4">
+            <p className="m-0 px-1 text-sub text-ink-2">
+              <bdi className="font-semibold">{open.displayName}</bdi>
+              {modeLines(open).map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </p>
             <Choice
+              className="bg-field"
               label={t("gs.botMay")}
               value={open.limitMode ?? NONE}
               options={[

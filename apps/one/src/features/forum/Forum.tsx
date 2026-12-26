@@ -20,7 +20,7 @@ import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, Icon, Menu, pressRow, Segmented, Skeleton } from "../../ui/index.ts"
+import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, pressRow, Segmented, Skeleton } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
 
@@ -205,6 +205,7 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
           initialRowCount={8}
           onEndReached={posts.loadMore}
           style={{ flex: 1 }}
+          header={<KeepLive />}
           footer={<div className="h-4" />}
           renderItem={(p) => (
             <Column>
@@ -216,6 +217,7 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
+          <KeepLive />
           {posts.failed ? (
             <div className="glass m-auto w-full max-w-95 rounded-card">
               <Failed title={t("gs.postsFailed")} onRetry={posts.retry} />

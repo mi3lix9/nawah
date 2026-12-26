@@ -45,7 +45,7 @@ export const PeoplePick = ({
   const q = find.trim().toLowerCase()
   const some = roles.filter((r) => r.name.toLowerCase().includes(q))
   return (
-    <div className="flex flex-col gap-1 px-3 pb-2">
+    <div className="flex flex-col gap-1 pb-2">
       <SearchPill
         label={t("gs.findMember")}
         value={find}

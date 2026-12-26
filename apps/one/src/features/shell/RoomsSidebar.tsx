@@ -34,6 +34,7 @@ import {
   Empty,
   Icon,
   IconButton,
+  KeepLive,
   Menu,
   type MenuItem,
   SearchPill,
@@ -497,6 +498,9 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   )
 }
 
+const RoomsBack = () =>
+  useMobile() ? <IconButton label={t("common.backToChats")} icon="back" className="-m-2" onClick={back} /> : null
+
 const WIDTHS = ["w-1/2", "w-2/3", "w-2/5", "w-3/5"]
 
 export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
@@ -504,6 +508,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   if (view) return <Rooms key={groupId} view={view} />
   return (
     <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
+      <RoomsBack />
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
       ))}
@@ -547,6 +552,7 @@ const Rooms = ({ view }: { view: GroupView }) => {
             keyboardDismissMode="on-drag"
             style={{ flex: 1 }}
             renderItem={draw}
+            header={<KeepLive />}
             footer={
               <div className="px-2 pt-2 pb-6">
                 {adds ? (

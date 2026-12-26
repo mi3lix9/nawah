@@ -7,7 +7,7 @@ import { back, openGroupSettings } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { Button, Empty, Failed, Icon, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
+import { Button, Empty, Failed, Icon, KeepLive, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
 import { useMembers } from "../members.ts"
 
 export interface PageProps {
@@ -39,6 +39,7 @@ export const Page = ({ children, ...head }: PageProps & { children: ReactNode })
     <Head {...head} />
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-column flex-col gap-2 px-3 pb-8">
+        <KeepLive />
         <Offline />
         {children}
       </div>

@@ -119,6 +119,7 @@ export const InviteCard = ({ groupId, plain = false }: { groupId: string; plain?
       >
         <div className="px-3 pb-4">
           <Choice
+            className="bg-field"
             label={t("gs.linkEnds")}
             value={`${options.days}` as "1" | "7" | "30"}
             options={[
@@ -142,6 +143,7 @@ export const InviteCard = ({ groupId, plain = false }: { groupId: string; plain?
       >
         <div className="px-3 pb-4">
           <Choice
+            className="bg-field"
             label={t("gs.uses")}
             value={uses}
             options={[

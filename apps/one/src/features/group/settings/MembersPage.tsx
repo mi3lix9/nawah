@@ -5,7 +5,18 @@ import { useMemo, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { BotTag, Button, Empty, Failed, Icon, Row, RowGroup, SearchPill, SkeletonRows } from "../../../ui/index.ts"
+import {
+  BotTag,
+  Button,
+  Empty,
+  Failed,
+  Icon,
+  KeepLive,
+  Row,
+  RowGroup,
+  SearchPill,
+  SkeletonRows,
+} from "../../../ui/index.ts"
 import { headWords, MemberFace, useMemberLine } from "../MemberFace.tsx"
 import { ListCard, ListHead } from "../ListCard.tsx"
 import { isMe, memberItems } from "../memberList.ts"
@@ -76,6 +87,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           initialRowCount={20}
           keyboardDismissMode="on-drag"
           style={{ flex: 1 }}
+          header={<KeepLive />}
           footer={<div className="h-8" />}
           renderItem={(x) =>
             x.kind === "head" ? (

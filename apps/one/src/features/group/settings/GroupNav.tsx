@@ -3,7 +3,7 @@
 import { can, homeRowRef, isWorkspace, type MuteFor, rowMuted } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { goHome, groupSettingsHref, leaveGroupSettings, useAppRoute } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -82,6 +82,13 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const [find, setFind] = useState("")
   const [leaving, setLeaving] = useState(false)
   const view = store.groups[groupId]
+  const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
+  const list = useRef<HTMLDivElement>(null)
+  const ready = view !== undefined
+  // The open page's row is in sight, also when a link opened it.
+  useEffect(() => {
+    if (open && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
+  }, [open, ready])
   const top: ReactNode = <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} />
   if (!view)
     return (
@@ -92,7 +99,6 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         </div>
       </div>
     )
-  const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
   const bots = view.members.filter((m) => isBotMember(m.memberId)).length
   const people = view.members.length - bots
   const values = {
@@ -107,7 +113,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {top}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-column flex-col gap-2 px-3 pb-8">
           <Offline />
           {find === "" ? (

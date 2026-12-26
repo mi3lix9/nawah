@@ -60,6 +60,7 @@ export const SectionPick = ({
   <Sheet open={open} onCancel={onClose} label={t("gs.section")} title={t("gs.section")} className="md:max-w-90">
     <div className="px-3 pb-4">
       <Choice
+        className="bg-field"
         label={t("gs.section")}
         value={value ?? ""}
         options={[

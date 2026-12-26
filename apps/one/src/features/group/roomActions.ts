@@ -78,13 +78,11 @@ const make = (session: Session, toast: (text: string) => void, groupId: GroupId)
     renameSection: (sectionId: string, name: string) =>
       done(session.call("groups.updateSection", { sectionId: sectionId as never, name })),
     deleteSection: (sectionId: string) => done(session.call("groups.deleteSection", { sectionId: sectionId as never })),
-    /** One after another: closing a Room lets me in before it keeps everyone out. */
-    setAccess: async (scope: OverwriteScope, changes: ReadonlyArray<OverwriteChange>) => {
+    /** What is different here for one role or person. */
+    setAccess: async (scope: OverwriteScope, change: OverwriteChange) => {
       try {
-        for (const c of changes) {
-          const list = await session.call("overwrites.set", { scope, ...c } as never)
-          session.update((s) => setOverwrites(s, scope, list))
-        }
+        const list = await session.call("overwrites.set", { scope, ...change } as never)
+        session.update((s) => setOverwrites(s, scope, list))
         await reloadGroup(session, groupId)
       } catch (e) {
         toast((e as Error).message)

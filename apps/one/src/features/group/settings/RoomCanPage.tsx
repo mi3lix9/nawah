@@ -74,9 +74,10 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
     (role ? canEditRole(store, groupId, role) : topPositionOf(store, groupId, now.id) < myTopPosition(store, groupId))
   const held = role ? [role.id as string] : (view.members.find((m) => m.memberId === now.id)?.roleIds ?? [])
   const row = rows.find((r) => same(r.target as Target, now))
+  const mine = view.rooms.find((r) => r.room.id === scope.id)?.myPermissions ?? view.myPermissions
   const answer = (f: Permission) => t(inGroup(roles, held, f) ? "gs.yes" : "gs.no")
   const set = (f: Permission, state: OverwriteState) =>
-    void act.setAccess(scope, [{ target: now as never, ...withOverwriteState(row, f, state) }])
+    void act.setAccess(scope, { target: now as never, ...withOverwriteState(row, f, state) })
   const here = (state: OverwriteState) => t(state === "allow" ? "gs.yesHere" : "gs.noHere")
   return (
     <Page title={t("gs.roomCan")} nested>
@@ -121,6 +122,7 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
             {` · ${t(section ? "gs.inThisSection" : "gs.inThisRoom")}`}
           </p>
           <Choice
+            className="bg-field"
             label={flagWords(lastFlag).label}
             value={overwriteState(row, lastFlag)}
             options={[
@@ -129,7 +131,10 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
                 label: t("gs.sameAsGroup"),
                 sub: t("gs.sameIs", { answer: answer(lastFlag) }),
               },
-              { value: "allow", label: t("gs.yesHere") },
+              // I can only allow what I may do here myself.
+              ...(mine.includes(lastFlag) || overwriteState(row, lastFlag) === "allow"
+                ? [{ value: "allow" as const, label: t("gs.yesHere") }]
+                : []),
               { value: "deny", label: t("gs.noHere") },
             ]}
             onPick={(state) => {
@@ -151,18 +156,20 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
           </Button>
         }
       >
-        <PeoplePick
-          view={view}
-          roles={roles.filter(
-            (r) => !r.everyone && !rows.some((x) => same(x.target as Target, { kind: "role", id: r.id })),
-          )}
-          keep={(m) => !rows.some((x) => same(x.target as Target, { kind: "member", id: m.id }))}
-          picked={(kind, id) => extra.some((x) => same(x, { kind, id }))}
-          onToggle={(kind, id, on) => {
-            setExtra(on ? [...extra, { kind, id }] : extra.filter((x) => !same(x, { kind, id })))
-            if (on) setPicked({ kind, id })
-          }}
-        />
+        <div className="px-3">
+          <PeoplePick
+            view={view}
+            roles={roles.filter(
+              (r) => !r.everyone && !rows.some((x) => same(x.target as Target, { kind: "role", id: r.id })),
+            )}
+            keep={(m) => !rows.some((x) => same(x.target as Target, { kind: "member", id: m.id }))}
+            picked={(kind, id) => extra.some((x) => same(x, { kind, id }))}
+            onToggle={(kind, id, on) => {
+              setExtra(on ? [...extra, { kind, id }] : extra.filter((x) => !same(x, { kind, id })))
+              if (on) setPicked({ kind, id })
+            }}
+          />
+        </div>
       </Sheet>
     </Page>
   )

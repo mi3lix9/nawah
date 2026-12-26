@@ -68,6 +68,7 @@ export const MessagesPage = ({ view }: { view: GroupView }) => {
       >
         <div className="px-3 pb-4">
           <Choice
+            className="bg-field"
             label={t("gs.whenJoins")}
             value={settings?.joinRoomId ?? NONE}
             options={[
@@ -91,6 +92,7 @@ export const MessagesPage = ({ view }: { view: GroupView }) => {
       >
         <div className="px-3 pb-4">
           <Choice<RemoverShown>
+            className="bg-field"
             label={t("gs.whoRemoved")}
             value={settings?.showRemover ?? null}
             options={(["everyone", "admins", "none"] as const).map((value) => ({

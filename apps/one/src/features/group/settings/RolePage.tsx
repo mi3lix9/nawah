@@ -23,24 +23,24 @@ import {
 } from "../../../ui/index.ts"
 import { MemberFace } from "../MemberFace.tsx"
 import { useRoleActions } from "../roleActions.ts"
-import { useRoles } from "../useRoles.ts"
+import { useRoleList } from "../useRoles.ts"
 import { FLAG_GROUPS, flagWords } from "./flags.ts"
-import { Lead, LookOnly, Loading, Page } from "./Page.tsx"
+import { Lead, LookOnly, Page, Waiting } from "./Page.tsx"
 import { PeoplePick, useMemberRows } from "./PeoplePick.tsx"
 import { SavedField } from "./SavedField.tsx"
 
 export const RolePage = ({ view, roleId }: { view: GroupView; roleId: string }) => {
-  const roles = useRoles(view.group.id)
+  const { roles, failed, retry } = useRoleList(view.group.id)
   const role = roles.find((r) => r.id === roleId)
   if (role) return <TheRole key={role.id} view={view} role={role} />
   return (
     <Page title={t("gs.roles")} nested>
       {roles.length === 0 ? (
-        <Loading />
+        <Waiting failed={failed} title={t("gs.rolesFailed")} retry={retry} />
       ) : (
         <Empty
           icon="shield"
-          title={t("gs.nothing")}
+          title={t("gs.roleGone")}
           action={<Button onClick={() => openGroupSettings(view.group.id, "roles")}>{t("gs.roles")}</Button>}
         />
       )}
@@ -59,13 +59,10 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
     void act.update(role, {
       permissions: on ? [...role.permissions, flag] : role.permissions.filter((p) => p !== flag),
     } as never)
-  /** Why this one can't be changed here; null: it can. */
-  const fixed = (flag: Permission) =>
-    everything && flag !== "Administrator"
-      ? t("gs.withEverything")
-      : editable && !role.permissions.includes(flag) && !can(view.myPermissions, flag)
-        ? t("gs.notYours")
-        : null
+  /** Said once, above; each of the rest is on and stays on. */
+  const included = (flag: Permission) => everything && flag !== "Administrator"
+  const notMine = (flag: Permission) =>
+    editable && !included(flag) && !role.permissions.includes(flag) && !can(view.myPermissions, flag)
   return (
     <Page title={role.everyone ? t("gs.everyone") : role.name} nested>
       {role.everyone ? <Lead>{t("gs.everyoneLead")}</Lead> : null}
@@ -111,20 +108,23 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
         </>
       )}
       {FLAG_GROUPS.map((g) => (
-        <Section key={g.key} title={t(`gs.flags.${g.key}`)}>
+        <Section
+          key={g.key}
+          title={t(`gs.flags.${g.key}`)}
+          {...(everything && g.key === "general" ? { hint: t("gs.withEverything") } : {})}
+        >
           <RowGroup>
             {g.flags
               .filter((f) => !(role.everyone && f === "Administrator"))
               .map((flag) => {
                 const { label, sub } = flagWords(flag)
-                const why = fixed(flag)
                 return (
                   <Row
                     key={flag}
                     label={label}
-                    sub={why ? `${sub} ${why}` : sub}
-                    on={role.permissions.includes(flag) || (everything && flag !== "Administrator")}
-                    disabled={!editable || why !== null}
+                    sub={notMine(flag) ? `${sub} ${t("gs.notYours")}` : sub}
+                    on={role.permissions.includes(flag) || included(flag)}
+                    disabled={!editable || included(flag) || notMine(flag)}
                     onToggle={(on) => toggle(flag, on)}
                   />
                 )

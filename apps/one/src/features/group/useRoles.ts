@@ -4,6 +4,13 @@ import { rolesOf, setRoles } from "@nawah/client"
 import type { Role } from "@nawah/contracts"
 import { useEffect } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import type { Session } from "../../session/session.ts"
+import { useLoad } from "../agents/data.ts"
+
+const load = (session: Session, groupId: string) =>
+  session
+    .call("roles.list", { groupId: groupId as never })
+    .then((roles) => session.update((s) => setRoles(s, groupId, roles)))
 
 export const useRoles = (groupId: string | null | undefined): ReadonlyArray<Role> => {
   const session = useSession()
@@ -11,10 +18,13 @@ export const useRoles = (groupId: string | null | undefined): ReadonlyArray<Role
   const loaded = groupId ? store.roles[groupId] !== undefined : true
   useEffect(() => {
     if (!groupId || loaded) return
-    session
-      .call("roles.list", { groupId: groupId as never })
-      .then((roles) => session.update((s) => setRoles(s, groupId, roles)))
-      .catch(() => {})
+    load(session, groupId).catch(() => {})
   }, [session, groupId, loaded])
   return groupId ? rolesOf(store, groupId) : []
+}
+
+/** The same for the pages about roles, which say when the list didn't come. */
+export const useRoleList = (groupId: string) => {
+  const { error, retry } = useLoad(groupId, load)
+  return { roles: rolesOf(useSessionState().store, groupId), failed: error !== null, retry }
 }

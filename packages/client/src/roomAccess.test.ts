@@ -20,19 +20,22 @@ describe("who can see a Room", () => {
     )
   })
 
-  it("closing it keeps me in, first, and leaves the other permissions alone", () => {
+  it("closing it leaves the other permissions alone", () => {
     const rows = [row("role", all, ["SendMessages"], ["React"])]
-    assert.deepStrictEqual(openToSome(rows, all, "p_me"), [
-      { target: { kind: "member", id: "p_me" }, allow: ["ViewRoom"], deny: [] },
-      { target: { kind: "role", id: all }, allow: ["SendMessages"], deny: ["React", "ViewRoom"] },
-    ])
+    assert.deepStrictEqual(openToSome(rows, all), {
+      target: { kind: "role", id: all },
+      allow: ["SendMessages"],
+      deny: ["React", "ViewRoom"],
+    })
   })
 
   it("opening it again takes the keep-out away, nothing else", () => {
     const rows = [row("role", all, [], ["ViewRoom", "SendMessages"]), row("role", "ro_1", ["ViewRoom"])]
-    assert.deepStrictEqual(openToAll(rows, all), [
-      { target: { kind: "role", id: all }, allow: [], deny: ["SendMessages"] },
-    ])
+    assert.deepStrictEqual(openToAll(rows, all), {
+      target: { kind: "role", id: all },
+      allow: [],
+      deny: ["SendMessages"],
+    })
   })
 
   it("one more, one less", () => {

@@ -202,7 +202,7 @@ export const groupEn = {
   "gs.deleteRoleTitle": "Delete this role?",
   "gs.deleteRoleText": "People who have it lose its permissions. This can't be undone.",
   "gs.notYours": "You don't have this permission, so you can't give it.",
-  "gs.withEverything": "Included in “Do everything”.",
+  "gs.withEverything": "“Do everything” is on, so this role has every permission below.",
   "gs.flags.general": "Run the Group",
   "gs.flags.tidy": "Keep Rooms tidy",
   "gs.flags.rooms": "Take part in Rooms",
@@ -469,6 +469,11 @@ export const groupEn = {
   "gs.groupNotFoundText":
     "The Group was deleted, or you are no longer in it. If someone sent you here, ask for an invite link.",
   "gs.backToChats": "Back to Chats",
+  "gs.roomClosed": "You can't open this Room",
+  "gs.roomClosedText": "It was deleted, or only some people can see it. An admin of the Group can let you in.",
+  "gs.goTo": "Go to {room}",
+  "gs.roleGone": "This role isn't here any more",
+  "gs.cantClose": "Only someone whose role allows “{flag}” can change this. Anyone else would lose sight of the Room.",
 } as const
 
 export const groupAr: Translation<typeof groupEn> = {
@@ -671,7 +676,7 @@ export const groupAr: Translation<typeof groupEn> = {
   "gs.deleteRoleTitle": "حذف الدور؟",
   "gs.deleteRoleText": "يفقد أصحابه صلاحياته. لا يمكن التراجع.",
   "gs.notYours": "ليست لديك هذه الصلاحية، لذلك لا يمكنك منحها.",
-  "gs.withEverything": "ضمن «كل شيء».",
+  "gs.withEverything": "«كل شيء» مفعّل، فلدى هذا الدور كل الصلاحيات أدناه.",
   "gs.flags.general": "إدارة المجموعة",
   "gs.flags.tidy": "ترتيب الغرف",
   "gs.flags.rooms": "المشاركة في الغرف",
@@ -954,4 +959,9 @@ export const groupAr: Translation<typeof groupEn> = {
   "gs.groupNotFound": "المجموعة غير موجودة",
   "gs.groupNotFoundText": "حُذفت المجموعة أو لم تعد عضوًا فيها. إن أرسلك أحد إلى هنا، اطلب منه رابط دعوة.",
   "gs.backToChats": "العودة إلى المحادثات",
+  "gs.roomClosed": "لا يمكنك فتح هذه الغرفة",
+  "gs.roomClosedText": "حُذفت، أو يراها بعض الأشخاص فقط. يمكن لأحد المشرفين إدخالك.",
+  "gs.goTo": "الذهاب إلى {room}",
+  "gs.roleGone": "لم يعد هذا الدور هنا",
+  "gs.cantClose": "يغيّر هذا فقط من يسمح له دوره بـ«{flag}»، فغيره يفقد رؤية الغرفة.",
 }

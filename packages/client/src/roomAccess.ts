@@ -24,15 +24,12 @@ export const roomAccess = (rows: Rows, everyoneId: string) => ({
   who: rows.filter((r) => r.target.id !== everyoneId && r.allow.includes("ViewRoom")).map((r) => r.target),
 })
 
-/** Only some people: me first, so I never lock myself out. */
-export const openToSome = (rows: Rows, everyoneId: string, me: string): ReadonlyArray<OverwriteChange> => [
-  change(rows, { kind: "member", id: me }, "allow"),
-  change(rows, { kind: "role", id: everyoneId }, "deny"),
-]
+/** Only some people. Who does it stays in only as someone who can do everything: nobody may change their own row. */
+export const openToSome = (rows: Rows, everyoneId: string): OverwriteChange =>
+  change(rows, { kind: "role", id: everyoneId }, "deny")
 /** Everyone again. Who was let in keeps their place, in case it closes once more. */
-export const openToAll = (rows: Rows, everyoneId: string): ReadonlyArray<OverwriteChange> => [
-  change(rows, { kind: "role", id: everyoneId }, "inherit"),
-]
+export const openToAll = (rows: Rows, everyoneId: string): OverwriteChange =>
+  change(rows, { kind: "role", id: everyoneId }, "inherit")
 export const letIn = (rows: Rows, target: Target) => change(rows, target, "allow")
 export const letOut = (rows: Rows, target: Target) => change(rows, target, "inherit")
 

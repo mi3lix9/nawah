@@ -1,5 +1,5 @@
 // Removing and banning someone: asked once, wherever it starts (a Member's sheet, the panel beside a Room).
-import { canActOn, isWorkspace } from "@nawah/client"
+import { can, canActOn, isWorkspace } from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { useState } from "react"
 import { iso, t } from "../../i18n.ts"
@@ -19,7 +19,10 @@ export const bannedNames = new Map<string, string>()
 export const useCanAct = (groupId: string) => {
   const { store } = useSessionState()
   return {
-    remove: (id: string) => canActOn(store, groupId, id, "RemoveMembers"),
+    // A Bot goes only for someone who manages the Bots.
+    remove: (id: string) =>
+      canActOn(store, groupId, id, "RemoveMembers") &&
+      (!isBotMember(id as never) || can(store.groups[groupId]?.myPermissions ?? [], "ManageBots")),
     ban: (id: string) => !isBotMember(id as never) && canActOn(store, groupId, id, "BanMembers"),
   }
 }

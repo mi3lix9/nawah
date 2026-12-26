@@ -33,7 +33,7 @@ export const PhotoMenu = ({
 }) => {
   const face = (
     <>
-      {avatar}
+      <span aria-hidden="true">{avatar}</span>
       <span
         aria-hidden="true"
         className="absolute -end-1 -bottom-1 flex h-9 w-9 items-center justify-center rounded-pill border-2 border-bg bg-accent text-accent-ink"

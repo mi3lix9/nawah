@@ -8,9 +8,9 @@ import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Choice, Field, Icon, Row, RowGroup, Section, Sheet } from "../../../ui/index.ts"
 import { useRoleActions } from "../roleActions.ts"
 import { RoleDot, roleInk } from "../RoleDot.tsx"
-import { useRoles } from "../useRoles.ts"
+import { useRoleList } from "../useRoles.ts"
 import { Moves } from "./Moves.tsx"
-import { Lead, LookOnly, Loading, Page } from "./Page.tsx"
+import { Lead, LookOnly, Page, Waiting } from "./Page.tsx"
 
 /** What a new role may start with. */
 const STARTS = {
@@ -25,7 +25,7 @@ const roleCount = (n: number) => (n === 0 ? t("gs.nobodyHas") : t("gs.count", { 
 export const RolesPage = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()
   const groupId = view.group.id
-  const roles = useRoles(groupId)
+  const { roles, failed, retry } = useRoleList(groupId)
   const act = useRoleActions(groupId)
   const [ordering, setOrdering] = useState(false)
   const [making, setMaking] = useState(false)
@@ -60,7 +60,7 @@ export const RolesPage = ({ view }: { view: GroupView }) => {
       <Lead>{t("gs.rolesLead")}</Lead>
       {manage ? null : <LookOnly view={view} />}
       {roles.length === 0 ? (
-        <Loading />
+        <Waiting failed={failed} title={t("gs.rolesFailed")} retry={retry} />
       ) : (
         <RowGroup>
           {listed.map((r) => (
@@ -148,6 +148,7 @@ const NewRole = ({ view, open, onClose }: { view: GroupView; open: boolean; onCl
         />
         <Section title={t("gs.startWith")} hint={starts.length < 3 ? t("gs.startNeeds") : t("gs.changeLater")}>
           <Choice
+            className="bg-field"
             label={t("gs.startWith")}
             value={start}
             onPick={setStart}

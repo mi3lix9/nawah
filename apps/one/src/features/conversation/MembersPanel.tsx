@@ -25,6 +25,7 @@ import {
   cn,
   ContextMenu,
   IconButton,
+  KeepLive,
   Menu,
   type MenuItem,
   pressRow,
@@ -175,7 +176,6 @@ const Card = ({
         {/* Photo and name open the full profile. */}
         <button
           type="button"
-          aria-label={t("members.profileOf", { name })}
           className={cn("-mx-1 -mt-8 flex max-w-full flex-col items-start rounded-control p-1 text-start", pressRow)}
           onClick={() => openMemberProfile(row.id)}
         >
@@ -192,6 +192,7 @@ const Card = ({
           <span dir="ltr" className="max-w-full truncate text-sub text-muted">
             @{row.handle}
           </span>
+          <span className="sr-only">, {t("members.profile")}</span>
         </button>
         <p className="m-0 mt-2 flex items-center gap-2 text-sub text-ink-2">
           <StatusDot dot={dot} size={8} />
@@ -390,6 +391,7 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
         overscan={8}
         initialRowCount={20}
         style={{ flex: 1 }}
+        header={<KeepLive />}
         footer={<div className="h-4" />}
         renderItem={(x) =>
           x.kind === "head" ? (
