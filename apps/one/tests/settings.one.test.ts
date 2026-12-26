@@ -3,7 +3,10 @@ import { SETTINGS_PAGES, settingsAbove, settingsHref } from "../src/app/route.ts
 import { findSettings, plain, type Setting, SETTINGS } from "../src/features/settings/search.ts"
 import { settingsAr, settingsEn } from "../src/features/settings/words.ts"
 import { allAr, allEn, type AllKey } from "../src/i18n.ts"
+import { getUi } from "../src/app/ui.ts"
+import { canUndo, pickTheme, takeFrom, undoEdits } from "../src/features/settings/theme/edit.ts"
 import { parityIssues } from "@nawah/ui/i18n"
+import { PRESETS, themeTokens } from "@nawah/ui/theme"
 
 const en = (key: AllKey) => String(allEn[key])
 const ar = (key: AllKey) => String(allAr[key])
@@ -42,4 +45,22 @@ test("every page in the search exists, and Back from every page ends at the list
 
 test("Settings' words exist in both languages", () => {
   expect(parityIssues(settingsEn, settingsAr)).toEqual([])
+})
+
+test("a ready theme's bubbles or buttons are its own by day and by night, and Undo brings mine back", () => {
+  const classic = PRESETS.find((p) => p.name === "Classic")!
+  const violet = PRESETS.find((p) => p.name === "Violet")!
+  pickTheme(violet)
+  takeFrom(classic, "bubble")
+  takeFrom(classic, "accent")
+  const mine = getUi().chatTheme
+  expect(mine.name).toBe("Custom")
+  for (const s of ["light", "dark"] as const) {
+    expect(themeTokens(mine, s)["bubble-me-bg"]).toBe(themeTokens(classic, s)["bubble-me-bg"])
+    expect(themeTokens(mine, s).accent).toBe(themeTokens(classic, s).accent)
+    expect(themeTokens(mine, s).wallpaper).toBe(themeTokens(violet, s).wallpaper)
+  }
+  expect(canUndo(mine, null)).toBe(true)
+  undoEdits()
+  expect(getUi().chatTheme).toEqual(violet)
 })

@@ -69,7 +69,7 @@ export const DevicesPage = () => {
                   sub={signedIn(x)}
                   end={
                     <Button
-                      aria-label={t("mySettings.signOutDevice", { device: name })}
+                      aria-label={`${t("common.signOut")} ${name}`}
                       disabled={offline}
                       onClick={() => setAsked({ id: x.id, name })}
                     >

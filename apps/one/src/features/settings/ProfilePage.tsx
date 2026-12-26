@@ -280,7 +280,7 @@ export const ProfilePage = () => {
         <Row
           icon="smile"
           label={t("me.status")}
-          value={custom ? <bdi>{customWords(custom)}</bdi> : t("set.noStatus")}
+          {...(custom ? { sub: <bdi>{customWords(custom)}</bdi> } : { value: t("set.noStatus") })}
           disabled={offline}
           onClick={() => openSheet({ _tag: "Status" })}
         />

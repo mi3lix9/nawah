@@ -81,7 +81,7 @@ const WindowFields = ({ w, onChange }: { w: ScheduleWindow; onChange: (w: Schedu
       order={deviceWorkDays()}
       onChange={(days) => onChange({ ...w, days })}
     />
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
       <TimeSelect label={t("rules.start")} value={w.start} onPick={(start) => onChange({ ...w, start })} />
       <TimeSelect label={t("rules.end")} value={w.end} onPick={(end) => onChange({ ...w, end })} />
     </div>

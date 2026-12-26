@@ -526,7 +526,7 @@ export const settingsAr: Translation<typeof settingsEn> = {
   "push.blocked": "محظورة",
   "push.since": "منذ {time}",
   "push.stop": "إيقاف",
-  "push.stopOn": "أوقف على {name}",
+  "push.stopOn": "إيقاف على {name}",
   "push.stopHint": "إيقافها على جهاز لا يسجّل خروجه.",
   "push.none": "هذا الخادم لا يرسل إشعارات",
   "push.noneText": "تنتظرك الرسائل الجديدة هنا. يستطيع من يدير الخادم تشغيل الإشعارات.",

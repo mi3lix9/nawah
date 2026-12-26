@@ -36,6 +36,18 @@ export const setBubble = (bubble: ReadonlyArray<string>) =>
     return customTheme(th, bubble.length ? { ...rest, bubble } : rest)
   })
 
+/** The buttons or the bubbles of a ready theme, by day and by night. */
+export const takeFrom = (ready: NawahTheme, what: "accent" | "bubble") =>
+  edit((th) => {
+    const own = what === "accent" ? ready.accent : (ready.bubble ?? [ready.accent])
+    const next = customTheme({ ...th, [what]: undefined }, { ...th, [what]: own })
+    const look = (s: "light" | "dark") => {
+      const color = ready[s]?.[what]
+      return color || next[s] ? { [s]: { ...next[s], ...(color ? { [what]: color } : {}) } } : {}
+    }
+    return { ...next, ...look("light"), ...look("dark") }
+  })
+
 /** A wallpaper, or none; it takes a photo's place. */
 export const setWallpaper = (wallpaper: Wallpaper | null) =>
   edit((th) => {

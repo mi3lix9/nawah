@@ -2,7 +2,6 @@
 // the app at once and stays on this device. Whatever the colors, @nawah/ui/theme keeps every word readable.
 import { themeName } from "@nawah/client"
 import {
-  customTheme,
   DEFAULT_INTENSITY,
   encodeTheme,
   type NawahTheme,
@@ -10,6 +9,7 @@ import {
   PATTERN_IDS,
   type PatternId,
   PRESETS,
+  type Scheme,
   SERVER_THEME,
   themeTokens,
   type Wallpaper,
@@ -38,7 +38,7 @@ import {
 import { pickWallpaper } from "../photo.ts"
 import { ChipChoice, Lead, Note, Page } from "../pieces.tsx"
 import { ColorInput } from "./ColorInput"
-import { canUndo, pickTheme, setAccent, setBubble, setPhoto, setWallpaper, undoEdits } from "./edit.ts"
+import { canUndo, pickTheme, setAccent, setBubble, setPhoto, setWallpaper, takeFrom, undoEdits } from "./edit.ts"
 import { ModeChoice, ThemeGrid, Tile, useScheme } from "./parts.tsx"
 import { RangeInput } from "./RangeInput"
 
@@ -86,14 +86,14 @@ const Swatches = ({
   label: string
   value: string
   list: ReadonlyArray<Swatch>
-  onPick: (value: string) => void
+  onPick: (index: number) => void
   onMore: (pressed: unknown) => void
 }) => {
   const more = useRef<HTMLButtonElement>(null)
   const radio = useRadios(
     list.map((s) => s.value),
     value,
-    onPick,
+    (v) => onPick(list.findIndex((s) => s.value === v)),
   )
   const ring = "flex h-hit w-hit items-center justify-center rounded-pill border-2 p-0.5"
   const face = "flex h-full w-full items-center justify-center rounded-pill border border-rule"
@@ -135,12 +135,12 @@ type Which = "accent" | "bubble" | "wallpaper"
 const byName = (names: ReadonlyArray<string>) => names.map((n) => PRESETS.find((p) => p.name === n)!)
 const ACCENTS = byName(["Classic", "Violet", "Green", "Cyan", "Orange", "Rose", "Slate", "Teal", "Mono"])
 const BUBBLES = byName(["Classic", "Blue", "Violet", "Green", "Rose", "Slate", "Sunset", "Ocean", "Aurora", "Peach"])
-const bubbleOf = (p: NawahTheme) => p.light?.bubble ?? p.bubble ?? [p.accent]
-const key = (colors: ReadonlyArray<string>) => colors.join(" ")
+const bubbleOf = (theme: NawahTheme, scheme: Scheme) => theme[scheme]?.bubble ?? theme.bubble ?? [theme.accent]
 
 const MakeItYours = () => {
   const theme = useUi((u) => u.chatTheme)
   const scheme = useScheme()
+  const now = themeTokens(theme, scheme)
   const [open, setOpen] = useState<Which | null>(null)
   const last = useRef<{ which: Which; pressed: unknown }>({ which: "accent", pressed: null })
   const more = (which: Which) => (pressed: unknown) => {
@@ -152,27 +152,23 @@ const MakeItYours = () => {
       <RowGroup>
         <Swatches
           label={t("set.buttons")}
-          value={theme.accent}
+          value={now.accent}
           list={ACCENTS.map((p) => {
-            const tk = themeTokens(customTheme(theme, { ...theme, accent: p.accent }), scheme)
-            return { name: themeName(p.name), value: p.accent, paint: tk.accent, ink: tk["accent-ink"] }
+            const tk = themeTokens(p, scheme)
+            return { name: themeName(p.name), value: tk.accent, paint: tk.accent, ink: tk["accent-ink"] }
           })}
-          onPick={setAccent}
+          onPick={(i) => takeFrom(ACCENTS[i]!, "accent")}
           onMore={more("accent")}
         />
         <Swatches
           label={t("myBubbles")}
-          value={key(bubbleOf(theme))}
+          value={now["bubble-me-bg"]}
           list={BUBBLES.map((p) => {
-            const tk = themeTokens(customTheme(theme, { ...theme, bubble: bubbleOf(p) }), scheme)
-            return {
-              name: themeName(p.name),
-              value: key(bubbleOf(p)),
-              paint: tk["bubble-me-bg"],
-              ink: tk["bubble-me-ink"],
-            }
+            const tk = themeTokens(p, scheme)
+            const paint = tk["bubble-me-bg"]
+            return { name: themeName(p.name), value: paint, paint, ink: tk["bubble-me-ink"] }
           })}
-          onPick={(v) => setBubble(v.split(" "))}
+          onPick={(i) => takeFrom(BUBBLES[i]!, "bubble")}
           onMore={more("bubble")}
         />
       </RowGroup>
@@ -199,10 +195,15 @@ const ColorSheet = ({
   onClose: () => void
 }) => {
   const theme = useUi((u) => u.chatTheme)
+  const scheme = useScheme()
   const wall = theme.wallpaper
   const soft = themeTokens(theme, "light")["accent-soft"]
   const one = which === "accent"
-  const colors = one ? [theme.accent] : which === "bubble" ? bubbleOf(theme) : (wall?.colors ?? [soft])
+  const colors = one
+    ? [theme[scheme]?.accent ?? theme.accent]
+    : which === "bubble"
+      ? bubbleOf(theme, scheme)
+      : (wall?.colors ?? [soft])
   const set = (next: ReadonlyArray<string>) =>
     which === "accent"
       ? setAccent(next[0]!)

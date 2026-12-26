@@ -20,7 +20,7 @@ export const DayChips = ({
   order: ReadonlyArray<number>
   onChange: (days: Array<number>) => void
 }) => (
-  <div role="group" aria-label={label} className="grid grid-cols-[repeat(auto-fit,minmax(44px,1fr))] gap-1">
+  <div role="group" aria-label={label} className="grid grid-cols-[repeat(auto-fit,minmax(44px,1fr))] gap-0.5">
     {weekOrder(order).map((d) => {
       const on = days.includes(d)
       return (

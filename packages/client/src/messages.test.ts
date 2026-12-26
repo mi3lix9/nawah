@@ -27,7 +27,7 @@ describe("client words", () => {
         const now = Date.UTC(2026, 11, 17, 12)
         assert.strictEqual(dayLabel(now, now), "اليوم")
         assert.strictEqual(botStateWords("working", "tests"), "يعمل · tests")
-        assert.deepStrictEqual(clearAfterWords()[0], ["never", "لا تمسح"])
+        assert.deepStrictEqual(clearAfterWords()[0], ["never", "أمسحها بنفسي"])
         assert.strictEqual(tooLongWords("x".repeat(8100)), "طويلة جدًا: 8,100 / 8,000 حرف")
         assert.match(dayLabel(now - 3 * 86_400_000, now), /[\u0600-\u06FF]/)
         assert.notMatch(dayLabel(now - 3 * 86_400_000, now), /[\u0660-\u0669]/)
