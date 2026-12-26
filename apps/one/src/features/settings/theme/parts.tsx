@@ -14,7 +14,7 @@ import { type ReactNode, useMemo } from "react"
 import { setUi, useUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { cn, Icon, press, Segmented, useRadios } from "../../../ui/index.ts"
+import { cn, Icon, KeepLive, press, Segmented, useRadios } from "../../../ui/index.ts"
 import { markSaved } from "../save.ts"
 import { pickTheme } from "./edit.ts"
 
@@ -127,6 +127,7 @@ const Themes = ({ row = false }: { row?: boolean }) => {
         row ? "flex overflow-x-auto" : "grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))]",
       )}
     >
+      {row ? <KeepLive /> : null}
       {themes.map((p, i) => {
         const tk = tokensOf(p, scheme)
         return (

@@ -1,9 +1,9 @@
 // My status and Do not disturb as rows: the same two in Settings and in My account.
-import { timeLabel } from "@nawah/client"
+import { activeRule, rulesPaused, timeLabel } from "@nawah/client"
 import type { Status } from "@nawah/contracts"
 import { customWords, myStatus } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { IconButton, Row } from "../../ui/index.ts"
 import { momentWords } from "../statusRules/words.ts"
@@ -26,7 +26,9 @@ export const endWords = (custom: NonNullable<Status["custom"]>) =>
 
 /** My status, or a way to set one; ✕ clears it. */
 export const StatusRow = () => {
+  const { statusRules } = useSessionState().store
   const custom = useMyStatus()?.custom
+  const rule = rulesPaused(statusRules, Date.now()) ? null : activeRule(statusRules)
   const actions = useStatusActions()
   const off = useOffline()
   return custom ? (
@@ -37,7 +39,11 @@ export const StatusRow = () => {
         </span>
       }
       label={<bdi>{custom.text ?? customWords(custom)}</bdi>}
-      sub={endWords(custom)}
+      sub={
+        rule && rule.rule.set.text === custom.text
+          ? t("rules.fromSet", { name: iso(rule.group.name) })
+          : endWords(custom)
+      }
       onClick={() => openSheet({ _tag: "Status" })}
       disabled={off}
       end={off ? null : <IconButton label={t("clearStatus")} icon="close" onClick={() => void actions.clear()} />}

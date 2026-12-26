@@ -209,7 +209,7 @@ const ColorSheet = ({
       : which === "bubble"
         ? setBubble(next)
         : setWallpaper({ ...(wall ?? { rotation: 0 }), colors: next })
-  const title = t(one ? "set.colorButtons" : which === "bubble" ? "set.colorBubbles" : "wallpaperColors")
+  const title = t(one ? "set.colorButtons" : which === "bubble" ? "set.colorBubbles" : "set.wallColors")
   return (
     <Sheet
       open={open}
@@ -360,7 +360,7 @@ const WallpaperPart = () => {
                 />
               </div>
             ) : null}
-            <Row icon="edit" label={t("wallpaperColors")} onClick={() => setColors(true)} />
+            <Row icon="edit" label={t("set.wallColors")} onClick={() => setColors(true)} />
           </RowGroup>
         </Section>
       ) : null}

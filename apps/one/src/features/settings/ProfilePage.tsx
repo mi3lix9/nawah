@@ -65,11 +65,11 @@ const MyPhoto = ({ me }: { me: Person }) => {
   const photo = (label: string, onClick?: () => void) => (
     <button
       type="button"
-      aria-label={label}
       disabled={offline}
       className={cn("rounded-pill p-1", press)}
       {...(onClick ? { onClick } : {})}
     >
+      <span className="sr-only">{label}</span>
       {face}
     </button>
   )

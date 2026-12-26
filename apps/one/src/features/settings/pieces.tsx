@@ -6,7 +6,18 @@ import { back } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Failed, Icon, IconButton, type IconName, PageHeader, Popover, press, useRadios } from "../../ui/index.ts"
+import {
+  cn,
+  Failed,
+  Icon,
+  IconButton,
+  type IconName,
+  KeepLive,
+  PageHeader,
+  Popover,
+  press,
+  useRadios,
+} from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 import { SkeletonRows } from "../../ui/Skeleton.tsx"
 import { pushRecent } from "@nawah/client"
@@ -20,7 +31,7 @@ const NOTE = "flex items-start gap-3 rounded-card p-3 text-sub"
 /** The server doesn't answer: what is set there can't change now. */
 export const useOffline = () => useSessionState().connection === "offline"
 
-const OfflineNote = ({ local }: { local: boolean }) => (
+export const OfflineNote = ({ local }: { local: boolean }) => (
   <div role="status" className={cn(NOTE, "bg-field text-ink-2")}>
     <Icon name="offline" size={20} className="mt-0.5" />
     <span className="min-w-0 flex-1 wrap-anywhere">{t(local ? "set.offlineLocal" : "set.offline")}</span>
@@ -120,6 +131,7 @@ export const Page = ({
         />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
+          <KeepLive />
           <div className={cn(COLUMN, "pt-1 pb-10")}>{top}</div>
         </div>
       )}

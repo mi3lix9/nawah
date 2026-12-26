@@ -1,0 +1,167 @@
+import { afterAll, expect, test } from "bun:test"
+import { comes, open, sleep, stop, until } from "./app.ts"
+
+afterAll(stop)
+const LONG = 40_000
+type App = Awaited<ReturnType<typeof open>>
+
+const focus = (app: App) =>
+  app.read<string>(
+    'const e = document.activeElement; return e === document.body ? "nothing" : (e.getAttribute("aria-label") ?? e.textContent)',
+  )
+const sheets = (app: App) => app.read<number>('return document.querySelectorAll("[data-surface]").length')
+const isOn = (app: App, name: string) =>
+  app.read<string>(`return named(${JSON.stringify(name)})?.getAttribute("aria-checked") ?? "none"`)
+const theme = (app: App) => app.read<string>("return document.documentElement.dataset.theme")
+/** Presses these one after the other: what a person counts. */
+const press = async (app: App, ...names: ReadonlyArray<string>) => {
+  for (const name of names) await app.tap(name)
+}
+const inChat = async (width: number, height: number) => {
+  const app = await open("/", width, height)
+  await app.tap("Mama, ")
+  await sleep(900)
+  return app
+}
+
+test(
+  "from a chat, status, Do not disturb, notifications and theme take three presses with one pane",
+  async () => {
+    const app = await inChat(390, 844)
+    await press(app, "More", "My account", "Dark")
+    await comes(() => theme(app), "dark")
+    expect(await isOn(app, "Do not disturb")).toBe("false")
+    await app.tap("Do not disturb")
+    await comes(() => isOn(app, "Do not disturb"), "true")
+    await app.tap("Notifications")
+    await comes(() => isOn(app, "Notifications"), "false")
+    await app.tap("🗓️ In a meeting")
+    await until("the status", () => app.read<boolean>('return named("Clear status") !== undefined'))
+    // The focus goes back to what opened it.
+    await app.key("Escape")
+    await comes(() => sheets(app), 0)
+    await comes(() => focus(app), "More")
+  },
+  LONG,
+)
+
+test(
+  "from a chat beside the list they take two: my photo, then the change",
+  async () => {
+    const app = await inChat(1440, 900)
+    await press(app, "My account", "Dark")
+    await comes(() => theme(app), "dark")
+    await app.key("Escape")
+    await comes(() => sheets(app), 0)
+    await comes(() => focus(app).then((f) => f.startsWith("My account")), true)
+  },
+  LONG,
+)
+
+test(
+  "Do not disturb leaves my status and its end alone",
+  async () => {
+    const app = await open("/settings", 390, 844)
+    const row = () => app.read<string>('return named("🗓️In a meeting")?.textContent ?? ""')
+    await app.read('nawahFake.setStatus({ emoji: "🗓️", text: "In a meeting", until: Date.now() + 3600000 }, false)')
+    await until("the end", async () => (await row()).includes("Until") && !(await row()).includes("clear"))
+    const before = await row()
+    await app.tap("Do not disturb")
+    await comes(() => isOn(app, "Do not disturb"), "true")
+    expect(await row()).toBe(before)
+  },
+  LONG,
+)
+
+/** Every sheet of Settings: where it is, what opens it. */
+const SHEETS: ReadonlyArray<readonly [path: string, opener: string]> = [
+  ["/settings/profile", "Handle"],
+  ["/settings/profile", "See my profile"],
+  ["/settings/profile", "StatusNone"],
+  ["/settings/theme", "Copy or paste"],
+  ["/settings/theme", "My bubbles: Another"],
+  ["/settings/theme", "Wallpaper colors"],
+  ["/settings/folders", "New Folder"],
+  ["/settings/stickers", "New pack"],
+  ["/settings/stories", "Close friends"],
+  ["/settings/privacy-photo", "Add people"],
+  ["/settings/blocked", "Block someone"],
+  ["/settings/devices", "Change my password"],
+  ["/settings/devices", "Sign out all"],
+  ["/settings/bots", "Connect a computer"],
+  ["/settings/server-settings", "Who can sign up"],
+  ["/settings/status-rules", "Choose a ready one"],
+]
+for (const [width, height] of [
+  [390, 844],
+  [1440, 900],
+] as const)
+  test(`every sheet gives the focus back to its button at ${width}`, async () => {
+    const one = async ([path, opener]: (typeof SHEETS)[number]) => {
+      const app = await open(path, width, height)
+      await app.tap(opener)
+      await comes(() => sheets(app), 1)
+      await sleep(300)
+      await app.key("Escape")
+      await comes(() => sheets(app), 0)
+      expect([path, opener, (await focus(app)).includes(opener)]).toEqual([path, opener, true])
+      app.view.close()
+    }
+    for (let i = 0; i < SHEETS.length; i += 4) await Promise.all(SHEETS.slice(i, i + 4).map(one))
+  }, 90_000)
+
+test(
+  "a change that doesn't save goes back, says so, and can be tried again",
+  async () => {
+    const app = await open("/settings/privacy?fail=privacy.setReadReceipts", 390, 844)
+    await app.tap("Read receipts")
+    await until("the error", () => app.read<boolean>("return document.querySelector('[role=alert]') !== null"))
+    expect(await isOn(app, "Read receipts")).toBe("true")
+    await app.read("nawahFake.trouble.fail.clear()")
+    await app.tap("Try again")
+    await comes(() => isOn(app, "Read receipts"), "false")
+    await comes(() => app.read<boolean>("return document.querySelector('[role=alert]') === null"), true)
+  },
+  LONG,
+)
+
+test(
+  "my devices are listed, and one signs out after it asks",
+  async () => {
+    const app = await open("/settings/devices", 390, 844)
+    await press(app, "Sign out Firefox on Linux", "Sign out")
+    await comes(() => app.has("Sign out Firefox on Linux"), false)
+    expect(await app.has("Sign out Chrome on Windows")).toBe(true)
+  },
+  LONG,
+)
+
+test(
+  "a Folder moves with Alt and an arrow, and keeps the focus",
+  async () => {
+    const app = await open("/settings/folders", 1440, 900)
+    const order = () =>
+      app.read<string>(
+        `return [...document.querySelectorAll('[data-pane="main"] button[aria-label^="Move"][aria-label$="up"]')].map((b) => b.getAttribute("aria-label")).join()`,
+      )
+    await until("the Folders", async () => (await order()) !== "")
+    expect(await order()).toBe("Move Work up,Move Family up,Move Tech up")
+    await app.read(`named("Move Work down").focus()`)
+    await app.view.press("ArrowDown", { modifiers: ["Alt"] })
+    await comes(order, "Move Family up,Move Work up,Move Tech up")
+    await comes(() => focus(app), "Move Work down")
+  },
+  LONG,
+)
+
+test(
+  "a ready rule set is turned on, and its rule changes as I go",
+  async () => {
+    const app = await open("/settings/status-rules", 390, 844)
+    await press(app, "Choose a ready one", "😴Sleep", "Turn on these rules")
+    await comes(() => app.path().then((p) => p.split("?")[0]!), "/settings/status-rules")
+    await press(app, "😴Sleep", "😴Sleeping", "Show me as Away")
+    await comes(() => app.read<boolean>("return nawahFake.statusRules.groups[0].rules[0].set.away"), true)
+  },
+  LONG,
+)

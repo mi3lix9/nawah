@@ -58,7 +58,7 @@ export const plain = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f\u064b-\u0652\u0640]/g, "")
+    .replace(/[\u0300-\u036f\u064b-\u065f\u0640]/g, "")
     .replace(/[أإآٱ]/g, "ا")
     .replace(/ى/g, "ي")
     .replace(/ة/g, "ه")

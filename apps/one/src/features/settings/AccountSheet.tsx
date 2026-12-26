@@ -148,11 +148,14 @@ export const MyPhotoButton = () => {
     <button
       ref={el}
       type="button"
-      aria-label={status.dnd ? `${t("account.title")}, ${t("presence.dnd")}` : t("account.title")}
       aria-haspopup="dialog"
       className={cn("flex h-hit w-hit shrink-0 items-center justify-center rounded-pill", press)}
       onClick={() => openAccount(el.current)}
     >
+      <span className="sr-only">
+        {t("account.title")}
+        {status.dnd ? `, ${t("presence.dnd")}` : ""}
+      </span>
       <PersonAvatar person={me} size={36} dot={status.dnd ? "dnd" : status.presence} />
     </button>
   )

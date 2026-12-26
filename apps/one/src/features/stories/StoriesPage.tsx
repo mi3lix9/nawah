@@ -34,12 +34,17 @@ const StoryGrid = ({
       <li key={s.id}>
         <button
           type="button"
-          aria-label={t("story.of", { name: label, time: dayLabel(s.createdAt) })}
           onClick={() => openStories(ownerKey, { storyId: s.id, only: true, stories })}
           className="relative block aspect-[9/16] w-full overflow-hidden rounded-control"
         >
-          <StoryPicture content={s.content} size="thumb" />
-          <span className="absolute start-1.5 top-1.5 rounded-tight bg-scrim px-1.5 py-0.5 text-tiny font-medium text-on-color">
+          <span className="sr-only">{t("story.of", { name: label, time: dayLabel(s.createdAt) })}</span>
+          <span aria-hidden="true" className="block h-full w-full">
+            <StoryPicture content={s.content} size="thumb" />
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute start-1.5 top-1.5 rounded-tight bg-scrim px-1.5 py-0.5 text-tiny font-medium text-on-color"
+          >
             {dayLabel(s.createdAt)}
           </span>
         </button>

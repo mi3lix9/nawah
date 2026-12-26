@@ -4,12 +4,12 @@ import { type AllKey, t } from "../../i18n.ts"
 import type { ServerInfo } from "@nawah/contracts"
 import { isWorkspace, stickerLibrary } from "@nawah/client"
 import { Link } from "one"
-import { type ReactNode, type Ref, useState } from "react"
+import { type ReactNode, type Ref, useEffect, useState } from "react"
 import { settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Empty, type IconName, press, Row, RowGroup, SearchPill, Section } from "../../ui/index.ts"
+import { cn, Empty, type IconName, KeepLive, press, Row, RowGroup, SearchPill, Section } from "../../ui/index.ts"
 import { feedTabShown } from "@nawah/client"
 import { formatNumber, locale } from "@nawah/ui/i18n"
 import { serverLabel } from "../auth/ServerSheet.tsx"
@@ -19,6 +19,7 @@ import { useListTop } from "../shell/listTop.ts"
 import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
 import { openAccount } from "./AccountSheet.tsx"
 import { pushWord, rulesWord, useThemeWord } from "./now.ts"
+import { OfflineNote, useOffline } from "./pieces.tsx"
 import { usePush } from "./push.ts"
 import { findSettings, plain, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
@@ -115,7 +116,6 @@ const ProfileCard = ({ current }: { current: boolean }) => {
     <Link href={href as never} asChild>
       <a
         href={href}
-        aria-label={t("profileOf", { name: me.displayName })}
         aria-current={current ? "page" : undefined}
         className={cn(
           "flex min-w-0 items-center gap-4 rounded-card p-3 text-start text-ink",
@@ -141,9 +141,12 @@ const ProfileCard = ({ current }: { current: boolean }) => {
 const List = ({ current }: { current: SettingsPage | null }) => {
   const { store } = useSessionState()
   const sections = useSections()
+  const { single } = useShell()
+  const offline = useOffline()
   const at = (page: SettingsPage) => ({ current: current === page, href: settingsHref(page) })
   return (
     <>
+      {single && offline ? <OfflineNote local={false} /> : null}
       <ProfileCard current={current === "profile"} />
       <Section title={t("me.status")}>
         <RowGroup>
@@ -244,6 +247,11 @@ export const SettingsNav = () => {
   const route = settingsRoute(useAppRoute())
   // Beside the list, plain /settings shows Profile.
   const current = route && !single ? settingsRow(shownOf(route.page)) : null
+  // A page opened from a link or from My account: its row comes into view.
+  useEffect(() => {
+    const row = top.current?.querySelector?.('[aria-current="page"]')
+    row?.scrollIntoView?.({ block: "nearest" })
+  }, [top, current])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center px-3 pt-2 pb-2">
@@ -265,6 +273,7 @@ export const SettingsNav = () => {
         />
       </header>
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
+        <KeepLive />
         <div className="flex w-full flex-col gap-1 px-3 pb-3">
           {query.trim() ? <Found query={query} /> : <List current={current} />}
         </div>

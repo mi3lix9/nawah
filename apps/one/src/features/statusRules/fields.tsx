@@ -28,7 +28,6 @@ export const DayChips = ({
           key={d}
           type="button"
           aria-pressed={on}
-          aria-label={dayName(d)}
           onClick={() => onChange(on ? days.filter((x) => x !== d) : [...days, d].sort())}
           className={cn(
             "flex min-h-12 items-center justify-center rounded-control text-tiny font-semibold whitespace-nowrap md:text-meta",
@@ -37,7 +36,8 @@ export const DayChips = ({
             ringInside,
           )}
         >
-          {dayShort(d)}
+          <span aria-hidden="true">{dayShort(d)}</span>
+          <span className="sr-only">{dayName(d)}</span>
         </button>
       )
     })}
