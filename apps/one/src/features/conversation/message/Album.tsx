@@ -29,7 +29,12 @@ export const Mosaic = ({
 }) => {
   const width = useContentWidth(330)
   return (
-    <div data-album="" className="flex flex-col overflow-hidden rounded-card" style={{ width, gap: GAP }}>
+    // Out to the bubble's edge, but for a thin rim.
+    <div
+      data-album=""
+      className="-mx-2.25 -mt-1 mb-1 flex flex-col overflow-hidden rounded-card"
+      style={{ width, gap: GAP }}
+    >
       {albumLayout(ratios).map((row, r) => {
         const inner = width - GAP * (row.tiles.length - 1)
         return (

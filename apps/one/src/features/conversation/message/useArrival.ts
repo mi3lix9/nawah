@@ -14,6 +14,8 @@ interface Coming {
   readonly x: Value<number>
   readonly y: Value<number>
 }
+/** How small one starts. */
+export const SMALL = 0.8
 /** Older than this when it is drawn, it was there before me. */
 const FRESH = 2000
 
@@ -23,7 +25,7 @@ export const useArrival = (key: string, at: number | null) => {
     const under = coming.get(key)
     if (under) return under
     const isNew = !arrived.has(key) && (at === null || Date.now() - at < FRESH)
-    const value = { grow: Values.value(isNew ? 0.8 : 1), x: Values.value(0), y: Values.value(0) }
+    const value = { grow: Values.value(isNew ? SMALL : 1), x: Values.value(0), y: Values.value(0) }
     if (isNew) coming.set(key, value)
     return value
   })

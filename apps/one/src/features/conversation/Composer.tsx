@@ -42,6 +42,7 @@ import { useAdding } from "./attach/useAdding.tsx"
 import { RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
 import type { Mark, Sel } from "./composer/editing.ts"
 import { launch } from "./composer/flight.ts"
+import "./composer/keyboardRoom" // no extension: the platform file wins
 import { LinkRow } from "./composer/LinkRow.tsx"
 import { LiveEditor } from "./composer/LiveEditor"
 import { keepFocus, Note, NothingCalled, OfferList, PillRow, Rise } from "./composer/Over.tsx"
@@ -57,7 +58,7 @@ import {
   submitDraft,
   threadKey,
 } from "./composer/send.ts"
-import { touchKeyboard } from "./composer/touch"
+import { busyElsewhere, touchKeyboard } from "./composer/touch"
 import { guestIn, type Offer, useOffers } from "./composer/useOffers.tsx"
 import { FormatBar, WriteSheet } from "./composer/WriteSheet.tsx"
 import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
@@ -263,6 +264,13 @@ const Writing = (p: ComposerProps) => {
     setHint(null)
     setClosed(null)
   }, [draftKey])
+  // Beside the list a chat opens ready to write in, as on any computer. Not where that would bring up a keyboard, nor
+  // while something else is being typed in or stands over the page.
+  useEffect(() => {
+    if (single || touchKeyboard() || p.threadRootId !== null) return
+    const timer = setTimeout(() => !busyElsewhere() && focusComposer(placeKey), 60)
+    return () => clearTimeout(timer)
+  }, [placeKey])
   useEffect(() => {
     if (typed === null && closed !== null) setClosed(null)
   }, [typed === null])
@@ -498,7 +506,11 @@ const Writing = (p: ComposerProps) => {
     )
 
   return (
-    <div data-composer={placeKey} className="relative shrink-0 p-2">
+    <div
+      data-composer={placeKey}
+      className="relative shrink-0 p-2"
+      style={{ paddingBottom: "calc(var(--space-2) + var(--keyboard, 0px))" }}
+    >
       {over}
       {editing === null ? <VisibilityStrip draftKey={draftKey} store={store} /> : null}
       {alsoSend && editing === null ? (
