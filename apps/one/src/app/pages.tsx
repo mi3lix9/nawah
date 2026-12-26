@@ -10,6 +10,7 @@ import { ChannelInvitePane } from "../features/channels/sheets.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
+import { GroupPages } from "../features/group/settings/GroupPages.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
 import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
@@ -85,6 +86,8 @@ export const pageOf = (
       return card("settings", <SettingsView key={route.page} page={route.page} />)
     case "Join":
       return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))
+    case "GroupSettings":
+      return card(`gs:${route.groupId}`, <GroupPages key={pageKey(route)} route={route} />)
     case "StickerPack":
       return card(`pack:${route.packId}`, <StickerPackRoute packId={route.packId} />)
     case "BotTemplate":
@@ -93,6 +96,9 @@ export const pageOf = (
       return card("missing", <NotFoundPane />)
   }
 }
+
+/** Each page starts at its top; the one before it is gone. */
+const pageKey = (r: Extract<AppRoute, { _tag: "GroupSettings" }>) => [r.page, r.id, r.part].join("/")
 
 const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 

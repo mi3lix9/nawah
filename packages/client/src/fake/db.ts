@@ -112,6 +112,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
     image: null,
   }
 }
+import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { spansOf } from "../stickers.ts"
@@ -306,11 +307,20 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
+      readonly big?: boolean
+      /** My Groups belong to someone else, and I hold no role in them. */
+      readonly member?: boolean
+      /** Calls that fail, and calls that never answer, by name: a screen's error and loading states. */
+      readonly fail?: ReadonlyArray<string>
+      readonly wait?: ReadonlyArray<string>
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
     } = {},
   ) {
     this.seed()
+    if (options.big) seedBigGroup(this)
+    if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
     // An invite to try the signed-out screens with: /join/welcome.
     if (options.signedOut)

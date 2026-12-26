@@ -59,9 +59,21 @@ const fileUrl = async (file: Blob) => {
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
 
+type Handlers = Parameters<typeof NawahRpcs.of>[0]
+
+/** The calls the options name fail, or never answer. */
+const withStates = <H extends Handlers>(db: FakeDb, handlers: H): H => {
+  const { fail = [], wait = [] } = db.options
+  if (fail.length + wait.length === 0) return handlers
+  const all: Record<string, unknown> = { ...handlers }
+  for (const name of fail) all[name] = () => Effect.fail(new Invalid({ message: "The server had a problem" }))
+  for (const name of wait) all[name] = () => Effect.never
+  return all as H
+}
+
 export const fakeHandlers = (db: FakeDb) =>
   NawahRpcs.toLayer(
-    NawahRpcs.of({
+    withStates(db, {
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
       "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),

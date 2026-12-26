@@ -1,4 +1,5 @@
-// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
+// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
+// of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
@@ -46,6 +47,10 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          big: query.has("big"),
+          member: query.get("as") === "member",
+          fail: query.get("fail")?.split(",") ?? [],
+          wait: query.get("wait")?.split(",") ?? [],
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.

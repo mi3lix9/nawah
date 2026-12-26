@@ -17,7 +17,6 @@ import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
-import { NewPostSheet, PostTagsSheet } from "../forum/sheets.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
 import {
   ConfirmBlockSheet,
@@ -31,20 +30,9 @@ import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx
 import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/TemplateSheets.tsx"
 import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
 import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
-import { GroupSettings } from "./GroupSettings.tsx"
-import { EditConnectionSheet } from "../agents/ConnectionSheet.tsx"
-import { ApplyTemplateSheet } from "../agents/Templates.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
-import {
-  AddMembers,
-  AddRoom,
-  ConfirmRevoke,
-  DeleteRoom,
-  PhotoView,
-  RemoveMember,
-  RoomSettings,
-  SectionSettings,
-} from "./sheets.tsx"
+import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
+import { ConfirmRevoke, PhotoView } from "./sheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
@@ -54,7 +42,7 @@ import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
 const close = () => openSheet(null)
 
-const titleOf = (s: SheetT, roomName: string, store: Store) => {
+const titleOf = (s: SheetT, store: Store) => {
   switch (s._tag) {
     case "EditContact":
       return editContactTitle(s.personId, store)
@@ -76,10 +64,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("stickers.newPack")
     case "SavedStickers":
       return t("stickers.savedTitle")
-    case "RoomSettings":
-      return `#${roomName}`
-    case "SectionSettings":
-      return s.sectionId === null ? t("newSection") : t("section")
     case "Status":
       return t("setStatus")
     case "AddStatusRules":
@@ -91,20 +75,10 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return s.ruleId === null ? t("rules.newRule") : t("rules.editRule")
     case "EditPlace":
       return s.placeId === null ? t("rules.newPlace") : t("rules.editPlace")
-    case "AddMembers":
-      return t("addMembers")
-    case "AddRoom":
-      return t("group.addRoom")
-    case "GroupSettings":
-      return t("settings.title")
     case "ConfirmRevoke":
       return t("me.revokeTitle", { name: s.name })
     case "DeleteThread":
       return t("threads.delete")
-    case "NewPost":
-      return t("forum.newPost")
-    case "PostTags":
-      return t("forum.editTags")
     case "ChangePassword":
       return t("mySettings.changePassword")
     case "PhotoView":
@@ -121,10 +95,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("pins.unpinAllTitle")
     case "Forward":
       return t("select.forwardTo")
-    case "DeleteRoom":
-      return t("deleteRoom")
-    case "RemoveMember":
-      return t("members.remove")
     case "BotSettings":
       return t("title.botSettings")
     case "NewBot":
@@ -139,10 +109,6 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
     }
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
-    case "EditConnection":
-      return s.connectionId === null ? t("ag.addConn", { kind: t(`ag.conn.${s.kind}`) }) : t("ag.connection")
-    case "ApplyTemplate":
-      return t("ag.template")
     default:
       return channelSheetTitle(s) ?? ""
   }
@@ -164,10 +130,6 @@ const Body = ({ s }: { s: SheetT }) => {
       return <EditPlaceSheet key={s.placeId ?? "new"} s={s} />
     case "DeleteThread":
       return <DeleteThreadSheet />
-    case "NewPost":
-      return <NewPostSheet key={s.conversationId} s={s} />
-    case "PostTags":
-      return <PostTagsSheet key={s.rootId} s={s} />
     case "DeleteMessages":
       return <DeleteMessagesSheet />
     case "PinMessage":
@@ -182,18 +144,12 @@ const Body = ({ s }: { s: SheetT }) => {
       return <HtmlPageSheet />
     case "EditAutomation":
       return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
-    case "EditConnection":
-      return <EditConnectionSheet key={`${s.groupId}-${s.connectionId}-${s.kind}`} s={s} />
-    case "ApplyTemplate":
-      return <ApplyTemplateSheet key={s.templateId} s={s} />
     case "PhotoView":
       return <PhotoView s={s} />
     case "Profile":
       return <ProfileSheet key={s.id} id={s.id} />
     case "ConfirmRevoke":
       return <ConfirmRevoke s={s} />
-    case "AddMembers":
-      return <AddMembers s={s} />
     case "EditContact":
       return <EditContactSheet key={s.personId} s={s} />
     case "ConfirmRemoveContact":
@@ -214,20 +170,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <NewStickerPackSheet s={s} />
     case "SavedStickers":
       return <SavedStickersSheet />
-    case "RoomSettings":
-      return <RoomSettings key={s.roomId} s={s} />
-    case "SectionSettings":
-      return <SectionSettings key={s.sectionId ?? "new"} s={s} />
-    case "DeleteRoom":
-      return <DeleteRoom s={s} />
-    case "RemoveMember":
-      return <RemoveMember s={s} />
-    case "AddRoom":
-      return <AddRoom s={s} />
     case "MySummaries":
       return <MySummariesSheet key={s.groupId} groupId={s.groupId} />
-    case "GroupSettings":
-      return <GroupSettings key={s.groupId} groupId={s.groupId} tab={s.tab} />
     default:
       return <ChannelSheetBody s={s} />
   }
@@ -237,8 +181,7 @@ const Body = ({ s }: { s: SheetT }) => {
 const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) => {
   const { store } = useSessionState()
   const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
-  const back = backOf(s)
-  return bot && back ? <TaskEditor bot={bot} id={s.automationId} done={back} /> : null
+  return bot && s.groupId ? <TaskEditor bot={bot} id={s.automationId} done={close} /> : null
 }
 
 /** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header.
@@ -280,41 +223,23 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
   )
 }
 
-/** A pack opened from Group settings goes back there; a sticker's editor, to its pack. */
-const stickersBack = (s: SheetT) =>
-  (s._tag === "EditStickerPack" || s._tag === "NewStickerPack") && s.groupId
-    ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "stickers" })
-    : s._tag === "StickerEditor" && s.packId
-      ? () => openSheet({ _tag: "EditStickerPack", packId: s.packId!, groupId: s.groupId })
-      : null
-
-/** Room and section editors opened from Group settings go back to it; opened elsewhere, Back closes them. */
+/** The sheet this one was opened from. A Group's own are over its settings page, which is still there under them. */
 const backOf = (s: SheetT) =>
-  stickersBack(s) ??
-  ((s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
-    ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "rooms" })
+  s._tag === "StickerEditor" && s.packId
+    ? () => openSheet({ _tag: "EditStickerPack", packId: s.packId!, groupId: s.groupId })
     : s._tag === "NewStatusRules"
       ? () => openSheet({ _tag: "AddStatusRules" })
       : s._tag === "EditStatusRule"
         ? () => openSheet(s.draft ?? { _tag: "StatusRuleGroup", groupId: s.groupId })
         : s._tag === "EditPlace" && s.back
           ? () => openSheet(s.back!)
-          : s._tag === "EditAutomation" && s.groupId
-            ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "automations" })
-            : s._tag === "EditConnection"
-              ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
-              : s._tag === "ApplyTemplate"
-                ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
-                : null)
+          : null
 
 export const SheetHost = () => {
-  const s = useUi((u) => u.sheet)
+  const asked = useUi((u) => u.sheet)
+  const s = isGroupSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
-  const roomName =
-    s?._tag === "RoomSettings"
-      ? (store.groups[s.groupId]?.rooms.find((r) => r.room.id === s.roomId)?.room.name ?? "")
-      : ""
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
   const bot = asBotSettings(s)
   const phone = useMobile()
@@ -341,29 +266,20 @@ export const SheetHost = () => {
               ? backInShare(s)
               : null,
     )
-  const full =
-    bot !== null ||
-    own !== null ||
-    s?._tag === "EditAutomation" ||
-    s?._tag === "GroupSettings" ||
-    s?._tag === "HtmlPage" ||
-    s?._tag === "RoomSettings" ||
-    s?._tag === "SectionSettings"
+  const full = bot !== null || own !== null || s?._tag === "EditAutomation" || s?._tag === "HtmlPage"
   return (
     <>
       {/* Keyed by mode: a phone presents full and plain sheets differently, and changing an open Dialog's
-          presentation closes it (Group settings → Delete room). */}
+          presentation closes it (a Bot's settings → a question). */}
       <Sheet
         key={full ? "full" : "plain"}
-        label={s ? titleOf(s, roomName, store) : t("dialog")}
+        label={s ? titleOf(s, store) : t("dialog")}
         open={s !== null}
         onCancel={cancel}
         full={full}
         className={cn(
           s?._tag === "ChangePassword" && "md:max-w-md",
           (s?._tag === "DeleteThread" ||
-            s?._tag === "DeleteRoom" ||
-            s?._tag === "RemoveMember" ||
             s?._tag === "DeleteMessages" ||
             s?._tag === "PinMessage" ||
             s?._tag === "UnpinAll" ||
@@ -371,9 +287,7 @@ export const SheetHost = () => {
             s?._tag === "ConfirmRemoveContact" ||
             s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
-            "md:max-w-[440px]",
-          s?._tag === "NewPost" && "md:max-w-[520px]",
+          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople") && "md:max-w-[440px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",
           (s?._tag === "AddStatusRules" ||
@@ -396,12 +310,9 @@ export const SheetHost = () => {
           (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
           (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
             "md:max-w-[480px]",
-          (s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
-            "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
           // One size, whatever the section holds or loads.
           (bot || own || s?._tag === "EditAutomation") &&
             "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
-          s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "HtmlPage" &&
             "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",
         )}
@@ -412,11 +323,12 @@ export const SheetHost = () => {
           own
         ) : s ? (
           <>
-            <Header title={titleOf(s, roomName, store)} full={full} back={backOf(s)} />
+            <Header title={titleOf(s, store)} full={full} back={backOf(s)} />
             <Body s={s} />
           </>
         ) : null}
       </Sheet>
+      <GroupSheets />
       {newOpen ? <NewDialog /> : null}
     </>
   )

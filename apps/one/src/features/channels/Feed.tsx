@@ -264,7 +264,7 @@ const PhoneFeed = () => {
             icon="compose"
             size={22}
             className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-            onClick={() => setUi({ newOpen: true, newKind: "chat" })}
+            onClick={() => setUi({ newOpen: true })}
           />
         }
       >

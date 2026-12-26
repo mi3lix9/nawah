@@ -21,7 +21,14 @@ import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
 import { useState } from "react"
 import { useLayout } from "../../app/layout.ts"
-import { conversationHref, goHome, groupHref, openConversationId, useAppRoute } from "../../app/nav.ts"
+import {
+  conversationHref,
+  goHome,
+  groupHref,
+  openConversationId,
+  openGroupSettings,
+  useAppRoute,
+} from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -176,7 +183,7 @@ export const Row = ({
               : v === "copy"
                 ? actions.copyLink(href)
                 : v === "settings"
-                  ? openSheet({ _tag: "GroupSettings", groupId: id })
+                  ? openGroupSettings(id)
                   : v === "summaries"
                     ? openSheet({ _tag: "MySummaries", groupId: id })
                     : v === "leave"

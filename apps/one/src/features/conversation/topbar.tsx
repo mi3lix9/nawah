@@ -7,7 +7,7 @@ import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 
-export { RoomGlyph } from "../group/header.tsx"
+export { RoomGlyph } from "../group/RoomIcon.tsx"
 
 const Sep = () => (
   <span aria-hidden="true" className="shrink-0 text-[var(--muted)] rtl:-scale-x-100">

@@ -118,9 +118,11 @@ export const Shell = () => {
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
   const canHide = page?.kind === "chat" && route._tag !== "Feed"
+  // Beside its page, the list of Group settings takes the whole list pane; with one pane the Rooms stay under it.
+  const settings = route._tag === "GroupSettings" && !missing
   const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
   // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
-  const want = { ...open, rooms: open.rooms || (bot && !single) }
+  const want = { ...open, rooms: (open.rooms && !(settings && !single)) || (bot && !single) }
   const dock = isRoom && membersOpen
   const hidden = !listOpen && canHide
   const placed = useMemo(
@@ -225,12 +227,12 @@ export const Shell = () => {
   const sideKept = useKept<Side>(shownSide, moving)
   const roomsNow = useMemo(
     () =>
-      open.rooms && groupId !== null
+      want.rooms && open.rooms && groupId !== null
         ? { group: groupId, chat: null }
         : bot && !single
           ? { group: null, chat: conversationId }
           : null,
-    [open.rooms, groupId, bot, single, conversationId],
+    [want.rooms, open.rooms, groupId, bot, single, conversationId],
   )
   const roomsKept = useKept(roomsNow, moving)
   const pageReady = useSettled(page?.key ?? null, moving && single)
@@ -263,7 +265,13 @@ export const Shell = () => {
         ) : null}
         <div className="relative min-h-0 flex-1">
           <Pane {...pane("list")} label={tabLabel(tab, store)} ground="glass" grip={false}>
-            <ListPane tab={tab} strip={strip} closed={closed} width={layout.listWidth} />
+            <ListPane
+              tab={tab}
+              strip={strip}
+              closed={closed}
+              width={layout.listWidth}
+              settingsOf={settings && !single ? groupId : null}
+            />
           </Pane>
           <Pane
             {...pane("rooms")}

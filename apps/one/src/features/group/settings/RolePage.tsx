@@ -1,0 +1,260 @@
+// One role: its name and color, who has it, how the Group shows it, and what it allows, each in plain words.
+import { assignableRoles, can, canEditRole, type GroupView, ROLE_COLOR_KEYS, roleHex } from "@nawah/client"
+import type { Permission, Role } from "@nawah/contracts"
+import { useMemo, useState } from "react"
+import { openGroupSettings, replace, groupSettingsHref } from "../../../app/nav.ts"
+import { haptic } from "../../../motion/index.ts"
+import { t } from "../../../i18n.ts"
+import { useSessionState } from "../../../session/provider.tsx"
+import {
+  BotTag,
+  Button,
+  cn,
+  Confirm,
+  Empty,
+  Icon,
+  IconButton,
+  press,
+  Row,
+  RowGroup,
+  Section,
+  Sheet,
+  useRadios,
+} from "../../../ui/index.ts"
+import { MemberFace } from "../MemberFace.tsx"
+import { useRoleActions } from "../roleActions.ts"
+import { useRoles } from "../useRoles.ts"
+import { FLAG_GROUPS, flagWords } from "./flags.ts"
+import { Lead, LookOnly, Loading, Page } from "./Page.tsx"
+import { PeoplePick, useMemberRows } from "./PeoplePick.tsx"
+import { SavedField } from "./SavedField.tsx"
+
+export const RolePage = ({ view, roleId }: { view: GroupView; roleId: string }) => {
+  const roles = useRoles(view.group.id)
+  const role = roles.find((r) => r.id === roleId)
+  if (role) return <TheRole key={role.id} view={view} role={role} />
+  return (
+    <Page title={t("gs.roles")} nested>
+      {roles.length === 0 ? (
+        <Loading />
+      ) : (
+        <Empty
+          icon="shield"
+          title={t("gs.nothing")}
+          action={<Button onClick={() => openGroupSettings(view.group.id, "roles")}>{t("gs.roles")}</Button>}
+        />
+      )}
+    </Page>
+  )
+}
+
+const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
+  const { store } = useSessionState()
+  const groupId = view.group.id
+  const act = useRoleActions(groupId)
+  const [deleting, setDeleting] = useState(false)
+  const editable = can(view.myPermissions, "ManageRoles") && canEditRole(store, groupId, role)
+  const everything = role.permissions.includes("Administrator")
+  const toggle = (flag: Permission, on: boolean) =>
+    void act.update(role, {
+      permissions: on ? [...role.permissions, flag] : role.permissions.filter((p) => p !== flag),
+    } as never)
+  /** Why this one can't be changed here; null: it can. */
+  const fixed = (flag: Permission) =>
+    everything && flag !== "Administrator"
+      ? t("gs.withEverything")
+      : editable && !role.permissions.includes(flag) && !can(view.myPermissions, flag)
+        ? t("gs.notYours")
+        : null
+  return (
+    <Page title={role.everyone ? t("gs.everyone") : role.name} nested>
+      {role.everyone ? <Lead>{t("gs.everyoneLead")}</Lead> : null}
+      {editable ? null : can(view.myPermissions, "ManageRoles") ? (
+        <Lead>{t("gs.roleAbove")}</Lead>
+      ) : (
+        <LookOnly view={view} />
+      )}
+      {role.everyone ? null : (
+        <>
+          <SavedField
+            label={t("gs.name")}
+            value={role.name}
+            maxLength={32}
+            disabled={!editable}
+            bad={t("gs.roleNameBad")}
+            save={(name) => act.update(role, { name })}
+          />
+          <Section title={t("gs.color")}>
+            <Colors value={role.color} disabled={!editable} onPick={(color) => void act.update(role, { color })} />
+          </Section>
+          <Holders view={view} role={role} />
+          <Section title={t("gs.inTheGroup")}>
+            <RowGroup>
+              <Row
+                icon="users"
+                label={t("gs.hoist")}
+                sub={t("gs.hoistSub")}
+                on={role.hoist}
+                disabled={!editable}
+                onToggle={(hoist) => void act.update(role, { hoist })}
+              />
+              <Row
+                icon="bell"
+                label={t("gs.mentionable")}
+                sub={t("gs.mentionableSub")}
+                on={role.mentionable}
+                disabled={!editable}
+                onToggle={(mentionable) => void act.update(role, { mentionable })}
+              />
+            </RowGroup>
+          </Section>
+        </>
+      )}
+      {FLAG_GROUPS.map((g) => (
+        <Section key={g.key} title={t(`gs.flags.${g.key}`)}>
+          <RowGroup>
+            {g.flags
+              .filter((f) => !(role.everyone && f === "Administrator"))
+              .map((flag) => {
+                const { label, sub } = flagWords(flag)
+                const why = fixed(flag)
+                return (
+                  <Row
+                    key={flag}
+                    label={label}
+                    sub={why ? `${sub} ${why}` : sub}
+                    on={role.permissions.includes(flag) || (everything && flag !== "Administrator")}
+                    disabled={!editable || why !== null}
+                    onToggle={(on) => toggle(flag, on)}
+                  />
+                )
+              })}
+          </RowGroup>
+        </Section>
+      ))}
+      {editable && !role.everyone ? (
+        <Section>
+          <RowGroup>
+            <Row icon="trash" tone="danger" label={t("gs.deleteRole")} onClick={() => setDeleting(true)} />
+          </RowGroup>
+        </Section>
+      ) : null}
+      <Confirm
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={t("gs.deleteRoleTitle")}
+        text={t("gs.deleteRoleText")}
+        action={t("gs.deleteRole")}
+        onConfirm={() => {
+          void replace(groupSettingsHref(groupId, "roles"))
+          void act.remove(role)
+        }}
+      />
+    </Page>
+  )
+}
+
+const Colors = ({
+  value,
+  disabled,
+  onPick,
+}: {
+  value: string | null
+  disabled: boolean
+  onPick: (key: string | null) => void
+}) => {
+  const keys = ["none", ...ROLE_COLOR_KEYS] as const
+  const now = roleHex(value) === null ? "none" : value!
+  const radio = useRadios(keys, now, (k) => {
+    haptic("select")
+    onPick(k === "none" ? null : k)
+  })
+  return (
+    <div role="radiogroup" aria-label={t("gs.color")} className="flex flex-wrap px-1">
+      {keys.map((k, i) => (
+        <button
+          key={k}
+          {...radio(i)}
+          disabled={disabled}
+          aria-label={k === "none" ? t("perm.colorDefault") : t(`perm.color.${k}`)}
+          className={cn("flex h-hit w-hit items-center justify-center rounded-pill disabled:opacity-50", press)}
+        >
+          <span
+            className={cn(
+              "flex h-7 w-7 items-center justify-center rounded-pill text-on-color",
+              k === now && "ring-2 ring-ink ring-offset-2 ring-offset-bg",
+            )}
+            style={{ background: k === "none" ? "var(--control)" : roleHex(k)! }}
+          >
+            {k === now ? <Icon name="check" size={16} /> : null}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const PART = 8
+
+/** Who has the role, a few at a time, and giving it to more people. */
+const Holders = ({ view, role }: { view: GroupView; role: Role }) => {
+  const { store } = useSessionState()
+  const act = useRoleActions(view.group.id)
+  const [shown, setShown] = useState(PART)
+  const [giving, setGiving] = useState(false)
+  const giveable = assignableRoles(store, view.group.id).some((r) => r.id === role.id)
+  const ids = useMemo(
+    () => new Set(view.members.flatMap((m) => (m.roleIds.includes(role.id) ? [m.memberId as string] : []))),
+    [view.members, role.id],
+  )
+  const { rows, loading } = useMemberRows(view, "", (m) => ids.has(m.id))
+  if (!giveable && ids.size === 0) return null
+  return (
+    <Section title={t("gs.whoHas")}>
+      <RowGroup>
+        {loading && ids.size > 0 ? <Row label={t("common.loading")} /> : null}
+        {rows.slice(0, shown).map((m) => (
+          <Row
+            key={m.id}
+            lead={<MemberFace m={m} size={36} plain />}
+            label={<bdi>{m.name}</bdi>}
+            {...(m.kind === "bot" ? { tag: <BotTag /> } : {})}
+            {...(giveable
+              ? {
+                  end: (
+                    <IconButton
+                      label={t("gs.takeAway", { name: m.name })}
+                      icon="close"
+                      onClick={() => void act.give(m.id, role, false)}
+                    />
+                  ),
+                }
+              : {})}
+          />
+        ))}
+        {rows.length > shown ? (
+          <Row
+            tone="accent"
+            label={t("gs.showAll", { count: Math.min(PART * 5, rows.length - shown) })}
+            onClick={() => setShown(shown + PART * 5)}
+          />
+        ) : null}
+        {giveable ? <Row icon="plus" tone="accent" label={t("gs.giveRole")} onClick={() => setGiving(true)} /> : null}
+      </RowGroup>
+      <Sheet
+        open={giving}
+        onCancel={() => setGiving(false)}
+        label={t("gs.giveRole")}
+        title={t("gs.giveRole")}
+        className="md:max-w-105"
+        foot={
+          <Button variant="main" wide onClick={() => setGiving(false)}>
+            {t("gs.done")}
+          </Button>
+        }
+      >
+        <PeoplePick view={view} picked={(_, id) => ids.has(id)} onToggle={(_, id, on) => void act.give(id, role, on)} />
+      </Sheet>
+    </Section>
+  )
+}
