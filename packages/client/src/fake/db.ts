@@ -374,9 +374,10 @@ export class FakeDb {
 
   // ---- plumbing ------------------------------------------------------------
 
+  /** The same on each load of the page, so an address, or what this device keeps for a chat, still means it. */
   nextId(prefix: string) {
     this.seq += 1
-    return `${prefix}_${this.seq.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+    return `${prefix}_${this.seq.toString(36)}${((this.seq * 7919) % 1e6).toString(36)}`
   }
 
   /** Whether the app reaches the server; `nawahFake.setOnline(false)` pulls the plug. */

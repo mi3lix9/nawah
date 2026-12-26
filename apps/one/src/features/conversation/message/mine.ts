@@ -1,8 +1,7 @@
 import { createContext } from "react"
 
-/** Inside my own bubble (the theme's color, else the accent), fills take the bubble's ink so they always show. */
+/** Whether it stands in my own bubble, whose color is the theme's. */
 export const Mine = createContext(false)
+/** A solid control in a bubble, and what is on it: seen on every theme's bubbles. */
 export const filled = (mine: boolean) =>
-  mine
-    ? "bg-[var(--bubble-me-ink,var(--accent-ink))] text-[var(--bubble-me-bg,var(--accent))]"
-    : "bg-accent text-accent-ink"
+  mine ? "bg-bubble-me-fill text-bubble-me-fill-ink" : "bg-accent text-accent-ink"

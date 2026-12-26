@@ -1,7 +1,8 @@
 // A file's look before and after it is sent: its kind on a square, its name cut in the middle, its size.
 import { formatBytes } from "@nawah/client"
-import type { ReactNode } from "react"
+import { type ReactNode, use } from "react"
 import { cn } from "../../../ui/index.ts"
+import { filled, Mine } from "../message/mine.ts"
 
 const extOf = (name: string) => /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1]?.toUpperCase() ?? ""
 
@@ -36,7 +37,10 @@ export const FileTile = ({
     {lead ?? (
       <span
         aria-hidden="true"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-accent text-tiny font-bold text-accent-ink"
+        className={cn(
+          "flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-tiny font-bold",
+          filled(use(Mine)),
+        )}
       >
         {extOf(name) || "···"}
       </span>

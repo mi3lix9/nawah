@@ -119,7 +119,7 @@ export const UnsentBar = ({ p }: { p: Pending }) => {
       data-unsent={p.failed ? "failed" : p.waiting ? "waiting" : "sending"}
       className="mt-1 flex max-w-full flex-wrap items-center justify-end gap-2 rounded-card bg-bg py-1 ps-3.5 pe-1 text-sub"
     >
-      <span className="flex min-w-0 flex-1 items-center gap-2 wrap-anywhere">
+      <span className="flex min-w-40 flex-1 items-center gap-2 wrap-anywhere">
         {p.failed ? (
           <Icon name="info" size={20} className="text-danger" />
         ) : p.waiting ? (

@@ -12,7 +12,7 @@ import {
   type Who,
 } from "@nawah/client"
 import { MAX_POLL_OPTIONS, MAX_TODO_ITEMS, type NewContent } from "@nawah/contracts"
-import { useEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Field, Icon, IconButton, press, pressRow, Row, RowGroup, SearchPill } from "../../../ui/index.ts"
@@ -54,7 +54,8 @@ const Lines = ({
 }) => {
   const boxes = useRef(new Map<string, { focus: () => void }>())
   const [fresh, setFresh] = useState<string | null>(null)
-  useEffect(() => {
+  // At once: the next letter is already for it.
+  useLayoutEffect(() => {
     if (fresh) boxes.current.get(fresh)?.focus()
   }, [fresh])
   const more = () => {

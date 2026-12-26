@@ -395,8 +395,8 @@ export const Viewer = ({
 
           <div className="z-10 flex shrink-0 flex-col pb-2" motion={{ opacity: dark }}>
             {m.body !== "" && size !== "short" ? (
-              <p dir="auto" className="m-0 max-h-24 overflow-y-auto px-5 pt-2 pb-1 text-center wrap-anywhere">
-                {m.body}
+              <p className="m-0 max-h-24 overflow-y-auto px-5 pt-2 pb-1 text-center wrap-anywhere">
+                <span dir="auto">{m.body}</span>
               </p>
             ) : null}
             {several && size !== "short" ? (

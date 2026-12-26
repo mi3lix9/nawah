@@ -71,6 +71,7 @@ export const Poll = ({ m, c, me }: { m: Message; c: PollContent; me: string }) =
   const width = useContentWidth(310)
   const [picked, setPicked] = useState<ReadonlyArray<string>>([])
   const [asking, setAsking] = useState(false)
+  const mine = use(Mine)
   const dir = directory(store)
   const voted = c.mine.length > 0
   const results = voted || c.closed
@@ -138,7 +139,7 @@ export const Poll = ({ m, c, me }: { m: Message; c: PollContent; me: string }) =
                   className="relative h-1.5 overflow-hidden rounded-pill"
                 >
                   <div className="absolute inset-0 bg-current opacity-12" />
-                  <div className="relative h-full rounded-pill bg-current opacity-80" style={{ width: `${share}%` }} />
+                  <div className={cn("relative h-full rounded-pill", filled(mine))} style={{ width: `${share}%` }} />
                 </div>
               ) : null}
             </div>
