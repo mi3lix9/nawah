@@ -11,15 +11,21 @@ import {
   type NawahRpcs,
   type PageMeta,
   type Person,
+  type PushRpcs,
   type ServerInfo,
   type SummaryEvent,
   SummaryRpcs,
 } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
+import type { Invite } from "./invites.ts"
 
-/** NawahRpcs, AgentRpcs and SummaryRpcs are three groups (one would pass TypeScript's depth limit) on one socket. */
-type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs> | RpcGroup.Rpcs<typeof AgentRpcs> | RpcGroup.Rpcs<typeof SummaryRpcs>
+/** Four groups (one would pass TypeScript's depth limit) on one socket. */
+type Rpcs =
+  | RpcGroup.Rpcs<typeof NawahRpcs>
+  | RpcGroup.Rpcs<typeof AgentRpcs>
+  | RpcGroup.Rpcs<typeof SummaryRpcs>
+  | RpcGroup.Rpcs<typeof PushRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
 export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
@@ -42,9 +48,21 @@ export const SignUpField = Schema.Literals([
 export type SignUpField = typeof SignUpField.Type
 
 /** Sign in or sign up failed; `message` is shown as is, under `field` when the server named one. */
+/** What the auth screens act on; every other failure is only its words. */
+export const AuthCode = Schema.Literals([
+  "wrong-password",
+  "email-taken",
+  "handle-taken",
+  "needs-invite",
+  "unreachable",
+])
+export type AuthCode = typeof AuthCode.Type
+
+/** `message` is in the app's language (`authFailed` in authWords.ts makes it). */
 export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", {
   message: Schema.String,
   field: Schema.optional(SignUpField),
+  code: Schema.optional(AuthCode),
 }) {}
 
 /**
@@ -137,8 +155,8 @@ export interface NawahClientShape {
     readonly code: string
     readonly password: string
   }) => Effect.Effect<Person, AuthFailed>
-  /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
-  readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /** The Group or Channel an invite opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
+  readonly invitePreview: (invite: Pick<Invite, "kind" | "code">) => Effect.Effect<PageMeta | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**

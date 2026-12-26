@@ -1,0 +1,75 @@
+// Notifications in the browser (native: push.ts): web push with the server's key (specs/bot-summaries/PUSH.md) and the
+// service worker in public/push-sw.web.js, which shows them. Safari on iPhone has it only for an installed app.
+import { dirOf, locale } from "@nawah/ui/i18n"
+import type { Session } from "../session/session.ts"
+import type { PushAnswer, PushState } from "./push.ts"
+
+const supported = () => "Notification" in globalThis && "serviceWorker" in navigator && "PushManager" in globalThis
+
+export const pushState = (): PushState =>
+  !supported()
+    ? "none"
+    : Notification.permission === "granted"
+      ? "on"
+      : Notification.permission === "denied"
+        ? "blocked"
+        : "ask"
+
+const webKey = (session: Session) => session.call("push.server", {}).then((s) => s.webKey)
+
+export const canPush = (session: Session): Promise<boolean> =>
+  supported()
+    ? webKey(session).then(
+        (key) => key !== null,
+        () => false,
+      )
+    : Promise.resolve(false)
+
+const bytes = (base64url: string) =>
+  Uint8Array.from(atob(base64url.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))
+const same = (a: ArrayBuffer | null, b: Uint8Array) => {
+  const x = a && new Uint8Array(a)
+  return x !== null && x.length === b.length && x.every((v, i) => v === b[i])
+}
+
+/** This browser's address at its push service, told to the server. */
+const signUp = async (session: Session) => {
+  const key = await webKey(session)
+  if (key === null) throw new Error("this server sends no notifications")
+  await navigator.serviceWorker.register(`/push-sw.web.js?lang=${locale()}&dir=${dirOf(locale())}`)
+  const { pushManager } = await navigator.serviceWorker.ready
+  const applicationServerKey = bytes(key)
+  // An address made for another server's key can't be used, and blocks a new one.
+  const old = await pushManager.getSubscription()
+  if (old && !same(old.options.applicationServerKey, applicationServerKey)) await old.unsubscribe()
+  const { endpoint, keys } = (
+    await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+  ).toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } }
+  await session.call("push.register", {
+    device: { _tag: "web", endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } },
+  })
+}
+
+export const turnOnPush = async (session: Session): Promise<PushAnswer> => {
+  const answer = await Notification.requestPermission()
+  if (answer === "denied") return "blocked"
+  if (answer !== "granted") return "later"
+  return signUp(session).then(
+    () => "on" as const,
+    () => "failed" as const,
+  )
+}
+
+export const keepPush = (session: Session): void => {
+  if (pushState() === "on") void signUp(session).catch(() => {})
+}
+
+export const onPushOpened = (open: (path: string) => void): (() => void) => {
+  if (!("serviceWorker" in navigator)) return () => {}
+  const heard = (e: MessageEvent) => {
+    const path = (e.data as { nawahOpen?: unknown } | null)?.nawahOpen
+    if (typeof path === "string" && path.startsWith("/")) open(path)
+  }
+  navigator.serviceWorker.addEventListener("message", heard)
+  return () => navigator.serviceWorker.removeEventListener("message", heard)
+}

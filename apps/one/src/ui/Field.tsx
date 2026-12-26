@@ -1,6 +1,7 @@
 import type { JSX } from "one/jsx"
 import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
+import { Icon } from "./Icon.tsx"
 
 const box =
   "w-full min-w-0 rounded-control border bg-bubble px-4 text-body text-ink outline-none placeholder:text-muted placeholder:opacity-100 focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
@@ -14,6 +15,9 @@ export function Field({
   error,
   rows,
   end,
+  inside,
+  before,
+  code,
   ...input
 }: Omit<JSX.IntrinsicElements["input"], "value" | "onChange" | "className"> & {
   label: string
@@ -25,6 +29,12 @@ export function Field({
   rows?: number
   /** Beside the box: a button of its own ("Copy"). */
   end?: ReactNode
+  /** In the box, at its end: an `IconButton` ("Show password"). */
+  inside?: ReactNode
+  /** In the box, before what is typed: "@". */
+  before?: string
+  /** A short code: large, centred, spaced digits. */
+  code?: boolean
 }) {
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
@@ -52,7 +62,27 @@ export function Field({
             className={cn(box, line, "resize-none py-3")}
           />
         ) : (
-          <input {...input} {...shared} className={cn(box, line, "h-12")} />
+          // What stands in the box is on the left of a handle and at the end of a password, in Arabic too.
+          <div className="relative min-w-0 flex-1" {...(before ? { dir: "ltr" } : {})}>
+            {before ? (
+              <span aria-hidden="true" className="absolute inset-y-0 start-4 flex items-center text-body text-muted">
+                {before}
+              </span>
+            ) : null}
+            <input
+              {...input}
+              {...shared}
+              className={cn(
+                box,
+                line,
+                "h-13",
+                before && "ps-9",
+                inside && "pe-13",
+                code && "text-center text-title tracking-[0.35em] tabular-nums",
+              )}
+            />
+            {inside ? <div className="absolute inset-y-0 end-1 flex items-center">{inside}</div> : null}
+          </div>
         )}
         {end}
       </div>
@@ -60,9 +90,13 @@ export function Field({
         <p
           id={about}
           {...(error ? { role: "alert" as const } : {})}
-          className={cn("m-0 px-1 text-meta wrap-anywhere", error ? "text-danger" : "text-muted")}
+          className={cn(
+            "m-0 px-1 wrap-anywhere",
+            error ? "flex items-start gap-1.5 text-sub font-medium text-danger" : "text-meta text-muted",
+          )}
         >
-          {error || hint}
+          {error ? <Icon name="info" size={18} className="mt-0.5" /> : null}
+          {error ? <span className="min-w-0 flex-1">{error}</span> : hint}
         </p>
       ) : null}
     </div>

@@ -3,12 +3,17 @@
 import {
   AgentRpcs,
   Conflict,
+  DEFAULT_PUSH_SETTINGS,
   Forbidden,
   Invalid,
   NawahRpcs,
   NotFound,
   type LiveEvent,
   type Media,
+  type Person,
+  type PushDevice,
+  PushDeviceId,
+  PushRpcs,
   type SummaryEvent,
   SummaryRpcs,
 } from "@nawah/contracts"
@@ -20,8 +25,11 @@ import {
   guardSummaries,
   NawahClient,
   type NawahClientShape,
+  Offline,
   type SummarySignal,
 } from "../NawahClient.ts"
+import { authFailed } from "../authWords.ts"
+import { tClient } from "../messages.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
@@ -463,34 +471,90 @@ export const fakeSummaryHandlers = (db: FakeDb) => {
   )
 }
 
+/** PushRpcs (specs/bot-summaries/PUSH.md): takes a device and never sends it anything. */
+const fakePushHandlers = PushRpcs.toLayer(
+  Effect.sync(() => {
+    const devices: Array<PushDevice> = []
+    let settings = DEFAULT_PUSH_SETTINGS
+    return PushRpcs.of({
+      // Any 65 bytes of a P-256 point; nothing is ever sent to it.
+      "push.server": () => Effect.succeed({ webKey: FAKE_PUSH_KEY, android: false }),
+      "push.register": ({ device }) =>
+        Effect.sync(() => {
+          const made: PushDevice = {
+            id: PushDeviceId.make("pd_this"),
+            kind: device._tag,
+            name: "This browser",
+            current: true,
+            createdAt: Date.now(),
+          }
+          devices.splice(0, devices.length, made)
+          return made
+        }),
+      "push.remove": () => Effect.sync(() => void devices.splice(0)),
+      "push.devices": () => Effect.sync(() => [...devices]),
+      "push.settings": () => Effect.sync(() => settings),
+      "push.setSettings": ({ patch }) => Effect.sync(() => (settings = { ...settings, ...patch })),
+    })
+  }),
+)
+const FAKE_PUSH_KEY = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U"
+
 export { FakeDb }
 
-/** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
+/** The fake as a NawahClient. Signed in as Ali. */
 export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
-        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db))),
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
+        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakePushHandlers)),
       )
       let signedIn = db.options.signedOut !== true
       let needsSetup = db.options.needsSetup === true
-      /** Signs in, or refuses as a server with these rules would: "123456" is the emailed code, and in a workspace
-       *  an email starting with "out" belongs to nobody in it. */
-      const enter = (o: { inviteCode?: string; emailCode?: string; setupCode?: string }, outside = false) =>
+      const refuse = (message: string, field?: AuthFailed["field"], status = 403) =>
+        Effect.fail(authFailed({ message, status, field }))
+      const silent = Effect.fail(new AuthFailed({ message: tClient("auth.err.unreachable"), code: "unreachable" }))
+      const noAnswer = Effect.fail(new Offline({ message: tClient("auth.err.unreachable") }))
+      /** Lets someone in, or refuses in the server's own words: "123456" is the emailed code. */
+      const enter = (o: { inviteCode?: string; emailCode?: string; setupCode?: string }, as: () => Person) =>
         Effect.suspend(() => {
-          const refuse = (message: string, field?: AuthFailed["field"]) =>
-            Effect.fail(new AuthFailed({ message, field }))
-          if (o.setupCode === "wrong") return refuse("That setup code isn't right.", "setupCode")
+          if (db.options.down) return silent
+          if (o.setupCode === "wrong") return refuse("That setup code is wrong or was already used.", "setupCode")
           if (o.emailCode !== undefined && o.emailCode !== "123456")
-            return refuse("That code isn't right or has expired.", "emailCode")
-          if (o.inviteCode !== undefined && !db.invites.has(o.inviteCode))
-            return refuse("This invite link is expired or used up.", "inviteCode")
-          if (outside && o.inviteCode === undefined)
-            return refuse("You're not in this workspace. Ask an admin for an invite link.")
+            return refuse("That code is wrong or has expired. Ask for a new one.", "emailCode")
           if (o.setupCode !== undefined) needsSetup = false
           signedIn = true
-          return Effect.succeed(me())
+          return Effect.succeed(as())
+        })
+      /** Accounts that exist: an email that starts with ali, sami or out (who isn't in the workspace). Their password is
+       *  anything that doesn't start with "wrong". */
+      const known = (email: string) => /^(ali|sami|out)/i.test(email.trim())
+      const signIn: NawahClientShape["signIn"] = (input) =>
+        Effect.suspend(() => {
+          if (db.options.down) return silent
+          if (!known(input.email) || /^wrong/i.test(input.password)) return refuse("Wrong email or password", undefined, 401)
+          const outside = db.serverRules.mode === "workspace" && /^out/i.test(input.email.trim())
+          if (outside && !db.invites.has(input.inviteCode ?? ""))
+            return refuse(
+              "You're not in this workspace. Ask an admin for an invite link.",
+              input.inviteCode === undefined ? undefined : "inviteCode",
+            )
+          return enter(input, me)
+        })
+      const signUp: NawahClientShape["signUp"] = (input) =>
+        Effect.suspend(() => {
+          if (db.options.down) return silent
+          if (known(input.email)) return refuse("That email already has an account. Sign in instead.", "email", 409)
+          if ([...db.people.values()].some((p) => p.handle === input.handle))
+            return refuse("That handle is taken. Try another.", "handle", 409)
+          if (db.serverRules.signUp === "invite" && !input.setupCode && !input.emailCode && !db.invites.has(input.inviteCode ?? ""))
+            return refuse("This invite doesn't work. Ask for a new one.", "inviteCode")
+          return enter(input, () => {
+            const person = db.newAccount(input)
+            if (input.inviteCode && db.invites.has(input.inviteCode)) db.join(input.inviteCode)
+            return person
+          })
         })
       const timer = setInterval(() => db.tickPresence(), 9000)
       // Time rules fire on their own, like the server's Presence timer.
@@ -507,21 +571,22 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         mode: "fake",
         serverUrl: "http://localhost:4410",
         restore: Effect.sync(() => (signedIn ? me() : null)),
-        signIn: (input) => enter(input, db.serverRules.mode === "workspace" && input.email.startsWith("out")),
-        signUp: (input) => enter(input),
-        info: Effect.sync(() => ({
-          app: "nawah" as const,
-          name: db.options.serverName ?? null,
-          rules: db.serverRules,
-          needsSetup,
-        })),
-        emailCode: () => Effect.void,
-        resetPassword: ({ code }) => enter({ emailCode: code }),
-        invitePreview: (code) =>
-          Effect.sync(() => {
-            const invite = db.invites.get(code)
-            return invite ? { title: db.groups.get(invite.groupId)!.name, description: "", image: null } : null
-          }),
+        signIn,
+        signUp,
+        info: Effect.suspend(() =>
+          db.options.down
+            ? noAnswer
+            : Effect.succeed({
+                app: "nawah" as const,
+                name: db.options.serverName ?? null,
+                rules: db.serverRules,
+                needsSetup,
+              }),
+        ),
+        emailCode: () => (db.options.down ? silent : Effect.void),
+        resetPassword: ({ code }) => enter({ emailCode: code }, me),
+        invitePreview: (invite) =>
+          Effect.suspend(() => (db.options.down ? noAnswer : Effect.succeed(db.invitePage(invite)))),
         signOut: Effect.sync(() => {
           signedIn = false
         }),

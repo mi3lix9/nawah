@@ -287,8 +287,6 @@ export interface Ui {
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
   /** The message being edited in place, and its text so far. */
   readonly editing: { readonly messageId: string; readonly body: string; readonly picks: StickerPicks } | null
-  /** The new account's name while its celebration plays (right after sign-up), else null. */
-  readonly celebrate: string | null
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
   readonly pending: Readonly<Record<string, Pending>>
   /** The thread composer's "Also send to room". */
@@ -328,8 +326,12 @@ export interface Ui {
   } | null
   /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
   readonly storyComposer: { readonly groupId: string | null } | null
-  /** The invite that sign-up or sign-in just used: `/join/<code>` then opens its Group, with no second Join. */
+  /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join. */
   readonly joined: string | null
+  /** The person who signed up on this device: their first chats come with a little help. Kept on this device. */
+  readonly firstRun: string | null
+  /** They were asked about notifications, and answered. Kept on this device. */
+  readonly notifyAsked: boolean
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -392,7 +394,6 @@ let state: Ui = {
   replyingTo: {},
   linkDismissed: {},
   editing: null,
-  celebrate: null,
   pending: {},
   alsoSendToRoom: false,
   internalNote: {},
@@ -409,6 +410,8 @@ let state: Ui = {
   storyViewer: null,
   storyComposer: null,
   joined: null,
+  firstRun: readPref("firstRun"),
+  notifyAsked: readPref("notifyAsked") === "1",
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
@@ -428,6 +431,8 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   lastRoomId: ["lastRoom", (v) => v],
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
+  firstRun: ["firstRun", (v) => v],
+  notifyAsked: ["notifyAsked", (v) => (v ? "1" : null)],
 }
 
 /** The state of an account that has done nothing here yet. */
@@ -452,9 +457,9 @@ export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => {
 
 // Everything the last account left in memory goes; what is kept on this device stays.
 onForgetAccount(() => {
-  const { celebrate, joined } = state // set by the sign-in or sign-up that is under way
+  const { joined } = state // set by the sign-in or sign-up that is under way
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
-  setUi({ ...initial, ...device, celebrate, joined })
+  setUi({ ...initial, ...device, joined })
 })
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
