@@ -55,7 +55,8 @@ A new screen:
 3. Bring a top bar with `<BackPill />` first: Back with one pane, the list's button beside the list. Back is `back()`; never `router.back()`, and `replace()` of `nav.ts`, never `router.replace()`.
 4. Ask `useShell()` or `useMobile()`, never the window. Same elements at every size, with classes that change: a different tree loses focus, scroll and text when the window folds.
 5. Open something beside the page with `openSide()` / `openThread()`, and draw it in the side pane (`Shell.tsx`).
-6. Keep the first draw light. With one pane it is drawn while the slide lands, on the thread that moves it on Android.
+6. What marks something read asks `useVisible()`: it is false under another pane, too.
+7. Keep the first draw light. With one pane it is drawn while the slide lands, on the thread that moves it on Android.
 
 ## Commands (from apps/one)
 
@@ -64,6 +65,7 @@ export PATH=$HOME/.local/bin:$PATH ANDROID_HOME=$HOME/android-sdk ANDROID_SDK_RO
 one check                       # all targets; fix every error in files you own
 one check --target android
 one dev --port <your port>      # web, with ?fake=1 for the in-memory backend
+bun run test                    # One's tests headless and in Chromium, then tests/browser: the real app under mouse, keys and resizes
 scripts/android-build.sh   # build (if sources changed) and install on emulator-5554, under a lock; screens and screenshots via T3 device tools
 ```
 

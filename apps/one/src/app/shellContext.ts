@@ -4,14 +4,16 @@ import { createContext, useContext } from "react"
 export interface ShellState {
   /** One pane at a time: a page needs its own Back. */
   readonly single: boolean
-  /** The chat list (with its Rooms) is on screen beside the page. */
+  /** The whole chat list is on screen beside the page, not only its strip of photos. */
   readonly listShown: boolean
-  /** The list's button, in the page's top bar: hides the list, or brings it back. */
+  /** The list's button, in the page's top bar: closes the list to its strip, or brings it back. */
   readonly toggleList: () => void
   /** The conversation is too narrow for its top bar to spread out. */
   readonly narrow: boolean
   /** A side pane fits beside the list and the conversation, so Members can stay open. */
   readonly canDock: boolean
+  /** The side pane's width, for what stands beside it. */
+  readonly sideWidth: number
 }
 
 export const ShellContext = createContext<ShellState>({
@@ -20,6 +22,7 @@ export const ShellContext = createContext<ShellState>({
   toggleList: () => {},
   narrow: true,
   canDock: false,
+  sideWidth: 0,
 })
 
 export const useShell = () => useContext(ShellContext)

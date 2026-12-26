@@ -1,3 +1,5 @@
 {
-  "extends": "./.one/types/tsconfig/app.json"
+  "extends": "./.one/types/tsconfig/app.json",
+  // The generated list, and the tests that drive a browser from Bun (tests/browser has its own).
+  "exclude": ["node_modules", "**/+html.tsx", "**/*.web.tsx", "**/*.web.ts", "tests/browser"]
 }

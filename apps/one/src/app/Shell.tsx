@@ -12,7 +12,7 @@ import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { ListPane } from "../features/shell/ListPane.tsx"
-import { ListResize } from "../features/shell/ListResize.tsx"
+import { PaneResize } from "../features/shell/PaneResize.tsx"
 import { useListShortcut } from "../features/shell/platform.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
 import { tabLabel, tabOf } from "../features/shell/TabBar.tsx"
@@ -23,7 +23,7 @@ import { t } from "../i18n.ts"
 import { useSessionState } from "../session/provider.tsx"
 import { cn } from "../ui/index.ts"
 import { bindBack, bindHistory } from "./bindBack"
-import { useLayout } from "./layout.ts"
+import { MAX_LIST, MIN_LIST, MIN_SIDE, useLayout } from "./layout.ts"
 import { useGroupLoad } from "./loads.ts"
 import {
   arrived,
@@ -127,7 +127,7 @@ export const Shell = () => {
     () => placePanes(layout, want, { dock, hidden }),
     [layout, want.rooms, want.main, want.side, dock, hidden],
   )
-  const { boxes, top, strip, canDock, displaced } = placed
+  const { boxes, top, strip, closed, canDock, displaced } = placed
   const narrow = placed.mainWidth < NARROW
 
   // ── where we are ──
@@ -198,15 +198,21 @@ export const Shell = () => {
 
   // ── Back ──
   const parent = parentOf(route, side, path, rooms)
-  const goesBack = web ? (single ? top !== "list" : side !== null) : parent !== null
-  useEffect(() => (goesBack ? bindBack(back) : undefined), [goesBack])
+  const selecting = useUi((u) => u.selecting !== null)
+  const goesBack = selecting || (web ? (single ? top !== "list" : side !== null) : parent !== null)
+  useEffect(
+    // Escape and the system's Back end a selection first.
+    () => (goesBack ? bindBack(() => (getUi().selecting ? setUi({ selecting: null }) : back())) : undefined),
+    [goesBack],
+  )
   useEffect(() => {
     // The system's Back leaves the app from the first screen, not through what I saw before.
     if (!web && parent === null && router.canGoBack()) router.clearHistory()
   }, [parent])
   usePaneFocus(top, layout.panes)
 
-  const listShown = boxes.list.shown && !single
+  const listShown = !single && !closed && !displaced
+  const sideWidth = placed.side?.width ?? 0
   const toggleList = () => {
     if (displaced) closeSide()
     setUi({ listOpen: displaced || !getUi().listOpen })
@@ -233,10 +239,10 @@ export const Shell = () => {
   const covered = (id: PaneId) => single && boxes[id].shown && id !== top
   const pane = (id: PaneId) => ({ id, single, motion, box: boxes[id], covered: covered(id), onLeave: leavePane })
   const context = useMemo(
-    () => ({ single, listShown, toggleList, canDock, narrow }),
+    () => ({ single, listShown, toggleList, canDock, narrow, sideWidth }),
     // `toggleList` reads only `displaced`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [single, listShown, canDock, narrow, displaced],
+    [single, listShown, canDock, narrow, sideWidth, displaced],
   )
   const tab = tabOf(route)
   const roomsLabel = roomsKept?.group
@@ -257,7 +263,7 @@ export const Shell = () => {
         ) : null}
         <div className="relative min-h-0 flex-1">
           <Pane {...pane("list")} label={tabLabel(tab, store)} ground="glass" grip={false}>
-            <ListPane tab={tab} strip={strip} width={layout.listWidth} />
+            <ListPane tab={tab} strip={strip} closed={closed} width={layout.listWidth} />
           </Pane>
           <Pane
             {...pane("rooms")}
@@ -268,7 +274,6 @@ export const Shell = () => {
             {roomsKept?.group ? <RoomsSidebar groupId={roomsKept.group} /> : null}
             {roomsKept?.chat ? <BotThreadsSidebar conversationId={roomsKept.chat} /> : null}
           </Pane>
-          {layout.size === "large" && boxes.list.shown && !moving ? <ListResize width={layout.listWidth} /> : null}
           <Pane
             {...pane("main")}
             label={undefined}
@@ -298,6 +303,28 @@ export const Shell = () => {
               <SidePane side={sideKept} conversationId={conversationId} />
             ) : null}
           </Pane>
+          {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
+              the keyboard at every step. */}
+          {layout.size === "large" && listShown ? (
+            <PaneResize
+              pane="list"
+              label={t("resizeList")}
+              width={layout.listWidth}
+              min={MIN_LIST}
+              max={MAX_LIST}
+              onResize={(listWidth) => setUi({ listWidth })}
+            />
+          ) : null}
+          {placed.side ? (
+            <PaneResize
+              pane="side"
+              label={t("resizeThread")}
+              width={placed.side.width}
+              min={MIN_SIDE}
+              max={placed.side.max}
+              onResize={(width) => setUi({ sideWidth: width })}
+            />
+          ) : null}
         </div>
         {conversationId ? <MemberCard conversationId={conversationId} /> : null}
         <SheetHost />

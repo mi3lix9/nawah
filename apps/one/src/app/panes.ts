@@ -1,5 +1,5 @@
 // Which panes an address opens, and where each one stands. Pure: the Shell draws it, its tests read it.
-import { EDGE, HINGE, type Layout } from "./layoutRule.ts"
+import { EDGE, HINGE, type Layout, MIN_SIDE, sideOf } from "./layoutRule.ts"
 import type { AppRoute, Side } from "./route.ts"
 
 /** From the bottom to the top of the pile: with one pane, the last open one is on screen. */
@@ -64,10 +64,14 @@ export interface Placed {
   readonly boxes: Readonly<Record<PaneId, Box>>
   /** The pane opened last: with one pane, the one on screen. Members kept open beside a Room don't count. */
   readonly top: PaneId
-  /** The list is the strip of photos, with the Rooms beside it in the same card. */
+  /** The list is the strip of photos: alone, when I closed it, or with the Rooms beside it in the same card. */
   readonly strip: boolean
+  /** That strip is all there is of the list: I closed it. */
+  readonly closed: boolean
   /** The conversation's width. */
   readonly mainWidth: number
+  /** The side pane's width beside the conversation, and the most it can take there; null where it can't be set. */
+  readonly side: { readonly width: number; readonly max: number } | null
   /** There is room for a side pane beside the list and the conversation. */
   readonly canDock: boolean
   /** The side pane has taken the list's place. */
@@ -80,7 +84,8 @@ export const startOf = (box: Box, width: number) => box.start ?? width - (box.en
 const full = (shown: boolean, away: number): Box => ({ start: 0, end: 0, width: null, shown, away })
 
 /**
- * `dock`: a pane I keep open beside the conversation when there is room (Members). `hidden`: I closed the list.
+ * `dock`: a pane I keep open beside the conversation when there is room (Members). `hidden`: I closed the list; its
+ * strip of photos stays.
  */
 export const placePanes = (
   layout: Layout,
@@ -98,52 +103,60 @@ export const placePanes = (
       },
       top: want.side ? "side" : want.main ? "main" : want.rooms ? "rooms" : "list",
       strip: false,
+      closed: false,
+      side: null,
       mainWidth: width,
       canDock: false,
       displaced: false,
     }
   const book = layout.fold === "book"
-  const both = layout.size === "xlarge" && !book && want.rooms
-  const strip = want.rooms && !both
   // A conversation would straddle the hinge without the list.
-  const hidden = o.hidden && !book
-  const lists = EDGE + listWidth + (both ? EDGE + ROOMS : 0)
+  const closed = o.hidden && !book
+  const rooms = want.rooms && !closed
+  const both = layout.size === "xlarge" && rooms && !book
+  const listSpan = closed ? STRIP : listWidth
+  const lists = EDGE + listSpan + (both ? EDGE + ROOMS : 0)
   // Under 840, or on one half of a book, the side pane covers the conversation.
   const covers = width < 840 || book
-  const room = (list: number) => width - list - sideWidth - EDGE
-  const canDock = !covers && room(hidden ? 0 : lists) >= MIN_MAIN
+  const usual = Math.min(sideWidth, sideOf(layout.size))
+  const canDock = !covers && width - lists - usual - EDGE >= MIN_MAIN
   const side = want.side || (o.dock && canDock)
-  const displaced = side && !covers && !hidden && !canDock
-  const listShown = !hidden && !displaced
+  const beside = side && !covers
+  const displaced = beside && !canDock
   const gone = -(lists + EDGE)
-  const mainStart = book ? layout.foldAt! + HINGE / 2 : listShown ? lists : 0
+  const mainStart = book ? layout.foldAt! + HINGE / 2 : displaced ? 0 : lists
+  // However wide I want it, the conversation keeps its own.
+  const sideMax = Math.max(MIN_SIDE, width - mainStart - EDGE - MIN_MAIN)
+  const sideSpan = Math.min(sideWidth, sideMax)
   return {
     boxes: {
-      list: { start: EDGE, end: null, width: listWidth, shown: listShown, away: gone },
+      list: { start: EDGE, end: null, width: listSpan, shown: !displaced, away: gone },
       rooms: both
-        ? { start: EDGE + listWidth + EDGE, end: null, width: ROOMS, shown: listShown, away: gone }
+        ? { start: EDGE + listWidth + EDGE, end: null, width: ROOMS, shown: !displaced, away: gone }
         : {
             start: EDGE + STRIP,
             end: null,
             width: listWidth - STRIP,
-            shown: strip && listShown,
+            shown: rooms && !displaced,
             // Rooms come and go in place; with the whole card they slide.
-            away: strip ? gone : 0,
+            away: rooms ? gone : 0,
           },
       main: {
         start: mainStart,
-        end: side && !covers ? sideWidth + EDGE : 0,
+        end: beside ? sideSpan + EDGE : 0,
         width: null,
         shown: !(side && covers),
         away: 0,
       },
       side: covers
         ? { start: mainStart + (book ? 0 : EDGE), end: EDGE, width: null, shown: side, away: width - mainStart }
-        : { start: null, end: EDGE, width: sideWidth, shown: side, away: sideWidth + 2 * EDGE },
+        : { start: null, end: EDGE, width: sideSpan, shown: side, away: sideSpan + 2 * EDGE },
     },
     top: want.side ? "side" : "main",
-    strip,
-    mainWidth: width - mainStart - (side && !covers ? sideWidth + EDGE : 0),
+    strip: closed || (rooms && !both),
+    closed,
+    side: beside ? { width: sideSpan, max: sideMax } : null,
+    mainWidth: width - mainStart - (beside ? sideSpan + EDGE : 0),
     canDock,
     displaced,
   }

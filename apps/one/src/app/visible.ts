@@ -1,10 +1,18 @@
-// Whether anybody can see the app: the page's `visibilityState` on the web, the app in the foreground on native.
+// Whether anybody can see it: the app (the page's `visibilityState` on the web, the foreground on native), and the pane
+// something is drawn in, which may lie under another one.
 import { One } from "one"
-import { useSyncExternalStore } from "react"
+import { createContext, useContext, useSyncExternalStore } from "react"
 
 /** "inactive" (iOS, under the notification center) and "unknown" still count: the app is on screen or can't tell. */
 export const isVisible = (): boolean => One.AppState.current() !== "background"
 
 const subscribe = (l: () => void) => One.AppState.subscribe(l)
 
-export const useVisible = (): boolean => useSyncExternalStore(subscribe, isVisible)
+/** A pane is open and not under another: the shell says it of each (Pane.tsx). */
+export const OnScreen = createContext(true)
+
+/** Somebody can see it: only then is what it shows read. */
+export const useVisible = (): boolean => {
+  const app = useSyncExternalStore(subscribe, isVisible)
+  return useContext(OnScreen) && app
+}

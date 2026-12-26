@@ -9,8 +9,9 @@ export * from "./layoutRule.ts"
 /** One 3.11.1 reports no fold on Android and none on the web, so nothing passes one yet: unfolding is a resize. */
 export const useLayout = (): Layout => {
   const { width, height } = useWindowSize()
-  const chosen = useUi((u) => u.listWidth)
-  return useMemo(() => layoutOf({ width, height }, chosen), [width, height, chosen])
+  const list = useUi((u) => u.listWidth)
+  const side = useUi((u) => u.sideWidth)
+  return useMemo(() => layoutOf({ width, height }, { list, side }), [width, height, list, side])
 }
 
 /** One pane at a time. */

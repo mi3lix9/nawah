@@ -12,10 +12,10 @@ import {
   withLoaded,
 } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { replace, roomHref, sameSide, useAppRoute } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
-import { useVisible } from "../../app/visible.ts"
+import { OnScreen, useVisible } from "../../app/visible.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { loadPrivate } from "../summaries/data.ts"
@@ -68,7 +68,7 @@ export const loadApprovals = (session: Session, messages: ReadonlyArray<ChatMess
 
 /**
  * Opens `conversationId`: loads it (every visit, so a reconnect or a stale cache heals), tells the session it's on
- * screen, marks it read as messages arrive and as Bot replies finish, but only while the app is visible, and returns
+ * screen, marks it read as messages arrive and as Bot replies finish, but only while it can be seen, and returns
  * the unread mark as it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see
  * shows Not found.
  */
@@ -88,7 +88,6 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
   useEffect(() => {
     setUnread(null)
     settle.current = { pages: 0, loading: false, scrolled: false }
-    session.setOpenConversation(conversationId)
     shouldMark.current = makeReadMarker()
     // A private question belongs to the conversation it was started in.
     session.update((s) => leaveAskBox(s, conversationId))
@@ -99,9 +98,16 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
     })
     return () => {
       live = false
-      session.setOpenConversation(null)
     }
   }, [session, conversationId])
+
+  // Under another pane it isn't the open one: what arrives there counts as unread.
+  const onScreen = useContext(OnScreen)
+  useEffect(() => {
+    if (!onScreen) return
+    session.setOpenConversation(conversationId)
+    return () => session.setOpenConversation(null)
+  }, [session, conversationId, onScreen])
 
   useEffect(() => {
     let live = true

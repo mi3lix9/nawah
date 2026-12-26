@@ -38,9 +38,6 @@ import { useEscape } from "../auth/story.ts"
 import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
 
-/** The side pane's width, with its margins. */
-const SIDE = 360 + 2 * EDGE
-
 type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
   | { readonly kind: "bot"; readonly b: BotWithStatus }
@@ -212,6 +209,7 @@ const Card = ({
   const owner = ownerRow ? nameOf(ownerRow) : null
   const tint = person ? person.person.avatarColor : BOT_COLOR
   const band = `linear-gradient(120deg, ${tint}, color-mix(in srgb, ${tint} 55%, var(--bot)))`
+  const { sideWidth } = useShell()
   useEscape(closeCard)
   return (
     <div
@@ -233,7 +231,8 @@ const Card = ({
               }
             : {
                 top: `clamp(12px, ${(at?.y ?? 0) - 40}px, calc(100dvh - 340px))`,
-                insetInlineEnd: SIDE,
+                // Beside the side pane, with the gap the panes have.
+                insetInlineEnd: sideWidth + 2 * EDGE,
               }
       }
       onPointerEnter={hover ? enterCard : undefined}
@@ -452,8 +451,8 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
   const room = roomOf(store, conversationId)
   if (!room) return null
   const hide = () => {
-    if (side !== null) closeSide()
     setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
+    if (side !== null) closeSide()
   }
   return (
     <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">

@@ -12,7 +12,16 @@ import {
 } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
-import { type AppRoute, contactsHref, feedHref, homeHref, settingsHref, settingsRoute } from "../../app/nav.ts"
+import {
+  type AppRoute,
+  contactsHref,
+  feedHref,
+  homeHref,
+  settingsHref,
+  settingsRoute,
+  useAddress,
+} from "../../app/nav.ts"
+import { setUi } from "../../app/ui.ts"
 import { myStatus } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -20,9 +29,8 @@ import { cn, Icon } from "../../ui/index.ts"
 import { AccountMenu } from "./AccountMenu.tsx"
 import { PersonAvatar } from "./avatars.tsx"
 import { useMuteClock } from "./clock.ts"
-import { homeTab, peopleTab } from "./tabs.ts"
-
-export type Tab = "chats" | "feed" | "contacts" | "settings"
+import { listToTop } from "./listTop.ts"
+import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
 export const tabOf = (route: AppRoute): Tab =>
@@ -44,6 +52,13 @@ export const tabLabel = (tab: Tab, store: Store) =>
         ? t("feed.title")
         : homeTab(store).label
 
+const ROOTS: Readonly<Record<Tab, string>> = {
+  chats: homeHref,
+  feed: feedHref,
+  contacts: contactsHref,
+  settings: settingsHref(),
+}
+
 const TabLink = (o: {
   href: string
   label: string
@@ -52,14 +67,19 @@ const TabLink = (o: {
   badge?: number
   /** Something new, without a count (the Feed). */
   dot?: boolean
+  /** Only the icon, in the strip of a closed list. */
+  stacked: boolean
+  onAgain: (e: { preventDefault: () => void }) => void
 }) => (
   <Link href={o.href as never} asChild>
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
       aria-label={o.badge ? t("withUnread", { label: o.label, count: o.badge }) : o.label}
+      {...(o.active ? { onClick: o.onAgain } : {})}
       className={cn(
         "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
+        o.stacked && "min-h-hit",
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
     >
@@ -78,18 +98,30 @@ const TabLink = (o: {
           </span>
         ) : null}
       </span>
-      <span className="w-full truncate text-center">{o.label}</span>
+      {o.stacked ? null : <span className="w-full truncate text-center">{o.label}</span>}
     </a>
   </Link>
 )
 
-export const TabBar = ({ tab }: { tab: Tab }) => {
+/** `stacked`: icons over each other, in the strip of a closed list. */
+export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }) => {
+  const { path, side } = useAddress()
+  /** The open tab again: its list goes to the top, and what is open over it closes. */
+  const shared = {
+    stacked,
+    onAgain: (e: { preventDefault: () => void }) => {
+      if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
+      else listToTop(tab)
+      if (side === null && path === ROOTS[tab]) e.preventDefault()
+    },
+  }
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
   const me = store.me
   const status = me ? myStatus(store, me) : null
   const settings = (
     <TabLink
+      {...shared}
       href={settingsHref()}
       label={t("tabs.settings")}
       active={tab === "settings"}
@@ -105,10 +137,14 @@ export const TabBar = ({ tab }: { tab: Tab }) => {
   return (
     <nav
       aria-label={t("main")}
-      className="flex shrink-0 border-t border-glass-border px-2 max-md:pb-[env(safe-area-inset-bottom)]"
+      className={cn(
+        "flex shrink-0 border-t border-glass-border max-md:pb-[env(safe-area-inset-bottom)]",
+        stacked ? "py-1" : "px-2",
+      )}
     >
-      <div className="flex h-bar min-w-0 flex-1">
+      <div className={cn("flex min-w-0 flex-1", stacked ? "flex-col" : "h-bar")}>
         <TabLink
+          {...shared}
           href={homeHref}
           label={homeTab(store).label}
           active={tab === "chats"}
@@ -120,6 +156,7 @@ export const TabBar = ({ tab }: { tab: Tab }) => {
         />
         {feedTabShown(store) ? (
           <TabLink
+            {...shared}
             href={feedHref}
             label={t("feed.title")}
             active={tab === "feed"}
@@ -128,6 +165,7 @@ export const TabBar = ({ tab }: { tab: Tab }) => {
           />
         ) : null}
         <TabLink
+          {...shared}
           href={contactsHref}
           label={peopleTab(store).label}
           active={tab === "contacts"}

@@ -19,6 +19,7 @@ import { useStatusActions } from "../status/actions.ts"
 import { RulesRow } from "../statusRules/RulesRow.tsx"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { useListTop } from "../shell/listTop.ts"
 import { TabHeader } from "../shell/TabHeader.tsx"
 
 /** The sections of the list, in order. Profile is the account card at the top, not a row. */
@@ -246,13 +247,14 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
 
 /** The section list. The page beside it is current (Profile at /settings). */
 export const SettingsNav = () => {
+  const top = useListTop("settings")
   const me = useSessionState().store.me
   const route = settingsRoute(useAppRoute())
   const shown = route ? shownOf(route.page) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TabHeader titled title={t("tabs.settings")} />
-      <nav aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
+      <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         {me ? <SectionList me={me} shown={shown} /> : null}
       </nav>
     </div>

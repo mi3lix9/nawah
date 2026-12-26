@@ -1,9 +1,10 @@
 import { expect, test } from "one/test"
 import { type Layout, layoutOf } from "../src/app/layoutRule.ts"
-import { MIN_MAIN, type PaneId, type Placed, PANES, placePanes, startOf, wantOf } from "../src/app/panes.ts"
+import { MIN_MAIN, type PaneId, type Placed, PANES, placePanes, startOf, STRIP, wantOf } from "../src/app/panes.ts"
 import { conversationHref, parseRoute, roomHref, type Side } from "../src/app/route.ts"
 
-const at = (width: number, height: number, list?: number) => layoutOf({ width, height }, list)
+const at = (width: number, height: number, list?: number) =>
+  layoutOf({ width, height }, list === undefined ? {} : { list })
 const closed = { rooms: false, main: true, side: false }
 const thread: Side = { _tag: "thread", rootId: "m_1", pins: false }
 const nothing = { rooms: false, home: false, missing: false, botThreads: false }
@@ -73,9 +74,11 @@ test("a Thread never crushes the conversation: it covers it, or takes the list's
   expect(placePanes(at(844, 390), { ...closed, side: true }, quiet).displaced).toBe(true)
   expect(placePanes(at(1024, 768), { ...closed, side: true }, quiet).displaced).toBe(true)
   expect(placePanes(at(1440, 900), { ...closed, side: true }, quiet).displaced).toBe(false)
+  // Pushed away is not closed: the list comes back whole.
+  expect(placePanes(at(1024, 768), { rooms: true, main: true, side: true }, quiet).closed).toBe(false)
 })
 
-test("panes beside each other don't overlap, and a hidden list leaves nothing behind", () => {
+test("panes beside each other don't overlap, and a closed list leaves its strip of photos", () => {
   for (const [w, h] of [
     [700, 840],
     [844, 390],
@@ -89,8 +92,14 @@ test("panes beside each other don't overlap, and a hidden list leaves nothing be
       const last = open.strip || !rooms ? "list" : "rooms"
       expect(startOf(open.boxes.main, w!)).toBe(startOf(open.boxes[last], w!) + widthOf(open, layout, last))
       const hidden = placePanes(layout, { ...closed, rooms }, { dock: false, hidden: true })
-      expect(startOf(hidden.boxes.main, w!)).toBe(0)
-      expect([hidden.boxes.list.shown, hidden.boxes.rooms.shown]).toEqual([false, false])
+      expect([hidden.boxes.list.shown, hidden.boxes.list.width, hidden.strip, hidden.closed]).toEqual([
+        true,
+        STRIP,
+        true,
+        true,
+      ])
+      expect(hidden.boxes.rooms.shown).toBe(false)
+      expect(startOf(hidden.boxes.main, w!)).toBe(startOf(hidden.boxes.list, w!) + STRIP)
     }
 })
 
@@ -138,4 +147,15 @@ test("after Back from a Bot chat the list is there: its open Thread is the page,
   const home = placePanes(at(390, 844), wantOf(parseRoute("/"), null, nothing), quiet)
   expect(home.top).toBe("list")
   expect(PANES.filter((id) => home.boxes[id].shown)).toEqual(["list"])
+})
+
+test("the side pane is as wide as I made it, but the conversation keeps its 400", () => {
+  const wide = (w: number, side: number | null) =>
+    placePanes(layoutOf({ width: w, height: 900 }, { side }), { ...closed, side: true }, quiet)
+  expect(wide(1440, null).side).toEqual({ width: 360, max: 1440 - 358 - 8 - 400 })
+  expect(wide(1440, 500).side?.width).toBe(500)
+  expect(wide(1440, 5000).mainWidth).toBe(MIN_MAIN)
+  expect(wide(1440, 10).side?.width).toBe(320)
+  // A wide one never costs me the list where the usual one fits.
+  expect(wide(1200, 5000).displaced).toBe(wide(1200, null).displaced)
 })
