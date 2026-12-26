@@ -2,6 +2,7 @@
 import { type Approval, type ApprovalDecision, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
 import {
   applyLive,
+  chunks,
   draftOfMessage,
   overLimit,
   pushRecent,
@@ -153,23 +154,47 @@ export const useMessageActions = () => {
     removeLinkPreview: (messageId: string) =>
       void session.call("messages.removeLinkPreview", { messageId: messageId as never }).then(upsert, fail),
     /**
-     * Deletes for everyone. They leave the screen at once; the server hears of it when Undo is gone, and what it refuses
-     * comes back.
+     * Deletes for everyone, or only for me. They leave the screen at once; the server hears of it when Undo is gone, and
+     * what it refuses comes back.
      */
-    remove: (ids: ReadonlyArray<string>) => {
+    remove: (ids: ReadonlyArray<string>, whom: "everyone" | "me") => {
       const back = (which: ReadonlyArray<string>) =>
         setUi((u) => ({ goneIds: u.goneIds.filter((id) => !which.includes(id)) }))
+      const refused = (which: ReadonlyArray<string>) => () => {
+        back(which)
+        toast(t("talk.notDeleted"))
+      }
       setUi((u) => ({ goneIds: [...u.goneIds, ...ids], selecting: null }))
-      toast.undo(t("talk.deleted"), {
+      toast.undo(t(whom === "me" ? "talk.deletedMine" : "talk.deleted"), {
         undo: () => back(ids),
         commit: () =>
-          Promise.all(
-            ids.map((id) =>
-              session.call("messages.delete", { messageId: id as never }).catch(() => {
-                back([id])
-                toast(t("talk.notDeleted"))
-              }),
-            ),
+          whom === "everyone"
+            ? Promise.all(
+                ids.map((id) => session.call("messages.delete", { messageId: id as never }).catch(refused([id]))),
+              )
+            : Promise.all(
+                chunks(ids).map((some) =>
+                  session.call("messages.hide", { messageIds: some as never }).catch(refused(some)),
+                ),
+              ),
+      })
+    },
+    /** Takes one photo or file out of my album, for everyone; the same way. */
+    removeItem: (messageId: string, mediaId: string) => {
+      const back = () => setUi((u) => ({ goneItems: u.goneItems.filter((id) => id !== mediaId) }))
+      setUi((u) => ({ goneItems: [...u.goneItems, mediaId] }))
+      toast.undo(t("talk.itemRemoved"), {
+        undo: back,
+        commit: () =>
+          session.call("messages.deleteItem", { messageId: messageId as never, mediaId: mediaId as never }).then(
+            (message) => {
+              upsert(message)
+              back()
+            },
+            () => {
+              back()
+              toast(t("talk.itemNotRemoved"))
+            },
           ),
       })
     },

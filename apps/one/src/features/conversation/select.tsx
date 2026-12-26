@@ -1,5 +1,5 @@
 // Choosing several messages: what is chosen, the bar that counts them, and what can be done with them.
-import { canDeleteAll, copyText, directory, oldestFirst, selectable, type Store, timeLabel, whoOf } from "@nawah/client"
+import { copyText, directory, oldestFirst, selectable, type Store, timeLabel, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { One } from "one"
 import { openSheet, setUi, type Ui, useUi } from "../../app/ui.ts"
@@ -8,6 +8,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, type IconName, press, useToast } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { findMessage } from "./message/find.ts"
+import { mayDelete, mayHide } from "./message/may.ts"
 import { BarGlass } from "./topbar.tsx"
 
 /** `ids` that are loaded and still selectable (not deleted or streaming since), oldest first. */
@@ -108,8 +109,7 @@ export const SelectTools = ({ list }: { list: ReadonlyArray<ChatMessage> }) => {
         icon="trash"
         label={t("select.delete")}
         danger
-        // Only when I may delete every one of them.
-        disabled={none || !canDeleteAll(store, list)}
+        disabled={none || !list.every((m) => mayDelete(store, m) || mayHide(store, m))}
         onClick={() => openSheet({ _tag: "DeleteMessages", ids })}
       />
     </div>

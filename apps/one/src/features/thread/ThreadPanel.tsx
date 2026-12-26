@@ -25,7 +25,7 @@ import { TalkSkeleton } from "../conversation/TalkSkeleton.tsx"
 import { BarGlass, TopBar } from "../conversation/topbar.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
-import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
+import { ClosedBanner, ThreadMenuButton, ThreadMutedMark } from "./threads.tsx"
 
 /** Loads the thread on open, and keeps it read while it's open and visible, a Bot's reply again once it finishes. */
 const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
@@ -196,9 +196,12 @@ export const ThreadPanel = ({
       }
       title={
         <div className="flex min-w-0 flex-1 flex-col px-1">
-          <h2 dir="auto" className="m-0 truncate text-name leading-tight font-semibold">
-            {(root && threadName(root)) || label}
-          </h2>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <h2 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+              {(root && threadName(root)) || label}
+            </h2>
+            <ThreadMutedMark rootId={rootId} />
+          </span>
           <span dir="auto" className="truncate text-meta leading-tight text-ink-2">
             {place ? t("talk.threadIn", { name: place }) : label}
           </span>

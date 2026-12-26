@@ -27,6 +27,7 @@ import { EmojiPanel } from "../../stickers/EmojiPanel.tsx"
 import { sourcesOf } from "../../stickers/source.ts"
 import { usePinActions } from "../pins/actions.ts"
 import type { MessageActions, Pane } from "./actions.ts"
+import { mayDelete, mayHide } from "./may.ts"
 
 const WEB = process.env.ONE_PLATFORM === "web"
 
@@ -40,8 +41,10 @@ const QUICK = QUICK_REACTIONS.slice(0, 5)
 const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyArray<MenuItem> => {
   const inThread = pane === "thread"
   const c = m.conversationId
-  const may = (what: Parameters<typeof canIn>[2]) => canIn(store, c, what)
-  const pin = pinAction(store, m)
+  // Until a Chat request is accepted, its one message is all there is to say.
+  const asked = store.conversations[c]?.conversation.request != null
+  const may = (what: Parameters<typeof canIn>[2]) => !asked && canIn(store, c, what)
+  const pin = asked ? null : pinAction(store, m)
   const saved = isSaved(store, m.id)
   const room = store.conversations[c]?.conversation.kind === "room"
   const receipts = (store.conversations[c]?.receipts ?? []).filter((r) => !isBotMember(r.memberId))
@@ -71,6 +74,9 @@ const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyA
       store.stickers !== null && sourcesOf(m).length > 0
         ? { value: "sticker", label: t("stickers.addFrom"), icon: "sticker" }
         : null,
+      mine && m.content?._tag === "media" && m.content.items.length > 1
+        ? { value: "removeOne", label: t("talk.removeOne"), icon: "image" }
+        : null,
       mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
@@ -83,9 +89,11 @@ const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyA
         ? { value: "thread", label: t("body.replyInThread"), icon: "thread", shortcut: "T" }
         : null,
       m.body !== "" ? { value: "copy", label: t("talk.copy"), icon: "copy", shortcut: "C" } : null,
-      mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit", shortcut: "E" } : null,
+      mine && !asked && m.kind === "text"
+        ? { value: "edit", label: t("body.edit"), icon: "edit", shortcut: "E" }
+        : null,
       more.length > 0 ? { value: "more", label: t("talk.more"), icon: "more", children: more } : null,
-      mine || may("ManageMessages")
+      mayDelete(store, m) || mayHide(store, m)
         ? { value: "delete", label: t("talk.delete"), icon: "trash", danger: true, shortcut: "⌫" }
         : null,
     ] satisfies ReadonlyArray<MenuItem | null>
@@ -180,7 +188,8 @@ export const MessageMenu = ({
     }, DOUBLE)
   }
 
-  const may = canIn(store, m.conversationId, "React")
+  const may =
+    canIn(store, m.conversationId, "React") && store.conversations[m.conversationId]?.conversation.request == null
   const react = (emoji: string, on: boolean, picked = false) => {
     close()
     haptic("select")
@@ -223,6 +232,8 @@ export const MessageMenu = ({
           packId: null,
           groupId: null,
         })
+      case "removeOne":
+        return openSheet({ _tag: "AlbumItems", messageId: m.id })
       case "removePreview":
         return act.removeLinkPreview(m.id)
       case "delete":

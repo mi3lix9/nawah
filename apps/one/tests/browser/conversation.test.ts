@@ -51,7 +51,6 @@ test(
     expect(Math.abs((await line()) - at)).toBeLessThanOrEqual(1)
     expect(await inChat<number>(app, "return all.length")).toBeLessThan(200)
     // The way back says how many are below, and leads there.
-    await app.read('named("41 new messages") ?? 0')
     await until("the way back", () => app.read<boolean>('return document.querySelector("[data-jump]") !== null'))
     await app.read('document.querySelector("[data-jump]").click()')
     await comes(
@@ -111,7 +110,6 @@ test(
     await app.key("Enter")
     await sleep(300)
     await app.key("Backspace")
-    await until("the question", () => app.read<boolean>('return document.querySelector("[role=alertdialog]") !== null'))
     await app.tap("Delete for everyone")
     await comes(() => inChat<boolean>(app, 'return said("From the keyboard") === undefined'), true)
     await app.tap("Undo")
@@ -134,6 +132,122 @@ test(
         'return pane("side").contains(document.activeElement) && document.activeElement.isContentEditable',
       ),
     )
+  },
+  LONG,
+)
+
+/** Opens the menu of the message with these words by keys, and picks what starts with `item`. */
+const pick = async (app: App, words: string, ...items: ReadonlyArray<string>) => {
+  await goTo(app, words)
+  await app.key("Enter")
+  for (const item of items) {
+    await until(item, () =>
+      app.read<boolean>(
+        `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${item}")); i?.click(); return i !== undefined`,
+      ),
+    )
+    await sleep(300)
+  }
+}
+
+test(
+  "a message of somebody else can go only for me, and comes back with Undo",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await openChat(app, "Hussein Al-Hakim")
+    await pick(app, "Wadi Hanifa", "Delete")
+    await until("the question", () => app.has("Delete only for me"))
+    // Not mine, and nobody manages a Chat.
+    expect(await app.has("Delete for everyone")).toBe(false)
+    await app.tap("Delete only for me")
+    await comes(() => inChat<boolean>(app, 'return said("Wadi Hanifa") === undefined'), true)
+    await app.tap("Undo")
+    await comes(() => inChat<boolean>(app, 'return said("Wadi Hanifa") !== undefined'), true)
+    await pick(app, "Wadi Hanifa", "Delete")
+    await app.tap("Delete only for me")
+    await app.tap("Close")
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const m = [...nawahFake.messages.values()].flat().find((x) => x.body.startsWith("Wadi Hanifa")); return m.deletedAt === null && nawahFake.hidden.has(m.id)',
+        ),
+      true,
+    )
+  },
+  LONG,
+)
+
+test(
+  "somebody who asks to chat: no composer until I accept, then I can write at once",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.read('nawahFake.receiveRequest("p_mahdi", "Can I ask about the book club?")')
+    await openChat(app, "Mahdi")
+    expect(await inChat<boolean>(app, 'return main.querySelector("[contenteditable]") === null')).toBe(true)
+    await goTo2(app)
+    // Nothing answers it before that: no reactions, no reply.
+    expect(await app.has("React with 👍")).toBe(false)
+    expect(await app.has("Reply")).toBe(false)
+    await app.key("Escape")
+    await sleep(500)
+    await app.tap("Accept")
+    await comes(() => focus(app), "composer:")
+  },
+  LONG,
+)
+/** The one message of a request, and its menu. */
+const goTo2 = async (app: App) => {
+  await app.read('pane("main").querySelector("[data-stop]").focus()')
+  await app.key("Enter")
+  await sleep(500)
+}
+
+test(
+  "a request I turn down leaves with its chat",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.read('nawahFake.receiveRequest("p_mahdi", "Can I ask about the book club?")')
+    await openChat(app, "Mahdi")
+    await app.read(
+      '[...pane("main").querySelectorAll("[data-gate] button")].find((b) => b.textContent === "Delete").click()',
+    )
+    await until("the question", () => app.read<boolean>('return document.querySelector("[role=alertdialog]") !== null'))
+    await app.read(
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Delete").click()',
+    )
+    await comes(() => app.has("Mahdi"), false)
+  },
+  LONG,
+)
+
+test(
+  "one Thread is muted from its own menu, and heard again",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await openChat(app, "Nawah Team")
+    const root = await app.read<string>(
+      'return [...nawahFake.messages.values()].flat().find((m) => m.body.startsWith("Plan for this week")).id',
+    )
+    await app.read(
+      `history.pushState({}, "", location.pathname + "?thread=${root}&fake=1"); dispatchEvent(new PopStateEvent("popstate"))`,
+    )
+    await sleep(SLIDE)
+    const muted = () => app.read<boolean>('return pane("side").querySelector("[aria-label=Muted]") !== null')
+    const choose = async (...names: ReadonlyArray<string>) => {
+      await app.tap("Thread actions")
+      for (const name of names) {
+        await sleep(400)
+        await app.read(
+          `[...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${name}")).click()`,
+        )
+      }
+    }
+    await choose("Mute", "For 8 hours")
+    await comes(muted, true)
+    expect(await app.read<boolean>(`return nawahFake.thread("${root}").mutedUntil > Date.now()`)).toBe(true)
+    await sleep(SLIDE)
+    await choose("Unmute")
+    await comes(muted, false)
   },
   LONG,
 )

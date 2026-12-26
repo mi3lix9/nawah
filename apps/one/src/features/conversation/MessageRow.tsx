@@ -285,8 +285,15 @@ const Talking = (p: MessageRowProps) => {
     act.reply(m, inThread)
   }
   const heart = () => act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
-  const mayReact = canIn(store, m.conversationId, "React")
-  const swipe = useSwipe(alive && !editing, [
+  // Nobody answers a Chat request before it is accepted.
+  const asked = store.conversations[m.conversationId]?.conversation.request != null
+  const mayReact = canIn(store, m.conversationId, "React") && !asked
+  const goneItems = useUi((u) => u.goneItems)
+  const content =
+    m.content?._tag === "media" && goneItems.length > 0
+      ? { ...m.content, items: m.content.items.filter((i) => !goneItems.includes(i.id)) }
+      : m.content
+  const swipe = useSwipe(alive && !editing && !asked, [
     { icon: "reply", label: t("body.reply"), run: reply },
     ...(selectable(m)
       ? [{ icon: "forward" as const, label: t("select.forward"), run: () => act.forward([m.id]) }]
@@ -401,7 +408,7 @@ const Talking = (p: MessageRowProps) => {
         style={internal ? internalStyle : undefined}
       >
         {above}
-        {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
+        {content ? <MessageContent m={m} content={content} act={act} mine={mine} /> : null}
         {m.body === "" ? (
           <span className="flex justify-end">{meta}</span>
         ) : (
@@ -500,14 +507,16 @@ const Talking = (p: MessageRowProps) => {
               mine ? "items-end" : "items-start",
               card && "w-full",
             )}
-            onDouble={(touch) => (touch ? mayReact && heart() : reply())}
+            onDouble={(touch) => (touch ? mayReact && heart() : asked || reply())}
             beside={(open) => (
               <span
                 data-beside=""
                 className={cn("flex shrink-0 self-center", mine && "flex-row-reverse", !stay && "talk-beside")}
               >
-                <Beside icon="smile" label={t("talk.react")} onClick={open} />
-                {narrow || inThread ? null : <Beside icon="more" label={t("body.actions")} onClick={open} />}
+                {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
+                {(narrow || inThread) && !asked ? null : (
+                  <Beside icon="more" label={t("body.actions")} onClick={open} />
+                )}
               </span>
             )}
           >

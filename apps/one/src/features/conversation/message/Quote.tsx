@@ -149,7 +149,6 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
     <button
       type="button"
       data-replies=""
-      aria-label={[count, title, waits ? t("talk.waitsForOk") : null].filter(Boolean).join(", ")}
       className={cn(
         "relative -mx-3.25 mt-1.75 -mb-1.75 flex min-h-hit min-w-48 items-center gap-2 px-3.25 text-start text-sub font-semibold focus-visible:-outline-offset-4",
         waits ? "text-warn" : !mine && "text-accent-text",
@@ -174,6 +173,7 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
       <span dir="auto" className="min-w-0 flex-1 truncate">
         {words}
       </span>
+      {waits ? <span className="sr-only">, {count}</span> : null}
       <Icon name="chevronRight" size={18} className="rtl:-scale-x-100" />
     </button>
   )
