@@ -70,6 +70,12 @@ export const AddRoomSheet = ({ view, open, onClose }: { view: GroupView; open: b
             label={t("gs.name")}
             placeholder={t("gs.roomHint")}
             maxLength={40}
+            // The search under it may be a second field, and then the form doesn't send itself.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return
+              e.preventDefault()
+              add()
+            }}
             autoFocus
             value={name}
             error={bad}

@@ -5,7 +5,7 @@ import type { Permission } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { back, openGroupSettings } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Empty, Failed, Icon, KeepLive, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
 import { useMembers } from "../members.ts"
@@ -34,10 +34,14 @@ export const Offline = () => {
   )
 }
 
-export const Page = ({ children, ...head }: PageProps & { children: ReactNode }) => (
+/** `still`: nothing on it can be pressed, so the keyboard scrolls the page itself. */
+export const Page = ({ children, still = false, ...head }: PageProps & { still?: boolean; children: ReactNode }) => (
   <div className="flex min-h-0 flex-1 flex-col">
     <Head {...head} />
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      className="min-h-0 flex-1 overflow-y-auto"
+      {...(still ? { tabIndex: 0, role: "region", "aria-label": head.title } : {})}
+    >
       <div className="mx-auto flex min-h-full w-full max-w-column flex-col gap-2 px-3 pb-8">
         <KeepLive />
         <Offline />
@@ -72,7 +76,7 @@ export const Waiting = ({ failed, title, retry }: { failed: boolean; title: stri
 /** Who can change what I may not: the owner by name, once the Members are known. */
 export const useWhoCan = (view: GroupView) => {
   const owner = useMembers(view).members?.people.find((p) => p.person.id === view.group.ownerId)
-  return owner ? t("gs.ownerCan", { name: shownName(owner.person) }) : t("gs.anAdmin")
+  return owner ? t("gs.ownerCan", { name: iso(shownName(owner.person)) }) : t("gs.anAdmin")
 }
 
 /** For a page I can read but not change. */

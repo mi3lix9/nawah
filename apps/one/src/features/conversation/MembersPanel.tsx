@@ -12,7 +12,7 @@ import {
 } from "@nawah/client"
 import { One } from "one"
 import * as UI from "one/ui"
-import { useMemo, useState } from "react"
+import { memo, useMemo, useState } from "react"
 import { EDGE } from "../../app/layout.ts"
 import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -36,7 +36,7 @@ import { useEscape } from "../auth/story.ts"
 import { homePlace } from "../bot/home.ts"
 import { AskMember, type Asked, useCanAct } from "../group/MemberActions.tsx"
 import { headWords, MemberFace, useMemberLine } from "../group/MemberFace.tsx"
-import { type Member, memberItems, memberRows } from "../group/memberList.ts"
+import { type Member, type MemberItem, memberItems, memberRows } from "../group/memberList.ts"
 import { RoleTag } from "../group/RoleTag.tsx"
 import { useRoles } from "../group/useRoles.ts"
 import { BOT_COLOR, GroupAvatar } from "../shell/avatars.tsx"
@@ -357,6 +357,16 @@ export const MemberCard = ({ conversationId }: { conversationId: string }) => {
   )
 }
 
+const PanelItem = memo(({ x, ...o }: { x: MemberItem } & Omit<Parameters<typeof MemberRow>[0], "m">) =>
+  x.kind === "head" ? (
+    <h3 dir="auto" className="m-0 px-4 pt-4 pb-1 text-meta font-semibold text-muted">
+      {headWords(x)}
+    </h3>
+  ) : (
+    <MemberRow {...o} m={x.m} />
+  ),
+)
+
 /** A Room's members, in the side pane. */
 export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
@@ -388,20 +398,14 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
         items={items}
         itemKey={(x) => x.key}
         estimatedRowHeight={54}
-        overscan={8}
+        overscan={4}
         initialRowCount={20}
         style={{ flex: 1 }}
         header={<KeepLive />}
         footer={<div className="h-4" />}
-        renderItem={(x) =>
-          x.kind === "head" ? (
-            <h3 dir="auto" className="m-0 px-4 pt-4 pb-1 text-meta font-semibold text-muted">
-              {headWords(x)}
-            </h3>
-          ) : (
-            <MemberRow store={store} conversationId={conversationId} m={x.m} over={!canDock} ask={setAsked} />
-          )
-        }
+        renderItem={(x) => (
+          <PanelItem x={x} store={store} conversationId={conversationId} over={!canDock} ask={setAsked} />
+        )}
       />
       {groupId ? <AskMember groupId={groupId} asked={asked} onClose={() => setAsked(null)} /> : null}
     </div>

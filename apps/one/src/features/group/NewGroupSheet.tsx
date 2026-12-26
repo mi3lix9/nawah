@@ -129,6 +129,12 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
               label={t("gs.groupName")}
               placeholder={t("gs.groupNameHint")}
               maxLength={80}
+              // The search under it is a second field, so the form doesn't send itself.
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return
+                e.preventDefault()
+                void create()
+              }}
               autoFocus
               value={name}
               error={bad}

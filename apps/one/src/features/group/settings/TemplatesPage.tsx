@@ -187,7 +187,7 @@ const UseTemplate = ({
               <Select
                 label={t("gs.whichRoom")}
                 value={roomId}
-                options={rooms.map((r) => ({ value: r.id as string, label: `#${r.name}` }))}
+                options={rooms.map((r) => ({ value: r.id as string, label: iso(`#${r.name}`) }))}
                 onPick={setRoomId}
                 field
               />

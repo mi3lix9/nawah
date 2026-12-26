@@ -63,8 +63,11 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
   const included = (flag: Permission) => everything && flag !== "Administrator"
   const notMine = (flag: Permission) =>
     editable && !included(flag) && !role.permissions.includes(flag) && !can(view.myPermissions, flag)
+  /** A switch for who may change it; for anyone else the answer in a word. */
+  const answer = (on: boolean, onToggle: (on: boolean) => void) =>
+    editable ? { on, onToggle } : { value: t(on ? "gs.yes" : "gs.no") }
   return (
-    <Page title={role.everyone ? t("gs.everyone") : role.name} nested>
+    <Page title={role.everyone ? t("gs.everyone") : role.name} nested still={!editable}>
       {role.everyone ? <Lead>{t("gs.everyoneLead")}</Lead> : null}
       {editable ? null : can(view.myPermissions, "ManageRoles") ? (
         <Lead>{t("gs.roleAbove")}</Lead>
@@ -73,17 +76,20 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
       )}
       {role.everyone ? null : (
         <>
-          <SavedField
-            label={t("gs.name")}
-            value={role.name}
-            maxLength={32}
-            disabled={!editable}
-            bad={t("gs.roleNameBad")}
-            save={(name) => act.update(role, { name })}
-          />
-          <Section title={t("gs.color")}>
-            <Colors value={role.color} disabled={!editable} onPick={(color) => void act.update(role, { color })} />
-          </Section>
+          {editable ? (
+            <>
+              <SavedField
+                label={t("gs.name")}
+                value={role.name}
+                maxLength={32}
+                bad={t("gs.roleNameBad")}
+                save={(name) => act.update(role, { name })}
+              />
+              <Section title={t("gs.color")}>
+                <Colors value={role.color} onPick={(color) => void act.update(role, { color })} />
+              </Section>
+            </>
+          ) : null}
           <Holders view={view} role={role} />
           <Section title={t("gs.inTheGroup")}>
             <RowGroup>
@@ -91,17 +97,13 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
                 icon="users"
                 label={t("gs.hoist")}
                 sub={t("gs.hoistSub")}
-                on={role.hoist}
-                disabled={!editable}
-                onToggle={(hoist) => void act.update(role, { hoist })}
+                {...answer(role.hoist, (hoist) => void act.update(role, { hoist }))}
               />
               <Row
                 icon="bell"
                 label={t("gs.mentionable")}
                 sub={t("gs.mentionableSub")}
-                on={role.mentionable}
-                disabled={!editable}
-                onToggle={(mentionable) => void act.update(role, { mentionable })}
+                {...answer(role.mentionable, (mentionable) => void act.update(role, { mentionable }))}
               />
             </RowGroup>
           </Section>
@@ -123,9 +125,8 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
                     key={flag}
                     label={label}
                     sub={notMine(flag) ? `${sub} ${t("gs.notYours")}` : sub}
-                    on={role.permissions.includes(flag) || included(flag)}
-                    disabled={!editable || included(flag) || notMine(flag)}
-                    onToggle={(on) => toggle(flag, on)}
+                    {...answer(role.permissions.includes(flag) || included(flag), (on) => toggle(flag, on))}
+                    disabled={editable && (included(flag) || notMine(flag))}
                   />
                 )
               })}
@@ -154,15 +155,7 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
   )
 }
 
-const Colors = ({
-  value,
-  disabled,
-  onPick,
-}: {
-  value: string | null
-  disabled: boolean
-  onPick: (key: string | null) => void
-}) => {
+const Colors = ({ value, onPick }: { value: string | null; onPick: (key: string | null) => void }) => {
   const keys = ["none", ...ROLE_COLOR_KEYS] as const
   const now = roleHex(value) === null ? "none" : value!
   const radio = useRadios(keys, now, (k) => {
@@ -175,9 +168,8 @@ const Colors = ({
         <button
           key={k}
           {...radio(i)}
-          disabled={disabled}
           aria-label={k === "none" ? t("perm.colorDefault") : t(`perm.color.${k}`)}
-          className={cn("flex h-hit w-hit items-center justify-center rounded-pill disabled:opacity-50", press)}
+          className={cn("flex h-hit w-hit items-center justify-center rounded-pill", press)}
         >
           <span
             className={cn(

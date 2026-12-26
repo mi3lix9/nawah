@@ -85,10 +85,11 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
   const list = useRef<HTMLDivElement>(null)
   const ready = view !== undefined
-  // The open page's row is in sight, also when a link opened it.
+  const named = route._tag === "GroupSettings" && route.page !== null
+  // The open page's row is in sight, also when a link opened it. Without a page the list starts at its top.
   useEffect(() => {
-    if (open && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
-  }, [open, ready])
+    if (open && named && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
+  }, [open, named, ready])
   const top: ReactNode = <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} />
   if (!view)
     return (

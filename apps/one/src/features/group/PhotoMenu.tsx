@@ -46,8 +46,9 @@ export const PhotoMenu = ({
   // No photo: a menu of one is a detour, so the photo is the picker itself.
   if (view === null && remove === null && !choose)
     return (
-      <button type="button" aria-label={t("settings.changePhoto")} className={button} onClick={pick}>
+      <button type="button" className={button} onClick={pick}>
         {face}
+        <span className="sr-only">{t("settings.changePhoto")}</span>
       </button>
     )
   return (
@@ -63,8 +64,9 @@ export const PhotoMenu = ({
       ]}
       onPick={(v) => (v === "view" ? view?.() : v === "remove" ? remove?.() : v === "choose" ? choose?.() : pick())}
       trigger={
-        <button type="button" aria-label={t("settings.photoOptions")} className={button}>
+        <button type="button" className={button}>
           {face}
+          <span className="sr-only">{t("settings.photoOptions")}</span>
         </button>
       }
     />

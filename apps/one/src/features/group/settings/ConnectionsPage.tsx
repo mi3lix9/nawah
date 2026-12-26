@@ -62,7 +62,7 @@ export const ConnectionsPage = ({ view }: { view: GroupView }) => {
                     // The address is a secret: only the Connection's own page shows it, when asked.
                     sub={
                       c.lastError ? (
-                        <span className="text-danger">{t("gs.stopped", { reason: c.lastError })}</span>
+                        <span className="text-danger">{t("gs.stopped", { reason: iso(c.lastError) })}</span>
                       ) : (
                         t("gs.landsIn", { kind: t(`gs.conn.${c.kind}`), room: roomOf(c) })
                       )
@@ -229,7 +229,7 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
         <Select
           label={t("gs.landsInRow")}
           value={roomId}
-          options={rooms.map((r) => ({ value: r.id as string, label: `#${r.name}` }))}
+          options={rooms.map((r) => ({ value: r.id as string, label: iso(`#${r.name}`) }))}
           onPick={setRoomId}
           field
         />

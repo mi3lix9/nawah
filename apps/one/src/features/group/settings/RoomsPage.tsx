@@ -15,6 +15,7 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
   const act = useRoomActions(view.group.id)
   const [ordering, setOrdering] = useState(false)
   const [section, setSection] = useState<string | null>(null)
+  const [moved, setMoved] = useState<{ id: string; by: -1 | 1 } | null>(null)
   const manage = can(view.myPermissions, "ManageRooms")
   const opens = manage || can(view.myPermissions, "ManageRoles")
   const rooms = orderedRooms(view)
@@ -23,7 +24,13 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
   const order = sections.map((s) => s.id as string)
   const step = (id: string, by: -1 | 1) => {
     const to = roomStep(placed, order, id, by)
-    return to && (() => void act.moveRoom(id, to.sectionId, to.position))
+    return (
+      to &&
+      (() => {
+        setMoved({ id, by })
+        void act.moveRoom(id, to.sectionId, to.position)
+      })
+    )
   }
   const blocks = [{ id: null, name: t("gs.noSection") }, ...sections].map((s) => ({
     ...s,
@@ -70,7 +77,16 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
                     lead={<RoomTile icon={room.icon} kind={room.kind} />}
                     label={<bdi>{room.name}</bdi>}
                     {...(ordering
-                      ? { end: <Moves name={room.name} up={step(room.id, -1)} down={step(room.id, 1)} /> }
+                      ? {
+                          end: (
+                            <Moves
+                              name={room.name}
+                              up={step(room.id, -1)}
+                              down={step(room.id, 1)}
+                              take={moved?.id === room.id ? moved.by : null}
+                            />
+                          ),
+                        }
                       : {
                           ...(room.kind === "chat" ? {} : { sub: t(`gs.kind.${room.kind}`) }),
                           ...(opens ? { href: groupSettingsHref(view.group.id, "rooms", room.id) } : {}),
@@ -85,7 +101,13 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
       {manage ? (
         <div className="flex flex-col gap-2 pt-1">
           {rooms.length > 1 || ordering ? (
-            <Button wide onClick={() => setOrdering(!ordering)}>
+            <Button
+              wide
+              onClick={() => {
+                setMoved(null)
+                setOrdering(!ordering)
+              }}
+            >
               {t(ordering ? "gs.done" : "gs.changeOrder")}
             </Button>
           ) : null}

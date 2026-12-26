@@ -5,7 +5,7 @@ import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWi
 import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
 import * as UI from "one/ui"
-import { type ReactNode, useEffect, useState } from "react"
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
 import {
   back,
@@ -130,7 +130,7 @@ const News = ({ unread, mentioned = false }: { unread: boolean; mentioned?: bool
     </>
   ) : null
 
-const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
+const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
   const session = useSession()
   const toast = useToast()
   const act = useRoomActions(view.group.id)
@@ -200,10 +200,10 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
       />
     </>
   )
-}
+})
 
 /** The open Threads I follow in a Room, under it. They load as the Room comes near the screen. */
-const RoomThreads = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
+const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
   const session = useSession()
   const { store } = useSessionState()
   const act = useThreadActions()
@@ -274,7 +274,7 @@ const RoomThreads = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; 
       ) : null}
     </ul>
   )
-}
+})
 
 /** A Channel linked into the Group: it opens inside it. */
 const ChannelRow = ({ view, link, active }: { view: GroupView; link: ChannelLink; active: boolean }) => {
@@ -521,7 +521,8 @@ const Rooms = ({ view }: { view: GroupView }) => {
   const [find, setFind] = useState("")
   const { folded, toggle } = useFolds(view)
   const { draw, sheet } = useRoomItem(view, toggle)
-  const items = roomItems(view, { folded, find, channels: store.server.rules.channels })
+  const { channels } = store.server.rules
+  const items = useMemo(() => roomItems(view, { folded, find, channels }), [view, folded, find, channels])
   const adds = can(view.myPermissions, "ManageRooms") && find === ""
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -547,7 +548,7 @@ const Rooms = ({ view }: { view: GroupView }) => {
             items={items}
             itemKey={(x) => x.key}
             estimatedRowHeight={48}
-            overscan={8}
+            overscan={4}
             initialRowCount={24}
             keyboardDismissMode="on-drag"
             style={{ flex: 1 }}
