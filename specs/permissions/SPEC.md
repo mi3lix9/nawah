@@ -270,6 +270,20 @@ Deny tests, on top of §13's:
 - **Privacy:** presence, photo, search and `chats.open` for each value of `base`, `allow` and `deny`; it works both ways for `lastSeen` and read receipts; every effect of a block.
 - **Bot access:** each level for each place; `UseBots` deny together with a granted level; a request answered twice (`Conflict`); going over `turnsPerHour`; a tool outside the turn's groups; a paused Bot.
 
+## People, invites and deleting a Group (2026-12-26)
+
+| Call | Who | What they learn |
+|---|---|---|
+| `groups.addPeople` | `CreateInvites` | Who was added, and who couldn't be: a refusing "Who can add me to Groups", a block, a ban and an unknown id all look alike |
+| `groups.invites`, `groups.stopInvite` | `ManageGroup`: every link. `CreateInvites`: their own | The working links, who made them, when they end, how many joined. Any other link is NotFound |
+| `groups.memberPage` | members | What `groups.members` shows, page by page. My own names for my Contacts match only for me |
+| `groups.delete` | the owner; never a workspace's Group | – |
+| `groups.deleted`, `groups.restore` | the owner, for 30 days | Their own deleted Groups |
+| `GET /api/invite`, `/api/invite/photo` | anyone with the link | Works: the Group's name, photo and number of people, when the link ends, and the name (and public photo) of who made it while they are in the Group. Dead: only `ended`, `used-up`, `stopped` or `unknown`; a deleted Group's link reads as `stopped` |
+
+- A signed-out visitor sees the inviter's photo only when their rule is Everybody with nobody left out: the visitor may be whoever they left out.
+- A deleted Group has no members and no participants (they are parked, migration 0056), and `Workspace.groupShown` hides it. A new query that asks either of them needs nothing more.
+- A Bot that its owner moved elsewhere in the meantime doesn't come back with the Group.
 
 ## Owner decisions (2026-12-19)
 

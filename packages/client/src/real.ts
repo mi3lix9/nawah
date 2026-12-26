@@ -5,6 +5,7 @@ import { tClient } from "./messages.ts"
 import {
   AgentRpcs,
   ApiError,
+  InviteCard,
   NawahRpcs,
   PageMeta,
   ServerInfo,
@@ -331,6 +332,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         resetPassword: (input) => session("reset-password", input),
         invitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
+        inviteCard: (code) =>
+          getPublic(`${baseUrl}/api/invite?code=${encodeURIComponent(code)}`, Schema.NullOr(InviteCard)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

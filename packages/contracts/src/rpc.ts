@@ -55,6 +55,15 @@ import {
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
+import {
+  AddedPeople,
+  DeletedGroup,
+  InviteCursor,
+  InviteList,
+  MAX_ADD_PEOPLE,
+  MemberCursor,
+  MemberPage,
+} from "./groupLife.ts"
 import { LiveEvent } from "./events.ts"
 import {
   MAX_RULE_GROUPS,
@@ -728,6 +737,42 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.bans", { groupId: GroupId, before: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(GroupBan)),
   /** Owner only; to a person in the Group. I become a regular member (my roles stay). Pushes GroupChanged. */
   rpc("groups.transferOwnership", { groupId: GroupId, personId: PersonId }, Group),
+  /**
+   * Adds people at once. Needs `CreateInvites`. The rule of `groups.create`: whoever doesn't let me add them comes back
+   * in `skipped`, and so does a banned person. Pushes MemberChanged and posts an `added` notice for each.
+   */
+  rpc(
+    "groups.addPeople",
+    {
+      groupId: GroupId,
+      personIds: Schema.Array(PersonId).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ADD_PEOPLE)),
+    },
+    AddedPeople,
+  ),
+  /** The links that still work: all of them with `ManageGroup`, my own with `CreateInvites`. */
+  rpc("groups.invites", { groupId: GroupId, after: Schema.NullOr(InviteCursor), limit: Limit }, InviteList),
+  /** At once, for good. The same rights as `groups.invites`; NotFound for a link I can't see there. */
+  rpc("groups.stopInvite", { groupId: GroupId, code: Schema.String }, Schema.Void),
+  /**
+   * Owner only; never a workspace's Group. It is gone for everyone at once (HomeRowRemoved), and its owner can bring it
+   * back for DELETED_GROUP_MS.
+   */
+  rpc("groups.delete", { groupId: GroupId }, DeletedGroup),
+  /** The Groups I deleted and can still bring back, the last deleted first. */
+  rpc("groups.deleted", {}, Schema.Array(DeletedGroup)),
+  /** Owner only. Everyone who was in it is again, with their roles and read marks. NotFound once its time is over. */
+  rpc("groups.restore", { groupId: GroupId }, Group),
+  /** Members only. `query` looks in names and handles, and in my own names for my Contacts; "" is everyone. */
+  rpc(
+    "groups.memberPage",
+    {
+      groupId: GroupId,
+      query: Schema.String.check(Schema.isMaxLength(100)),
+      after: Schema.NullOr(MemberCursor),
+      limit: Limit,
+    },
+    MemberPage,
+  ),
 
   // roles and overwrites (Discord-style; see SPEC permissions §A)
   /** Every role of the Group, `@everyone` first, then by position. Members only. */

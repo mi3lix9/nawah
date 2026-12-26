@@ -114,6 +114,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
+import { FakeGroupLife } from "./groupLife.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
@@ -259,6 +260,8 @@ export class FakeDb {
   readonly photos = new Map<string, GroupPhoto>()
   /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
+  /** Adding people, invite links, deleted Groups, members page by page (fake/groupLife.ts). */
+  readonly groupLife: FakeGroupLife = new FakeGroupLife(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -2259,9 +2262,8 @@ export class FakeDb {
 
   previewInvite(code: string) {
     const invite = this.invites.get(code)
-    if (!invite || invite.expiresAt < this.now() || (invite.maxUses !== null && invite.uses >= invite.maxUses)) {
+    if (!invite || this.groupLife.whyDead(code) !== null)
       throw new FakeError("NotFound", "This invite link is expired or used up")
-    }
     const group = this.groups.get(invite.groupId)!
     return {
       group,
@@ -2302,7 +2304,7 @@ export class FakeDb {
     return this.joinGroup(groupId, botId)
   }
 
-  /** The Bot joins; the caller checked it may. */
+  /** The Bot or person I add joins; the caller checked it may. */
   joinGroup(groupId: string, botId: string): GroupMember {
     const member: GroupMember = {
       groupId: id(groupId),

@@ -128,6 +128,9 @@ const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("")
 
+/** Where a Group's photo is in the PhotoStore. */
+export const photoKey = (groupId: string) => `groups/${groupId}`
+
 export class GroupService extends Context.Service<
   GroupService,
   {
@@ -211,8 +214,8 @@ export class GroupService extends Context.Service<
       me: PersonId,
       by: { readonly code: string } | { readonly groupId: GroupId },
     ): Effect.Effect<GroupMember, NotFound | Invalid | Conflict | Forbidden>
-    /** Tells people, the join room and automations about a member `admit` added. */
-    announceJoin(member: GroupMember): Effect.Effect<Group>
+    /** Tells people, the join room and automations about a member `admit` added. `by`: who added them, if they didn't join themselves. */
+    announceJoin(member: GroupMember, by?: PersonId): Effect.Effect<Group>
     /**
      * The workspace's Group (specs/server-owner/SPEC.md §3), for the transaction that claims the server: rooms
      * `announcements` and `general`, where joins show. No permission check: callers decide.
@@ -439,8 +442,6 @@ export class GroupService extends Context.Service<
         if (was && was.name !== name) yield* notices.post(groupId, { type: "renamed", actor: asMember(me), name })
         return group
       })
-
-      const photoKey = (groupId: GroupId) => `groups/${groupId}`
 
       const setPhoto = Effect.fn("GroupService.setPhoto")(function* (
         me: PersonId,
@@ -783,10 +784,17 @@ export class GroupService extends Context.Service<
       })
 
       const loadInvite = Effect.fnUntraced(function* (code: string) {
-        const [inv] = yield* sql<{ groupId: string; expiresAt: number; maxUses: number | null; uses: number }>`
-          SELECT group_id, expires_at, max_uses, uses FROM invites
+        const [inv] = yield* sql<{
+          groupId: string
+          expiresAt: number
+          maxUses: number | null
+          uses: number
+          stoppedAt: number | null
+        }>`
+          SELECT group_id, expires_at, max_uses, uses, stopped_at FROM invites
           WHERE code = ${code} AND ${workspace.groupShown(sql`group_id`)}`.pipe(Effect.orDie)
         if (!inv) return yield* new NotFound({ what: "invite", id: code })
+        if (inv.stoppedAt !== null) return yield* new Invalid({ message: "This invite was stopped" })
         const t = yield* now
         if (inv.expiresAt <= t) return yield* new Invalid({ message: "This invite has expired" })
         if (inv.maxUses !== null && inv.uses >= inv.maxUses)
@@ -821,14 +829,14 @@ export class GroupService extends Context.Service<
           const t = yield* now
           const used = yield* sql`
             UPDATE invites SET uses = uses + 1
-            WHERE code = ${code} AND expires_at > ${t} AND (max_uses IS NULL OR uses < max_uses) RETURNING code`
-          if (used.length === 0) return yield* new Invalid({ message: "This invite has been used up" })
+            WHERE code = ${code} AND stopped_at IS NULL AND expires_at > ${t} AND (max_uses IS NULL OR uses < max_uses) RETURNING code`
+          if (used.length === 0) return yield* new Invalid({ message: "This invite doesn't work any more" })
           return added
         },
         Effect.catchTag("SqlError", Effect.die),
       )
 
-      const announceJoin = Effect.fn("GroupService.announceJoin")(function* (member: GroupMember) {
+      const announceJoin = Effect.fn("GroupService.announceJoin")(function* (member: GroupMember, by?: PersonId) {
         const me = asPerson(member.memberId)
         const snap = yield* snapshot(member.groupId)
         yield* events.publish(yield* memberPersons(sql, member.groupId), {
@@ -837,7 +845,12 @@ export class GroupService extends Context.Service<
           removed: false,
         })
         yield* publishHomeRow(me, member.groupId)
-        yield* notices.post(member.groupId, { type: "joined", member: asMember(me) })
+        yield* notices.post(
+          member.groupId,
+          by === undefined
+            ? { type: "joined", member: asMember(me) }
+            : { type: "added", actor: asMember(by), member: asMember(me) },
+        )
         // Automations waiting on `member-joined` (the scheduler hands them on).
         const [who] = yield* sql<{ name: string }>`SELECT display_name AS name FROM accounts WHERE id = ${me}`.pipe(
           Effect.orDie,

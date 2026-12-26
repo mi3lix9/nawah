@@ -4,6 +4,7 @@ import {
   type AgentRpcs,
   type ApiError,
   type EmailCodePurpose,
+  type InviteCard,
   type LiveEvent,
   type Media,
   type MediaId,
@@ -139,6 +140,11 @@ export interface NawahClientShape {
   }) => Effect.Effect<Person, AuthFailed>
   /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
   readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /**
+   * An invite link's page before sign-in (`GET /api/invite`): the Group and who invited, or why the link is dead. null
+   * from a server older than it: `invitePreview` still answers there.
+   */
+  readonly inviteCard: (code: string) => Effect.Effect<InviteCard | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**
@@ -180,6 +186,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     emailCode: () => missing,
     resetPassword: () => missing,
     invitePreview: () => missing,
+    inviteCard: () => missing,
     signOut: missing,
     call: () => missing,
     upload: () => missing,

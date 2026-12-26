@@ -37,6 +37,10 @@ import { FolderService } from "./folders/FolderService.ts"
 import { BanService } from "./groups/BanService.ts"
 import { GroupNotices } from "./groups/GroupNotices.ts"
 import { GroupEvents } from "./groups/GroupEvents.ts"
+import { GroupDeletion } from "./groups/GroupDeletion.ts"
+import { GroupInvites } from "./groups/GroupInvites.ts"
+import { GroupPeople } from "./groups/GroupPeople.ts"
+import { GroupPurger } from "./groups/GroupPurger.ts"
 import { GroupService } from "./groups/GroupService.ts"
 import { OverwriteService } from "./groups/OverwriteService.ts"
 import { RoleService } from "./groups/RoleService.ts"
@@ -156,11 +160,15 @@ export const makeAppLayer = <E, R>(
   const services = Layer.mergeAll(
     summaries,
     // A ban removes the member through `GroupService`; whoever comes in with an invite joins through it.
-    Layer.mergeAll(BanService.layer, Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer))).pipe(
-      Layer.provideMerge(GroupService.layer),
-    ),
+    Layer.mergeAll(
+      BanService.layer,
+      GroupPeople.layer,
+      Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer)),
+    ).pipe(Layer.provideMerge(GroupService.layer)),
     RoleService.layer,
     OverwriteService.layer,
+    GroupInvites.layer,
+    GroupDeletion.layer,
     ThreadService.layer,
     PinService.layer,
     AccountPhotos.layer,
@@ -243,6 +251,7 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     MessagePruner,
+    GroupPurger,
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,
