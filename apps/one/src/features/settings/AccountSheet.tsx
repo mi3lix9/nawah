@@ -13,7 +13,7 @@ import { useStatusActions } from "../status/actions.ts"
 import { DndRow, endWords, useMyStatus } from "../status/rows.tsx"
 import { ChipButton, useOffline } from "./pieces.tsx"
 import { pushWord } from "./now.ts"
-import { savePush, usePush } from "./push.ts"
+import { savePush, useHere, usePush } from "./push.ts"
 import { ModeChoice, ThemeRow } from "./theme/parts.tsx"
 
 /** `opener`: what was pressed. */
@@ -121,16 +121,17 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
 /** Notifications on all my devices, in one press. */
 const PushRow = () => {
   const push = usePush()
+  const here = useHere()
   const session = useSession()
   const toast = useToast()
   const offline = useOffline()
   return typeof push === "string" ? (
-    <Row icon="bell" label={t("set.push")} value={pushWord(push)} />
+    <Row icon="bell" label={t("set.push")} value={pushWord(push, here)} />
   ) : (
     <Row
       icon="bell"
       label={t("set.push")}
-      sub={t("set.pushAll")}
+      sub={t(here === "refused" || here === "ask" ? "push.others" : "set.pushAll")}
       on={push.settings.enabled}
       disabled={offline}
       onToggle={(enabled) => void savePush(session, { enabled }).catch(() => toast(t("set.notSaved")))}

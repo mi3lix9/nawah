@@ -13,20 +13,18 @@ import { reloadGroup } from "../group/data.ts"
 import { momentWords } from "../statusRules/words.ts"
 import { useMyStatus } from "../status/rows.tsx"
 import { Note, Page, Steps, useOffline } from "./pieces.tsx"
-import { loadPush, type Push, registerHere, savePush, stopDevice, usePush } from "./push.ts"
-import { askPermission, openDeviceSettings, type Permission, permission } from "./pushDevice"
+import { checkHere, loadPush, type Push, registerHere, savePush, stopDevice, useHere, usePush } from "./push.ts"
+import { askPermission, openDeviceSettings, type Permission } from "./pushDevice"
 import { markSaved, useSaves } from "./save.ts"
 import { useVisible } from "../../app/visible.ts"
 
 /** This device's permission, asked again whenever the app comes back: it changes in the device's settings. */
 const usePermission = () => {
-  const [now, setNow] = useState<Permission | null>(null)
   const visible = useVisible()
-  const check = () => permission().then(setNow, () => setNow("unsupported"))
   useEffect(() => {
-    if (visible) void check()
+    if (visible) void checkHere()
   }, [visible])
-  return [now, check] as const
+  return useHere()
 }
 
 /** How a notification looks on a locked screen. */
@@ -80,7 +78,7 @@ const HowTo = ({ open, onClose, onCheck }: { open: boolean; onClose: () => void;
 )
 
 /** What keeps this device from getting any, and what to do about it. */
-const Here = ({ state, on, check }: { state: Permission | null; on: boolean; check: () => Promise<void> }) => {
+const Here = ({ state, on }: { state: Permission | null; on: boolean }) => {
   const session = useSession()
   const [how, setHow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -95,7 +93,7 @@ const Here = ({ state, on, check }: { state: Permission | null; on: boolean; che
     setBusy(false)
     if (done) markSaved()
     else if (now === "granted") setFailed(true)
-    await check()
+    await checkHere()
   }
   return (
     <>
@@ -134,7 +132,7 @@ const Here = ({ state, on, check }: { state: Permission | null; on: boolean; che
           ) : null}
         </Note>
       )}
-      <HowTo open={how} onClose={() => setHow(false)} onCheck={() => void check()} />
+      <HowTo open={how} onClose={() => setHow(false)} onCheck={() => void checkHere()} />
     </>
   )
 }
@@ -336,7 +334,7 @@ export const NotificationsPage = () => {
   const session = useSession()
   const { store } = useSessionState()
   const push = usePush()
-  const [state, check] = usePermission()
+  const state = usePermission()
   const dnd = useMyStatus()?.dnd ?? false
   const { save, row } = useSaves()
   const offline = useOffline()
@@ -374,7 +372,7 @@ export const NotificationsPage = () => {
   const on = state === "granted" && devices.some((d) => d.current)
   return (
     <Page {...page}>
-      <Here state={state} on={on} check={check} />
+      <Here state={state} on={on} />
       <Section hint={dnd ? t("push.dndOn") : undefined}>
         <RowGroup>
           <Row

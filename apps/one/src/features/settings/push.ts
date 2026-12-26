@@ -4,7 +4,7 @@ import type { PushDevice, PushServer, PushSettings } from "@nawah/contracts"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
-import { address, onOpened, permission } from "./pushDevice" // no extension: the platform file wins
+import { address, onOpened, type Permission, permission } from "./pushDevice" // no extension: the platform file wins
 
 export interface Push {
   readonly server: PushServer
@@ -34,6 +34,20 @@ export const loadPush = async (session: Session) => {
     else if (typeof of(session) === "string") set(session, "failed")
   }
 }
+
+/** This device's permission; null until it was asked for. */
+let here: Permission | null = null
+export const checkHere = async () => {
+  here = await permission().catch(() => "unsupported" as const)
+  for (const l of listeners) l()
+  return here
+}
+export const useHere = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => here,
+    () => null,
+  )
 
 /** This device gets them from now on; false when the browser or phone won't. */
 export const registerHere = async (session: Session): Promise<boolean> => {
@@ -81,7 +95,7 @@ export const PushAgent = () => {
   useEffect(() => {
     if (!online) return
     void loadPush(session).then(async () => {
-      if ((await permission()) === "granted") await registerHere(session).catch(() => false)
+      if ((await checkHere()) === "granted") await registerHere(session).catch(() => false)
     })
   }, [session, online])
   useEffect(() => onOpened(), [])

@@ -254,3 +254,30 @@ test(
   },
   LONG,
 )
+
+test(
+  "the list says when this device blocks notifications",
+  async () => {
+    const app = await open("/settings", 390, 844)
+    await app.read('Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" })')
+    const row = () => app.read<string>('return named("Notifications")?.textContent ?? ""')
+    await app.tap("Notifications")
+    await until("the note", () =>
+      app.read<boolean>('return document.body.textContent.includes("This device blocks them")'),
+    )
+    await app.tap("Back")
+    await until("Blocked", async () => (await row()).includes("Blocked"))
+  },
+  LONG,
+)
+
+test(
+  "a page opened by its address isn't empty while the app starts",
+  async () => {
+    const app = await open("/settings/privacy?hold=privacy.get", 390, 844)
+    await until("the skeleton", () =>
+      app.read<boolean>('return document.querySelector("[data-pane=main] section[aria-label=Settings]") !== null'),
+    )
+  },
+  LONG,
+)

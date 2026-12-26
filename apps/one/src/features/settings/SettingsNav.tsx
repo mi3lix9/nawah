@@ -20,7 +20,7 @@ import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
 import { openAccount } from "./AccountSheet.tsx"
 import { pushWord, rulesWord, useThemeWord } from "./now.ts"
 import { OfflineNote, useOffline } from "./pieces.tsx"
-import { usePush } from "./push.ts"
+import { useHere, usePush } from "./push.ts"
 import { findSettings, isSheet, plain, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
 
@@ -45,13 +45,14 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
   const { store } = useSessionState()
   const { server } = useAuth()
   const push = usePush()
+  const here = useHere()
   const theme = useThemeWord()
   const library = store.stickers === null ? null : stickerLibrary(store)
   const items: ReadonlyArray<readonly [AllKey, ReadonlyArray<Item>]> = [
     [
       "set.app",
       [
-        ["notifications", "bell", "set.push", pushWord(push)],
+        ["notifications", "bell", "set.push", pushWord(push, here)],
         ["theme", "palette", "set.theme", theme],
         ["language", "globe", "me.language", locale() === "ar" ? "العربية" : "English"],
       ],

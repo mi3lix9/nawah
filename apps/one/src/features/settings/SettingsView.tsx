@@ -4,6 +4,7 @@ import { type ReactNode, useEffect } from "react"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { NEW, privacyKeyOf, type SettingsAt, type SettingsPage } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
@@ -17,6 +18,7 @@ import { StoriesPage } from "../stories/StoriesPage.tsx"
 import { BotsPage } from "./BotsPage.tsx"
 import { DevicesPage } from "./DevicesPage.tsx"
 import { NotificationsPage } from "./NotificationsPage.tsx"
+import { Page } from "./pieces.tsx"
 import { ProfilePage } from "./ProfilePage.tsx"
 import { ServerPage, ServerSettingsPage } from "./ServerPages.tsx"
 import { pageShown, shownOf } from "./SettingsNav.tsx"
@@ -58,7 +60,13 @@ export const SettingsView = ({ at }: { at: SettingsAt | null }) => {
   useEffect(() => {
     if (at?.page === "status") openSheet({ _tag: "Status" })
   }, [at?.page])
-  if (!me) return null
+  // The app is still starting: a page opened by its address isn't empty meanwhile.
+  if (!me)
+    return (
+      <Page title={t("tabs.settings")} root state="loading">
+        {null}
+      </Page>
+    )
   if (!pageShown(page, server, myServer.owner)) return <NotFoundPane />
   const key = privacyKeyOf(page)
   return key ? <WhoPage k={key} /> : (PAGES[page]?.({ ...at, page }) ?? <NotFoundPane />)
