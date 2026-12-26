@@ -86,3 +86,13 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - CSS sizes ignore the system's text size on Android: `appearance.ts` multiplies the type tokens and `text-xs/sm/base` by it (`device.android.ts`). A size in brackets (`text-[15px]`) stays small.
 - Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
 - Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.
+
+## Limits of One 3.11.1, and what the kit does about them
+
+- **A scroller is a picture to TalkBack** (Android). One draws a scroller's content into one view when nothing in it is native, and a screen reader finds no rows there. A text field in it keeps it live; else put `<KeepLive />` (`src/ui`) inside the scroller. Every overlay has it; a page with its own `overflow-y-auto` needs it too. Check with `adb shell uiautomator dump --compressed` (close agent-device first): what isn't in there, TalkBack can't reach.
+- **`flex-1` in a box as tall as its content is 0 tall** (Android): its basis is 0, where a browser falls back to the content. Use `flex-auto`.
+- **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
+- **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
+- **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.
+- `inert` and `aria-hidden` do hide from TalkBack: `PageBehind` in the native root does it for the page under an overlay.
+- Two files whose names differ only in case don't resolve.

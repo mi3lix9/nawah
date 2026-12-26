@@ -49,7 +49,7 @@ export interface SurfaceProps {
 
 const NATIVE = process.env.ONE_PLATFORM !== "web"
 /** Out of sight, but with a size on native: a screen reader there passes over what has none. */
-const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-2 overflow-hidden text-transparent" : "sr-only"
+const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-1 overflow-hidden text-transparent" : "sr-only"
 
 const isAnchor = (a: unknown): a is Anchor => typeof (a as Anchor | null)?.w === "number"
 /** The element behind a ref; an element or a press as it is. */
@@ -233,7 +233,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             tabIndex={-1}
             role={p.role ?? "dialog"}
             aria-modal
-            {...(covered ? { inert: true } : {})}
+            inert={covered}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
@@ -257,8 +257,9 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
           >
             {docked && !p.full ? (
               <div ref={drag.bar as never} className="shrink-0 cursor-grab touch-none select-none">
-                {/* A screen reader has no Escape and can't reach the scrim: without a Close of its own, this is it. */}
-                <Grip {...(p.head == null ? { onClose: p.onClose } : {})} />
+                <div aria-hidden="true" className="flex justify-center pt-2">
+                  <span className="h-1 w-9 rounded-pill bg-rule-strong" />
+                </div>
                 {p.head}
               </div>
             ) : (
@@ -278,7 +279,8 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             {p.foot == null ? null : (
               <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
-            {p.head == null && !docked ? (
+            {/* A screen reader on a phone has no Escape, and no way to the scrim. */}
+            {p.head == null ? (
               <button type="button" tabIndex={-1} className={CLOSE} onClick={p.onClose}>
                 {word("close")}
               </button>
@@ -287,24 +289,5 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         </UI.Focus.Scope>
       </div>
     </>
-  )
-}
-
-const Grip = ({ onClose }: { onClose?: () => void }) => {
-  const bar = <span className="h-1 w-9 rounded-pill bg-rule-strong" />
-  return onClose ? (
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-label={word("close")}
-      className="flex w-full justify-center pt-2 pb-1"
-      onClick={onClose}
-    >
-      {bar}
-    </button>
-  ) : (
-    <div aria-hidden="true" className="flex justify-center pt-2">
-      {bar}
-    </div>
   )
 }
