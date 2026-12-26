@@ -7,9 +7,10 @@ import { useDerive, useValue, Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
 import { smooth, snappy, spring, useReducedMotion, useRefs } from "../motion/index.ts"
-import { enter, focused } from "./behind" // no extension: the platform file wins
+import { enter, focused, useCovered } from "./behind" // no extension: the platform file wins
 import { cn } from "./cn.ts"
 import { pushDismiss } from "./dismiss.ts"
+import { KeepLive } from "./KeepLive.tsx"
 import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
@@ -45,6 +46,10 @@ export interface SurfaceProps {
   readonly onKeyDown?: (e: { key: string; preventDefault: () => void }) => void
   readonly children?: ReactNode
 }
+
+const NATIVE = process.env.ONE_PLATFORM !== "web"
+/** Out of sight, but with a size on native: a screen reader there passes over what has none. */
+const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-1 overflow-hidden text-transparent" : "sr-only"
 
 const isAnchor = (a: unknown): a is Anchor => typeof (a as Anchor | null)?.w === "number"
 /** The element behind a ref; an element or a press as it is. */
@@ -87,6 +92,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
 
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const covered = useCovered(box)
   const height = useRef(win.height)
   const speed = useRef(0)
   const live = useRef(p)
@@ -193,7 +199,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         onClick={() => live.current.onClose()}
       >
         {/* Android has no backdrop filter. */}
-        {lifts && process.env.ONE_PLATFORM !== "web" ? (
+        {lifts && NATIVE ? (
           <UI.Blur
             intensity={30}
             tint="dark"
@@ -221,12 +227,13 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         motion={{ bottom: lift }}
       >
         {/* On its way out it holds nobody: what opens next has the keyboard. */}
-        <UI.Focus.Scope contain={p.open} restore={process.env.ONE_PLATFORM !== "web"} className="contents">
+        <UI.Focus.Scope contain={p.open} autoFocus={NATIVE} restore={NATIVE} className="contents">
           <div
             ref={box}
             tabIndex={-1}
             role={p.role ?? "dialog"}
             aria-modal
+            inert={covered}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
@@ -260,11 +267,13 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             )}
             <div
               ref={bodyRef}
+              // `flex-auto`, not `flex-1`: its basis is 0, and Android gives a sheet as tall as its content none.
               className={cn(
-                "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
                 docked && p.foot == null && "pb-[env(safe-area-inset-bottom)]",
               )}
             >
+              <KeepLive />
               {p.children}
             </div>
             {p.foot == null ? null : (
@@ -272,7 +281,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             )}
             {/* A screen reader on a phone has no Escape, and no way to the scrim. */}
             {p.head == null ? (
-              <button type="button" tabIndex={-1} className="sr-only" onClick={p.onClose}>
+              <button type="button" tabIndex={-1} className={CLOSE} onClick={p.onClose}>
                 {word("close")}
               </button>
             ) : null}
