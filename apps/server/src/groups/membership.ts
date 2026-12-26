@@ -17,7 +17,7 @@ export const memberPersons = (sql: Sql, groupId: GroupId) =>
     Effect.orDie,
   )
 
-/** null: already a member. */
+/** null: already a member, or the Group was deleted just now. */
 export const joinRows = Effect.fnUntraced(function* (
   sql: Sql,
   permissions: GroupPermissions["Service"],
@@ -26,6 +26,8 @@ export const joinRows = Effect.fnUntraced(function* (
   role: GroupRole,
 ) {
   yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR SHARE`
+  const [deleted] = yield* sql`SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${groupId}`
+  if (deleted) return null
   const t = yield* now
   const rows = yield* sql`
     INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${groupId}, ${memberId}, ${role}, ${t})

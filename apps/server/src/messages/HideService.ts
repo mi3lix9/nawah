@@ -14,6 +14,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { asMember, dedupe, now } from "../util.ts"
 import { tombstone, unreadMain } from "./hides.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
+import { threadMutedUntil } from "./threadMutes.ts"
 
 /**
  * "Delete only for me": `message_hides` says which messages one person no longer sees. Every read for a person leaves
@@ -114,6 +115,7 @@ export class HideService extends Context.Service<
             conversationId: rows.find((r) => r.id === rootMessageId)!.conversationId as ConversationId,
             rootMessageId: rootMessageId as MessageId,
             subscribed: false,
+            mutedUntil: yield* threadMutedUntil(sql, me, rootMessageId).pipe(Effect.orDie),
           })
         // The Threads they were in count one reply less, for me.
         const roots = yield* load(dedupe(gone.flatMap((r) => (r.threadRootId ? [r.threadRootId] : []))))

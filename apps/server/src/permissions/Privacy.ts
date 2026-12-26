@@ -61,6 +61,8 @@ export class Privacy extends Context.Service<
     allowedViewers(target: string, viewers: ReadonlyArray<string>, key: PrivacyKey): Effect.Effect<Set<string>>
     /** The people among `targets` whose `key` `viewer` may see. One query. */
     visibleTargets(viewer: string, targets: ReadonlyArray<string>, key: PrivacyKey): Effect.Effect<Set<string>>
+    /** Anyone at all may see it, also someone who isn't signed in: "Everybody", with nobody left out. */
+    isPublic(target: string, key: PrivacyKey): Effect.Effect<boolean>
     /** One blocked the other, in either direction. */
     isBlocked(a: string, b: string): Effect.Effect<boolean>
     /** `blocker` blocked `blocked`. */
@@ -151,6 +153,15 @@ export class Privacy extends Context.Service<
         return new Set(targets.filter((_, i) => answers[i]))
       })
 
+      const isPublic = Effect.fn("Privacy.isPublic")(function* (target: string, key: PrivacyKey) {
+        const rows = yield* sql`
+          SELECT 1 FROM privacy_rules
+          WHERE person_id = ${target} AND key = ${key} AND (base <> 'everybody' OR deny <> '[]'::jsonb)`.pipe(
+          Effect.orDie,
+        )
+        return rows.length === 0
+      })
+
       const blockedAmong = Effect.fn("Privacy.blockedAmong")(function* (me: string, others: ReadonlyArray<string>) {
         if (others.length === 0) return new Set<string>()
         const rows = yield* sql<{ person: string }>`
@@ -192,6 +203,7 @@ export class Privacy extends Context.Service<
         canSee,
         allowedViewers,
         visibleTargets,
+        isPublic,
         isBlocked,
         hasBlocked,
         blockedInChat,

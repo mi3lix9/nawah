@@ -15,6 +15,7 @@ import {
   sameChat,
 } from "@nawah/contracts"
 import { contactIds } from "./contacts.ts"
+import { rowCounts } from "./notify.ts"
 import type { Store } from "./store.ts"
 
 /** What `inFolder` needs besides the row and the folder. */
@@ -100,9 +101,9 @@ export const folderRows = (store: Store, folderId: string | null, now: number): 
   return [...top, ...rest]
 }
 
-/** The tab's badge: unread chats in the folder (All chats, null), muted ones not counted. */
+/** The tab's badge: unread chats in the folder (All chats, null), at their level, muted ones not counted. */
 export const folderUnread = (store: Store, folderId: string | null, now: number): number =>
-  folderRows(store, folderId, now).filter(({ row }) => rowUnread(row) && !rowMuted(row, now)).length
+  folderRows(store, folderId, now).filter(({ row }) => rowCounts(store, row, now)).length
 
 /** The conversations a "Mark all as read" on the folder reads: its unread chats, and every unread room of its Groups. */
 export const unreadConversationIds = (store: Store, folderId: string | null, now: number): ReadonlyArray<string> =>

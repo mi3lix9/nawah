@@ -1,4 +1,11 @@
-import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
+import {
+  countsUnread,
+  type HomeRow,
+  type LiveEvent,
+  type Message,
+  type Person,
+  type ThreadSummary,
+} from "@nawah/contracts"
 import {
   removeAutomation,
   removeConnection,
@@ -9,6 +16,7 @@ import {
 } from "./agents.ts"
 import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
+import { roomLevel } from "./notify.ts"
 import { refreshPinned } from "./pins.ts"
 import { forgetFollowUps, forgetGroupSummaries, forgetSummaries } from "./summaries.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
@@ -61,7 +69,7 @@ export const markConversationRead = (store: Store, conversationId: string, seq: 
     row.type === "conversation" && row.conversation.id === conversationId
       ? { ...row, unread: false, mentioned: false }
       : row.type === "group" && row.singleRoomConversationId === conversationId
-        ? { ...row, unreadRooms: 0, mentioned: false }
+        ? { ...row, unreadRooms: 0, badgeRooms: row.badgeRooms === null ? null : 0, mentioned: false }
         : row,
   )
   const conv = next.conversations[conversationId]
@@ -89,8 +97,21 @@ export const loadThreadList = (store: Store, conversationId: string, page: Reado
       ...store.threadSubscribed,
       ...Object.fromEntries(page.map((t) => [t.root.id, t.subscribed])),
     },
+    threadMuted: page.reduce((all, t) => withMute(all, t.root.id, t.mutedUntil), store.threadMuted),
   }
 }
+
+const withMute = (muted: Store["threadMuted"], rootId: string, until: number | null): Store["threadMuted"] => {
+  if (until !== null) return { ...muted, [rootId]: until }
+  const { [rootId]: _gone, ...rest } = muted
+  return rest
+}
+
+/** I muted a thread until then, or unmuted it (null). */
+export const setThreadMuted = (store: Store, rootId: string, until: number | null): Store =>
+  (store.threadMuted[rootId] ?? null) === until
+    ? store
+    : { ...store, threadMuted: withMute(store.threadMuted, rootId, until) }
 
 /**
  * I joined (or left) a thread: from my own click, opening it, or the server's ThreadSubscribed. A joined thread
@@ -142,6 +163,7 @@ const forgetConversation = (store: Store, conversationId: string): Store => {
     threads: without(store.threads, gone),
     threadUnread: without(store.threadUnread, gone),
     threadSubscribed: without(store.threadSubscribed, gone),
+    threadMuted: without(store.threadMuted, gone),
     botThreads: without(store.botThreads, gone),
     typing: without(store.typing, (k) => k === conversationId || roots.has(k)),
     inbox: store.inbox.filter((i) => i.conversationId !== conversationId),
@@ -166,6 +188,7 @@ const removeThread = (store: Store, conversationId: string, rootId: string): Sto
     threads,
     threadUnread,
     threadSubscribed,
+    threadMuted: withMute(store.threadMuted, rootId, null),
     inbox: store.inbox.filter((i) => i.messageId === null || !replyIds.has(i.messageId)),
     messages: flow
       ? { ...store.messages, [conversationId]: flow.filter((m) => m.threadRootId !== rootId) }
@@ -287,10 +310,18 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
         }
       }
       if (row.type === "group" && row.singleRoomConversationId === conversationId) {
+        const own = row.roomNotify.find((r) => r.conversationId === conversationId)
+        const badge = countsUnread(
+          { unread: counts, mentioned: counts && mentionsMe },
+          roomLevel(own?.level ?? null, row.level),
+          own?.mutedUntil ?? null,
+          message.createdAt,
+        )
         return {
           ...row,
           lastActivityAt: Math.max(row.lastActivityAt, message.createdAt),
           unreadRooms: row.unreadRooms > 0 || counts ? 1 : 0,
+          badgeRooms: row.badgeRooms === null ? null : row.badgeRooms > 0 || badge ? 1 : 0,
           mentioned: row.mentioned || (counts && mentionsMe),
         }
       }
@@ -348,6 +379,18 @@ export const forgetMessage = (store: Store, message: Pick<Message, "id" | "conve
   }
 }
 
+/** A Group's row carries my levels and mutes of its Rooms: the loaded Group takes them (from another device, say). */
+const withRoomNotify = (store: Store, row: HomeRow): Store => {
+  const view = row.type === "group" ? store.groups[row.group.id] : undefined
+  if (row.type !== "group" || !view) return store
+  const own = new Map(row.roomNotify.map((r) => [r.conversationId as string, r]))
+  const rooms = view.rooms.map((r) => {
+    const mine = own.get(r.room.conversationId)
+    return { ...r, level: mine?.level ?? null, mutedUntil: mine?.mutedUntil ?? null }
+  })
+  return { ...store, groups: { ...store.groups, [row.group.id]: { ...view, rooms } } }
+}
+
 /** Folds one server event into the store. Pure: no clocks, no ids. */
 export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Store => {
   switch (event._tag) {
@@ -357,7 +400,11 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
     case "ThreadSubscribed":
-      return setThreadSubscribed(store, event.rootMessageId, event.subscribed)
+      return setThreadMuted(
+        setThreadSubscribed(store, event.rootMessageId, event.subscribed),
+        event.rootMessageId,
+        event.mutedUntil,
+      )
     case "Read": {
       const { marker } = event
       return sameId(marker.memberId, store.me?.person.id)
@@ -383,7 +430,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return { ...store, conversations: { ...store.conversations, [event.conversationId]: { ...conv, receipts } } }
     }
     case "HomeRowUpserted": {
-      const next = { ...store, home: upsertHomeRow(store.home, event.row) }
+      const next = withRoomNotify({ ...store, home: upsertHomeRow(store.home, event.row) }, event.row)
       if (event.row.type !== "conversation") return next
       // An open Chat follows its row: a request that was accepted.
       const { conversation } = event.row
@@ -433,6 +480,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
               room,
               unread: known.get(room.id)?.unread ?? false,
               mentioned: known.get(room.id)?.mentioned ?? false,
+              level: known.get(room.id)?.level ?? null,
+              mutedUntil: known.get(room.id)?.mutedUntil ?? null,
               // A room that's new here has what the Group gives until `groups.get` is asked again.
               myPermissions: known.get(room.id)?.myPermissions ?? view.myPermissions,
             })),

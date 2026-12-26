@@ -242,7 +242,7 @@ it.layer(TestApp, { timeout: 120_000 })("Chat requests", (it) => {
     }),
   )
 
-  it.effect('"Who can message me" still refuses outright, also when it changed before the first message', () =>
+  it.effect('"Who can message me" refuses outright, but not whoever came by my link; also when it changed later', () =>
     Effect.gen(function* () {
       const settings = yield* PrivacySettingsService
       const conversations = yield* ConversationService
@@ -250,8 +250,8 @@ it.layer(TestApp, { timeout: 120_000 })("Chat requests", (it) => {
       for (const base of ["nobody", "contacts"] as const) {
         yield* settings.set(ben.id, "messages", { base, allow: [], deny: [] })
         expect((yield* Effect.flip(conversations.openChat(ann.id, ben.id)))._tag).toBe("Forbidden")
-        expect((yield* Effect.flip(conversations.openInvitedChat(ann.id, ben.id)))._tag).toBe("Forbidden")
       }
+      expect((yield* conversations.openInvitedChat(ann.id, ben.id)).request).toBeNull()
       const o = yield* opened
       yield* settings.set(o.ben.id, "messages", { base: "nobody", allow: [], deny: [] })
       expect((yield* Effect.flip(send(o.ann.id, o.cid, "hello")))._tag).toBe("Forbidden")

@@ -1,14 +1,33 @@
-import type { ConversationId, MediaId, MessageId, SharedKind } from "@nawah/contracts"
+import { ChatRpcs, type ConversationId, type MediaId, type MessageId, type SharedKind } from "@nawah/contracts"
 import { Effect } from "effect"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { FolderService } from "../folders/FolderService.ts"
 import { HideService } from "../messages/HideService.ts"
+import { MessageSearch } from "../messages/MessageSearch.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { PersonInvites } from "../people/PersonInvites.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 
-/** Messages and Chat requests that came after NawahRpcs was full (contracts: `AgentRpcs`). */
+/** The ChatRpcs handlers of one socket. */
 export const chatHandlers = Effect.gen(function* () {
+  const { personId: me } = yield* CurrentPerson
+  const search = yield* MessageSearch
+  const folders = yield* FolderService
+  const invites = yield* PersonInvites
+  return ChatRpcs.of({
+    "messages.searchAll": ({ query, before, limit }) => search.searchAll(me, query, before ?? null, limit),
+    "chats.setLevel": ({ chat, level }) => folders.setLevel(me, chat, level),
+    "people.inviteCode": () => invites.code(me),
+    "people.resetInvite": () => invites.reset(me),
+    "people.previewInvite": ({ code }) => invites.preview(me, code),
+    "people.openInvite": ({ code }) => invites.open(me, code),
+  })
+})
+
+/** Messages and Chat requests that came after NawahRpcs was full (contracts: `AgentRpcs`). */
+export const messageHandlers = Effect.gen(function* () {
   const { personId: me } = yield* CurrentPerson
   const messages = yield* MessageService
   const hides = yield* HideService

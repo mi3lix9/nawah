@@ -10,9 +10,11 @@ import {
   type ConversationMembers,
   type GroupId,
   type HomeRow,
+  type NotifyLevel,
   type PersonId,
   type Receipt,
   type RoomId,
+  type RoomNotify,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
@@ -122,7 +124,8 @@ export class ConversationService extends Context.Service<
     openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid | Forbidden>
     /**
      * `openChat` for someone who came by `inviter`'s personal invite link: the link is the inviter's yes, so it is never
-     * a request, and accepts one that waits. "Who can message me" and blocks still refuse. The caller checked the link.
+     * a request, and accepts one that waits, whatever their "Who can message me" says. A block still refuses. The caller
+     * checked the link.
      */
     openInvitedChat(me: PersonId, inviter: PersonId): Effect.Effect<Conversation, NotFound | Invalid | Forbidden>
     /** Accepts the request in this Chat; nothing to do when there is none. Forbidden for whoever sent it. */
@@ -247,13 +250,19 @@ export class ConversationService extends Context.Service<
       })
 
       /** People who wrote here and are no longer in it (left or removed), the latest 50 to write. */
-      const formerOf = Effect.fn("ConversationService.formerOf")(function* (conversationId: ConversationId) {
+      const formerOf = Effect.fn("ConversationService.formerOf")(function* (
+        conversationId: ConversationId,
+        viewer: PersonId,
+      ) {
         const rows = yield* sql<{ authorId: string }>`
           SELECT m.author_id FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.author_id LIKE 'p\\_%'
             AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = m.author_id)
           GROUP BY m.author_id ORDER BY max(m.seq) DESC LIMIT 50`.pipe(Effect.orDie)
-        return yield* people.withStatus(rows.map((r) => r.authorId as PersonId))
+        return yield* people.withStatus(
+          rows.map((r) => r.authorId as PersonId),
+          viewer,
+        )
       })
 
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
@@ -284,7 +293,7 @@ export class ConversationService extends Context.Service<
               me,
             )),
             guests: (yield* guestsOf([conversationId], me)).get(conversationId) ?? [],
-            former: channelAdmin === null ? yield* formerOf(conversationId) : [],
+            former: channelAdmin === null ? yield* formerOf(conversationId, me) : [],
           },
           lastReadSeq,
           receipts: rows
@@ -322,6 +331,9 @@ export class ConversationService extends Context.Service<
           singleConversationId: string | null
           lastActivityAt: number
           mutedUntil: number | null
+          level: NotifyLevel
+          badgeRooms: number
+          roomNotify: ReadonlyArray<RoomNotify>
         }>`
           SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at,
                  count(*)::int AS rooms,
@@ -329,15 +341,24 @@ export class ConversationService extends Context.Service<
                  COALESCE(bool_or(p.last_mention_seq > p.last_read_seq), false) AS mentioned,
                  min(c.id) AS single_conversation_id,
                  GREATEST(g.created_at, COALESCE(max(c.last_message_at), 0)) AS last_activity_at,
-                 cm.muted_until
+                 cm.muted_until, COALESCE(gl.level, 'all') AS level,
+                 (count(*) FILTER (WHERE NOT COALESCE(rm.muted_until > ${at}, false)
+                   AND CASE COALESCE(rl.level, gl.level, 'all') WHEN 'all' THEN ${unreadMain(sql)}
+                     WHEN 'mentions' THEN p.last_mention_seq > p.last_read_seq ELSE false END))::int AS badge_rooms,
+                 COALESCE(jsonb_agg(jsonb_build_object('conversationId', c.id, 'level', rl.level,
+                     'mutedUntil', CASE WHEN rm.muted_until > ${at} THEN rm.muted_until END) ORDER BY r.position, c.id)
+                   FILTER (WHERE rl.level IS NOT NULL OR rm.muted_until > ${at}), '[]') AS room_notify
           FROM group_members gm
           JOIN groups g ON g.id = gm.group_id
           LEFT JOIN chat_mutes cm ON cm.person_id = gm.member_id AND cm.group_id = g.id
           JOIN rooms r ON r.group_id = g.id
           JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = gm.member_id
+          LEFT JOIN chat_levels gl ON gl.person_id = gm.member_id AND gl.group_id = g.id
+          LEFT JOIN chat_levels rl ON rl.person_id = gm.member_id AND rl.conversation_id = c.id
+          LEFT JOIN chat_mutes rm ON rm.person_id = gm.member_id AND rm.conversation_id = c.id
           WHERE gm.member_id = ${me} AND ${workspace.groupShown(sql`g.id`)} ${groupFilter}
-          GROUP BY g.id, cm.muted_until ORDER BY last_activity_at DESC LIMIT 200`
+          GROUP BY g.id, cm.muted_until, gl.level ORDER BY last_activity_at DESC LIMIT 200`
         for (const g of groups) {
           out.push({
             at: g.lastActivityAt,
@@ -355,6 +376,9 @@ export class ConversationService extends Context.Service<
               singleRoomConversationId: g.rooms === 1 ? (g.singleConversationId as ConversationId) : null,
               lastActivityAt: g.lastActivityAt,
               mutedUntil: activeMute(g.mutedUntil, at),
+              level: g.level,
+              badgeRooms: g.badgeRooms,
+              roomNotify: g.roomNotify,
             },
           })
         }
@@ -370,11 +394,19 @@ export class ConversationService extends Context.Service<
         const filter = only ? sql`AND c.id = ${only}` : onlyGroup ? sql`AND false` : sql``
         const at = yield* now
         const convs = yield* sql<
-          ConversationRow & { unread: boolean; lastReadSeq: number; lastMentionSeq: number; mutedUntil: number | null }
+          ConversationRow & {
+            unread: boolean
+            lastReadSeq: number
+            lastMentionSeq: number
+            mutedUntil: number | null
+            level: NotifyLevel
+          }
         >`
-          SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, ${unreadMain(sql)} AS unread, p.last_read_seq, p.last_mention_seq, cm.muted_until
+          SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, ${unreadMain(sql)} AS unread, p.last_read_seq, p.last_mention_seq, cm.muted_until,
+                 COALESCE(cl.level, 'all') AS level
           FROM participants p JOIN conversations c ON c.id = p.conversation_id
           LEFT JOIN chat_mutes cm ON cm.person_id = p.member_id AND cm.conversation_id = c.id
+          LEFT JOIN chat_levels cl ON cl.person_id = p.member_id AND cl.conversation_id = c.id
           WHERE p.member_id = ${me} AND c.kind NOT IN ('room', 'channel') ${filter}
             -- A request shows once it has its message, until I delete it.
             AND NOT EXISTS (SELECT 1 FROM chat_requests cr WHERE cr.conversation_id = c.id AND cr.to_id = ${me}
@@ -439,6 +471,7 @@ export class ConversationService extends Context.Service<
             unread: c.unread,
             mentioned: c.lastMentionSeq > c.lastReadSeq,
             mutedUntil: activeMute(c.mutedUntil, at),
+            level: c.level,
           },
         }))
 
@@ -526,7 +559,7 @@ export class ConversationService extends Context.Service<
         // In a workspace, new Chats are between its members.
         if (!existing && !(yield* workspace.allowed(other)))
           return yield* new Forbidden({ message: "This person isn't in this workspace" })
-        if (!existing && !(yield* privacy.canSee(me, other, "messages"))) {
+        if (!existing && !invited && !(yield* privacy.canSee(me, other, "messages"))) {
           const [who] = yield* people.withStatus([other])
           return yield* new Forbidden({
             message: `${who?.person.displayName ?? "This person"} doesn't accept new Chats`,

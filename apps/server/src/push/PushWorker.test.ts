@@ -1,5 +1,13 @@
 import { it } from "@effect/vitest"
-import { type ChatRef, type Message, MUTE_FOREVER, type Person, type PersonId, type TurnEvent } from "@nawah/contracts"
+import {
+  type ChatRef,
+  type Message,
+  MUTE_FOREVER,
+  type NotifyLevel,
+  type Person,
+  type PersonId,
+  type TurnEvent,
+} from "@nawah/contracts"
 import { Deferred, Effect, Fiber, Logger } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
@@ -593,6 +601,167 @@ it.layer(app.layer, { timeout: 120_000 })("mute", (it) => {
   )
 })
 
+const setLevel = (who: PersonId, chat: ChatRef, level: NotifyLevel | null) =>
+  Effect.flatMap(Effect.service(FolderService), (f) => f.setLevel(who, chat, level))
+
+it.layer(app.layer, { timeout: 120_000 })("levels", (it) => {
+  it.effect("mentions: only mentions of me and replies to me; a Room follows its Group unless it has its own", () =>
+    Effect.gen(function* () {
+      const { ann, ben, cat, cid, ref } = yield* team
+      const room: ChatRef = { _tag: "Conversation", id: cid }
+      yield* setLevel(ben.id, ref, "mentions")
+      yield* setLevel(cat.id, ref, "nothing")
+      yield* setLevel(cat.id, room, "all")
+      const mine = yield* send(ben.id, cid, "Mine")
+      yield* pushNow
+      const reasons = (phone: string) => sentTo(phone).map((n) => n.reason)
+      expect(reasons(cat.phone)).toEqual(["message"])
+      yield* send(ann.id, cid, "Plain")
+      yield* pushNow
+      expect(reasons(ben.phone)).toEqual([])
+      yield* send(ann.id, cid, `@${ben.handle} you`)
+      yield* pushNow
+      yield* send(ann.id, cid, "Yes", { replyToId: mine.id })
+      yield* pushNow
+      yield* send(ann.id, cid, "@everyone now")
+      yield* pushNow
+      expect(reasons(ben.phone)).toEqual(["mention", "reply", "mention"])
+    }),
+  )
+
+  it.effect("nothing: not a mention either, and its Inbox item is read already; other people hear it", () =>
+    Effect.gen(function* () {
+      const { ann, ben, cat, cid, ref } = yield* team
+      const sql = yield* SqlClient.SqlClient
+      yield* setLevel(ben.id, ref, "nothing")
+      yield* send(ann.id, cid, `@${ben.handle} @${cat.handle} look`)
+      yield* pushNow
+      expect(sentTo(ben.phone)).toEqual([])
+      expect(sentTo(cat.phone)).toMatchObject([{ reason: "mention" }])
+      const items = (who: PersonId) =>
+        sql<{ read: boolean }>`SELECT read_at IS NOT NULL AS read FROM inbox_items WHERE person_id = ${who}`
+      expect(yield* items(ben.id)).toEqual([{ read: true }])
+      expect(yield* items(cat.id)).toEqual([{ read: false }])
+      // The Room says otherwise.
+      yield* setLevel(ben.id, { _tag: "Conversation", id: cid }, "mentions")
+      yield* send(ann.id, cid, `@${ben.handle} again`)
+      yield* pushNow
+      expect(sentTo(ben.phone)).toMatchObject([{ reason: "mention" }])
+    }),
+  )
+
+  it.effect("Do not disturb until a time is over every level, and once it is over the level decides alone", () =>
+    Effect.gen(function* () {
+      const { ann, ben, cat, cid, ref } = yield* team
+      const sql = yield* SqlClient.SqlClient
+      const t = yield* Effect.clockWith((c) => c.currentTimeMillis)
+      yield* setLevel(cat.id, ref, "mentions")
+      // As stored: the sweeper that ends it may not have come by yet.
+      const dndUntil = (until: number) =>
+        sql`INSERT INTO person_status (person_id, presence, dnd, dnd_until)
+            SELECT id, 'online', true, ${until}::float8 FROM people WHERE id IN (${ben.id}, ${cat.id})
+            ON CONFLICT (person_id) DO UPDATE SET dnd = true, dnd_until = EXCLUDED.dnd_until`
+      yield* dndUntil(t + 3_600_000)
+      yield* send(ann.id, cid, "@everyone during")
+      yield* pushNow
+      expect([sentTo(ben.phone), sentTo(cat.phone)]).toEqual([[], []])
+      yield* dndUntil(t - 1)
+      yield* send(ann.id, cid, "plain, after")
+      yield* pushNow
+      expect(sentTo(ben.phone).map((n) => n.reason)).toEqual(["message"])
+      expect(sentTo(cat.phone)).toEqual([])
+      yield* send(ann.id, cid, `@${cat.handle} after`)
+      yield* pushNow
+      expect(sentTo(cat.phone).map((n) => n.reason)).toEqual(["mention"])
+    }),
+  )
+
+  it.effect("a level chosen while a notification waits holds for it", () =>
+    Effect.gen(function* () {
+      const [ann, ben] = [yield* withPhone("Ann"), yield* withPhone("Ben")]
+      const chat = yield* openChat(ann, ben)
+      yield* send(ann.id, chat.id, "Quick")
+      yield* fanOut()
+      yield* setLevel(ben.id, { _tag: "Conversation", id: chat.id }, "nothing")
+      yield* TestClock.adjust("5 seconds")
+      yield* deliver()
+      expect(sentTo(ben.phone)).toEqual([])
+    }),
+  )
+
+  it.effect("with a mute, a message passes both; what a mute lets through never passes nothing", () =>
+    Effect.gen(function* () {
+      const push = yield* PushService
+      const { ann, ben, cid, ref } = yield* team
+      yield* mute(ben.id, ref)
+      yield* allow(ben.id, ref, { mentions: true, aboutMe: true })
+      yield* setLevel(ben.id, ref, "mentions")
+      yield* send(ann.id, cid, `@${ben.handle} one`)
+      yield* pushNow
+      expect(sentTo(ben.phone)).toMatchObject([{ reason: "mention", muted: true }])
+      yield* setLevel(ben.id, ref, "nothing")
+      yield* send(ann.id, cid, `@${ben.handle} two`)
+      const m = yield* send(ann.id, cid, "Waiting for the review")
+      yield* pushNow
+      const found = {
+        personId: ben.id,
+        conversationId: cid,
+        messageId: m.id,
+        reason: "about-me",
+        text: "Ann waits",
+      } as const
+      yield* push.notify(found)
+      yield* pushNow
+      expect(sentTo(ben.phone)).toHaveLength(1)
+      yield* setLevel(ben.id, ref, "mentions")
+      yield* push.notify(found)
+      yield* pushNow
+      expect(sentTo(ben.phone).at(-1)).toMatchObject({ reason: "about-me" })
+    }),
+  )
+
+  it.effect("a muted Room is quiet alone, with its Group's exceptions", () =>
+    Effect.gen(function* () {
+      const { ann, ben, group, cid, ref } = yield* team
+      const other = yield* (yield* GroupService).createRoom(ann.id, group.id, "random", null, null, null)
+      yield* mute(ben.id, { _tag: "Conversation", id: cid })
+      yield* send(ann.id, cid, "Quiet")
+      yield* send(ann.id, other.conversationId, "Loud")
+      yield* pushNow
+      expect(sentTo(ben.phone)).toMatchObject([{ body: "ann: Loud" }])
+      yield* send(ann.id, cid, `@${ben.handle} passes`)
+      yield* pushNow
+      expect(sentTo(ben.phone).at(-1)).toMatchObject({ reason: "mention", muted: true })
+      yield* allow(ben.id, ref, { mentions: false })
+      yield* send(ann.id, cid, `@${ben.handle} doesn't`)
+      yield* pushNow
+      expect(sentTo(ben.phone)).toHaveLength(2)
+    }),
+  )
+
+  it.effect("a muted thread is quiet, but not the Room, nor a reply also sent there", () =>
+    Effect.gen(function* () {
+      const { ann, ben, cid, ref } = yield* team
+      const root = yield* send(ben.id, cid, "Plan")
+      yield* send(ann.id, cid, "First", { threadRootId: root.id })
+      yield* pushNow
+      const before = sentTo(ben.phone).length
+      yield* (yield* ThreadService).mute(ben.id, root.id, MUTE_FOREVER)
+      yield* send(ann.id, cid, `Second`, { threadRootId: root.id })
+      yield* pushNow
+      // Its author gets every reply as a "reply", which passes a muted Room by default, like a mention.
+      expect(sentTo(ben.phone)).toHaveLength(before + 1)
+      yield* allow(ben.id, ref, { mentions: false })
+      yield* send(ann.id, cid, "Third", { threadRootId: root.id })
+      yield* pushNow
+      expect(sentTo(ben.phone)).toHaveLength(before + 1)
+      yield* send(ann.id, cid, "Fourth", { threadRootId: root.id, alsoSentToRoom: true })
+      yield* pushNow
+      expect(sentTo(ben.phone)).toHaveLength(before + 2)
+    }),
+  )
+})
+
 it.layer(app.layer, { timeout: 120_000 })("approvals", (it) => {
   const ask = (turnId: string, n: number): TurnEvent =>
     ({
@@ -604,12 +773,13 @@ it.layer(app.layer, { timeout: 120_000 })("approvals", (it) => {
       detail: null,
     }) as never
 
-  it.effect("the Bot's owner, through a mute; not once it was answered", () =>
+  it.effect("the Bot's owner, through a mute and the level nothing; not once it was answered", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const { owner, bot, chat, fake } = yield* botWorld()
       const phone = yield* addPhone(owner)
       yield* mute(owner.id, { _tag: "Conversation", id: chat.id })
+      yield* setLevel(owner.id, { _tag: "Conversation", id: chat.id }, "nothing")
       yield* send(owner.id, chat.id, "clean up")
       yield* waitFor(Effect.sync(fake.starts), (s) => s.length === 1)
       const pending = sql<{ id: string }>`SELECT id FROM approvals WHERE bot_id = ${bot.id} AND state = 'pending'`

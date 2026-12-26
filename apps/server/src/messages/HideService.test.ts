@@ -7,6 +7,7 @@ import { flush, groupWith, listen, person, send, TestApp } from "../../test/supp
 import { ChannelService } from "../channels/ChannelService.ts"
 import { ContactsService } from "../people/ContactsService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { FolderService } from "../folders/FolderService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { standings } from "../push/rules.ts"
@@ -63,6 +64,56 @@ it.layer(TestApp, { timeout: 120_000 })("delete only for me", (it) => {
         expect(benSees.some((e) => e._tag === "Read" && e.marker.seq === 1)).toBe(true)
         yield* hides.hide(ben.id, [secret.id]) // again is fine
       }),
+  )
+
+  it.effect("a Room whose unread messages I all deleted for myself counts in no badge, at any level", () =>
+    Effect.gen(function* () {
+      const hides = yield* HideService
+      const conversations = yield* ConversationService
+      const folders = yield* FolderService
+      const { people, group, rooms } = yield* groupWith(["ann", "ben"], ["general", "random"])
+      const [ann, ben] = people
+      const cid = rooms[0]!.conversationId
+      const counts = Effect.gen(function* () {
+        const row = yield* conversations.groupRow(ben!.id, group.id)
+        const info = yield* (yield* GroupService).get(ben!.id, group.id)
+        const room = info.rooms.find((r) => r.room.conversationId === cid)!
+        return row?.type === "group"
+          ? { unreadRooms: row.unreadRooms, badgeRooms: row.badgeRooms, room: room.unread, level: room.level }
+          : null
+      })
+      const plain = yield* send(ann!.id, cid, "plain")
+      expect(yield* counts).toEqual({ unreadRooms: 1, badgeRooms: 1, room: true, level: null })
+      yield* hides.hide(ben!.id, [plain.id])
+      expect(yield* counts).toEqual({ unreadRooms: 0, badgeRooms: 0, room: false, level: null })
+      yield* folders.setLevel(ben!.id, { _tag: "Conversation", id: cid }, "mentions")
+      const mention = yield* send(ann!.id, cid, `@${ben!.handle} look`)
+      expect(yield* counts).toEqual({ unreadRooms: 1, badgeRooms: 1, room: true, level: "mentions" })
+      yield* hides.hide(ben!.id, [mention.id])
+      expect(yield* counts).toEqual({ unreadRooms: 0, badgeRooms: 0, room: false, level: "mentions" })
+    }),
+  )
+
+  it.effect("a muted Thread stays muted when I delete its first message for myself", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const messages = yield* MessageService
+      const { ann, ben, cid } = yield* chat
+      const root = yield* send(ann.id, cid, "root")
+      yield* send(ben.id, cid, "reply", { threadRootId: root.id })
+      const until = (yield* Effect.clockWith((c) => c.currentTimeMillis)) + 3_600_000
+      yield* threads.mute(ben.id, root.id, until)
+      const benSees = yield* listen(ben.id)
+      yield* (yield* HideService).hide(ben.id, [root.id])
+      yield* flush
+      expect(benSees.filter((e) => e._tag === "ThreadSubscribed")).toMatchObject([
+        { rootMessageId: root.id, subscribed: false, mutedUntil: until },
+      ])
+      expect(yield* messages.thread(ben.id, root.id, null, 10)).toMatchObject({
+        root: { hidden: true, body: "" },
+        mutedUntil: until,
+      })
+    }),
   )
 
   it.effect("later changes to it never bring it back, and a quote of it is empty for me only", () =>

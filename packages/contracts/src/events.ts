@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 import { Automation, AutomationId, AutomationRun, Connection, ConnectionId, TeamRun } from "./agents.ts"
 import { Approval, Bot, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
-import { FolderState } from "./folders.ts"
+import { FolderState, MutedUntil } from "./folders.ts"
 import { StatusRulesState } from "./statusRules.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { ChannelLink, ChannelRow, FeedPrefs } from "./channel.ts"
@@ -21,11 +21,13 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("MessageUpserted", { message: Message }),
   /** A thread's replies are gone; its root stays (a MessageUpserted of it follows). */
   Schema.TaggedStruct("ThreadDeleted", { conversationId: ConversationId, rootMessageId: MessageId }),
-  /** I started or stopped following a thread (by hand, by posting in it, or by being @mentioned there). */
+  /** I started or stopped following a thread (by hand, by posting in it, or by being @mentioned there), or muted it. */
   Schema.TaggedStruct("ThreadSubscribed", {
     conversationId: ConversationId,
     rootMessageId: MessageId,
     subscribed: Schema.Boolean,
+    /** As ThreadSummary's. */
+    mutedUntil: MutedUntil,
   }),
   /** I read a conversation (sent to my own sessions). */
   Schema.TaggedStruct("Read", { marker: ReadMarker }),

@@ -118,6 +118,25 @@ export class InboxService extends Context.Service<
         )
         if (items.length === 0) return []
         const t = yield* now
+        // From a chat whose level is `nothing` a mention or reply is listed, already read: it counts in no badge.
+        const inQuiet = items.filter((i) => i.conversationId && (i.kind === "mention" || i.kind === "reply"))
+        const quiet =
+          inQuiet.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ personId: string; conversationId: string }>`
+                  SELECT p.member_id AS person_id, p.conversation_id FROM participants p
+                  JOIN conversations c ON c.id = p.conversation_id
+                  LEFT JOIN chat_levels lc ON lc.person_id = p.member_id AND lc.conversation_id = c.id
+                  LEFT JOIN chat_levels lg ON lg.person_id = p.member_id AND lg.group_id = c.group_id
+                  WHERE COALESCE(lc.level, lg.level) = 'nothing'
+                    AND ${sql.in("p.conversation_id", [...new Set(inQuiet.map((i) => i.conversationId!))])}
+                    AND ${sql.in("p.member_id", [...new Set(inQuiet.map((i) => i.personId))])}`).map(
+                  (r) => `${r.personId}|${r.conversationId}`,
+                ),
+              )
+        const isQuiet = (i: NewInboxItem) =>
+          (i.kind === "mention" || i.kind === "reply") && quiet.has(`${i.personId}|${i.conversationId}`)
         const rows = items.map((i) => ({
           id: newId("i"),
           person_id: i.personId,
@@ -131,6 +150,7 @@ export class InboxService extends Context.Service<
           pin: i.pin ?? false,
           preview: i.preview,
           created_at: t,
+          read_at: isQuiet(i) ? t : null,
         }))
         const out =
           yield* sql<InboxRow>`INSERT INTO inbox_items ${sql.insert(nonEmpty(rows))} RETURNING ${sql.unsafe(COLUMNS)}`

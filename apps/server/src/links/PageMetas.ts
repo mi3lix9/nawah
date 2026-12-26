@@ -10,6 +10,8 @@ export interface PageCard {
   readonly title: string
   readonly description: string
   readonly photo: { readonly key: string; readonly version: number } | null
+  /** Nobody may keep it: a person's card is gone as soon as they replace their link or hide their photo. */
+  readonly fresh?: boolean
 }
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`
@@ -28,13 +30,15 @@ export const pageOf = (path: string) => {
   if (a === "ch" || a === "feed") return { _tag: "Channel", channelId: b } as const
   if (a === "cj") return { _tag: "ChannelInvite", code: b } as const
   if (a === "join") return { _tag: "GroupInvite", code: b } as const
+  if (a === "u") return { _tag: "PersonInvite", code: b } as const
   return null
 }
 
 /**
  * What a Nawah link shows when it is shared outside Nawah (`GET /api/og`). Only what anyone holding the link can
  * already see in the app without an account's rights: a public channel, and the channel or Group an invite code
- * opens (as `previewInvite` shows them). Chats, rooms, threads and private channels by id answer null.
+ * opens (as `previewInvite` shows them), and the name behind a personal invite link, with the photo when everyone may
+ * see it. Chats, rooms, threads and private channels by id answer null.
  */
 export class PageMetas extends Context.Service<
   PageMetas,
@@ -87,13 +91,30 @@ export class PageMetas extends Context.Service<
               photo: ch.photoUpdatedAt === null ? null : { key: `channels/${ch.id}`, version: ch.photoUpdatedAt },
             }
           }
+          case "PersonInvite": {
+            // Nobody is known to ask, so a photo that is hidden from anyone by name is hidden here too.
+            const [p] = yield* sql<{ id: string; displayName: string; photoUpdatedAt: number | null }>`
+              SELECT a.id, a.display_name,
+                CASE WHEN COALESCE(r.base, 'everybody') = 'everybody' AND COALESCE(r.deny, '[]'::jsonb) = '[]'::jsonb
+                  THEN a.photo_updated_at END AS photo_updated_at
+              FROM people p JOIN accounts a ON a.id = p.id
+              LEFT JOIN privacy_rules r ON r.person_id = p.id AND r.key = 'photo'
+              WHERE p.invite_code = ${page.code} AND ${workspace.isMember(sql`p.id`)}`
+            if (!p) return null
+            return {
+              title: p.displayName,
+              description: "Chat on Nawah",
+              photo: p.photoUpdatedAt === null ? null : { key: `accounts/${p.id}`, version: p.photoUpdatedAt },
+              fresh: true,
+            }
+          }
           case "GroupInvite": {
             const t = yield* now
             const [g] = yield* sql<{ id: string; name: string; photoUpdatedAt: number | null; members: number }>`
               SELECT g.id, g.name, g.photo_updated_at,
                      (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id) AS members
               FROM invites i JOIN groups g ON g.id = i.group_id
-              WHERE i.code = ${page.code} AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+              WHERE i.code = ${page.code} AND i.stopped_at IS NULL AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)
                 AND ${workspace.groupShown(sql`g.id`)}`
             if (!g) return null
             return {

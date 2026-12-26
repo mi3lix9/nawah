@@ -1,3 +1,4 @@
+import { cpuMs } from "./cpu.testing.ts"
 import { describe, expect, it } from "@effect/vitest"
 import { type BotTemplatePackage, TEMPLATE_FINDING_RULES } from "@nawah/contracts"
 import { comparePackages, digestPackage, hasErrors, readPackage, verifyPackage, writePackage } from "./index.ts"
@@ -170,11 +171,11 @@ describe("review findings", () => {
       { connect: Array(4900).fill({}) },
       Object.fromEntries(Array.from({ length: 22_000 }, (_, i) => [`k${i}`, 0])),
     ]) {
-      const started = performance.now()
-      const { package: pkg, findings } = readPackage([{ path: "nawah-bot.json", text: JSON.stringify(json) }])
-      expect(performance.now() - started).toBeLessThan(500)
-      expect(pkg).toBeNull()
-      expect(findings.length).toBeLessThanOrEqual(100)
+      const text = JSON.stringify(json)
+      let result: ReturnType<typeof readPackage> | undefined
+      expect(cpuMs(() => (result = readPackage([{ path: "nawah-bot.json", text }])))).toBeLessThan(500)
+      expect(result?.package).toBeNull()
+      expect(result?.findings.length).toBeLessThanOrEqual(100)
     }
   })
 

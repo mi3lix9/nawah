@@ -707,4 +707,45 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy: contacts", (it) => {
       expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(false)
     }),
   )
+
+  it.effect("a custom status is only for who may see my presence: in lists, in events and when a rule changes", () =>
+    Effect.gen(function* () {
+      const { Presence } = yield* Effect.promise(() => import("../presence/Presence.ts"))
+      const presence = yield* Presence.client
+      const conversations = yield* ConversationService
+      const [ann, ben, eve] = yield* folks("ann", "ben", "eve")
+      yield* conversations.openChat(ann.id, ben.id)
+      yield* conversations.openChat(ann.id, eve.id)
+      yield* setRule(ann, "lastSeen", rule("nobody", [ben.id]))
+      const [toBen, toEve] = [yield* listen(ben.id), yield* listen(eve.id)]
+      const custom = { emoji: "🏥", text: "At the clinic" }
+      expect((yield* presence(ann.id).SetStatus({ custom, dnd: false })).custom).toEqual(custom)
+      yield* flush
+      expect(toBen.filter((e) => e._tag === "PresenceChanged").at(-1)).toMatchObject({ custom })
+      expect(JSON.stringify(toEve)).not.toContain("clinic")
+      expect((yield* statusFor(ben, ann)).status.custom).toEqual(custom)
+      expect((yield* statusFor(eve, ann)).status.custom).toBeNull()
+      // Losing the right takes the text away at once.
+      yield* setRule(ann, "lastSeen", rule("nobody"))
+      yield* flush
+      expect(toBen.filter((e) => e._tag === "PresenceChanged").at(-1)).toMatchObject({ custom: null })
+    }),
+  )
+
+  it.effect("someone who left a Room shows there as their privacy lets me see them", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const conversations = yield* ConversationService
+      const sql = yield* SqlClient.SqlClient
+      const [ann, ben] = yield* folks("ann", "ben")
+      const { group, room } = yield* groups.create(ann.id, "Team", "general", [])
+      yield* groups.join(ben.id, (yield* groups.createInvite(ann.id, group.id, 3_600_000, null)).code)
+      yield* send(ben.id, room.conversationId, "bye")
+      yield* setRule(ben, "lastSeen", rule("nobody"))
+      yield* sql`UPDATE person_status SET custom = ${JSON.stringify({ text: "At the clinic" })}::jsonb WHERE person_id = ${ben.id}`
+      yield* groups.leave(ben.id, group.id)
+      const { members } = yield* conversations.get(ann.id, room.conversationId)
+      expect(members.former).toMatchObject([{ person: { id: ben.id }, status: { custom: null } }])
+    }),
+  )
 })

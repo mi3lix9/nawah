@@ -11,6 +11,7 @@ import { LinkRoutes } from "./links/routes.ts"
 import { McpRoutes } from "./mcp/routes.ts"
 import { ServerConfig } from "./config/ServerConfig.ts"
 import { dbLayer } from "./db/Db.ts"
+import { InviteRoutes } from "./groups/inviteRoutes.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { MediaRoutes } from "./media/routes.ts"
 import { MediaStore } from "./media/MediaStore.ts"
@@ -28,6 +29,7 @@ const Routes = Layer.mergeAll(
   MediaRoutes,
   InfoRoutes,
   LinkRoutes,
+  InviteRoutes,
   ConnectionRoutes,
   Health,
 )

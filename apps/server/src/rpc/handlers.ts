@@ -1,4 +1,12 @@
-import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
+import {
+  Invalid,
+  NawahRpcs,
+  NotFound,
+  type BotId,
+  type ConversationId,
+  type GroupId,
+  type PersonId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { AuthService } from "../auth/AuthService.ts"
@@ -10,6 +18,9 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { FolderService } from "../folders/FolderService.ts"
 import { BanService } from "../groups/BanService.ts"
+import { GroupDeletion } from "../groups/GroupDeletion.ts"
+import { GroupInvites } from "../groups/GroupInvites.ts"
+import { GroupPeople } from "../groups/GroupPeople.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { OverwriteService } from "../groups/OverwriteService.ts"
 import { GroupNotices } from "../groups/GroupNotices.ts"
@@ -52,6 +63,9 @@ export const handlers = Effect.gen(function* () {
   const statusRules = yield* StatusRulesService
   const channels = yield* ChannelService
   const groups = yield* GroupService
+  const groupPeople = yield* GroupPeople
+  const invites = yield* GroupInvites
+  const deletion = yield* GroupDeletion
   const roles = yield* RoleService
   const notices = yield* GroupNotices
   const overwrites = yield* OverwriteService
@@ -71,6 +85,13 @@ export const handlers = Effect.gen(function* () {
   const settle = yield* makeSettleBots
   /** Who came or went sees, or no longer sees, the Group's summaries. */
   const tellSummaries = (yield* SummaryChanges).drain.pipe(Effect.ignoreCause)
+  /** A Group was deleted or came back: its Bots' turns stop, and its sticker packs and summaries move. It stays so if that fails. */
+  const groupMoved = (groupId: GroupId, moved: { people: ReadonlyArray<PersonId>; bots: ReadonlyArray<BotId> }) =>
+    settle(moved.bots).pipe(
+      Effect.catchCause((cause) => Effect.logError(`stopping the Bots of ${groupId} failed`, cause)),
+      Effect.andThen(stickers.groupMoved(groupId, moved.people)),
+      Effect.andThen(tellSummaries),
+    )
   const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.
@@ -126,7 +147,8 @@ export const handlers = Effect.gen(function* () {
     "folders.setChat": ({ id, chat, member }) => folders.setChat(me, id, chat, member),
     "folders.pin": ({ folderId, chat, pinned }) => folders.pin(me, folderId, chat, pinned),
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
-    "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
+    "chats.mute": ({ chat, until }) =>
+      chat._tag === "Thread" ? threads.mute(me, chat.id, until) : folders.mute(me, chat, until),
     "stickers.library": () => stickers.library(me),
     "stickers.changes": () => stickers.changes(me),
     "stickers.pack": ({ id }) => stickers.pack(me, id),
@@ -237,6 +259,30 @@ export const handlers = Effect.gen(function* () {
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
     "groups.transferOwnership": ({ groupId, personId }) =>
       stickers.editorsChange({ groupId }, roles.transferOwnership(me, groupId, personId)),
+    "groups.addPeople": ({ groupId, personIds }) =>
+      groupPeople.add(me, groupId, personIds).pipe(
+        Effect.tap(({ added }) =>
+          Effect.forEach(added, (m) => stickers.memberMoved(groupId, m.memberId), { discard: true }),
+        ),
+        Effect.tap(tellSummaries),
+      ),
+    "groups.memberPage": ({ groupId, query, after, limit }) => groupPeople.page(me, groupId, query, after, limit),
+    "groups.invites": ({ groupId, after, limit }) => invites.list(me, groupId, after, limit),
+    "groups.stopInvite": ({ groupId, code }) => invites.stop(me, groupId, code),
+    // Not to be cut off halfway when the app hangs up: the Bots stop too.
+    "groups.delete": ({ groupId }) =>
+      deletion.remove(me, groupId).pipe(
+        Effect.tap((moved) => groupMoved(groupId, moved)),
+        Effect.map(({ deleted }) => deleted),
+        Effect.uninterruptible,
+      ),
+    "groups.deleted": () => deletion.list(me),
+    "groups.restore": ({ groupId }) =>
+      deletion.restore(me, groupId).pipe(
+        Effect.tap((moved) => groupMoved(groupId, moved)),
+        Effect.map(({ group }) => group),
+        Effect.uninterruptible,
+      ),
 
     "roles.list": ({ groupId }) => roles.list(me, groupId),
     "roles.create": ({ groupId, ...fields }) => roles.create(me, groupId, fields),

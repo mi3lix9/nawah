@@ -2,6 +2,7 @@
 // app through RpcTest, so the app uses the same typed client as with a server.
 import {
   AgentRpcs,
+  ChatRpcs,
   Conflict,
   Forbidden,
   Invalid,
@@ -126,7 +127,8 @@ export const fakeHandlers = (db: FakeDb) =>
       "folders.setChat": ({ id, chat, member }) => run(() => db.folders.setChat(id, chat, member)),
       "folders.pin": ({ folderId, chat, pinned }) => run(() => db.folders.pin(folderId, chat, pinned)),
       "folders.reorderPins": ({ folderId, chats }) => run(() => db.folders.reorderPins(folderId, chats)),
-      "chats.mute": ({ chat, until }) => run(() => db.folders.mute(chat, until)),
+      "chats.mute": ({ chat, until }) =>
+        run(() => (chat._tag === "Thread" ? db.chats.muteThread(chat.id, until) : db.folders.mute(chat, until))),
       "groups.create": ({ name, firstRoomName, memberIds }) =>
         run(() => db.createGroup(name, firstRoomName, memberIds)),
       "groups.update": ({ groupId, name }) => run(() => db.updateGroup(groupId, name)),
@@ -227,6 +229,14 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.bans": ({ groupId, before, limit }) => run(() => db.roleBook.banList(groupId, before, limit)),
       "groups.transferOwnership": ({ groupId, personId }) =>
         run(() => db.roleBook.transferOwnership(groupId, personId)),
+      "groups.addPeople": ({ groupId, personIds }) => run(() => db.groupLife.addPeople(groupId, personIds)),
+      "groups.invites": ({ groupId, after, limit }) => run(() => db.groupLife.invites(groupId, after, limit)),
+      "groups.stopInvite": ({ groupId, code }) => run(() => db.groupLife.stopInvite(groupId, code)),
+      "groups.delete": ({ groupId }) => run(() => db.groupLife.remove(groupId)),
+      "groups.deleted": () => run(() => db.groupLife.list()),
+      "groups.restore": ({ groupId }) => run(() => db.groupLife.restore(groupId)),
+      "groups.memberPage": ({ groupId, query, after, limit }) =>
+        run(() => db.groupLife.memberPage(groupId, query, after, limit)),
       "roles.list": ({ groupId }) => run(() => db.roleBook.list(groupId)),
       "roles.create": ({ groupId, ...fields }) => run(() => db.roleBook.create(groupId, fields)),
       "roles.update": ({ roleId, ...patch }) => run(() => db.roleBook.update(roleId, patch)),
@@ -431,6 +441,19 @@ export const fakeAgentHandlers = (db: FakeDb) =>
     }),
   )
 
+/** ChatRpcs over the same FakeDb: fake/chats.ts. */
+export const fakeChatHandlers = (db: FakeDb) =>
+  ChatRpcs.toLayer(
+    ChatRpcs.of({
+      "messages.searchAll": ({ query, before, limit }) => run(() => db.chats.searchAll(query, before ?? null, limit)),
+      "chats.setLevel": ({ chat, level }) => run(() => db.chats.setLevel(chat, level)),
+      "people.inviteCode": () => run(() => db.chats.inviteCode()),
+      "people.resetInvite": () => run(() => db.chats.resetInvite()),
+      "people.previewInvite": ({ code }) => run(() => db.chats.previewInvite(code)),
+      "people.openInvite": ({ code }) => run(() => db.chats.openInvite(code)),
+    }),
+  )
+
 /** SummaryRpcs (specs/bot-summaries/SPEC.md) over the same FakeDb: fake/summaries.ts. */
 export const fakeSummaryHandlers = (db: FakeDb) => {
   const s = db.summaries
@@ -477,8 +500,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
-        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db))),
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, ChatRpcs), {
+        flatten: true,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakeChatHandlers(db)),
+        ),
       )
       let signedIn = db.options.signedOut !== true
       let needsSetup = db.options.needsSetup === true
@@ -491,7 +518,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           if (o.setupCode === "wrong") return refuse("That setup code isn't right.", "setupCode")
           if (o.emailCode !== undefined && o.emailCode !== "123456")
             return refuse("That code isn't right or has expired.", "emailCode")
-          if (o.inviteCode !== undefined && !db.invites.has(o.inviteCode))
+          if (o.inviteCode !== undefined && db.groupLife.whyDead(o.inviteCode) !== null)
             return refuse("This invite link is expired or used up.", "inviteCode")
           if (outside && o.inviteCode === undefined)
             return refuse("You're not in this workspace. Ask an admin for an invite link.")
@@ -526,9 +553,15 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         resetPassword: ({ code }) => enter({ emailCode: code }),
         invitePreview: (code) =>
           Effect.sync(() => {
-            const invite = db.invites.get(code)
+            const invite = db.groupLife.whyDead(code) === null ? db.invites.get(code) : undefined
             return invite ? { title: db.groups.get(invite.groupId)!.name, description: "", image: null } : null
           }),
+        personInvitePreview: (code) =>
+          Effect.sync(() => {
+            const who = db.people.get(db.chats.invites.get(code) ?? "")
+            return who ? { title: who.displayName, description: "Chat on Nawah", image: null } : null
+          }),
+        inviteCard: (code) => Effect.sync(() => db.groupLife.card(code)),
         signOut: Effect.sync(() => {
           signedIn = false
         }),
