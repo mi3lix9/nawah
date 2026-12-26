@@ -5,11 +5,14 @@ import * as UI from "one/ui"
 import { Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
-import { DayFloat, useFloatingDay } from "./DayFloat.tsx"
+import { KeepLive } from "../../ui/index.ts"
+import { DayFloat, type ShowDay } from "./DayFloat.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
+import { setTabStop } from "./message/tabStop.ts"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
+import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -23,8 +26,15 @@ const move = {
 /** Older messages land at once: what I am reading stays where it is. */
 const MOTION = { prepend: null, append: move, insert: move, remove: move, move, resize: move }
 
+// The same functions on every draw: with new ones the list would go through all of its rows again.
+const keyOf = (r: Row) => r.key
+const nodeOf = (r: Row) => r.node
+
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
+const REST = 150
+/** Long enough for the rows around the first unread message to be measured; a slow device shows them then as they are. */
+const SETTLE = 500
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -66,7 +76,7 @@ export const Scroller = ({
 
   /** Each row's top in the list, by key. */
   const tops = useRef(new Map<string, number>())
-  const at = useRef({ offset: 0 })
+  const at = useRef({ offset: 0, height: 0 })
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
@@ -77,7 +87,7 @@ export const Scroller = ({
   useLayoutEffect(() => {
     if (settled) return
     let frame = 0
-    let tries = 0
+    const start = performance.now()
     let still = 0
     let was = Number.NaN
     const step = () => {
@@ -86,7 +96,7 @@ export const Scroller = ({
       const now = (tops.current.get(latest.current.rows[index]!.key) ?? 0) - at.current.offset
       still = Math.abs(now - was) < 1 ? still + 1 : 0
       was = now
-      if (still >= 2 || ++tries > 24) return setSettled(true)
+      if (still >= 2 || performance.now() - start > SETTLE) return setSettled(true)
       if (still === 0)
         list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
       frame = requestAnimationFrame(step)
@@ -95,6 +105,30 @@ export const Scroller = ({
     return () => cancelAnimationFrame(frame)
   }, [settled])
 
+  // Once the list rests, Tab leads to the last message on screen; the arrow keys walk from there.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const rest = () => {
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      const { rows, insets } = latest.current
+      const end = at.current.offset + at.current.height - insets.bottom
+      let last: string | null = null
+      let lowest = -Infinity
+      for (const [key, y] of tops.current) {
+        const id = byKey.current.get(key)?.id
+        if (id !== undefined && y < end - 24 && y > lowest) {
+          last = id
+          lowest = y
+        }
+      }
+      setTabStop(pane, last ?? rows.findLast((r) => r.id !== undefined)?.id ?? null)
+    }, REST)
+  }
+  useEffect(() => {
+    if (settled) rest()
+    return () => clearTimeout(resting.current)
+  }, [settled, rows.length])
+
   const first = useRef(sent)
   useEffect(() => {
     if (sent === first.current) return
@@ -102,16 +136,18 @@ export const Scroller = ({
     list.current?.scrollToEnd({ animated: !reducedMotion() })
   }, [sent])
 
-  const day = useFloatingDay()
+  /** Its state is its own: a scroll must not draw the list again. */
+  const showDay = useRef<ShowDay>(() => {})
   /** The day of the topmost message under the bar: of the rows measured so far, the last that starts above it. */
   const dayAt = (offset: number) => {
     const line = offset + insets.top + 40
     let day: number | undefined
     let best = -Infinity
     for (const [key, y] of tops.current) {
-      if (y > line || y <= best) continue
       const row = byKey.current.get(key)
-      if (row?.at === undefined) continue
+      // The day's own line is right here and says it.
+      if (row?.day && y > offset + insets.top - 20 && y < line + 20) return undefined
+      if (y > line || y <= best || row?.at === undefined) continue
       best = y
       day = row.at
     }
@@ -127,21 +163,25 @@ export const Scroller = ({
           role="log"
           aria-live="off"
           aria-label={label}
+          inert={!settled}
           className="flex min-h-0 flex-1 flex-col"
           style={{ opacity: settled ? 1 : 0 }}
         >
           <UI.VirtualList
             ref={list}
             items={rows}
-            itemKey={(r) => r.key}
-            renderItem={(r) => r.node}
+            itemKey={keyOf}
+            renderItem={nodeOf}
             estimatedRowHeight={56}
             overscan={web ? 8 : 6}
             initialRowCount={16}
             followEnd
+            // A Thread reads from its first message down, however short.
+            {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
             {...(settled ? { motion: MOTION } : {})}
             header={
               <div className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
+                <KeepLive />
                 {head}
               </div>
             }
@@ -163,21 +203,34 @@ export const Scroller = ({
                   tops.current.delete(key)
                   byKey.current.delete(key)
                 }
+              // On its way to the first unread message it passes the last ones: nobody saw those.
+              if (!settled) return
               const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
               setSeen((n) => Math.max(n, newest))
             }}
             onScrollOffsetChange={(offset) => {
-              if (settled && Math.abs(offset - at.current.offset) > 0.5) day.show(dayAt(offset))
               at.current.offset = offset
+              rest()
+            }}
+            onViewportLayout={(e) => {
+              at.current.height = e.height
+              rest()
             }}
             onScroll={(e) => {
+              // Somebody's own scroll, not the list following its end.
+              if (e.userInitiated) showDay.current(dayAt(e.offset.y))
               setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
             }}
             {...(onTop ? { onStartReached: onTop } : {})}
           />
         </div>
       </Fade>
-      <DayFloat label={day.label} shown={day.shown} top={insets.top} />
+      {settled ? null : (
+        <div className="absolute inset-0 flex">
+          <TalkSkeleton insets={insets} />
+        </div>
+      )}
+      <DayFloat show={showDay} top={insets.top} />
       <JumpButton
         shown={away && settled}
         newer={newer}

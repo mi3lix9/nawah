@@ -39,12 +39,12 @@ test("text, its reply and its messages come back; an emptied draft and a message
 
 test("a message on its way when the app closed waits to be sent again; one the server refused stays refused", () => {
   const back = readUnsent(
-    writeUnsent({ ...NONE, pending: { x: message("x"), y: message("y", { failed: true, why: "No" }) } }),
+    writeUnsent({ ...NONE, pending: { x: message("x"), y: message("y", { failed: true, error: "No" }) } }),
   )!
   expect(back.pending.x!.waiting).toBe(true)
   expect(back.pending.x!.failed).toBe(false)
   expect(back.pending.y!.failed).toBe(true)
-  expect(back.pending.y!.why).toBe("No")
+  expect(back.pending.y!.error).toBe("No")
 })
 
 test("the address of a file is of this run only, and is asked for again", () => {

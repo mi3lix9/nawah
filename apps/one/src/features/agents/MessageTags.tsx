@@ -34,7 +34,7 @@ export const MessageTags = ({ m, store }: { m: Message; store: Store }) => {
         </span>
       ) : null}
       {m.automation ? (
-        <span className={`${chip} bg-[var(--accent-soft)] text-[var(--accent)]`}>
+        <span className={`${chip} bg-accent-soft text-accent-text`}>
           <span aria-hidden="true">{automationIcon(m.automation.kind)}</span>
           {automationChip(m.automation)}
         </span>

@@ -12,7 +12,7 @@ import {
   selectable,
   type Store,
 } from "@nawah/client"
-import type { Message, Sticker } from "@nawah/contracts"
+import { isBotMember, type Message, type Sticker } from "@nawah/contracts"
 import { Gestures, useGesture } from "one/gestures"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useMobile } from "../../../app/layout.ts"
@@ -28,6 +28,8 @@ import { sourcesOf } from "../../stickers/source.ts"
 import { usePinActions } from "../pins/actions.ts"
 import type { MessageActions, Pane } from "./actions.ts"
 
+const WEB = process.env.ONE_PLATFORM === "web"
+
 /** Two presses this close are one double press. */
 const DOUBLE = 260
 
@@ -41,8 +43,8 @@ const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyA
   const may = (what: Parameters<typeof canIn>[2]) => canIn(store, c, what)
   const pin = pinAction(store, m)
   const saved = isSaved(store, m.id)
-  const receipts = store.conversations[c]?.receipts ?? []
   const room = store.conversations[c]?.conversation.kind === "room"
+  const receipts = (store.conversations[c]?.receipts ?? []).filter((r) => !isBotMember(r.memberId))
   const more = (
     [
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "forward" } : null,
@@ -157,7 +159,7 @@ export const MessageMenu = ({
   )
   const ref = useRefs(box, gesture)
 
-  const touch = useRef(process.env.ONE_PLATFORM !== "web")
+  const touch = useRef(!WEB)
   const once = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(once.current), [])
   const pressed = (e: { target: unknown; currentTarget: unknown }) => {
@@ -258,7 +260,12 @@ export const MessageMenu = ({
           </button>
         )
       })}
-      <IconButton label={t("moreReactions")} icon="plus" className="h-12 w-12 bg-field" onClick={() => setPicking(true)} />
+      <IconButton
+        label={t("moreReactions")}
+        icon="plus"
+        className="h-12 w-12 bg-field"
+        onClick={() => setPicking(true)}
+      />
     </div>
   )
   const open = (from: unknown) => show(from ?? box)
@@ -270,7 +277,7 @@ export const MessageMenu = ({
         className={className}
         style={away && lifts ? { opacity: 0 } : undefined}
         onPointerDown={(e) => {
-          touch.current = process.env.ONE_PLATFORM !== "web" || e.pointerType !== "mouse"
+          touch.current = !WEB || e.pointerType !== "mouse"
         }}
         // The finger that held a name or a link opened this menu, not the link.
         onClickCapture={(e) => {
@@ -279,12 +286,17 @@ export const MessageMenu = ({
           e.stopPropagation()
         }}
         onClick={pressed}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          const p = e as unknown as { clientX: number; clientY: number; button: number }
-          if (p.button === 2) show({ x: p.clientX, y: p.clientY, w: 0, h: 0 } satisfies Anchor)
-        }}
+        // Android sends this for its own long press, and the gesture above then never starts.
+        onContextMenu={
+          WEB
+            ? (e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                const p = e as unknown as { clientX: number; clientY: number; button: number }
+                if (p.button === 2) show({ x: p.clientX, y: p.clientY, w: 0, h: 0 } satisfies Anchor)
+              }
+            : undefined
+        }
         onKeyDown={(e) => {
           const onIt = (e.target as { dataset?: { stop?: string } }).dataset?.stop !== undefined
           const menuKey = e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)

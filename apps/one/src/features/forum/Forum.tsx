@@ -19,7 +19,7 @@ import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Icon, press, Segmented, SkeletonRows, useToast } from "../../ui/index.ts"
+import { Button, cn, Empty, Icon, KeepLive, press, Segmented, SkeletonRows, useToast } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { type Insets, TalkSpace } from "../conversation/Talk.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
@@ -30,7 +30,10 @@ const POSTS_PAGE = 50
 
 /** A tag on a Post: a small rounded label. */
 export const TagChip = ({ tag }: { tag: RoomTag }) => (
-  <span dir="auto" className="inline-flex shrink-0 items-center rounded-pill bg-field px-2 py-px text-tiny font-semibold text-ink-2">
+  <span
+    dir="auto"
+    className="inline-flex shrink-0 items-center rounded-pill bg-field px-2 py-px text-tiny font-semibold text-ink-2"
+  >
     {tag.name}
   </span>
 )
@@ -41,11 +44,14 @@ export const TagPill = ({
   label,
   onClick,
   disabled = false,
+  sheet = false,
 }: {
   on: boolean
   label: string
   onClick: () => void
   disabled?: boolean
+  /** On a sheet, not over the wallpaper. */
+  sheet?: boolean
 }) => (
   <button
     type="button"
@@ -56,7 +62,10 @@ export const TagPill = ({
   >
     <span
       dir="auto"
-      className={cn("flex h-9 items-center gap-1.5 rounded-pill px-3", on ? "bg-ink text-bg" : "talk-pill text-ink")}
+      className={cn(
+        "flex h-9 items-center gap-1.5 rounded-pill px-3",
+        on ? "bg-ink text-bg" : cn(sheet ? "bg-field" : "talk-pill", "text-ink"),
+      )}
     >
       {on ? <Icon name="check" size={14} /> : null}
       {label}
@@ -196,6 +205,7 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
       </div>
       {room.tags.length > 0 ? (
         <div role="group" aria-label={t("forum.filter")} className="-mx-3 flex shrink-0 gap-2 overflow-x-auto px-3">
+          <KeepLive />
           <TagPill on={shownTag === null} label={t("forum.all")} onClick={() => setTagId(null)} />
           {room.tags.map((tag) => (
             <TagPill

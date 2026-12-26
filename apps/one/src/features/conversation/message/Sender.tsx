@@ -26,9 +26,10 @@ export const SenderButton = ({
 }) => (
   <button
     type="button"
-    aria-label={t("members.profileOf", { name: who.name })}
+    {...(tab
+      ? { "aria-label": t("members.profileOf", { name: who.name }) }
+      : { "aria-hidden": true as const, tabIndex: -1 })}
     data-sender-open={who.id}
-    {...(tab ? {} : { tabIndex: -1 })}
     className={className}
     onClick={() => act.profile(who.id)}
     {...(process.env.ONE_PLATFORM === "web"
@@ -48,7 +49,7 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
   const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
   return (
     <div data-sender="" className="mb-px flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold">
-      <SenderButton who={who} act={act} className={cn("relative min-w-0", reach)}>
+      <SenderButton who={who} act={act} className={cn("relative min-h-6 min-w-0", reach)}>
         <span
           dir="auto"
           className={cn("block truncate hover:underline", who.bot && "text-bot")}

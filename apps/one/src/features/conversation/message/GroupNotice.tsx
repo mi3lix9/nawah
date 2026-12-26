@@ -86,14 +86,21 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
   const excerpt =
     event.type === "pinned" ? (
       target ? (
-        // Its own direction, so a long one is cut at its end.
-        <button
-          type="button"
-          className={cn("relative inline font-semibold text-ink hover:underline", reach)}
+        // Not a <button>, which stays one box and can't wrap inside the quotes. Its own direction, so a long one is cut at
+        // its end.
+        <bdi
+          role="button"
+          tabIndex={0}
+          className="cursor-pointer font-semibold text-ink hover:underline"
           onClick={() => jumpToMessage(session, target)}
+          onKeyDown={(k) => {
+            if (k.key !== "Enter" && k.key !== " ") return
+            k.preventDefault()
+            jumpToMessage(session, target)
+          }}
         >
-          <bdi>{event.excerpt || t("pins.empty")}</bdi>
-        </button>
+          {event.excerpt || t("pins.empty")}
+        </bdi>
       ) : (
         <bdi className="font-semibold text-ink">{event.excerpt || t("pins.empty")}</bdi>
       )

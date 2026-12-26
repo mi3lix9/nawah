@@ -223,7 +223,7 @@ const post = (session: Session, p: Pending, draftKey: string, refitted = false):
         setPending(p.clientId, () =>
           offline
             ? { waiting: true }
-            : { failed: true, why: moved ? t("stickers.moved") : e.message || t("common.error") },
+            : { failed: true, error: moved ? t("stickers.moved") : e.message || t("common.error") },
         )
       },
     )
@@ -372,10 +372,10 @@ export const sendContent = (
 const placeKey = (p: Pending) => (p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
 
 /** Sends a message again with the same clientId, so the server returns the first one if it did get it. */
-export const retrySend = (session: Session, clientId: string, _toast?: (text: string) => void): Promise<void> => {
+export const retrySend = (session: Session, clientId: string): Promise<void> => {
   const p = getUi().pending[clientId]
   if (!p || underWay.has(clientId)) return Promise.resolve()
-  const { why: _, ...again } = { ...p, failed: false, waiting: false }
+  const { error: _, ...again } = { ...p, failed: false, waiting: false }
   setUi((u) => ({ pending: { ...u.pending, [clientId]: again } }))
   return start(session, again, placeKey(p))
 }

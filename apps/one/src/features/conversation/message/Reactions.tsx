@@ -1,12 +1,13 @@
 import { canIn, reactionKey, sameId, type Store } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
-import { type ReactNode, useEffect, useRef } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useValue } from "one/values"
 import { bounce, fadeOf, haptic, spring } from "../../../motion/index.ts"
 import { t } from "../../../i18n.ts"
 import { cn, Icon, press } from "../../../ui/index.ts"
 import { StickerPicture } from "../../stickers/Sticker.tsx"
 import type { MessageActions } from "./actions.ts"
+import { atRest } from "./atRest.ts"
 import { reach } from "./reach.ts"
 
 const chip = cn(
@@ -31,15 +32,20 @@ const Reaction = ({
   children: ReactNode
 }) => {
   const scale = useValue(still ? 1 : 0.3)
-  const was = useRef(still ? picked : !picked)
+  const [moving, setMoving] = useState(!still)
+  const was = useRef(still ? picked : null)
   useEffect(() => {
     if (was.current === picked) return
+    // Taken back: it only changes its color.
+    const plays = was.current === null || picked
     was.current = picked
-    if (picked && scale.get() === 1) scale.set(0.7)
-    void spring(scale, 1, bounce)
+    if (!plays) return
+    if (scale.get() === 1) scale.set(0.7)
+    setMoving(true)
+    void spring(scale, 1, bounce).then((rested) => rested && setMoving(false))
   }, [picked])
   return (
-    <span className="inline-flex" motion={{ scale, opacity: fadeOf(scale) }}>
+    <span className={cn("inline-flex", !moving && atRest)} motion={{ scale, opacity: fadeOf(scale) }}>
       <button
         type="button"
         aria-pressed={picked}

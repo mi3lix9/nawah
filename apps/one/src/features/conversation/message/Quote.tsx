@@ -136,17 +136,7 @@ export const ThreadQuote = ({
 }
 
 /** The bubble's last line: who answered in its Thread and how many times; a press opens it. */
-export const Replies = ({
-  m,
-  store,
-  mine,
-  act,
-}: {
-  m: Message
-  store: Store
-  mine: boolean
-  act: MessageActions
-}) => {
+export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; mine: boolean; act: MessageActions }) => {
   const dir = directory(store)
   const loaded = store.threads[m.id] ?? []
   const people = [...new Set(loaded.filter((r) => r.kind !== "bot-step").map((r) => r.authorId as string))].slice(0, 3)

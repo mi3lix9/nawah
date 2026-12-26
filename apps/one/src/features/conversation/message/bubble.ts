@@ -1,4 +1,4 @@
-import { cn } from "../../../ui/index.ts"
+import { cn } from "../../../ui/cn.ts"
 
 /** A bubble: round, with small corners where it meets the one before and the one after on its own side. The page's
  *  direction says which side that is, not the text's: the text has a direction of its own inside. */

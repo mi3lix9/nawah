@@ -47,7 +47,7 @@ export const loadPrivate = (session: Session, conversationId: string): Promise<b
 export const jumpToSource = async (session: Session, conversationId: string, source: Source, toast: Toast) => {
   const place = () => sourcePlace(session.getState().store, conversationId, source)
   try {
-    if (place() === "older") await loadUntil(session, conversationId, (first) => first.seq <= source.seq)
+    if (place() === "older") await loadUntil(session, conversationId, (m) => m.seq <= source.seq)
   } catch (e) {
     return toast((e as Error).message)
   }

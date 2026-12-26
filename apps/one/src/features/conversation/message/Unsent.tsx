@@ -105,8 +105,8 @@ export const UnsentBar = ({ p }: { p: Pending }) => {
   const percent = String(Math.round((p.progress ?? 0) * 100))
   const small = "px-4"
   const words = p.failed
-    ? p.why
-      ? `${t("unsent.no")}. ${p.why}`
+    ? p.error
+      ? `${t("unsent.no")}. ${p.error}`
       : t("unsent.no")
     : p.waiting
       ? t("unsent.waiting")

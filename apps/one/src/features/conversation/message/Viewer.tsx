@@ -1,7 +1,7 @@
 // Photos and videos of a message, over the whole window. A photo flies out of its bubble and back; swipe or the arrows go
 // to the next, a pull down closes, two fingers, a double tap or the button zoom. Who sent it, when, its words, and what
 // can be done with it are always there to read.
-import { dayLabel, directory, sameId, timeLabel, whoOf } from "@nawah/client"
+import { applyLive, dayLabel, directory, sameId, timeLabel, whoOf } from "@nawah/client"
 import type { Media, Message } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { useWindowSize } from "one"
@@ -13,8 +13,8 @@ import { useLayout } from "../../../app/layout.ts"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { type Box, boxOf, flight, reducedMotion, smooth, snappy, spring } from "../../../motion/index.ts"
-import { useSessionState } from "../../../session/provider.tsx"
-import { cn, Icon, IconButton, type IconName, Layer, press, useToast } from "../../../ui/index.ts"
+import { useSession, useSessionState } from "../../../session/provider.tsx"
+import { cn, Confirm, Icon, IconButton, type IconName, Layer, press, useToast } from "../../../ui/index.ts"
 import { enter } from "../../../ui/behind"
 import { pushDismiss } from "../../../ui/dismiss.ts"
 import type { MessageActions } from "./actions.ts"
@@ -111,14 +111,17 @@ export const Viewer = ({
   act: MessageActions
   onClose: () => void
 }) => {
+  const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
+  const [asking, setAsking] = useState(false)
   const { size } = useLayout()
   const win = useWindowSize()
   const rtl = dirOf(locale()) === "rtl"
   const [at, setAt] = useState(start)
   const [zoomed, setZoomed] = useState(false)
-  const item = items[at]!
+  // One deleted here or elsewhere leaves the row while I look at it.
+  const item = items[at] ?? items.at(-1)!
   const url = useMediaUrl(item.id)
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
@@ -281,9 +284,22 @@ export const Viewer = ({
   // A video has a slider and buttons of its own under the finger.
   const touch = useGesture(video ? drag : Gestures.simultaneous(drag, pinch, twice))
 
+  useEffect(() => {
+    if (!items[at]) setAt(Math.max(0, items.length - 1))
+  }, [items.length])
+  const several = items.length > 1
+  /** One of several goes alone, for everyone; the last one is the message itself, which has its own question. */
+  const remove = () =>
+    session.call("messages.deleteItem", { messageId: m.id, mediaId: item.id }).then(
+      (message) =>
+        session.update((s) =>
+          applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+        ),
+      () => toast(t("talk.notDeleted")),
+    )
+
   const by = whoOf(directory(store), m.authorId)
   const fail = (e: Error) => toast(e.message || t("common.error"))
-  const several = items.length > 1
   return (
     <Layer>
       <div aria-hidden="true" data-over="" className="fixed inset-0 bg-stage" motion={{ opacity: shade }} />
@@ -439,13 +455,23 @@ export const Viewer = ({
                   flat={size === "short"}
                   icon="trash"
                   label={t("talk.delete")}
-                  onClick={() => close(() => openSheet({ _tag: "DeleteMessages", ids: [m.id] }))}
+                  onClick={() =>
+                    several ? setAsking(true) : close(() => openSheet({ _tag: "DeleteMessages", ids: [m.id] }))
+                  }
                 />
               ) : null}
             </div>
           </div>
         </div>
       </UI.Focus.Scope>
+      <Confirm
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={t(video ? "see.deleteVideo" : "see.deletePhoto")}
+        text={t("see.deleteText", { count: items.length - 1 })}
+        action={t("talk.delete")}
+        onConfirm={() => void remove()}
+      />
     </Layer>
   )
 }

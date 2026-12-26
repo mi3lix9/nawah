@@ -46,7 +46,11 @@ export const PendingMessage = ({
     <div data-side="me" className="mx-auto flex w-full max-w-column flex-col items-end px-3 pt-2">
       <div
         data-bubble=""
-        className={cn(big ? "flex flex-col items-end gap-1" : bubbleClass(true, true, true), "max-w-[min(88%,600px)]")}
+        className={cn(
+          big ? "flex flex-col items-end gap-1" : bubbleClass(true, true, true),
+          "max-w-[min(88%,600px)]",
+          arrival.still,
+        )}
         ref={arrival.ref}
         motion={arrival.motion}
         style={{ transformOrigin: "100% 100%" }}

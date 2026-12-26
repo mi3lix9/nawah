@@ -46,17 +46,25 @@ export const loadOlder = (session: Session, conversationId: string, beforeSeq: n
     .call("messages.list", { conversationId: conversationId as never, beforeSeq, limit: PAGE })
     .then((page) => (session.update((s) => mergeOlder(s, conversationId, page)), page.length))
 
-/** Older pages until `there` says so of the oldest message (at most 100 pages, one after the other). */
-export const loadUntil = async (
-  session: Session,
-  conversationId: string,
-  there: (first: ChatMessage) => boolean,
-) => {
+/** Loads older messages until one of them `is` it (at most 100 pages). They go into the list together: a list of
+ *  thousands is drawn once, not once a page. */
+export const loadUntil = async (session: Session, conversationId: string, is: (m: ChatMessage) => boolean) => {
+  const list = session.getState().store.messages[conversationId] ?? []
+  if (list.some(is)) return
+  let before = list[0]?.seq ?? Number.MAX_SAFE_INTEGER
+  let older: ReadonlyArray<ChatMessage> = []
   for (let i = 0; i < 100; i++) {
-    const first = session.getState().store.messages[conversationId]?.[0]
-    if (first && there(first)) return
-    if ((await loadOlder(session, conversationId, first?.seq ?? Number.MAX_SAFE_INTEGER)) === 0) return
+    const page = await session.call("messages.list", {
+      conversationId: conversationId as never,
+      beforeSeq: before,
+      limit: PAGE,
+    })
+    if (page.length === 0) break
+    older = [...page, ...older]
+    before = page[0]!.seq
+    if (page.some(is)) break
   }
+  session.update((s) => mergeOlder(s, conversationId, older))
 }
 
 /** Approval cards of my Bots the store doesn't have: only the owner can read one. */

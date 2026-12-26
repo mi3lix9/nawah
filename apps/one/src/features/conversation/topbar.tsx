@@ -24,7 +24,15 @@ export const ThreadCrumb = ({ name }: { name: string | null }) =>
   )
 
 /** The glass itself, for what stands in the bar's place too (the selection, the search). */
-export const BarGlass = ({ below, children, ...data }: { below?: ReactNode; children: ReactNode; "data-select-bar"?: string }) => (
+export const BarGlass = ({
+  below,
+  children,
+  ...data
+}: {
+  below?: ReactNode
+  children: ReactNode
+  "data-select-bar"?: string
+}) => (
   <header data-topbar="" data-glass="" className="glass relative mx-2 mt-2 overflow-hidden rounded-card" {...data}>
     <GlassFill radius={22} />
     <div className="relative flex min-h-bar items-center px-1">{children}</div>
@@ -101,7 +109,6 @@ export const ChatTitle = (o: {
 }) => (
   <button
     type="button"
-    aria-label={`${o.name}, ${o.label}`}
     data-chat-title=""
     disabled={o.disabled}
     className={cn(
@@ -112,7 +119,9 @@ export const ChatTitle = (o: {
     )}
     onClick={o.onClick}
   >
-    {o.avatar}
+    <span aria-hidden="true" className="flex shrink-0">
+      {o.avatar}
+    </span>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1.5">
         <span dir="auto" className="truncate text-name leading-tight font-semibold">
@@ -130,5 +139,6 @@ export const ChatTitle = (o: {
         </span>
       ) : null}
     </span>
+    <span className="sr-only">, {o.label}</span>
   </button>
 )

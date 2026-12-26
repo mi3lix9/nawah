@@ -4,7 +4,7 @@ import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon } from "../../../ui/index.ts"
+import { cn, Icon, KeepLive } from "../../../ui/index.ts"
 import { InlineSticker } from "../../stickers/Sticker.tsx"
 import { MentionButton } from "./MentionButton.tsx"
 
@@ -95,11 +95,7 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
             </Link>
           )
         return ctx.mentioned.has(n.handle) ? (
-          <span
-            key={i}
-            dir="ltr"
-            className="mention font-semibold text-mention"
-          >
+          <span key={i} dir="ltr" className="mention font-semibold text-mention">
             @{n.text ?? n.handle}
           </span>
         ) : (
@@ -168,6 +164,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
           aria-label={t("format.codeblock")}
           className="overflow-x-auto rounded-tight bg-current/10 px-3 py-2 font-mono text-meta"
         >
+          <KeepLive />
           <code>{b.text}</code>
         </pre>
       )
@@ -181,7 +178,12 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
       const L = b.ordered ? "ol" : "ul"
       return (
         // The numbers are drawn here: Android starts every list at 1.
-        <L key={key} {...(b.ordered && b.start !== 1 ? ({ start: b.start } as object) : {})} className="flex list-none flex-col">
+        <L
+          key={key}
+          dir="auto"
+          {...(b.ordered && b.start !== 1 ? ({ start: b.start } as object) : {})}
+          className="flex list-none flex-col"
+        >
           {b.items.map((item, n) => (
             <li key={n} className="flex items-start gap-2">
               {item.checked === null ? (
@@ -207,6 +209,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
       // Wide tables scroll inside the bubble instead of stretching it.
       return (
         <div key={key} tabIndex={0} role="region" aria-label={t("talk.table")} className="max-w-full overflow-x-auto">
+          <KeepLive />
           <table className="border-collapse text-sm">
             <thead>
               <tr>
@@ -261,6 +264,4 @@ export const Markdown = ({
   onSticker?: (sticker: Sticker) => void
   /** Follows the last word, when the last block is a paragraph. */
   tail?: ReactNode
-}) => (
-  <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker, tail, last: blocks.at(-1) }))}</>
-)
+}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker, tail, last: blocks.at(-1) }))}</>

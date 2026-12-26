@@ -219,7 +219,11 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
     [
       { value: "all", label: t("threads.all"), icon: "thread" },
       isThread
-        ? { value: "follow", label: following ? t("threads.unfollow") : t("threads.follow"), icon: following ? "bellOff" : "bell" }
+        ? {
+            value: "follow",
+            label: following ? t("threads.unfollow") : t("threads.follow"),
+            icon: following ? "bellOff" : "bell",
+          }
         : null,
       { value: "rename", label: t("thread.rename"), icon: "edit" },
       closable
@@ -240,14 +244,14 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
         v === "all"
           ? openSide({ _tag: "threads" })
           : v === "follow"
-          ? void act.follow(root.id, !following)
-          : v === "rename"
-            ? act.startRename(root)
-            : v === "close"
-              ? void act.setClosed(root.id, !closed)
-              : v === "delete"
-                ? act.askDelete(root.id)
-                : undefined
+            ? void act.follow(root.id, !following)
+            : v === "rename"
+              ? act.startRename(root)
+              : v === "close"
+                ? void act.setClosed(root.id, !closed)
+                : v === "delete"
+                  ? act.askDelete(root.id)
+                  : undefined
       }
       trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
     />
@@ -260,7 +264,11 @@ export const ClosedBanner = ({ root }: { root: ChatMessage | undefined }) => {
   const act = useThreadActions()
   if (!root || root.threadClosedAt === null) return null
   return (
-    <div role="status" data-thread-banner="" className="glass mx-2 flex min-h-13 items-center gap-2 rounded-card ps-4 pe-2 text-sub">
+    <div
+      role="status"
+      data-thread-banner=""
+      className="glass mx-2 flex min-h-13 items-center gap-2 rounded-card ps-4 pe-2 text-sub"
+    >
       <Icon name="lock" size={18} className="text-ink-2" />
       <span className="min-w-0 flex-1 py-1">{t("threads.closedBanner")}</span>
       {canModerateThread(store, root) ? (

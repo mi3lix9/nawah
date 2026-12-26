@@ -315,8 +315,7 @@ export const SheetHost = () => {
             s?._tag === "ConfirmRemoveContact" ||
             s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
-          (s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
-            "md:max-w-[440px]",
+          (s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") && "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",

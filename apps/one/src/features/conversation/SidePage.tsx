@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { back } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
-import { IconButton } from "../../ui/index.ts"
+import { IconButton, KeepLive } from "../../ui/index.ts"
 
 export const SidePage = ({
   title,
@@ -27,7 +27,11 @@ export const SidePage = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-16 shrink-0 items-center gap-1 px-2">
-        <IconButton label={t(single ? "common.back" : "common.close")} icon={single ? "back" : "close"} onClick={onClose} />
+        <IconButton
+          label={t(single ? "common.back" : "common.close")}
+          icon={single ? "back" : "close"}
+          onClick={onClose}
+        />
         <div className="flex min-w-0 flex-1 flex-col px-1">
           <h2 dir="auto" className="m-0 truncate text-title leading-tight font-bold">
             {title}
@@ -41,7 +45,10 @@ export const SidePage = ({
         {end}
       </header>
       {top ? <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">{top}</div> : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        <KeepLive />
+        {children}
+      </div>
       {foot ? <footer className="shrink-0 p-3">{foot}</footer> : null}
     </div>
   )

@@ -138,17 +138,7 @@ const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.bo
 const unfolded = new Set<string>()
 
 /** The words, with the small print on their last line when both run the same way, else under them. */
-const Text = ({
-  m,
-  store,
-  act,
-  meta,
-}: {
-  m: Message
-  store: Store
-  act: MessageActions
-  meta: ReactNode
-}) => {
+const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
   const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
   const blocks = parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)
   const tucked = !folded && blocks.at(-1)?.type === "paragraph" && runsRtl(m.body) === (dirOf(locale()) === "rtl")
@@ -283,7 +273,8 @@ const Talking = (p: MessageRowProps) => {
   const bubbled = !card && !deleted && big === null
 
   // Choosing messages here: the whole row is a checkbox.
-  const choosing = selecting?.pane === pane && selecting.where === (inThread ? (m.threadRootId ?? m.id) : p.conversationId)
+  const choosing =
+    selecting?.pane === pane && selecting.where === (inThread ? (m.threadRootId ?? m.id) : p.conversationId)
   const pickable = choosing && selectable(m)
   const picked = pickable && selecting.ids.includes(m.id)
   const alive = !deleted && m.kind !== "approval" && !choosing
@@ -297,7 +288,9 @@ const Talking = (p: MessageRowProps) => {
   const mayReact = canIn(store, m.conversationId, "React")
   const swipe = useSwipe(alive && !editing, [
     { icon: "reply", label: t("body.reply"), run: reply },
-    ...(selectable(m) ? [{ icon: "forward" as const, label: t("select.forward"), run: () => act.forward([m.id]) }] : []),
+    ...(selectable(m)
+      ? [{ icon: "forward" as const, label: t("select.forward"), run: () => act.forward([m.id]) }]
+      : []),
     ...(m.body !== "" ? [{ icon: "copy" as const, label: t("talk.copy"), run: () => void act.copy(m.body) }] : []),
     ...(selectable(m) && !p.run
       ? [{ icon: "check" as const, label: t("select.select"), run: () => act.select(m, pane) }]
@@ -322,7 +315,11 @@ const Talking = (p: MessageRowProps) => {
       {named && first ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
       <MessageTags m={m} store={store} />
       {m.forwardedFrom ? (
-        <SenderButton who={whoOf(directory(store), m.forwardedFrom)} act={act} className="flex min-w-0 items-center gap-1 text-start text-meta opacity-80">
+        <SenderButton
+          who={whoOf(directory(store), m.forwardedFrom)}
+          act={act}
+          className="flex min-w-0 items-center gap-1 text-start text-meta opacity-80"
+        >
           <Icon name="forward" size={14} />
           <span className="truncate">
             {t("talk.forwarded", { name: whoOf(directory(store), m.forwardedFrom).name })}
@@ -344,7 +341,9 @@ const Talking = (p: MessageRowProps) => {
   const body = (onAdd?: (from: unknown) => void) => {
     const reactions = <Reactions m={m} store={store} act={act} onAdd={onAdd} className="mt-1.5" />
     if (deleted)
-      return <p className="talk-pill m-0 rounded-bubble px-3.25 py-2 text-sub text-muted italic">{t("message.deleted")}</p>
+      return (
+        <p className="talk-pill m-0 rounded-bubble px-3.25 py-2 text-sub text-muted italic">{t("message.deleted")}</p>
+      )
     if (card)
       return (
         <div className="flex w-full min-w-0 flex-col items-start gap-1">
@@ -368,7 +367,10 @@ const Talking = (p: MessageRowProps) => {
       )
     if (big)
       return (
-        <div data-sticker-message="" className={cn("flex max-w-full flex-col gap-1", mine ? "items-end" : "items-start")}>
+        <div
+          data-sticker-message=""
+          className={cn("flex max-w-full flex-col gap-1", mine ? "items-end" : "items-start")}
+        >
           {(named && first) || hasTags(m) || m.forwardedFrom || m.replyTo || (m.alsoSentToRoom && !inThread) ? (
             <div className={cn(bubbleClass(mine, true, true), "max-w-72")}>{above}</div>
           ) : null}
@@ -469,18 +471,18 @@ const Talking = (p: MessageRowProps) => {
       data-side={mine ? "me" : "other"}
       // Its own row is in the Thread: a jump to the message goes there.
       data-message-id={p.run ? undefined : m.id}
-      className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75", swipe.raised && "relative z-20")}
+      className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75")}
     >
       <div
         ref={swipe.ref}
-        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse")}
+        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse", swipe.still)}
         motion={swipe.motion}
       >
         {swipe.mark}
         {named ? (
           <div className="me-2 w-8 shrink-0">
             {last ? (
-              <SenderButton who={who} act={act} tab={false} className="block rounded-pill">
+              <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
                 <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
               </SenderButton>
             ) : null}
@@ -521,9 +523,10 @@ const Talking = (p: MessageRowProps) => {
                   "flex max-w-full min-w-0 scroll-mt-32 scroll-mb-24 flex-col rounded-bubble",
                   mine ? "items-end" : "items-start",
                   card && "w-full",
+                  arrival.still,
                 )}
                 style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
-                motion={arrival}
+                motion={arrival.motion}
                 onFocus={() => setTabStop(pane, m.id)}
                 onKeyDown={walk}
               >

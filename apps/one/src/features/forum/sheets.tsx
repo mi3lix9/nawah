@@ -7,7 +7,7 @@ import { openThread } from "../../app/nav.ts"
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, Textarea, useToast } from "../../ui/index.ts"
+import { Button, cn, Field, Icon, IconButton, useToast } from "../../ui/index.ts"
 import { reloadGroup } from "../group/data.ts"
 import { findRoot } from "../thread/actions.ts"
 import { TagPill } from "./Forum.tsx"
@@ -16,7 +16,7 @@ type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 
 const MAX_TITLE = 120
 const field =
-  "h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
+  "h-hit w-full min-w-0 rounded-control border border-control bg-bubble px-3 text-body text-ink outline-none focus:border-accent"
 const isTagName = Schema.is(RoomTagName)
 
 const close = () => openSheet(null)
@@ -35,9 +35,8 @@ const TagToggles = ({
   onChange: (next: ReadonlyArray<string>) => void
 }) => (
   <div role="group" aria-label={t("forum.tags")} className="flex flex-col gap-1.5">
-    <span className="text-sm font-medium">
-      {t("forum.tags")}{" "}
-      <span className="font-normal text-[var(--muted)]">{t("forum.tagsHint", { count: MAX_POST_TAGS })}</span>
+    <span className="px-1 text-sub font-semibold">
+      {t("forum.tags")} <span className="font-normal text-muted">{t("forum.tagsHint", { count: MAX_POST_TAGS })}</span>
     </span>
     <div className="flex flex-wrap gap-1.5">
       {room.tags.map((tag) => {
@@ -45,6 +44,7 @@ const TagToggles = ({
         return (
           <TagPill
             key={tag.id}
+            sheet
             on={on}
             label={tag.name}
             disabled={!on && value.length >= MAX_POST_TAGS}
@@ -101,34 +101,26 @@ export const NewPostSheet = ({ s }: { s: Of<"NewPost"> }) => {
         submit()
       }}
     >
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        {t("forum.title")}
-        <input
-          // oxlint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          dir="auto"
-          maxLength={MAX_TITLE}
-          placeholder={t("forum.titlePlaceholder")}
-          className={field}
-          value={form.title}
-          onChange={(e) => setForm({ ...form, title: e.currentTarget.value })}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        {t("forum.body")}
-        <Textarea
-          dir="auto"
-          rows={5}
-          placeholder={t("forum.bodyPlaceholder")}
-          className="min-h-28 text-[15px]"
-          value={form.body}
-          onChange={(e) => setForm({ ...form, body: e.currentTarget.value })}
-        />
-      </label>
+      <Field
+        label={t("forum.title")}
+        // oxlint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus
+        maxLength={MAX_TITLE}
+        placeholder={t("forum.titlePlaceholder")}
+        value={form.title}
+        onChange={(title) => setForm({ ...form, title })}
+      />
+      <Field
+        label={t("forum.body")}
+        rows={5}
+        placeholder={t("forum.bodyPlaceholder")}
+        value={form.body}
+        onChange={(body) => setForm({ ...form, body })}
+      />
       {room.tags.length > 0 ? (
         <TagToggles room={room} value={form.tagIds} onChange={(tagIds) => setForm({ ...form, tagIds })} />
       ) : null}
-      <Button type="submit" variant="primary" disabled={!ok || busy}>
+      <Button type="submit" variant="main" wide disabled={!ok} busy={busy}>
         {t("forum.post")}
       </Button>
     </form>
@@ -168,10 +160,8 @@ export const PostTagsSheet = ({ s }: { s: Of<"PostTags"> }) => {
     <div className="flex flex-col gap-4 p-5">
       <TagToggles room={room} value={tagIds} onChange={setTagIds} />
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={close}>
-          {t("common.cancel")}
-        </Button>
-        <Button variant="primary" disabled={busy} onClick={save}>
+        <Button onClick={close}>{t("common.cancel")}</Button>
+        <Button variant="main" busy={busy} onClick={save}>
           {t("common.save")}
         </Button>
       </div>
@@ -224,13 +214,13 @@ export const ForumTagsEditor = ({ room }: { room: Room }) => {
     <section
       aria-label={t("forum.tagsManage")}
       data-tags-editor=""
-      className="flex flex-col gap-2 border-t border-[var(--rule)] pt-4"
+      className="flex flex-col gap-2 border-t border-rule pt-4"
     >
-      <h3 className="flex items-center gap-1.5 text-sm font-medium">
+      <h3 className="m-0 flex items-center gap-1.5 text-sub font-semibold">
         <Icon name="tag" size={15} />
         {t("forum.tagsManage")}
       </h3>
-      <p className="text-xs text-[var(--muted)]">{t("forum.tagsManageHint")}</p>
+      <p className="m-0 text-meta text-muted">{t("forum.tagsManageHint")}</p>
       <ul className="flex flex-col gap-1.5">
         {drafts.map((d, i) => (
           <li key={d.key} className="flex items-center gap-1">
@@ -239,7 +229,7 @@ export const ForumTagsEditor = ({ room }: { room: Room }) => {
               aria-invalid={bad(d, i) && d.name !== ""}
               dir="auto"
               maxLength={20}
-              className={cn(field, "h-9 flex-1", bad(d, i) && d.name !== "" && "border-[var(--danger)]")}
+              className={cn(field, "flex-1", bad(d, i) && d.name !== "" && "border-danger")}
               value={d.name}
               onChange={(e) => set(i, { name: e.currentTarget.value })}
             />
@@ -262,8 +252,6 @@ export const ForumTagsEditor = ({ room }: { room: Room }) => {
       </ul>
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="secondary"
-          className="h-8 px-3"
           disabled={drafts.length >= MAX_ROOM_TAGS}
           onClick={() => setDrafts([...drafts, { key: `new-${nextKey++}`, id: null, name: "" }])}
         >
@@ -271,7 +259,7 @@ export const ForumTagsEditor = ({ room }: { room: Room }) => {
           {t("forum.addTag")}
         </Button>
         <span className="flex-1" />
-        <Button variant="primary" className="h-8 px-3" disabled={!changed || !valid || busy} onClick={save}>
+        <Button variant="main" disabled={!changed || !valid} busy={busy} onClick={save}>
           {t("forum.saveTags")}
         </Button>
       </div>

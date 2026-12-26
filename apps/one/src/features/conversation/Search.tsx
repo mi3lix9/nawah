@@ -5,7 +5,7 @@ import { useEffect } from "react"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, IconButton, SearchPill, SkeletonRows, useDismiss, useToast } from "../../ui/index.ts"
+import { cn, IconButton, KeepLive, SearchPill, SkeletonRows, useDismiss, useToast } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { jumpToMessage } from "./jump.ts"
@@ -150,6 +150,7 @@ export const SearchBar = ({ conversationId, label }: { conversationId: string; l
           data-search-results=""
           className="relative mx-2 max-h-96 overflow-y-auto overscroll-contain rounded-card bg-bg py-1 shadow-(--shadow)"
         >
+          <KeepLive />
           {!search?.results ? (
             <SkeletonRows label={t("search.searching")} rows={3} photo />
           ) : search.results.length === 0 ? (

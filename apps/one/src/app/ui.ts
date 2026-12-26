@@ -351,8 +351,8 @@ export interface Pending {
   readonly failed: boolean
   /** No connection: it goes by itself when there is one (`composer/Outbox.tsx`). */
   readonly waiting?: boolean
-  /** Why it failed, in the reader's words. */
-  readonly why?: string
+  /** Why, in words. */
+  readonly error?: string
   /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
   readonly content?: NewContent | null
   /** Files to upload first (shown on the pending bubble), then sent as one media message. */
