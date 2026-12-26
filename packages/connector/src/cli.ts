@@ -16,6 +16,7 @@ import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, 
 import { mcpServerEntry, newMcpServerName, oldMcpServers, runBridge } from "./mcpBridge.ts"
 import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
+import { threadSendViaCli } from "./t3/threadSend.ts"
 import { T3Environment } from "./t3/schema.ts"
 import pkg from "../package.json" with { type: "json" }
 
@@ -106,7 +107,7 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
         },
         Console.log,
       )
-    }).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
+    }).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token, threadSend: threadSendViaCli })))
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
       if (config.t3SessionId !== undefined) yield* revokeOrTell(revoke, config.t3SessionId)
