@@ -2,6 +2,7 @@
 import { customTheme, type NawahTheme, type Wallpaper } from "@nawah/ui/theme"
 import { getUi, setUi } from "../../../app/ui.ts"
 import { markSaved } from "../save.ts"
+import { type Look, withLook } from "./look.ts"
 
 /** The ready theme my changes began from, and its photo: what "Undo my changes" goes back to. */
 let before: { readonly theme: NawahTheme; readonly image: string | null } | null = null
@@ -37,16 +38,7 @@ export const setBubble = (bubble: ReadonlyArray<string>) =>
   })
 
 /** The buttons or the bubbles of a ready theme, by day and by night. */
-export const takeFrom = (ready: NawahTheme, what: "accent" | "bubble") =>
-  edit((th) => {
-    const own = what === "accent" ? ready.accent : (ready.bubble ?? [ready.accent])
-    const next = customTheme({ ...th, [what]: undefined }, { ...th, [what]: own })
-    const look = (s: "light" | "dark") => {
-      const color = ready[s]?.[what]
-      return color || next[s] ? { [s]: { ...next[s], ...(color ? { [what]: color } : {}) } } : {}
-    }
-    return { ...next, ...look("light"), ...look("dark") }
-  })
+export const takeFrom = (ready: NawahTheme, what: Look) => edit((th) => withLook(th, ready, what))
 
 /** A wallpaper, or none; it takes a photo's place. */
 export const setWallpaper = (wallpaper: Wallpaper | null) =>
