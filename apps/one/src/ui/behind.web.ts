@@ -63,3 +63,6 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
     if (back?.isConnected) back.focus({ preventScroll: true })
   }
 }
+
+/** The web marks what is behind itself (`sync`). */
+export const useCovered = (_box?: { readonly current: unknown }) => false

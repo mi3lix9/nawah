@@ -7,9 +7,10 @@ import { useDerive, useValue, Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
 import { smooth, snappy, spring, useReducedMotion, useRefs } from "../motion/index.ts"
-import { enter, focused } from "./behind" // no extension: the platform file wins
+import { enter, focused, useCovered } from "./behind" // no extension: the platform file wins
 import { cn } from "./cn.ts"
 import { pushDismiss } from "./dismiss.ts"
+import { KeepLive } from "./KeepLive.tsx"
 import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
@@ -45,6 +46,10 @@ export interface SurfaceProps {
   readonly onKeyDown?: (e: { key: string; preventDefault: () => void }) => void
   readonly children?: ReactNode
 }
+
+const NATIVE = process.env.ONE_PLATFORM !== "web"
+/** Out of sight, but with a size on native: a screen reader there passes over what has none. */
+const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-2 overflow-hidden text-transparent" : "sr-only"
 
 const isAnchor = (a: unknown): a is Anchor => typeof (a as Anchor | null)?.w === "number"
 /** The element behind a ref; an element or a press as it is. */
@@ -87,6 +92,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
 
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const covered = useCovered(box)
   const height = useRef(win.height)
   const speed = useRef(0)
   const live = useRef(p)
@@ -193,7 +199,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         onClick={() => live.current.onClose()}
       >
         {/* Android has no backdrop filter. */}
-        {lifts && process.env.ONE_PLATFORM !== "web" ? (
+        {lifts && NATIVE ? (
           <UI.Blur
             intensity={30}
             tint="dark"
@@ -221,12 +227,13 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         motion={{ bottom: lift }}
       >
         {/* On its way out it holds nobody: what opens next has the keyboard. */}
-        <UI.Focus.Scope contain={p.open} restore={process.env.ONE_PLATFORM !== "web"} className="contents">
+        <UI.Focus.Scope contain={p.open} autoFocus={NATIVE} restore={NATIVE} className="contents">
           <div
             ref={box}
             tabIndex={-1}
             role={p.role ?? "dialog"}
             aria-modal
+            {...(covered ? { inert: true } : {})}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
@@ -250,9 +257,8 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
           >
             {docked && !p.full ? (
               <div ref={drag.bar as never} className="shrink-0 cursor-grab touch-none select-none">
-                <div aria-hidden="true" className="flex justify-center pt-2">
-                  <span className="h-1 w-9 rounded-pill bg-rule-strong" />
-                </div>
+                {/* A screen reader has no Escape and can't reach the scrim: without a Close of its own, this is it. */}
+                <Grip {...(p.head == null ? { onClose: p.onClose } : {})} />
                 {p.head}
               </div>
             ) : (
@@ -266,14 +272,14 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
                 docked && p.foot == null && "pb-[env(safe-area-inset-bottom)]",
               )}
             >
+              <KeepLive />
               {p.children}
             </div>
             {p.foot == null ? null : (
               <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
-            {/* A screen reader on a phone has no Escape, and no way to the scrim. */}
-            {p.head == null ? (
-              <button type="button" tabIndex={-1} className="sr-only" onClick={p.onClose}>
+            {p.head == null && !docked ? (
+              <button type="button" tabIndex={-1} className={CLOSE} onClick={p.onClose}>
                 {word("close")}
               </button>
             ) : null}
@@ -281,5 +287,24 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         </UI.Focus.Scope>
       </div>
     </>
+  )
+}
+
+const Grip = ({ onClose }: { onClose?: () => void }) => {
+  const bar = <span className="h-1 w-9 rounded-pill bg-rule-strong" />
+  return onClose ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={word("close")}
+      className="flex w-full justify-center pt-2 pb-1"
+      onClick={onClose}
+    >
+      {bar}
+    </button>
+  ) : (
+    <div aria-hidden="true" className="flex justify-center pt-2">
+      {bar}
+    </div>
   )
 }

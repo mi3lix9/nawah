@@ -7,6 +7,16 @@ import type { Anchor } from "./place.ts"
 
 export type ContextMenuItem = MenuItem
 
+/** Native sends this event for its own long press, and the gesture below then never starts. */
+const WEB = process.env.ONE_PLATFORM === "web"
+interface MouseEventLike {
+  readonly button: number
+  readonly clientX: number
+  readonly clientY: number
+  preventDefault(): void
+  stopPropagation(): void
+}
+
 /**
  * The menu of what it wraps: a right click opens it at the press, a long press (touch) and the Menu key or Shift+F10
  * beside the thing itself. The same actions need a visible button too.
@@ -75,12 +85,15 @@ export function ContextMenu({
         ref={ref}
         className={className}
         style={away && lifts ? { opacity: 0 } : undefined}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          const p = e as unknown as { clientX: number; clientY: number; button: number }
-          if (p.button === 2) show({ x: p.clientX, y: p.clientY, w: 0, h: 0 } satisfies Anchor)
-        }}
+        {...(WEB
+          ? {
+              onContextMenu: (e: MouseEventLike) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (e.button === 2) show({ x: e.clientX, y: e.clientY, w: 0, h: 0 } satisfies Anchor)
+              },
+            }
+          : {})}
         onKeyDown={(e) => {
           if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return
           e.preventDefault()

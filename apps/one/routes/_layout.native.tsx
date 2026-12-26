@@ -11,6 +11,7 @@ import { Shell } from "../src/app/Shell.tsx"
 import { useReducedMotion } from "../src/motion/index.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
 import { ToastHost } from "../src/ui/index.ts"
+import { PageBehind } from "../src/ui/PageBehind.tsx"
 import { OverlayHost } from "../src/ui/OverlayHost"
 import { ThemeContext } from "../src/ui/theme.ts"
 
@@ -28,14 +29,16 @@ export default function RootLayout() {
       <ThemeContext value={{ style: { ...vars, colorScheme: scheme }, attrs: { ...attrs } }}>
         <ToastHost>
           <SessionProvider>
-            {/* The component kit's gallery stands alone. */}
-            {pathname === "/kit" ? (
-              <Slot />
-            ) : (
-              <Gate>
-                <Shell />
-              </Gate>
-            )}
+            <PageBehind>
+              {/* The component kit's gallery stands alone. */}
+              {pathname === "/kit" ? (
+                <Slot />
+              ) : (
+                <Gate>
+                  <Shell />
+                </Gate>
+              )}
+            </PageBehind>
             <OverlayHost />
           </SessionProvider>
         </ToastHost>

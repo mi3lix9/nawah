@@ -26,7 +26,7 @@ export function SearchPill({
   return (
     <label
       className={cn(
-        "flex h-hit min-w-0 items-center gap-2 rounded-pill bg-field ps-3 text-muted focus-within:ring-2 focus-within:ring-accent",
+        "flex h-hit min-w-0 items-center gap-2 rounded-pill bg-field ps-3 text-muted focus-within:ring-2 focus-within:ring-accent focus-within:ring-inset",
         className,
       )}
     >
