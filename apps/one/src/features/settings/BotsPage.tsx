@@ -45,7 +45,7 @@ const BotRow = ({ b }: { b: BotWithStatus }) => {
   )
 }
 
-const ComputerRow = ({ c, onAsk }: { c: Connector; onAsk: () => void }) => (
+const ComputerRow = ({ c, disabled, onAsk }: { c: Connector; disabled: boolean; onAsk: () => void }) => (
   <Row
     icon="laptop"
     label={<bdi>{c.name}</bdi>}
@@ -59,6 +59,7 @@ const ComputerRow = ({ c, onAsk }: { c: Connector; onAsk: () => void }) => (
             : t("me.neverConnected")}
       </span>
     }
+    disabled={disabled}
     onClick={onAsk}
   />
 )
@@ -100,6 +101,7 @@ export const BotsPage = () => {
             <ComputerRow
               key={c.id}
               c={c}
+              disabled={offline}
               onAsk={() => {
                 setPicked(c)
                 setOpen(true)
@@ -134,7 +136,7 @@ export const BotsPage = () => {
         text={working.length ? t("bots.stops", { names: working.join(", ") }) : t("bots.noneThere")}
         action={t("bots.disconnect")}
         onConfirm={() => {
-          if (!picked || offline) return
+          if (!picked) return
           void session
             .call("connectors.revoke", { connectorId: picked.id })
             .then(() => loadMePage(session))

@@ -66,17 +66,11 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
                 <ChipButton
                   key={q.text}
                   on={on}
+                  disabled={offline}
                   onClick={() =>
-                    offline
-                      ? undefined
-                      : void (on
-                          ? actions.clear()
-                          : actions.save({
-                              emoji: q.emoji,
-                              text: t(q.text),
-                              clearAfter: q.clearAfter,
-                              dnd: status.dnd,
-                            }))
+                    void (on
+                      ? actions.clear()
+                      : actions.save({ emoji: q.emoji, text: t(q.text), clearAfter: q.clearAfter, dnd: status.dnd }))
                   }
                 >
                   {q.emoji} {t(q.text)}

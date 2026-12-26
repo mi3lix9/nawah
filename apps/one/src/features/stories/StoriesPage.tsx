@@ -9,7 +9,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Button, Empty, Row, RowGroup, Section, Sheet } from "../../ui/index.ts"
 import { useLoad } from "../settings/load.ts"
-import { Page, useOffline } from "../settings/pieces.tsx"
+import { NotSaved, Page, useOffline } from "../settings/pieces.tsx"
 import { useSaves } from "../settings/save.ts"
 import { openStories, ownerView, storyActions } from "./data.ts"
 import { OwnerAvatar, StoryPicture } from "./parts.tsx"
@@ -132,6 +132,7 @@ export const StoriesPage = () => {
             })
           )}
         </RowGroup>
+        <NotSaved {...row("hidden")} />
       </Section>
       <Section title={t("story.archive")} hint={t("story.archiveAbout")}>
         {stories.length === 0 ? (

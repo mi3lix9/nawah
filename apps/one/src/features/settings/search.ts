@@ -19,7 +19,7 @@ export interface Setting {
   /** The heading it is listed under. */
   readonly under: AllKey
   readonly opens: SettingsPage | SettingsSheet
-  /** The page it is on, when it opens a sheet: hidden with it. */
+  /** Other words people use for it. */
   readonly more?: AllKey
 }
 

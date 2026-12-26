@@ -46,7 +46,7 @@ const NowCard = () => {
             : t("rules.isPausedUntil", { time: momentWords(s.pausedUntil!, now) })
         }
         action={
-          <Button variant="main" disabled={offline} onClick={() => void act.pause(null).then(markSaved)}>
+          <Button variant="main" disabled={offline} onClick={() => void act.pause(null).then((x) => x && markSaved())}>
             {t("rules.startAgain")}
           </Button>
         }
@@ -104,6 +104,7 @@ const SetRow = ({
 }) => {
   const { store } = useSessionState()
   const act = useStatusRulesActions()
+  const offline = useOffline()
   const s = store.statusRules
   const active = s.active?.groupId === g.id && !rulesPaused(s, Date.now())
   return (
@@ -128,7 +129,7 @@ const SetRow = ({
           <Switch
             label={g.name}
             checked={g.enabled}
-            disabled={useOffline()}
+            disabled={offline}
             onCheckedChange={(on) => void act.setGroupEnabled(g, on).then((x) => x && markSaved())}
           />
         )

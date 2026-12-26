@@ -48,8 +48,15 @@ export const useFolderActions = () => {
         toast(t("folders.deleted"))
       }, fail),
     reorder: (ids: ReadonlyArray<string>) => {
+      const before = store().folders.folders.map((f) => f.id)
       session.update((s) => reorderFolders(s, ids))
-      return session.call("folders.reorder", { ids: ids as never }).catch(fail)
+      return session.call("folders.reorder", { ids: ids as never }).then(
+        () => true,
+        (e: Error) => {
+          session.update((s) => reorderFolders(s, before))
+          return fail(e)
+        },
+      )
     },
     setChat: (folderId: string, chat: ChatRef, member: boolean) =>
       session.call("folders.setChat", { id: folderId as never, chat, member }).then((f) => {

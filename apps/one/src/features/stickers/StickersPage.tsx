@@ -1,5 +1,5 @@
-// Settings › Stickers & emoji: my packs and the ones I added (drag to reorder), Saved stickers and the suggestions
-// switch. A Group's settings show the same rows for its own packs.
+// Settings › Stickers & emoji: my packs and the ones I added, in the order I give them, Saved stickers and the
+// suggestions switch. A Group's settings show the same rows for its own packs.
 import { isAddedPack, moveItem, stickerLibrary } from "@nawah/client"
 import { MAX_PACKS, PACK_NAME_MAX, type StickerPack } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
@@ -69,7 +69,9 @@ export const StickersPage = () => {
                         index={i}
                         count={lib.packs.length}
                         onMove={(to) =>
-                          void act.reorderPacks(moveItem(lib.packs, i, to).map((x) => x.id)).then(markSaved)
+                          void act
+                            .reorderPacks(moveItem(lib.packs, i, to).map((x) => x.id))
+                            .then((x) => x && markSaved())
                         }
                       />
                     ) : null}

@@ -68,7 +68,9 @@ export const FoldersPage = () => {
                     name={f.name}
                     index={i}
                     count={folders.length}
-                    onMove={(to) => void act.reorder(moveItem(folders, i, to).map((x) => x.id)).then(markSaved)}
+                    onMove={(to) =>
+                      void act.reorder(moveItem(folders, i, to).map((x) => x.id)).then((ok) => ok && markSaved())
+                    }
                   />
                 ) : null
               }

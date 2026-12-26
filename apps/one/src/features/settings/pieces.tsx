@@ -16,6 +16,8 @@ import {
   PageHeader,
   Popover,
   press,
+  Row,
+  RowGroup,
   useRadios,
 } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
@@ -37,6 +39,14 @@ export const OfflineNote = ({ local }: { local: boolean }) => (
     <span className="min-w-0 flex-1 wrap-anywhere">{t(local ? "set.offlineLocal" : "set.offline")}</span>
   </div>
 )
+
+/** Under something that isn't a `Row` and didn't save: what `useSaves` says of it. */
+export const NotSaved = ({ error, onRetry }: { error?: string; onRetry?: () => void }) =>
+  error ? (
+    <RowGroup>
+      <Row icon="info" label={t("set.notSavedTitle")} error={error} {...(onRetry ? { onRetry } : {})} />
+    </RowGroup>
+  ) : null
 
 const COLUMN = "mx-auto w-full max-w-170 px-3"
 
@@ -199,10 +209,8 @@ export const Moves = ({
     onMove(to)
     // The row has moved in the page, and a moved element loses the focus.
     setTimeout(() => {
-      const [up, down] = (box.current as unknown as { children: ArrayLike<HTMLElement> } | null)?.children
-        ? Array.from((box.current as unknown as { children: ArrayLike<HTMLElement> }).children)
-        : []
-      ;(by < 0 ? up : down)?.focus?.()
+      const buttons = (box.current as { children?: ArrayLike<{ focus?: () => void }> } | null)?.children
+      buttons?.[by < 0 ? 0 : 1]?.focus?.()
     })
   }
   const button = (by: -1 | 1) => {
@@ -379,22 +387,26 @@ export const ChipButton = ({
   children,
   on = false,
   accent = false,
+  disabled = false,
   onClick,
 }: {
   children: ReactNode
   on?: boolean
   /** It leads to more, and applies nothing by itself. */
   accent?: boolean
+  disabled?: boolean
   onClick: () => void
 }) => (
   <button
     type="button"
+    disabled={disabled}
     {...(accent ? {} : { "aria-pressed": on })}
     className={cn(
       chip,
       press,
       on ? "bg-ink text-bg" : "bg-field text-ink",
       accent && "font-semibold text-accent-text",
+      disabled && "opacity-50",
       ringInside,
     )}
     onClick={onClick}

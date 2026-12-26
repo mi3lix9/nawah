@@ -89,12 +89,19 @@ export const StatusSheet = ({ open, onClose }: { open: boolean; onClose: () => v
             <ChipButton
               key={x.text}
               on={s.emoji === x.emoji && s.text === t(x.text)}
-              onClick={() => set({ emoji: x.emoji, text: t(x.text), clearAfter: x.clearAfter, dnd: x.dnd || s.dnd })}
+              onClick={() =>
+                set({ emoji: x.emoji, text: t(x.text), clearAfter: x.clearAfter, dnd: x.dnd || (now?.dnd ?? false) })
+              }
             >
               {x.emoji} {t(x.text)}
             </ChipButton>
           ))}
         </div>
+        {s.dnd && !now?.dnd ? (
+          <p role="status" className="m-0 px-4 text-meta wrap-anywhere text-muted">
+            {t("status.withDnd")}
+          </p>
+        ) : null}
         <Heading>{t("me.clearAfter")}</Heading>
         <ChipChoice
           label={t("me.clearAfter")}

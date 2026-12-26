@@ -19,7 +19,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Button, Choice, Empty, IconButton, type IconName, Row, RowGroup, Section } from "../../ui/index.ts"
 import { useLoad } from "../settings/load.ts"
-import { Lead, Page, useOffline } from "../settings/pieces.tsx"
+import { Lead, NotSaved, Page, useOffline } from "../settings/pieces.tsx"
 import { useSaves } from "../settings/save.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { loadBlockedList, loadContactsList, loadPrivacy, setReadReceipts, updateRule } from "./actions.ts"
@@ -103,7 +103,6 @@ export const WhoPage = ({ k }: { k: PrivacyKey }) => {
   const { save, row } = useSaves()
   const rule = privacyRule(store, k)
   const shows = exceptionLists(rule.base)
-  const failed = row("rule")
   const people = (which: "allow" | "deny") => (
     <Section title={t(which === "allow" ? "privacy.always" : "privacy.never")}>
       <RowGroup>
@@ -138,17 +137,12 @@ export const WhoPage = ({ k }: { k: PrivacyKey }) => {
           label={question}
           value={rule.base}
           options={PRIVACY_BASE_ORDER.map((base) => ({ value: base, label: t(`privacy.base.${base}`) }))}
+          disabled={offline}
           onPick={(base) =>
-            offline || base === rule.base
-              ? undefined
-              : void save("rule", () => updateRule(session, k, (r) => ({ ...r, base })))
+            base !== rule.base && void save("rule", () => updateRule(session, k, (r) => ({ ...r, base })))
           }
         />
-        {failed.error ? (
-          <RowGroup>
-            <Row icon="info" label={t("set.notSavedTitle")} {...failed} />
-          </RowGroup>
-        ) : null}
+        <NotSaved {...row("rule")} />
       </Section>
       {shows.deny ? people("deny") : null}
       {shows.allow ? people("allow") : null}
