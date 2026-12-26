@@ -18,10 +18,12 @@ export const NeedsYou = ({ bot: b, conversationId }: { bot: BotWithStatus; conve
   const pending = mine ? pendingApprovalsFor(store, b.bot.id) : []
   const first = pending.find((a) => a.conversationId === conversationId) ?? pending[0]
   const id = first ? `approval-${first.id}` : null
-  const seen = useOnScreen(id)
+  const root = first
+    ? (Object.entries(store.threads).find(([, list]) => list.some((m) => m.ref === first.id))?.[0] ?? null)
+    : null
+  const seen = useOnScreen(id, first?.conversationId === conversationId && root === open)
   if (!first || id === null || seen) return null
   const show = () => {
-    const root = Object.entries(store.threads).find(([, list]) => list.some((m) => m.ref === first.id))?.[0] ?? null
     if (first.conversationId !== conversationId) {
       void navigate(conversationHref(first.conversationId))
       if (root) openThread(root)

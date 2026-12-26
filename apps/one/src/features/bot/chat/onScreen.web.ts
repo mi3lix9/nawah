@@ -1,7 +1,7 @@
 // Whether the element with this id is in view, and the way into it for the keyboard.
 import { useEffect, useState } from "react"
 
-export const useOnScreen = (id: string | null): boolean => {
+export const useOnScreen = (id: string | null, _here: boolean): boolean => {
   const [on, setOn] = useState(false)
   useEffect(() => {
     if (id === null) return setOn(false)
