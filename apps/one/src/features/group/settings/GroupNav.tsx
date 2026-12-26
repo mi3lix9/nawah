@@ -104,7 +104,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
       {top}
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-column flex-col gap-2 px-3 pb-8">
-          <Offline />
+          {single ? <Offline /> : null}
           {find === "" ? (
             <>
               <div className="flex flex-col items-center gap-1 pb-3 text-center">

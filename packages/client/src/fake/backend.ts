@@ -597,6 +597,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
             ),
+            // The connection is lost once everything is on screen.
+            Stream.merge(
+              db.options.offline
+                ? Stream.fromEffect(Effect.delay(Effect.succeed({ _tag: "Disconnected" } as const), 1000))
+                : Stream.empty,
+            ),
             Stream.orDie,
           ),
         ),

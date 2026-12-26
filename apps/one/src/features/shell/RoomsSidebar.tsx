@@ -4,6 +4,7 @@ import { can, type GroupView, loadThreadList, myRoomPermissions, sameId, threadI
 import {
   type ChannelLink,
   countsUnread,
+  isMuted,
   isBotMember,
   type Message as ChatMessage,
   type RoomWithUnread,
@@ -53,6 +54,7 @@ import { markRoomsRead, useRoomActions } from "../group/roomActions.ts"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
 import { addWords, memberCount } from "../group/say.ts"
+import { Offline } from "../group/settings/Page.tsx"
 import { SectionSheet } from "../group/SectionSheet.tsx"
 import { useThreadActions } from "../thread/actions.ts"
 import { GroupAvatar } from "./avatars.tsx"
@@ -574,9 +576,15 @@ const Rooms = ({ view }: { view: GroupView }) => {
   const { channels } = store.server.rules
   const items = useMemo(() => roomItems(view, { folded, find, channels }), [view, folded, find, channels])
   const adds = can(view.myPermissions, "ManageRooms") && find === ""
+  const single = useMobile()
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
+      {single ? (
+        <div className="px-3 pb-1">
+          <Offline />
+        </div>
+      ) : null}
       {view.rooms.length >= MANY_ROOMS ? (
         <div className="px-3 pb-2">
           <SearchPill

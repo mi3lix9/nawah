@@ -61,6 +61,7 @@ export const seedBigGroup = (db: FakeDb, people = 1248) => {
       personId: id,
       presence: i % 6 === 0 ? "online" : "offline",
       dnd: false,
+      dndUntil: null,
       custom: null,
       lastSeen: null,
     })

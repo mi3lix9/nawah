@@ -230,11 +230,11 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
               <li>
                 <RowLink
                   href={settingsHref("deleted")}
-                  className="flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]"
+                  className="flex h-10 items-center gap-3 rounded-lg px-2 text-sub transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4"
                 >
-                  <Tile icon="trash" color="#64748b" size={30} />
+                  <Tile icon="trash" color="var(--control)" size={30} />
                   <span className="min-w-0 flex-1 truncate">{t("gs.deletedGroups")}</span>
-                  <span className="text-[var(--muted)]">{deleted.length}</span>
+                  <span className="text-muted">{deleted.length}</span>
                   <Chevron className="md:hidden" />
                 </RowLink>
               </li>

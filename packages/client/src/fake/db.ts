@@ -335,6 +335,8 @@ export class FakeDb {
       /** Calls that fail, and calls that never answer, by name: a screen's error and loading states. */
       readonly fail?: ReadonlyArray<string>
       readonly wait?: ReadonlyArray<string>
+      /** The connection is lost a second after it was made. */
+      readonly offline?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
     } = {},
