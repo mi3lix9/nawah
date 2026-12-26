@@ -135,7 +135,7 @@ const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) 
             {r.sticker ? (
               <StickerPicture sticker={r.sticker} size={22} />
             ) : (
-              <span className="text-name">{r.emoji}</span>
+              <span className="color-emoji text-name">{r.emoji}</span>
             )}
             <span className="tabular-nums">{r.memberIds.length}</span>
           </button>

@@ -535,7 +535,8 @@ export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: st
     const view = store.groups[g.id]
     return view && can(view.myPermissions, "ManageRooms") && !view.channelLinks.some((l) => l.channelId === channelId)
   })
-  const [picked, setPicked] = useState<string | null>(null)
+  const [chosen, setPicked] = useState<string | null>(null)
+  const picked = chosen ?? (mine[0]?.id as string | undefined) ?? null
   const [answers, setAnswers] = useState(NEW_LINK)
   const { busy, link } = useLink(onClose)
   const waiting = groups.some((g) => !store.groups[g.id])

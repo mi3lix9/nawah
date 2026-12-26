@@ -1,7 +1,8 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
 // Its troubles: `&offline` (the connection drops after a moment), `&hold=me.sessions` and `&fail=push.settings,…` (calls that
-// never answer, or always fail). `&crowd=1200`: that many contacts and posts.
+// never answer, or always fail). `&friends`: a few Contacts. `&nochannels`: I'm in none.
+// `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -53,6 +54,9 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
         for (const tag of query.get("hold")?.split(",") ?? []) db.trouble.hold.add(tag)
         for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
         if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1500)
+        if (query.has("nochannels")) for (const m of db.channels.members.values()) m.delete(db.meId)
+        if (query.has("friends")) db.friends()
+        if (query.has("shared")) db.shareMedia(Number(query.get("shared")) || 12)
         if (query.has("crowd")) db.crowd(Number(query.get("crowd")))
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
         Object.assign(globalThis, { nawahFake: db })

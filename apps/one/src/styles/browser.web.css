@@ -65,3 +65,8 @@ textarea,
 input[type="search"]::-webkit-search-cancel-button {
   display: none;
 }
+
+/* The app's fonts have a one-color drawing of some emoji; those to pick or to count are the colored ones. */
+.color-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}

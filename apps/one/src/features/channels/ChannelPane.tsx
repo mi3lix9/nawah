@@ -306,7 +306,7 @@ const Loaded = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) 
       ) : (
         none(t("ch.none"), t(admin ? "ch.noneAdmin" : "ch.noneReader"))
       )}
-      {loaded || !failed ? (
+      {loaded ? (
         <div ref={foot} className="absolute inset-x-0 bottom-0 z-20">
           <div className="mx-auto w-full max-w-column">
             <Foot channel={channel} row={row} />

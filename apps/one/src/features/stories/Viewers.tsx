@@ -66,7 +66,7 @@ export const Viewers = ({ story, open, onClose }: { story: Story; open: boolean;
                   lead={<WhoAvatar who={who} size={36} />}
                   label={<bdi>{who.name}</bdi>}
                   sub={storyAgo(v.viewedAt, now)}
-                  value={v.reaction ? <span className="text-title">{v.reaction}</span> : undefined}
+                  value={v.reaction ? <span className="color-emoji text-title">{v.reaction}</span> : undefined}
                 />
               )
             })}

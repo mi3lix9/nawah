@@ -16,6 +16,7 @@ import {
   type IconName,
   KeepLive,
   Menu,
+  Note,
   press,
   Row,
   RowGroup,
@@ -275,7 +276,7 @@ const Feeds = ({ rail }: { rail: boolean }) => {
 
 const OnePane = () => {
   const { feeds, open } = useFeeds()
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
   const pick = usePickFeed()
   const none = Object.keys(store.channels).length === 0
   return (
@@ -320,6 +321,7 @@ const OnePane = () => {
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col bg-[color-mix(in_srgb,var(--ink)_5%,transparent)]">
+        {connection === "offline" && !none ? <Note className="mx-3 mt-2">{t("offlinePosts")}</Note> : null}
         <OpenFeed feed={open} top={0} card={false} />
       </div>
     </>
@@ -328,7 +330,7 @@ const OnePane = () => {
 
 /** The page beside the list. With one pane the tab has the stream. */
 export const FeedPane = () => {
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
   const { single } = useShell()
   const { open } = useFeeds()
   const [height, head] = useHeight(72)
@@ -348,6 +350,7 @@ export const FeedPane = () => {
                 : t("feed.channels", { count })
           }
           end={<FeedMenu />}
+          below={connection === "offline" ? <Note className="bg-transparent px-4">{t("offlinePosts")}</Note> : null}
         />
       </div>
       <OpenFeed feed={open} top={height} card />

@@ -137,7 +137,7 @@ export const ChannelAvatar = ({
   badge?: boolean
 }) => (
   <span className="relative inline-flex shrink-0">
-    <Avatar name={channel.name} color={colorFor(channel.name)} size={size} photo={usePhoto(channel)} />
+    <Avatar name={channel.name} color={colorFor(channel.name)} shape="square" size={size} photo={usePhoto(channel)} />
     {badge ? (
       <span
         aria-hidden="true"

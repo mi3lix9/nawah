@@ -1,5 +1,5 @@
 // A Thread: the root, its replies and a composer, in the side pane, or full width in a threads-mode Bot chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
-import { botOwnerId, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
+import { botOwnerId, channelById, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
@@ -17,6 +17,7 @@ import { MessageRow } from "../conversation/MessageRow.tsx"
 import { Scroller } from "../conversation/Scroller.tsx"
 import { SelectBar, useSelected } from "../conversation/select.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { PostCard } from "../channels/PostCard.tsx"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
@@ -140,10 +141,12 @@ export const ThreadPanel = ({
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   if (botPage && !full) return null
+  // Under a Channel's post they are its comments.
+  const channel = root ? channelById(store, root.channelId) : null
   const isTask = root?.kind === "bot-reply"
   const talk = (replies ?? []).filter((m) => m.kind !== "bot-step" && !deletedGone(m))
   const column = full ? "mx-auto w-full max-w-3xl" : null
-  const label = isTask ? t("thread.task") : t("title.thread")
+  const label = channel ? t("post.comments") : isTask ? t("thread.task") : t("title.thread")
   const renameForm = renaming !== null && root ? <RenameForm rootId={rootId} value={renaming} /> : null
 
   const header = selected ? (
@@ -163,7 +166,7 @@ export const ThreadPanel = ({
       {renameForm ?? (
         <>
           <h2 dir="auto" className="min-w-0 flex-1 truncate text-[17px] font-semibold">
-            {(root && threadName(root)) || label}
+            {(root && !channel && threadName(root)) || label}
           </h2>
           {root ? <ThreadMenuButton root={root} /> : null}
         </>
@@ -198,12 +201,26 @@ export const ThreadPanel = ({
         listClassName="pt-1 pb-2"
         head={
           <>
-            <ol aria-label={t("rootMessage")}>
-              <MessageRow message={root} conversationId={root.conversationId} context="root" previous={null} />
-            </ol>
+            {channel ? (
+              <div className="p-3">
+                <PostCard m={root} channel={channel} quote />
+              </div>
+            ) : (
+              <ol aria-label={t("rootMessage")}>
+                <MessageRow message={root} conversationId={root.conversationId} context="root" previous={null} />
+              </ol>
+            )}
             {/* "2 replies" as a chip on a rule. */}
             <ol>
-              <DayDivider label={t("replies.count", { count: talk.length })} />
+              <DayDivider
+                label={
+                  channel
+                    ? talk.length === 0
+                      ? t("post.noComments")
+                      : t("channel.comments", { count: talk.length })
+                    : t("replies.count", { count: talk.length })
+                }
+              />
             </ol>
           </>
         }
@@ -223,7 +240,9 @@ export const ThreadPanel = ({
         placeholder={
           botPage
             ? t("placeholder.botThread", { name: botOfChat(store, root.conversationId)?.bot.displayName ?? "" })
-            : undefined
+            : channel
+              ? t("post.writeComment")
+              : undefined
         }
       />
     </div>

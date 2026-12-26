@@ -16,6 +16,8 @@ export interface PostListHandle {
   readonly toStart: () => void
 }
 
+const web = process.env.ONE_PLATFORM === "web"
+
 /** List → the row at its top as I last left it, and how far under the edge it was. */
 const places = new Map<string, { readonly key: string; readonly y: number }>()
 
@@ -143,7 +145,7 @@ export const PostList = ({
     },
   }))
 
-  return (
+  const drawn = (
     <div
       role="feed"
       aria-label={label}
@@ -191,5 +193,15 @@ export const PostList = ({
         {...(onEnd ? { onEndReached: onEnd } : {})}
       />
     </div>
+  )
+  // Under a floating bar the posts dissolve: the web does it with a mask (app.css), Android has none.
+  return top === 0 ? (
+    drawn
+  ) : web ? (
+    <div className="post-fade flex min-h-0 flex-1 flex-col">{drawn}</div>
+  ) : (
+    <UI.EdgeFade top={{ size: top }} curve="smooth" style={{ flex: 1 }}>
+      {drawn}
+    </UI.EdgeFade>
   )
 }

@@ -18,7 +18,7 @@ import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, Icon, Note, press } from "../../ui/index.ts"
+import { Button, cn, Empty, Failed, Icon, press } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { loadFeed, loadSaved } from "./data.ts"
@@ -165,12 +165,6 @@ const End = ({ card, children }: { card: boolean; children: ReactNode }) => (
   </div>
 )
 
-const OfflineNote = ({ card }: { card: boolean }) => (
-  <div className="mx-auto w-full max-w-170 px-3 pt-3">
-    <Note className={card ? "glass" : undefined}>{t("offlinePosts")}</Note>
-  </div>
-)
-
 type Loading = "first" | "more" | "failed" | "moreFailed" | "idle"
 
 const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) => {
@@ -234,6 +228,8 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
   }
 
   const { fresh, older } = useMemo(() => (mark ? splitFeed(posts, mark) : { fresh: NONE, older: NONE }), [posts, mark])
+  // The posts are in the store a moment before I know where I stood in them.
+  if (posts.length > 0 && mark === null) return <Waiting top={top} />
   if (posts.length === 0) {
     if (state === "first" && !offline) return <Waiting top={top} />
     if (state === "failed" || offline)
@@ -281,7 +277,6 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
         onSeen={onSeen}
         onAway={setAway}
         onEnd={() => more && state === "idle" && !offline && load(true)}
-        header={offline ? <OfflineNote card={card} /> : null}
         footer={
           state === "moreFailed" ? (
             <div className="flex flex-col items-center gap-2 p-4 text-center text-meta text-ink-2">
@@ -364,7 +359,6 @@ const Saved = ({ top, card }: Place) => {
         top={top}
         bottom={24}
         onEnd={() => next && state === "idle" && !offline && load(next)}
-        header={offline ? <OfflineNote card={card} /> : null}
       />
     </div>
   )

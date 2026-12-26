@@ -111,7 +111,7 @@ const usePostMenu = (m: Message, channel: Channel) => {
               aria-label={t("body.react", { emoji: e })}
               aria-pressed={on}
               className={cn(
-                "flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-page",
                 on ? "bg-accent-soft" : "bg-field",
                 press,
               )}

@@ -41,6 +41,7 @@ import { Viewers } from "./Viewers.tsx"
 const close = () => setUi({ storyViewer: null })
 const isRtl = () => dirOf(locale()) === "rtl"
 const QUICK = ["❤️", "😂", "😮", "👏", "🔥"] as const
+const LINEAR = [0, 0, 1, 1] as const
 /** A picture that takes longer than this isn't coming. */
 const PATIENCE = 12_000
 
@@ -173,7 +174,7 @@ const Bars = ({
     if (!running) return void fill.stopAnimation()
     let live = true
     void fill
-      .setSource(Values.timing(1, { duration: Math.max(1, length * (1 - fill.get())), easing: "linear" } as never))
+      .setSource(Values.timing(1, { duration: Math.max(1, length * (1 - fill.get())), easing: LINEAR }))
       .then((ended) => live && ended && fill.get() >= 1 && done.current())
     return () => {
       live = false
@@ -471,7 +472,7 @@ const Playing = ({
                       aria-label={t("body.react", { emoji: e })}
                       aria-pressed={on}
                       className={cn(
-                        "flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                        "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-page",
                         press,
                         on && "bg-stage-ctl",
                       )}
@@ -487,7 +488,7 @@ const Playing = ({
                     aria-label={`${t("story.unreact")}: ${story.myReaction}`}
                     aria-pressed
                     className={cn(
-                      "flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page",
+                      "color-emoji flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page",
                       press,
                     )}
                     onClick={() => react(null)}
