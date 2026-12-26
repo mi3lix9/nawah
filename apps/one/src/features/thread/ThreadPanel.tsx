@@ -1,6 +1,6 @@
 // A Thread: the first message, its replies and a composer, in the side pane, or as the page itself in a Bot chat with
 // Threads (`full`). A Bot answers here: each reply carries what it did, and Approvals sit in place.
-import { botOwnerId, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
+import { botOwnerId, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { closeSide } from "../../app/nav.ts"
@@ -157,10 +157,7 @@ export const ThreadPanel = ({
   const sent = useSentCount(root?.conversationId ?? "", rootId)
   const me = store.me?.person.id ?? null
   const { approvals } = store
-  const talk = useMemo(
-    () => shownMessages(store, replies ?? [], gone).filter((m) => !deletedGone(m)),
-    [replies, gone, approvals],
-  )
+  const talk = useMemo(() => shownMessages(store, replies ?? [], gone), [replies, gone, approvals])
   const rows = useMemo(() => {
     if (!root) return []
     return messageRows(full ? [root, ...talk] : talk, {

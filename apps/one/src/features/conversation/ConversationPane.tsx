@@ -1,7 +1,7 @@
 // A conversation: its top bar (or the selection's), its messages, and the composer or what stands in its place.
 import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
 import { useEffect, useMemo, useRef } from "react"
-import { openSheet, useUi } from "../../app/ui.ts"
+import { getUi, openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
@@ -39,11 +39,9 @@ export const OfflineNote = () => {
   const { connection } = useSessionState()
   const offline = connection === "offline"
   const was = useRef(offline)
-  const pending = useRef(useUi((u) => u.pending))
-  pending.current = useUi((u) => u.pending)
   useEffect(() => {
     if (was.current && connection === "online")
-      for (const p of Object.values(pending.current)) if (p.failed) retrySend(session, p.clientId)
+      for (const p of Object.values(getUi().pending)) if (p.failed) retrySend(session, p.clientId)
     if (connection !== "connecting") was.current = offline
   }, [connection])
   if (!offline) return null

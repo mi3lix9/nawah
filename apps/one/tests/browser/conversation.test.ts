@@ -22,11 +22,15 @@ const openChat = async (app: App, name: string) => {
 }
 const type = (app: App, text: string) => app.view.cdp("Input.insertText", { text })
 const shiftTab = (app: App) => app.view.press("Tab", { modifiers: ["Shift"] })
-/** Puts the focus on a message with the keyboard: from the composer back into the list, then up to it. */
+/** Puts the focus on a message with the keyboard: from the composer back into the list, to its end, then up to it. */
 const goTo = async (app: App, words: string) => {
   await app.read('pane("main").querySelector("[contenteditable]").focus()')
   for (let i = 0; i < 12 && !(await app.read<boolean>("return document.activeElement.dataset.stop !== undefined")); i++)
     await shiftTab(app)
+  for (let was = ""; was !== (await focus(app));) {
+    was = await focus(app)
+    await app.key("ArrowDown")
+  }
   for (let i = 0; i < 20 && !(await focus(app)).includes(words); i++) await app.key("ArrowUp")
   expect(await focus(app)).toContain(words)
 }
@@ -140,14 +144,7 @@ test(
 const pick = async (app: App, words: string, ...items: ReadonlyArray<string>) => {
   await goTo(app, words)
   await app.key("Enter")
-  for (const item of items) {
-    await until(item, () =>
-      app.read<boolean>(
-        `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${item}")); i?.click(); return i !== undefined`,
-      ),
-    )
-    await sleep(300)
-  }
+  for (const item of items) await app.pick(item)
 }
 
 test(
@@ -184,7 +181,10 @@ test(
     await app.read('nawahFake.receiveRequest("p_mahdi", "Can I ask about the book club?")')
     await openChat(app, "Mahdi")
     expect(await inChat<boolean>(app, 'return main.querySelector("[contenteditable]") === null')).toBe(true)
-    await goTo2(app)
+    // Its one message, and what its menu has.
+    await app.read('pane("main").querySelector("[data-stop]").focus()')
+    await app.key("Enter")
+    await sleep(500)
     // Nothing answers it before that: no reactions, no reply.
     expect(await app.has("React with 👍")).toBe(false)
     expect(await app.has("Reply")).toBe(false)
@@ -195,12 +195,6 @@ test(
   },
   LONG,
 )
-/** The one message of a request, and its menu. */
-const goTo2 = async (app: App) => {
-  await app.read('pane("main").querySelector("[data-stop]").focus()')
-  await app.key("Enter")
-  await sleep(500)
-}
 
 test(
   "a request I turn down leaves with its chat",
@@ -235,12 +229,7 @@ test(
     const muted = () => app.read<boolean>('return pane("side").querySelector("[aria-label=Muted]") !== null')
     const choose = async (...names: ReadonlyArray<string>) => {
       await app.tap("Thread actions")
-      for (const name of names) {
-        await sleep(400)
-        await app.read(
-          `[...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith("${name}")).click()`,
-        )
-      }
+      for (const name of names) await app.pick(name)
     }
     await choose("Mute", "For 8 hours")
     await comes(muted, true)
