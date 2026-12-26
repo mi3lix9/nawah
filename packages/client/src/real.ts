@@ -5,8 +5,11 @@ import { tClient } from "./messages.ts"
 import {
   AgentRpcs,
   ApiError,
+  ChatRpcs,
+  InviteCard,
   NawahRpcs,
   PageMeta,
+  personInvitePath,
   ServerInfo,
   SessionResponse,
   SummariesRule,
@@ -46,7 +49,6 @@ import {
   type TokenStore,
 } from "./NawahClient.ts"
 import { authFailed } from "./authWords.ts"
-import { invitePath } from "./invites.ts"
 
 const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String), field: Schema.optional(SignUpField) })
 
@@ -167,7 +169,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), { flatten: true }).pipe(
             Effect.provideContext(ctx),
             Scope.provide(scope),
           )
@@ -325,8 +327,14 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         emailCode: (input) =>
           post(api("email-code"), input, null).pipe(Effect.flatMap(readJson(Schema.Struct({}))), Effect.asVoid),
         resetPassword: (input) => session("reset-password", input),
-        invitePreview: (invite) =>
-          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(invitePath(invite))}`, Schema.NullOr(PageMeta)),
+        invitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
+        channelInvitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/cj/${code}`)}`, Schema.NullOr(PageMeta)),
+        personInvitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(personInvitePath(code))}`, Schema.NullOr(PageMeta)),
+        inviteCard: (code) =>
+          getPublic(`${baseUrl}/api/invite?code=${encodeURIComponent(code)}`, Schema.NullOr(InviteCard)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

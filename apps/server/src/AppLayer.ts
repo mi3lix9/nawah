@@ -37,6 +37,10 @@ import { FolderService } from "./folders/FolderService.ts"
 import { BanService } from "./groups/BanService.ts"
 import { GroupNotices } from "./groups/GroupNotices.ts"
 import { GroupEvents } from "./groups/GroupEvents.ts"
+import { GroupDeletion } from "./groups/GroupDeletion.ts"
+import { GroupInvites } from "./groups/GroupInvites.ts"
+import { GroupPeople } from "./groups/GroupPeople.ts"
+import { GroupPurger } from "./groups/GroupPurger.ts"
 import { GroupService } from "./groups/GroupService.ts"
 import { OverwriteService } from "./groups/OverwriteService.ts"
 import { RoleService } from "./groups/RoleService.ts"
@@ -48,14 +52,19 @@ import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessagePruner } from "./messages/MessagePruner.ts"
+import { ChatRequests } from "./conversations/ChatRequests.ts"
+import { HideService } from "./messages/HideService.ts"
+import { MessageSearch } from "./messages/MessageSearch.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
+import { SearchIndexes } from "./messages/searchIndexes.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
 import { ContactsService } from "./people/ContactsService.ts"
 import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
+import { PersonInvites } from "./people/PersonInvites.ts"
 import { ProfileService } from "./people/ProfileService.ts"
 import { BotAccess } from "./permissions/BotAccess.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
@@ -156,13 +165,20 @@ export const makeAppLayer = <E, R>(
   const services = Layer.mergeAll(
     summaries,
     // A ban removes the member through `GroupService`; whoever comes in with an invite joins through it.
-    Layer.mergeAll(BanService.layer, Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer))).pipe(
-      Layer.provideMerge(GroupService.layer),
-    ),
+    Layer.mergeAll(
+      BanService.layer,
+      GroupPeople.layer,
+      Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer)),
+    ).pipe(Layer.provideMerge(GroupService.layer)),
     RoleService.layer,
     OverwriteService.layer,
+    GroupInvites.layer,
+    GroupDeletion.layer,
     ThreadService.layer,
     PinService.layer,
+    ChatRequests.layer.pipe(Layer.provideMerge(HideService.layer)),
+    MessageSearch.layer,
+    PersonInvites.layer,
     AccountPhotos.layer,
     ProfileService.layer,
     ContactsService.layer,
@@ -243,6 +259,8 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     MessagePruner,
+    SearchIndexes,
+    GroupPurger,
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,

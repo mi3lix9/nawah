@@ -47,6 +47,7 @@ const chat = (
     },
     lastMessage: null,
     unread: o.unread ?? false,
+    level: "all",
     mentioned: o.mentioned ?? false,
     mutedUntil: o.muted ?? null,
   }) as unknown as HomeRow
@@ -56,6 +57,10 @@ const group = (id: string, o: { unreadRooms?: number; muted?: number | null } = 
     type: "group",
     group: { id, name: id },
     unreadRooms: o.unreadRooms ?? 0,
+    // As a server from before levels decodes.
+    level: "all",
+    badgeRooms: null,
+    roomNotify: [],
     mentioned: false,
     singleRoomConversationId: null,
     lastActivityAt: 0,

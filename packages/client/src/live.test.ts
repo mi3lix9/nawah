@@ -433,8 +433,8 @@ describe("applyLive", () => {
         const me = { person: { id: "p_ali" }, status: {} } as unknown as Store["me"]
         let store: Store = { ...emptyStore, me, messages: { [conv]: [older, root] } }
         store = loadThreadList(store, conv, [
-          { root: older, unread: false, subscribed: false },
-          { root, unread: false, subscribed: true },
+          { root: older, unread: false, subscribed: false, mutedUntil: null },
+          { root, unread: false, subscribed: true, mutedUntil: null },
         ])
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
@@ -453,13 +453,25 @@ describe("applyLive", () => {
         assert.isFalse(threadIsUnread(store, older.id))
         store = applyLive(
           store,
-          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: true },
+          {
+            _tag: "ThreadSubscribed",
+            conversationId: conv,
+            rootMessageId: older.id,
+            subscribed: true,
+            mutedUntil: null,
+          },
           none,
         )
         assert.isTrue(threadIsUnread(store, older.id))
         store = applyLive(
           store,
-          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: false },
+          {
+            _tag: "ThreadSubscribed",
+            conversationId: conv,
+            rootMessageId: older.id,
+            subscribed: false,
+            mutedUntil: null,
+          },
           none,
         )
         assert.isFalse(threadIsUnread(store, older.id))
@@ -468,7 +480,13 @@ describe("applyLive", () => {
         const before = store
         const joined = applyLive(
           { ...store, messages: { [conv]: [...store.messages[conv]!, other] } },
-          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: other.id, subscribed: true },
+          {
+            _tag: "ThreadSubscribed",
+            conversationId: conv,
+            rootMessageId: other.id,
+            subscribed: true,
+            mutedUntil: null,
+          },
           none,
         )
         assert.include(

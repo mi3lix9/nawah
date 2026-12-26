@@ -9,6 +9,8 @@ import {
   firstScreen,
   type Invite,
   inviteCodeOf,
+  inviteEndWords,
+  type InviteView,
   invitePath,
   RESEND_MS,
   resetErrors,
@@ -23,7 +25,7 @@ import {
   signUpSteps,
   signUpWith,
 } from "@nawah/client"
-import type { EmailCodePurpose, PageMeta, Person } from "@nawah/contracts"
+import type { EmailCodePurpose, Person } from "@nawah/contracts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { homeHref, replace, useAppRoute } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
@@ -89,14 +91,18 @@ let hadSession = false
 export const sessionStarted = () => void (hadSession = true)
 
 /** What an invite link opens. `asking`: the server hasn't said yet. `silent`: it didn't answer. */
-export type Preview = PageMeta | "asking" | "dead" | "silent"
+export type Preview = InviteView | "asking" | "silent"
+
+const INVITES = { Join: "group", ChannelInvite: "channel", PersonInvite: "person" } as const
 
 /** The invite in the address, and what it opens. */
 const useLinked = () => {
-  const { invitePreview, reached } = useAuth()
+  const { inviteView, reached } = useAuth()
   const route = useAppRoute()
-  const kind = route._tag === "Join" ? "group" : route._tag === "ChannelInvite" ? "channel" : null
-  const code = route._tag === "Join" || route._tag === "ChannelInvite" ? route.code : null
+  const { kind, code } =
+    route._tag === "Join" || route._tag === "ChannelInvite" || route._tag === "PersonInvite"
+      ? { kind: INVITES[route._tag], code: route.code }
+      : { kind: null, code: null }
   const linked = useMemo(
     (): Pick<Invite, "kind" | "code"> | null => (kind && code !== null ? { kind, code } : null),
     [kind, code],
@@ -107,14 +113,11 @@ const useLinked = () => {
     if (!linked) return
     let live = true
     const say = (preview: Preview) => live && setKnown({ of: linked, preview })
-    invitePreview(linked).then(
-      (meta) => say(meta ?? "dead"),
-      () => say("silent"),
-    )
+    inviteView(linked).then(say, () => say("silent"))
     return () => {
       live = false
     }
-  }, [linked, invitePreview, reached])
+  }, [linked, inviteView, reached])
   return { linked, preview: known !== null && known.of === linked ? known.preview : ("asking" as const) }
 }
 
@@ -137,7 +140,10 @@ export const useStart = () => {
   }, [left])
 
   // ---- where we are ----------------------------------------------------------------------------
-  const invited = linked?.kind === "group" && a.accepted && typeof preview === "object"
+  /** What they pressed Join on. */
+  const going = a.accepted && typeof preview === "object" && preview._tag === "Works" ? preview : null
+  // A Group's invite lets them into the server too; a Channel's or a person's doesn't.
+  const invited = going !== null && linked?.kind === "group"
   const first = firstScreen(info, linked !== null && !a.accepted)
   const stage = a.stage === "start" ? first : a.stage
   const steps = signUpSteps(info, { by: a.by, notOwner: a.notOwner, invited })
@@ -264,6 +270,8 @@ export const useStart = () => {
   /** Signs in or up. An invite that was accepted here is then joined without asking again (features/join). */
   const enter = (call: () => Promise<Person>, otherwise: (e: unknown) => void = failed) => {
     patch({ busy: true, errors: {}, error: null })
+    // A phone's keyboard would stay up over the first page of the app. An error brings it back with its field.
+    if (process.env.ONE_PLATFORM !== "web") for (const f of fields) refs.current[f]?.blur()
     setUi({ joined: a.accepted && linked ? linked.code : null })
     call().catch((e) => {
       setUi({ joined: null })
@@ -283,8 +291,8 @@ export const useStart = () => {
   /** Looks up an invite someone typed, then goes on as if they had opened its link. */
   const acceptTyped = (code: string) => {
     patch({ busy: true, errors: {}, error: null })
-    auth.invitePreview({ kind: "group", code }).then((meta) => {
-      if (meta === null) return showErrors({ inviteCode: t("join.dead") })
+    auth.inviteView({ kind: "group", code }).then((view) => {
+      if (view._tag === "Dead") return showErrors({ inviteCode: inviteEndWords(view.why) })
       void replace(invitePath({ kind: "group", code }))
       patch({ stage: "sign-up", step: null, accepted: true, busy: false })
     }, failed)
@@ -335,7 +343,7 @@ export const useStart = () => {
     patch,
     linked,
     preview,
-    invited,
+    going,
     stage,
     step,
     setup,

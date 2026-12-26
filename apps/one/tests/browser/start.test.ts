@@ -90,6 +90,31 @@ test("an invite shows its Group first and is joined by signing up, with no secon
   await app.view.close?.()
 })
 
+test("a person's link shows who they are, and signing up opens the Chat with them", async () => {
+  const app = await start("/u/hussein?signedout")
+  await until("their page", () => app.has("Start the Chat"))
+  expect(await title(app)).toBe("Hussein Al-Hakim")
+  await app.tap("Start the Chat")
+  await comes(() => focused(app), "email")
+  await app.type("lina@example.com")
+  await app.key("Enter")
+  await app.type("a good password")
+  await app.key("Enter")
+  await comes(() => focused(app), "displayName")
+  await app.type("Lina Haddad")
+  await app.key("Enter")
+  await until("the Chat", async () => (await app.path()).startsWith("/c/"))
+  await app.tap("Say hi")
+  await until("the message", () => app.read<boolean>('return pane("main").textContent.includes("Hi!")'))
+  await app.view.close?.()
+})
+
+test("a stopped link says it was stopped", async () => {
+  const app = await start("/join/stopped-one?signedout")
+  await comes(() => title(app), "This link was stopped")
+  await app.view.close?.()
+})
+
 test("a dead invite says so before anyone signs up", async () => {
   const app = await start("/join/nope123?signedout")
   await comes(() => title(app), "This invite no longer works")

@@ -9,6 +9,7 @@ import { FeedPane } from "../features/channels/Feed.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
+import { PersonJoin } from "../features/join/PersonJoin.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
 import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
@@ -77,6 +78,8 @@ export const pageOf = (
       }
     case "ChannelInvite":
       return card(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
+    case "PersonInvite":
+      return card(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
     case "Settings":
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)

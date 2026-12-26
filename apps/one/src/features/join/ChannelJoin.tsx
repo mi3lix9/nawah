@@ -2,7 +2,6 @@
 // Feed says not to, or the person accepted the invite before signing up.
 import { channelRowById } from "@nawah/client"
 import type { ChannelPreview } from "@nawah/contracts"
-import { colorFor } from "@nawah/ui/names"
 import { useCallback, useEffect, useState } from "react"
 import { channelHref, goHome, replace } from "../../app/nav.ts"
 import { getUi, setUi } from "../../app/ui.ts"
@@ -10,6 +9,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Failed } from "../../ui/index.ts"
 import { useChannelActions } from "../channels/data.ts"
+import { NO_PHOTO, usePhoto } from "../shell/avatars.tsx"
 import { DeadInvite, InvitePage, OpeningInvite } from "./InvitePage.tsx"
 
 export const ChannelJoin = ({ code }: { code: string }) => {
@@ -44,19 +44,17 @@ export const ChannelJoin = ({ code }: { code: string }) => {
     if (pressed && joined && channel) void replace(channelHref(channel.id))
   }, [pressed, joined, channel])
 
+  const photo = usePhoto(channel ?? NO_PHOTO)
+
   if (state === null || (channel && accepted && pressed)) return <OpeningInvite info={null} />
-  if (state === "dead") return <DeadInvite info={null} problem="channel" onLeave={goHome} />
+  if (state === "dead") return <DeadInvite info={null} kind="channel" problem="unknown" onLeave={goHome} />
   if (!("channel" in state)) return <Failed title={t("invite.failedTitle")} text={state.failed} onRetry={load} />
   const c = state.channel
   return (
     <InvitePage
       info={null}
       kind="channel"
-      name={c.name}
-      color={colorFor(c.name)}
-      image={null}
-      count={c.subscriberCount}
-      about={c.about}
+      view={{ name: c.name, color: null, image: photo, count: c.subscriberCount, about: c.about, by: null }}
       posts={state.posts.slice(0, 2)}
       joined={joined}
       onJoin={() => {

@@ -62,9 +62,10 @@ describe("the server's refusals", () => {
 
 describe("why an invite doesn't work", () => {
   it("tells ended, used up, unknown and banned apart, and keeps a lost connection out of it", () => {
-    assert.strictEqual(inviteProblem({ _tag: "Invalid", message: "This invite has expired" }), "expired")
-    assert.strictEqual(inviteProblem({ _tag: "Invalid", message: "This invite has been used up" }), "used")
-    assert.strictEqual(inviteProblem({ _tag: "NotFound", message: "Not found: invite" }), "dead")
+    assert.strictEqual(inviteProblem({ _tag: "Invalid", message: "This invite has expired" }), "ended")
+    assert.strictEqual(inviteProblem({ _tag: "Invalid", message: "This invite has been used up" }), "used-up")
+    assert.strictEqual(inviteProblem({ _tag: "Invalid", message: "This invite was stopped" }), "stopped")
+    assert.strictEqual(inviteProblem({ _tag: "NotFound", message: "Not found: invite" }), "unknown")
     assert.strictEqual(inviteProblem({ _tag: "Forbidden", message: "You're banned from this Group" }), "banned")
     assert.strictEqual(inviteProblem({ _tag: "Offline", message: "Lost the connection." }), "other")
   })

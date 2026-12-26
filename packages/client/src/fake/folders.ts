@@ -38,7 +38,7 @@ export class FakeFolders {
   }
 
   /** I can see the chat: it is one of my home rows. */
-  private requireChat(c: ChatRef) {
+  requireChat(c: ChatRef) {
     const ok = this.db
       .homeRows()
       .some((r) => (r.type === "group" ? c._tag === "Group" && r.group.id === c.id : r.conversation.id === c.id))
@@ -151,9 +151,10 @@ export class FakeFolders {
   }
 
   mute(chat: ChatRef, until: number | null) {
-    this.requireChat(chat)
+    const groupId = this.db.chats.groupOfRoom(chat)
+    if (groupId === null) this.requireChat(chat)
     if (until === null || until <= this.db.now()) this.muted.delete(chatRefKey(chat))
     else this.muted.set(chatRefKey(chat), until)
-    this.db.emitHomeRow(chat)
+    this.db.emitHomeRow(groupId === null ? chat : { _tag: "Group", id: groupId })
   }
 }

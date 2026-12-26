@@ -55,6 +55,15 @@ import {
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
+import {
+  AddedPeople,
+  DeletedGroup,
+  InviteCursor,
+  InviteList,
+  MAX_ADD_PEOPLE,
+  MemberCursor,
+  MemberPage,
+} from "./groupLife.ts"
 import { LiveEvent } from "./events.ts"
 import {
   MAX_RULE_GROUPS,
@@ -87,7 +96,7 @@ import {
   TeamRun,
   TeamRunId,
 } from "./agents.ts"
-import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS } from "./folders.ts"
+import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS, MutedUntil, MuteRef } from "./folders.ts"
 import {
   Group,
   GroupMember,
@@ -157,6 +166,7 @@ import {
   MessageCaption,
   NewPost,
   PinnedMessage,
+  SharedKind,
   ThreadCursor,
   ThreadSummary,
   ThreadTitle,
@@ -254,6 +264,36 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+
+  // messages and Chat requests (here for the same depth limit)
+  /**
+   * "Delete only for me": the messages are gone on all my devices, and nobody else can tell. In Chats, Bot Chats and
+   * rooms I'm in, whoever wrote them; Invalid in a channel. My devices get each as a `MessageUpserted` with `hidden`.
+   * A Thread whose root I hide leaves my lists; opened from a mention, it shows its root as deleted.
+   */
+  rpc(
+    "messages.hide",
+    { messageIds: Schema.Array(MessageId).check(Schema.isMinLength(1), Schema.isMaxLength(100)) },
+    Schema.Void,
+  ),
+  /**
+   * Takes one item out of an album I sent, for everyone. The last one deletes the message (`deletedAt` is then set on
+   * the answer). Author only. NotFound when the item isn't in it.
+   */
+  rpc("messages.deleteItem", { messageId: MessageId, mediaId: MediaId }, Message),
+  /**
+   * The photos, files, links or voice messages of a conversation, Thread replies too, newest first. Whole messages: an
+   * album is one. `beforeSeq` is the last one's `seq`; fewer than `limit` is the end. Whoever may call `messages.list`.
+   */
+  rpc(
+    "messages.shared",
+    { conversationId: ConversationId, kind: SharedKind, beforeSeq: BeforeSeq, limit: Limit },
+    Schema.Array(Message),
+  ),
+  /** Accepts a request sent to me (again is fine). They now see my read receipts and presence as my privacy allows. */
+  rpc("chats.acceptRequest", { conversationId: ConversationId }, Conversation),
+  /** Takes a request off my list with its message. They aren't told, and still can't send another. */
+  rpc("chats.deleteRequest", { conversationId: ConversationId }, Schema.Void),
   // proactive Bots (specs/bot-platform/SPEC.md)
   /** The Bot's settings for proactivity, teams and gates. Owner only; left-out keys stay. */
   rpc(
@@ -450,7 +490,19 @@ export const AgentRpcs = RpcGroup.make(
 export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
-  rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
+  /**
+   * `dndUntil`: when the server ends Do not disturb; null: it stays until I end it. Left out (older apps): an end already
+   * set stays while `dnd` stays on. Means nothing without `dnd`.
+   */
+  rpc(
+    "me.setStatus",
+    {
+      custom: Schema.NullOr(CustomStatus),
+      dnd: Schema.Boolean,
+      dndUntil: Schema.optionalKey(Schema.NullOr(Millis)),
+    },
+    Status,
+  ),
   /** null removes it. Invalid when the server has no photo bucket (S3_*). Pushes PersonChanged. */
   rpc("me.setPhoto", { photo: Schema.NullOr(Photo) }, Person),
   /** A person's photo: any signed-in person. A Bot's: its owner and people who share a conversation with it. NotFound without one. */
@@ -527,8 +579,13 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("folders.pin", { folderId: Schema.NullOr(FolderId), chat: ChatRef, pinned: Schema.Boolean }, FolderState),
   /** The pinned chats of a folder (or All chats), all of them, in the new order. */
   rpc("folders.reorderPins", { folderId: Schema.NullOr(FolderId), chats: Schema.Array(ChatRef) }, FolderState),
-  /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
-  rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
+  /**
+   * Mutes a chat, a whole Group, one Room or one thread for me until `until` (MUTE_FOREVER for Forever), or unmutes it
+   * (null). What still gets through is `muteExceptions`: a Room's and its threads' are the Group's. A muted thread's
+   * replies stay quiet, except those also sent to the Room. Pushes HomeRowUpserted (a Room: its Group's row), or
+   * ThreadSubscribed for a thread. An older server answers Invalid for a Room and can't read a thread.
+   */
+  rpc("chats.mute", { chat: MuteRef, until: Schema.NullOr(Millis) }, Schema.Void),
 
   // stickers (specs/stickers/SPEC.md)
   rpc("stickers.library", {}, StickerLibrary),
@@ -728,6 +785,42 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.bans", { groupId: GroupId, before: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(GroupBan)),
   /** Owner only; to a person in the Group. I become a regular member (my roles stay). Pushes GroupChanged. */
   rpc("groups.transferOwnership", { groupId: GroupId, personId: PersonId }, Group),
+  /**
+   * Adds people at once. Needs `CreateInvites`. The rule of `groups.create`: whoever doesn't let me add them comes back
+   * in `skipped`, and so does a banned person, or one who left by themselves (an invite link brings them back). Pushes MemberChanged and posts an `added` notice for each.
+   */
+  rpc(
+    "groups.addPeople",
+    {
+      groupId: GroupId,
+      personIds: Schema.Array(PersonId).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ADD_PEOPLE)),
+    },
+    AddedPeople,
+  ),
+  /** The links that still work: all of them with `ManageGroup`, my own with `CreateInvites`. */
+  rpc("groups.invites", { groupId: GroupId, after: Schema.NullOr(InviteCursor), limit: Limit }, InviteList),
+  /** At once, for good. The same rights as `groups.invites`; NotFound for a link I can't see there. */
+  rpc("groups.stopInvite", { groupId: GroupId, code: Schema.String }, Schema.Void),
+  /**
+   * Owner only; never a workspace's Group. It is gone for everyone at once (HomeRowRemoved), and its owner can bring it
+   * back for DELETED_GROUP_MS.
+   */
+  rpc("groups.delete", { groupId: GroupId }, DeletedGroup),
+  /** The Groups I deleted and can still bring back, the last deleted first. */
+  rpc("groups.deleted", {}, Schema.Array(DeletedGroup)),
+  /** Owner only. Everyone who was in it is again, with their roles and read marks. NotFound once its time is over. */
+  rpc("groups.restore", { groupId: GroupId }, Group),
+  /** Members only. `query` looks in names and handles, and in my own names for my Contacts; "" is everyone. */
+  rpc(
+    "groups.memberPage",
+    {
+      groupId: GroupId,
+      query: Schema.String.check(Schema.isMaxLength(100)),
+      after: Schema.NullOr(MemberCursor),
+      limit: Limit,
+    },
+    MemberPage,
+  ),
 
   // roles and overwrites (Discord-style; see SPEC permissions §A)
   /** Every role of the Group, `@everyone` first, then by position. Members only. */
@@ -941,7 +1034,11 @@ export class NawahRpcs extends RpcGroup.make(
       receipts: Schema.Array(Receipt),
     }),
   ),
-  /** Forbidden "<name> doesn't accept new Chats" when their "Who can message me" excludes me (a Chat that exists stays open); Forbidden when either of us blocked the other. */
+  /**
+   * A new Chat with someone who doesn't have me in their Contacts and shares no Group with me that they made or joined themselves is a request
+   * (`Conversation.request`): they see it with my first message. Forbidden "<name> doesn't accept new Chats" when their
+   * "Who can message me" excludes me (a Chat that exists stays open), and when either of us blocked the other.
+   */
   rpc("chats.open", { personId: PersonId }, Conversation),
   rpc("conversations.markRead", { conversationId: ConversationId, seq: Seq }, Schema.Void),
   /**
@@ -1109,8 +1206,13 @@ export class NawahRpcs extends RpcGroup.make(
   rpc(
     "threads.list",
     { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
-    /** `subscribed`: I joined the thread. */
-    Schema.Struct({ root: Message, replies: Schema.Array(Message), subscribed: Schema.Boolean }),
+    /** `subscribed`: I joined the thread. `mutedUntil`: I muted it until then. */
+    Schema.Struct({
+      root: Message,
+      replies: Schema.Array(Message),
+      subscribed: Schema.Boolean,
+      mutedUntil: MutedUntil,
+    }),
   ),
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),

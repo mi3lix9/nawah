@@ -3,7 +3,9 @@ import { tClient } from "./messages.ts"
 import {
   type AgentRpcs,
   type ApiError,
+  type ChatRpcs,
   type EmailCodePurpose,
+  type InviteCard,
   type LiveEvent,
   type Media,
   type MediaId,
@@ -18,14 +20,14 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
-import type { Invite } from "./invites.ts"
 
-/** Four groups (one would pass TypeScript's depth limit) on one socket. */
+/** Five groups (one would pass TypeScript's depth limit) on one socket. */
 type Rpcs =
   | RpcGroup.Rpcs<typeof NawahRpcs>
   | RpcGroup.Rpcs<typeof AgentRpcs>
   | RpcGroup.Rpcs<typeof SummaryRpcs>
   | RpcGroup.Rpcs<typeof PushRpcs>
+  | RpcGroup.Rpcs<typeof ChatRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
 export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
@@ -155,8 +157,17 @@ export interface NawahClientShape {
     readonly code: string
     readonly password: string
   }) => Effect.Effect<Person, AuthFailed>
-  /** The Group or Channel an invite opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
-  readonly invitePreview: (invite: Pick<Invite, "kind" | "code">) => Effect.Effect<PageMeta | null, Offline>
+  /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
+  readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /** The Channel an invite code opens, before sign-in; null when the invite doesn't work. */
+  readonly channelInvitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /** Whose personal invite link a code is, before sign-in: their name, and their photo when everyone may see it. */
+  readonly personInvitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /**
+   * An invite link's page before sign-in (`GET /api/invite`): the Group and who invited, or why the link is dead. null
+   * from a server older than it: `invitePreview` still answers there.
+   */
+  readonly inviteCard: (code: string) => Effect.Effect<InviteCard | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**
@@ -198,6 +209,9 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     emailCode: () => missing,
     resetPassword: () => missing,
     invitePreview: () => missing,
+    personInvitePreview: () => missing,
+    channelInvitePreview: () => missing,
+    inviteCard: () => missing,
     signOut: missing,
     call: () => missing,
     upload: () => missing,

@@ -5,8 +5,9 @@ import { SqlClient } from "effect/sql"
 import { REQUEST_TTL_MS } from "../bots/BotRequests.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { everyHour } from "../conversations/ReceiptPruner.ts"
-import { lockStoredFile, REMOTE_TTL_MS, urlHashOf } from "../media/MediaService.ts"
+import { lockStoredFile, urlHashOf } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
+import { trashUnusedMedia } from "../media/trash.ts"
 import { now } from "../util.ts"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -134,23 +135,7 @@ const pruneBatch = Effect.fnUntraced(function* (cutoff: number, after: Cursor, b
           AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND (m.deleted_at IS NULL OR m.reply_count > 0)
           AND NOT (m.kind = 'system' AND m.ref IS NOT DISTINCT FROM ${GROUP_EVENT_REF}))`
 
-  if (media.length > 0) {
-    const mediaIds = media.map((m) => m.mediaId)
-    // The lock waits for a message, story or preview that is taking the file right now; the delete then sees it.
-    yield* sql`SELECT id FROM media WHERE id = ANY(${mediaIds}::text[]) ORDER BY id FOR UPDATE`
-    // A web image fetched within the day may be handed out again from the cache, so it stays.
-    yield* sql`
-      WITH unused AS (
-        DELETE FROM media m WHERE m.id = ANY(${mediaIds}::text[])
-          AND (m.fetched_at IS NULL OR m.fetched_at < ${t - REMOTE_TTL_MS})
-          AND NOT EXISTS (SELECT 1 FROM message_media x WHERE x.media_id = m.id)
-          AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id)
-          AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
-          AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id)
-          AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.sound_media_id = m.id)
-        RETURNING m.storage_key
-      ) INSERT INTO media_trash (storage_key) SELECT storage_key FROM unused ON CONFLICT DO NOTHING`
-  }
+  yield* trashUnusedMedia(media.map((m) => m.mediaId))
   return { deleted: gone.length, next }
 })
 
@@ -169,7 +154,7 @@ const CHILDREN = [
 ] as const
 
 /** Deletes the stored files of `media_trash`. One that fails is logged and stays listed for the next round. */
-const emptyTrash = Effect.fn("emptyTrash")(function* () {
+export const emptyTrash = Effect.fn("emptyTrash")(function* () {
   const sql = yield* SqlClient.SqlClient
   const store = yield* MediaStore
   let after = ""

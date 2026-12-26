@@ -3,12 +3,14 @@
 import {
   type AuthFailed,
   type Invite,
+  type InviteView,
+  lookUpInvite,
   NawahClient,
   type NawahClientShape,
   type SignIn,
   type SignUp,
 } from "@nawah/client"
-import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
+import type { EmailCodePurpose, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isVisible } from "../app/visible.ts"
@@ -46,8 +48,8 @@ export interface Auth {
     readonly password: string
   }) => Promise<Person>
   readonly signUp: (input: SignUp) => Promise<Person>
-  /** The Group or Channel an invite opens, before sign-in; null when the invite doesn't work. */
-  readonly invitePreview: (invite: Pick<Invite, "kind" | "code">) => Promise<PageMeta | null>
+  /** What an invite opens, or why it doesn't. Works signed out. */
+  readonly inviteView: (invite: Pick<Invite, "kind" | "code">) => Promise<InviteView>
   readonly signOut: () => Promise<void>
   /** The server in use; null until the person picks one (native without a saved choice or build default). */
   readonly server: Server | null
@@ -169,8 +171,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signedOut,
       signIn: (input: SignIn) => enter((c) => c.signIn(input)),
       signUp: (input: SignUp) => enter((c) => c.signUp(input)),
-      invitePreview: async (invite: Pick<Invite, "kind" | "code">) =>
-        run(await getRuntime(), (c) => c.invitePreview(invite)),
+      inviteView: async (invite: Pick<Invite, "kind" | "code">) =>
+        run(await getRuntime(), (c) => lookUpInvite(c, invite)),
       emailCode: async (input: { readonly email: string; readonly purpose: EmailCodePurpose }) =>
         run(await getRuntime(), (c) => c.emailCode(input)),
       resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
@@ -258,7 +260,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signIn: actions.signIn,
       emailCode: actions.emailCode,
       resetPassword: actions.resetPassword,
-      invitePreview: actions.invitePreview,
+      inviteView: actions.inviteView,
       signUp: actions.signUp,
       signOut: actions.signOut,
       server: state.server,

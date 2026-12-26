@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest"
+import { MUTE_FOREVER } from "@nawah/contracts"
 import { Effect, Exit, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
@@ -24,6 +25,30 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
         yield* auth.signOut(ann.token)
         yield* Fiber.await(live)
         expect(Exit.isFailure(yield* Effect.exit(client["me.get"]({})))).toBe(true)
+      }),
+    ),
+  )
+
+  it.effect("search in every chat, levels, thread mutes and invite links answer on the socket", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* baseUrl
+        const [ann, ben] = [yield* signedUp("ann"), yield* signedUp("ben")]
+        const client = yield* connect(url, ann.token)
+        const theirs = yield* connect(url, ben.token)
+        const code = yield* client["people.inviteCode"]({})
+        expect((yield* theirs["people.previewInvite"]({ code })).displayName).toBe("ann")
+        const chat = yield* theirs["people.openInvite"]({ code })
+        const root = yield* send(ben.person.id, chat.id, "a needle in the haystack")
+        yield* send(ann.person.id, chat.id, "found", { threadRootId: root.id })
+        const page = yield* client["messages.searchAll"]({ query: "needle", limit: 10 })
+        expect(page.hits).toMatchObject([{ message: { id: root.id }, withId: ben.person.id }])
+        yield* client["chats.setLevel"]({ chat: { _tag: "Conversation", id: chat.id }, level: "mentions" })
+        yield* client["chats.mute"]({ chat: { _tag: "Thread", id: root.id }, until: MUTE_FOREVER })
+        expect((yield* client["home.list"]({}))[0]).toMatchObject({ level: "mentions", unread: true })
+        expect((yield* client["threads.list"]({ rootMessageId: root.id, beforeSeq: null, limit: 10 })).mutedUntil).toBe(
+          MUTE_FOREVER,
+        )
       }),
     ),
   )

@@ -1,13 +1,14 @@
 // Every page before the first chat has this one shape: a full page with one pane, a card over the wallpaper from 600
 // wide, and two columns on a phone on its side, so the button is never under the fold.
+import type { InviteFace } from "@nawah/client"
 import type { ServerInfo } from "@nawah/contracts"
-import { initials } from "@nawah/ui/names"
+import { colorFor, initials } from "@nawah/ui/names"
 import { locale } from "@nawah/ui/i18n"
 import { One } from "one"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { Wallpaper } from "../../app/Pane.tsx"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
 import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo } from "../../ui/index.ts"
 
@@ -97,11 +98,19 @@ export const Line = ({ words, label, onClick }: { words?: string; label: string;
   </div>
 )
 
-/** The Group or Channel someone is on the way to, above the title of a form. */
-export const Joining = ({ name, color, image }: { name: string; color: string; image: string | null }) => (
+/** Whom or what someone is on the way to, above the title of a form. */
+export const Joining = ({ view, person }: { view: InviteFace; person: boolean }) => (
   <div className="flex min-w-0 items-center gap-2 text-sub font-medium">
-    <Photo kind="group" name={name} color={color} src={image} size={36} />
-    <span className="min-w-0 wrap-anywhere">{t("start.joining", { name: `\u2068${name}\u2069` })}</span>
+    <Photo
+      kind={person ? "person" : "group"}
+      name={view.name}
+      color={view.color ?? colorFor(view.name)}
+      src={view.image}
+      size={36}
+    />
+    <span className="min-w-0 wrap-anywhere">
+      {t(person ? "start.chatWith" : "start.joining", { name: iso(view.name) })}
+    </span>
   </div>
 )
 

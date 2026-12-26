@@ -6,20 +6,23 @@ import { openNewBot, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
+import { InviteSomeone } from "../join/InviteSomeone.tsx"
 import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
 const findPeople = () => setUi({ newOpen: true, newKind: "chat" })
 
-const Ways = ({ find }: { find: boolean }) => {
+/** `more`: under other chats, where inviting someone is one of the ways and not the main button. */
+const Ways = ({ more }: { more: boolean }) => {
   const { store } = useSessionState()
-  const [sheet, setSheet] = useState<"bot" | "link" | null>(null)
+  const [sheet, setSheet] = useState<"bot" | "link" | "invite" | null>(null)
   const close = () => setSheet(null)
   const { canCreateGroups, canCreateBots } = store.myServer
   return (
     <>
       <RowGroup>
-        {find ? <Row icon="search" label={t("first.find")} sub={t("first.findSub")} onClick={findPeople} /> : null}
+        {more ? <Row icon="userPlus" label={t("first.someone")} onClick={() => setSheet("invite")} /> : null}
+        <Row icon="search" label={t("first.find")} sub={t("first.findSub")} onClick={findPeople} />
         {canCreateGroups ? (
           <Row
             icon="users"
@@ -33,6 +36,7 @@ const Ways = ({ find }: { find: boolean }) => {
         ) : null}
         <Row icon="link" label={t("first.link")} sub={t("first.linkSub")} onClick={() => setSheet("link")} />
       </RowGroup>
+      {sheet === "invite" ? <InviteSomeone onClose={close} /> : null}
       {sheet === "link" ? <PasteInvite onClose={close} /> : null}
       {sheet === "bot" ? (
         <Sheet
@@ -65,6 +69,7 @@ const Ways = ({ find }: { find: boolean }) => {
 
 export const FirstChats = ({ card = false }: { card?: boolean }) => {
   const me = useSessionState().store.me?.person
+  const [inviting, setInviting] = useState(false)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
       <KeepLive />
@@ -81,11 +86,12 @@ export const FirstChats = ({ card = false }: { card?: boolean }) => {
           </h2>
           {me ? <p className="m-0 pt-1 text-body text-ink-2">{t("first.who")}</p> : null}
         </header>
-        <Button variant="main" wide onClick={findPeople}>
-          <Icon name="search" size={20} />
-          {t("first.find")}
+        <Button variant="main" wide onClick={() => setInviting(true)}>
+          <Icon name="userPlus" size={20} />
+          {t("first.someone")}
         </Button>
-        <Ways find={false} />
+        <Ways more={false} />
+        {inviting ? <InviteSomeone onClose={() => setInviting(false)} /> : null}
       </section>
     </div>
   )
@@ -102,7 +108,7 @@ export const MoreChats = () => {
   return (
     <section className="flex flex-col gap-2 px-3 py-4">
       <h2 className="m-0 px-3 text-meta font-semibold text-muted">{t("first.more")}</h2>
-      <Ways find />
+      <Ways more />
     </section>
   )
 }

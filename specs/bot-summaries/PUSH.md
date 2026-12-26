@@ -42,7 +42,13 @@ A muted Chat, Group or Channel is quiet, except for its **exceptions** (`MuteExc
 - `mentions`: mentions of me and replies to me. Until someone chooses, it is **on for Groups and Channels and off for Chats and Bot Chats**: muting one person means quiet.
 - `aboutMe` and `words`: off until set. A Bot's reading checks them, then calls `PushService.notify`. The server drops it unless the chat is muted, that exception is on, and the person hasn't been notified of the same message for a mention or reply.
 
+A Room or one thread can be muted too (`chats.mute`). They have no exceptions of their own: the Group's hold for them. A muted thread doesn't hold back a reply also sent to the Room.
+
 A mute doesn't stop approvals.
+
+## Level
+
+A Chat, Bot Chat, Group or Room has a level (`chats.setLevel`): `all` (the default), `mentions` or `nothing`. A Room follows its Group until it has its own. `NotifyLevel` in `packages/contracts` says what each does to notifications and badges. The level is checked with the mute, at both moments: a message has to pass both. A reading's finding passes `mentions` (the person asked for it by name), never `nothing`. Approvals pass every level.
 
 ## Do not disturb
 

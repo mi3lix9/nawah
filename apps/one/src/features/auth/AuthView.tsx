@@ -1,8 +1,7 @@
 // Signed out: the invite, the welcome, signing in and up, a forgotten password. Shown instead of every route; the
 // address stays, so it opens after signing in. What the pages do is in useStart.ts.
-import { canSignUp, domainsWords, emailIsWayIn, handleIdeas, inviteFacts, type SignUpField } from "@nawah/client"
+import { canSignUp, domainsWords, emailIsWayIn, handleIdeas, type SignUpField } from "@nawah/client"
 import type { EmailCodePurpose } from "@nawah/contracts"
-import { colorFor } from "@nawah/ui/names"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { useAppRoute } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
@@ -64,12 +63,13 @@ const Page = ({ s }: { s: Start }) => {
     )
   switch (stage) {
     case "invite":
-      return s.preview === "asking" || s.preview === "silent" ? (
+      return typeof s.preview === "string" ? (
         <OpeningInvite info={info} />
-      ) : s.preview === "dead" ? (
+      ) : s.preview._tag === "Dead" ? (
         <DeadInvite
           info={info}
-          problem={s.linked?.kind === "channel" ? "channel" : "dead"}
+          kind={s.linked!.kind}
+          problem={s.preview.why}
           onLeave={s.forget}
           line={<Line words={t("start.already")} label={t("start.signIn")} onClick={() => s.open("sign-in")} />}
         />
@@ -77,10 +77,7 @@ const Page = ({ s }: { s: Start }) => {
         <InvitePage
           info={info}
           kind={s.linked!.kind}
-          name={s.preview.title}
-          color={colorFor(s.preview.title)}
-          image={s.preview.image}
-          {...inviteFacts(s.preview)}
+          view={s.preview}
           onJoin={() => s.open("sign-up", { accepted: true })}
           line={line}
         />
@@ -276,9 +273,7 @@ const Submit = ({ s, label }: { s: Start; label: string }) => (
 )
 
 const Going = ({ s }: { s: Start }) =>
-  s.linked && s.a.accepted && typeof s.preview === "object" ? (
-    <Joining name={s.preview.title} color={colorFor(s.preview.title)} image={s.preview.image} />
-  ) : null
+  s.going ? <Joining view={s.going} person={s.linked?.kind === "person"} /> : null
 
 const page = (s: Start, label: string) => ({
   info: s.info,
@@ -379,7 +374,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
   const company = info.rules.mode === "workspace"
   // A key goes before a spread: after it, One's Android compiler has no code for it.
   const shared = page(s, t("start.signUp"))
-  const joinName = typeof s.preview === "object" && a.accepted ? s.preview.title : company ? info.name : null
+  const joinName = s.going && s.linked?.kind !== "person" ? s.going.name : company ? info.name : null
   const finish = joinName ? t("start.join", { name: iso(joinName) }) : t("start.create")
   const signIn = <Line words={t("start.already")} label={t("start.signIn")} onClick={() => s.open("sign-in")} />
   switch (step) {

@@ -1,6 +1,7 @@
 // Why signing in, signing up or joining failed, in the app's language and with what to do about it. The server writes
 // its refusals in English and sends no code, so they are known by their text; one this app doesn't know keeps the
 // server's words in English and becomes a plain sentence about its field in Arabic.
+import type { InviteEnd } from "@nawah/contracts"
 import { locale } from "@nawah/ui/i18n"
 import { type AuthCode, AuthFailed, type SignUpField } from "./NawahClient.ts"
 import { type clientEn, tClient } from "./messages.ts"
@@ -25,6 +26,8 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "This invite doesn't work. Ask for a new one.": ["join.dead"],
   "This invite has expired": ["join.expired"],
   "This invite has been used up": ["join.used"],
+  "This invite was stopped": ["join.stopped"],
+  "This invite doesn't work any more": ["join.dead"],
   "You're banned from this Group": ["join.banned"],
   "You're not in this workspace. Ask an admin for an invite link.": ["auth.err.outside", "needs-invite"],
   "That email already has an account. Sign in instead.": ["auth.err.emailTaken", "email-taken"],
@@ -79,15 +82,25 @@ export const authFailed = (o: {
   })
 }
 
-/** Why an invite can't be used; `other`: it may still work (no connection, say), and `message` has the words. */
-export type InviteProblem = "dead" | "expired" | "used" | "banned" | "other"
+/** Why an invite can't be used; `other`: it may still work (no connection, say), and the message has the words. */
+export type InviteProblem = InviteEnd | "banned" | "other"
+const ENDS: Readonly<Record<string, InviteEnd>> = {
+  "This invite has expired": "ended",
+  "This invite has been used up": "used-up",
+  "This invite was stopped": "stopped",
+  "This invite doesn't work any more": "unknown",
+}
 export const inviteProblem = (e: { readonly _tag?: string; readonly message: string }): InviteProblem =>
-  e.message === "This invite has expired"
-    ? "expired"
-    : e.message === "This invite has been used up"
-      ? "used"
-      : e._tag === "NotFound"
-        ? "dead"
-        : e._tag === "Forbidden"
-          ? "banned"
-          : "other"
+  Object.hasOwn(ENDS, e.message)
+    ? ENDS[e.message]!
+    : e._tag === "NotFound"
+      ? "unknown"
+      : e._tag === "Forbidden"
+        ? "banned"
+        : "other"
+
+/** One sentence for a dead invite, under the field it was pasted in. */
+export const inviteEndWords = (why: InviteEnd): string =>
+  tClient(
+    ({ unknown: "join.dead", ended: "join.expired", "used-up": "join.used", stopped: "join.stopped" } as const)[why],
+  )
