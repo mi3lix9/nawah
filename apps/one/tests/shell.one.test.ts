@@ -41,10 +41,12 @@ test(
     await expect(app.getByRole("button", { name: "Back" })).toHaveCount(0)
     await app.getByRole("button", { name: "Hide the chat list (⌘B)" }).tap()
     await app.clock.advance(SLIDE)
-    await expect(app.getByRole("link", { name: "Mama, Pinned" })).toHaveCount(0)
+    // The photos stay, to open another chat; the tabs come back with the list.
+    await expect(app.getByRole("link", { name: "Mama, Pinned" })).toExist()
+    await expect(app.getByRole("link", { name: "Contacts" })).toHaveCount(0)
     await app.getByRole("button", { name: "Show the chat list (⌘B)" }).tap()
     await app.clock.advance(SLIDE)
-    await expect(app.getByRole("link", { name: "Mama, Pinned" })).toExist()
+    await expect(app.getByRole("link", { name: "Contacts" })).toExist()
   },
   web,
 )

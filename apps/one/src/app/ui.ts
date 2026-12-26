@@ -251,7 +251,9 @@ export interface Ui {
   } | null
   /** Persisted per device (`nawah.<key>` in localStorage). The list's width in a large window (./layout.ts). */
   readonly listWidth: number
-  /** The chat list beside a conversation: open, or closed to nothing with its button in the conversation's top bar. */
+  /** The side pane's width beside a conversation; null until I set it. */
+  readonly sideWidth: number | null
+  /** The chat list beside a conversation: open, or closed to its strip of photos with the button in the conversation's top bar. */
   readonly listOpen: boolean
   /** Members stay open beside a Room when there is room for them. */
   readonly membersOpen: boolean
@@ -371,6 +373,7 @@ let state: Ui = {
   threadRootId: null,
   selecting: null,
   listWidth: Number(readPref("listWidth")) || 350,
+  sideWidth: Number(readPref("threadWidth")) || null,
   listOpen: readPref("listOpen") !== "0",
   membersOpen: readPref("membersOpen") !== "0",
   recentEmoji: parseRecent(readPref("emoji.recent")),
@@ -411,6 +414,8 @@ let state: Ui = {
 /** Fields kept on this device, with their localStorage key and encoding. */
 const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => string | null] } = {
   listWidth: ["listWidth", String],
+  // The name it had when only a Thread stood there.
+  sideWidth: ["threadWidth", (v) => (v === null ? null : String(v))],
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],

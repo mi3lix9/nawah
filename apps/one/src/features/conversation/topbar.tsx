@@ -52,6 +52,8 @@ export const TopBar = ({
   actionsDesktopOnly?: boolean
 }) => {
   const { narrow } = useShell()
+  // On Android the glass is a layer of its own, on each capsule: on the `contents` wrapper it would cover the whole bar.
+  const fill = narrow ? null : <GlassFill />
   return (
     <header
       data-topbar=""
@@ -71,27 +73,32 @@ export const TopBar = ({
       {/* Narrow, the title and actions join into one capsule; else the wrapper is `display: contents`. */}
       <div
         data-bar=""
-        data-glass=""
+        data-glass={narrow ? "" : undefined}
         className={cn("glass-pill relative", narrow ? "flex min-w-0 items-center" : "contents")}
       >
-        <GlassFill />
+        {narrow ? <GlassFill /> : null}
         <div
           data-title=""
+          data-glass={narrow ? undefined : ""}
           className={cn(
             "glass-pill flex min-w-0 flex-1 items-center has-[>[data-chat-title]]:p-0",
-            narrow ? "gap-2 pe-2" : "min-w-1/3 gap-3 pe-5",
+            narrow ? "gap-2 pe-2" : "relative min-w-1/3 gap-3 pe-5",
           )}
         >
+          {fill}
           {title}
         </div>
         {actions === null ? null : (
           <div
             data-header-actions=""
+            data-glass={narrow ? undefined : ""}
             className={cn(
               "glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2",
+              !narrow && "relative",
               actionsDesktopOnly && "max-md:hidden",
             )}
           >
+            {fill}
             {actions}
           </div>
         )}

@@ -55,7 +55,11 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
         open && "bg-[var(--hover)] text-[var(--ink)]",
       )}
       onClick={() => {
-        if (side?._tag === "members") return closeSide()
+        if (side?._tag === "members") {
+          // Opened over the conversation, they may have found room beside it since: closed is closed there too.
+          if (canDock) setUi({ membersOpen: false })
+          return closeSide()
+        }
         if (!canDock) return openSide({ _tag: "members" })
         if (side !== null) closeSide()
         setUi({ membersOpen: side !== null || !docked, memberCard: null })

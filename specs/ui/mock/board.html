@@ -1,0 +1,37 @@
+<style>
+/* One toolbar over one stage. The frame holds the real, responsive prototype at the picked window size. */
+:root{--bg:#eef1ec;--panel:#fbfcfa;--fg:#121512;--muted:#565d56;--line:#d5dbd2;--accent:#2364a5}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1311;--panel:#191e1b;--fg:#f0f3ef;--muted:#a2aaa3;--line:#2f3732;--accent:#64b5ef;color-scheme:dark}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+label{display:grid;gap:3px;font-size:12px;color:var(--muted);min-width:0}select,button{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;max-width:100%}button{min-width:44px;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#note{color:var(--muted);margin:0;flex:1 1 200px;align-self:center}
+#stage{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;position:relative}#fit{position:relative;flex:none}
+iframe{border:0;box-shadow:0 0 0 1px var(--line),0 24px 60px -30px #0008;transform-origin:0 0;position:absolute;inset:0 auto auto 0;background:var(--panel)}
+@media(max-width:640px){#note{display:none}label{flex:1 1 40%}select{width:100%}}
+</style>
+<header>
+<label for="area">Area<select id="area"></select></label>
+<label for="screen">Screen<select id="screen"></select></label>
+<button id="prev" aria-label="Previous screen">←</button><button id="next" aria-label="Next screen">→</button>
+<label for="size">Window<select id="size"></select></label>
+<label for="theme">Look<select id="theme"><option value="light">Light<option value="dark">Dark</select></label>
+<label for="dir">Language<select id="dir"><option value="ltr">English<option value="rtl">العربية</select></label>
+<p id="note"></p></header>
+<main id="stage"><div id="fit"><iframe id="app" title="Prototype"></iframe></div></main>
+<script type="application/octet-stream" id="src">/*APP*/</script>
+<script>
+const $=(i)=>document.getElementById(i),E=/*ENTRIES*/[]
+const SIZES=[["fill","This window",0,0],["xs","320 × 640 · smallest phone",320,640],["compact","390 × 844 · phone",390,844],["short","844 × 390 · phone on its side",844,390],["medium","700 × 840 · unfolded, small tablet",700,840],["expanded","1024 × 768 · tablet on its side",1024,768],["large","1440 × 900 · laptop",1440,900],["xlarge","1920 × 1080 · large screen",1920,1080],["zoom","320 × 256 · 400% zoom",320,256]]
+const AREAS=[...new Set(E.map((e)=>e.area))],APP=new TextDecoder().decode(Uint8Array.from(atob($("src").textContent.trim()),(c)=>c.charCodeAt(0)))
+$("area").innerHTML=AREAS.map((a)=>`<option>${a}</option>`).join("");$("size").innerHTML=SIZES.map(([k,n])=>`<option value="${k}">${n}</option>`).join("");$("size").value=innerWidth<640?"fill":"compact"
+const list=()=>E.filter((e)=>e.area===$("area").value),fill=()=>{$("screen").innerHTML=list().map((e)=>`<option value="${e.id}">${e.label}</option>`).join("")}
+const fit=()=>{const s=SIZES.find((x)=>x[0]===$("size").value),st=$("stage"),full=!s[2],m=full?0:16,w=s[2]||st.clientWidth,h=s[3]||st.clientHeight,z=Math.min(1,(st.clientWidth-2*m)/w,(st.clientHeight-2*m)/h),f=$("app")
+f.style.width=w+"px";f.style.height=h+"px";f.style.transform=`scale(${z})`;f.style.borderRadius=full?"0":"18px";$("fit").style.width=w*z+"px";$("fit").style.height=h*z+"px"
+$("note").textContent=$("screen").value+(z<.99?` · shown at ${Math.round(z*100)}%`:"")}
+const load=()=>{const e=E.find((x)=>x.id===$("screen").value);if(e.size&&!["fill","large","xlarge",e.size].includes($("size").value))$("size").value=e.size
+$("app").srcdoc=APP.replace("<script>","<script>window.__Q="+JSON.stringify(`${e.query}&theme=${$("theme").value}&dir=${$("dir").value}`)+";");try{history.replaceState(0,"","#"+e.id)}catch{};fit()}
+const go=(d)=>{const i=E.findIndex((e)=>e.id===$("screen").value),e=E[(i+d+E.length)%E.length];pick(e)},pick=(e)=>{$("area").value=e.area;fill();$("screen").value=e.id;load()}
+$("area").onchange=()=>{fill();load()};for(const i of["screen","theme","dir"])$(i).onchange=load;$("size").onchange=fit;$("prev").onclick=()=>go(-1);$("next").onclick=()=>go(1);addEventListener("resize",fit)
+pick(E.find((e)=>"#"+e.id===location.hash)||E[0])
+</script>

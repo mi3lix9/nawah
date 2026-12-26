@@ -14,7 +14,7 @@ export interface Layout {
   readonly size: Size
   /** How many panes stand side by side: 3 is list, conversation and side. */
   readonly panes: 1 | 2 | 3
-  /** With one pane, both are the window's width. */
+  /** With one pane, both are the window's width. The side pane gives way where the conversation needs it (./panes.ts). */
   readonly listWidth: number
   readonly sideWidth: number
   readonly fold: Fold["posture"] | null
@@ -25,6 +25,9 @@ export const MIN_LIST = 280
 export const MAX_LIST = 420
 /** The list's width at `large`, the only size where a person sets it. */
 export const LIST = 350
+export const MIN_SIDE = 320
+/** The side pane's width until a person sets it. */
+export const sideOf = (size: Size) => (size === "short" ? MIN_SIDE : 360)
 
 /** Nothing to press sits closer to the hinge. A pane keeps 12 inside its own edge, so it stops 12 before the hinge. */
 export const HINGE = 24
@@ -76,7 +79,8 @@ const listOf = (size: Size, chosen: number) => {
 
 export const layoutOf = (
   { width, height }: { readonly width: number; readonly height: number },
-  chosenList: number = LIST,
+  /** The widths a person set; null: never. */
+  chosen: { readonly list?: number; readonly side?: number | null } = {},
   fold: Fold | null = null,
 ): Layout => {
   const size = sizeOf(width, height)
@@ -89,8 +93,8 @@ export const layoutOf = (
     height,
     size,
     panes,
-    listWidth: fold?.posture === "book" ? fold.at - HINGE / 2 - EDGE : listOf(size, chosenList),
-    sideWidth: size === "short" ? 320 : 360,
+    listWidth: fold?.posture === "book" ? fold.at - HINGE / 2 - EDGE : listOf(size, chosen.list ?? LIST),
+    sideWidth: Math.max(MIN_SIDE, chosen.side ?? sideOf(size)),
     ...posture,
   }
 }

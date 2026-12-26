@@ -70,11 +70,6 @@ export const pageOf = (
     case "Feed":
       return o.single ? null : { key: "feed", kind: "chat", node: gated(<FeedPane />) }
     case "Channel":
-      return {
-        key: `ch:${route.channelId}`,
-        kind: "chat",
-        node: gated(<ChannelPane channelId={route.channelId} />),
-      }
     case "GroupChannel":
       return {
         key: `ch:${route.channelId}`,
