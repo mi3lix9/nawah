@@ -58,6 +58,14 @@ export const PersonJoin = ({ code }: { code: string }) => {
   return who.mine ? (
     <MyInvite info={null} view={view} onLeave={goHome} />
   ) : (
-    <InvitePage info={null} kind="person" view={view} busy={busy} error={words} onJoin={() => void open()} onLeave={goHome} />
+    <InvitePage
+      info={null}
+      kind="person"
+      view={view}
+      busy={busy}
+      error={words}
+      onJoin={() => void open()}
+      onLeave={goHome}
+    />
   )
 }

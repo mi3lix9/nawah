@@ -30,8 +30,7 @@ export const inviteOf = (typed: string): Invite | null => {
 }
 
 /** The address of an invite in the app. */
-export const invitePath = (i: Pick<Invite, "kind" | "code">) =>
-  `/${PATHS[i.kind]}/${encodeURIComponent(i.code)}`
+export const invitePath = (i: Pick<Invite, "kind" | "code">) => `/${PATHS[i.kind]}/${encodeURIComponent(i.code)}`
 
 /** What a preview's English line says: "Join this Group on Nawah · 1,204 members", "… · 248 subscribers · About". */
 export const inviteFacts = (meta: PageMeta): { readonly count: number | null; readonly about: string | null } => {
@@ -67,10 +66,7 @@ const fromMeta = (meta: PageMeta | null): InviteView =>
 
 /** What an invite opens, or why it doesn't. A server from before Group cards says less, and only "unknown". */
 export const lookUpInvite = (
-  client: Pick<
-    NawahClientShape,
-    "inviteCard" | "invitePreview" | "channelInvitePreview" | "personInvitePreview"
-  >,
+  client: Pick<NawahClientShape, "inviteCard" | "invitePreview" | "channelInvitePreview" | "personInvitePreview">,
   { kind, code }: Pick<Invite, "kind" | "code">,
 ): Effect.Effect<InviteView, Offline> => {
   if (kind === "channel") return Effect.map(client.channelInvitePreview(code), fromMeta)

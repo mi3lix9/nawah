@@ -29,8 +29,7 @@ export const InviteSomeone = ({ onClose }: { onClose: () => void }) => {
       : process.env.ONE_PLATFORM !== "web" && server?.kind === "real"
         ? new URL(path, server.url).href
         : absoluteHref(path)
-  const copy = () =>
-    void One.Clipboard.setString(link!).then((ok) => toast(ok ? t("common.copied") : t("copyFailed")))
+  const copy = () => void One.Clipboard.setString(link!).then((ok) => toast(ok ? t("common.copied") : t("copyFailed")))
   return (
     <Sheet
       label={t("first.someone")}

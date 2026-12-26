@@ -370,7 +370,14 @@ export class FakeDb {
     }
     this.meId = person.id
     this.people.set(person.id, person)
-    this.status.set(person.id, { personId: person.id, presence: "online", dnd: false, dndUntil: null, custom: null, lastSeen: null })
+    this.status.set(person.id, {
+      personId: person.id,
+      presence: "online",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
     this.contacts.clear()
     this.blocked.clear()
     this.inbox.length = 0

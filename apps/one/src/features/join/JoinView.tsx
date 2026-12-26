@@ -46,7 +46,8 @@ export const JoinView = ({ code }: { code: string }) => {
       .then(replace, (e: Failure) => {
         setBusy(false)
         const why = inviteProblem(e)
-        if (accepted && why === "used-up" && getUi().firstRun !== null) return onlyGroupHref(session).then(replace, goHome)
+        if (accepted && why === "used-up" && getUi().firstRun !== null)
+          return onlyGroupHref(session).then(replace, goHome)
         if (why !== "other") return setProblem(why)
         setWords(e.message)
         // Nothing was looked up yet for an accepted invite: the page comes with what went wrong and its button.
