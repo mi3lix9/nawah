@@ -240,6 +240,10 @@ export const ChatRow = memo(function ChatRow({
     )
 
   const role = row.type === "group" ? store.groups[row.group.id]?.me.role : undefined
+  /** What I may do in a Group is known once it is loaded: its menu asks, so Leave is there the first time too. */
+  const learnRole = () => {
+    if (row.type === "group" && role === undefined) act.loadGroup(row.group.id)
+  }
   const items = (
     [
       { value: "open", label: t("ctx.open"), icon: "chat", href },
@@ -285,7 +289,13 @@ export const ChatRow = memo(function ChatRow({
           },
         ]}
       >
-        <ContextMenu label={t("ctx.chat")} items={items} className="outline-none" onPick={pick}>
+        <ContextMenu
+          label={t("ctx.chat")}
+          items={items}
+          className="outline-none"
+          onPick={pick}
+          onOpenChange={(open) => open && learnRole()}
+        >
           <Link href={href as never} asChild>
             <a
               href={href}
@@ -300,7 +310,7 @@ export const ChatRow = memo(function ChatRow({
         </ContextMenu>
       </SwipeRow>
       {/* With a finger the same menu is in the chat's own. */}
-      <RowDots label={t("ctx.chat")} of={title} items={() => items} onPick={pick} />
+      <RowDots label={t("ctx.chat")} of={title} items={() => items} onPick={pick} onOpen={learnRole} />
       {leaving ? (
         <Confirm
           open

@@ -11,6 +11,7 @@ export const RowDots = ({
   of,
   items,
   onPick,
+  onOpen,
 }: {
   label: string
   /** Whose menu it is. */
@@ -18,6 +19,7 @@ export const RowDots = ({
   /** Asked for when it opens. */
   items: () => ReadonlyArray<MenuItem>
   onPick: (value: string) => void
+  onOpen?: () => void
 }) => {
   const button = useRef<HTMLButtonElement | null>(null)
   const [menu, setMenu] = useState<{ readonly open: boolean; readonly byKey: boolean } | null>(null)
@@ -29,7 +31,10 @@ export const RowDots = ({
         icon="more"
         aria-haspopup="menu"
         aria-expanded={menu?.open === true}
-        onClick={(e: { detail: number }) => setMenu({ open: menu?.open !== true, byKey: e.detail === 0 })}
+        onClick={(e: { detail: number }) => {
+          if (menu?.open !== true) onOpen?.()
+          setMenu({ open: menu?.open !== true, byKey: e.detail === 0 })
+        }}
       />
       {menu ? (
         <MenuSurface

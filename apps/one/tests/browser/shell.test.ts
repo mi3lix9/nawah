@@ -552,3 +552,18 @@ test(
   },
   LONG,
 )
+
+test(
+  "a Group I never opened can be left from its menu, and it asks first",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await until("the chats", () => app.has("Book Club"))
+    await app.read("document.querySelector('[aria-label=\"Menu of Book Club\"]').click()")
+    await app.tap("Leave Group")
+    await until("the question", () => app.read<boolean>('return document.body.innerText.includes("Leave Book Club?")'))
+    await sleep(400)
+    await app.read('document.querySelector("[role=alertdialog] button").click()')
+    await comes(() => app.has("Book Club"), false)
+  },
+  LONG,
+)

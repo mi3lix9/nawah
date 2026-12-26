@@ -1,5 +1,6 @@
 // What can be done to chats from the list, one or several at once. What reverses offers Undo.
 import {
+  applyGroupGet,
   homeRowRef,
   homeRowKey,
   isPinned,
@@ -103,6 +104,12 @@ export const useRowActions = () => {
         .call("groups.leave", { groupId: groupId as never })
         .then(goHome)
         .catch(fail),
+    /** Offline it stays unknown: the menu shows what it can. */
+    loadGroup: (groupId: string) =>
+      void session
+        .call("groups.get", { groupId: groupId as never })
+        .then((view) => session.update((s) => applyGroupGet(s, view)))
+        .catch(() => {}),
     select: (row: HomeRow | null) => setUi({ picking: row ? [homeRowKey(row)] : [] }),
   }
 }
