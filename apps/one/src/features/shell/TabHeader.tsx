@@ -36,7 +36,7 @@ export const TabHeader = ({
       {rail ? (
         // A closed list opens again and keeps the open chat; beside a Group's Rooms it is the way out of the Group.
         <IconButton
-          label={t(rail === "closed" ? "showList" : "folders.all")}
+          label={t(rail === "closed" ? "list.reopen" : "folders.all")}
           icon="back"
           className={cn("-ms-1 shrink-0", rail === "closed" && "-scale-x-100")}
           onClick={rail === "closed" ? toggleList : backToChats}

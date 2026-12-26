@@ -36,6 +36,7 @@ import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
+import { splitAuthor } from "./preview.ts"
 import { useRowActions } from "./rowActions.ts"
 import { dotsLook, rowLook } from "./rowLook.ts"
 import { SwipeRow } from "./SwipeRow.tsx"
@@ -98,6 +99,7 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
   const preview = homeRowPreview(store, row)
   const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
   const loud = unread && !muted
+  const said = splitAuthor(preview.text)
   return (
     <span className="rail-fade flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1.5">
@@ -124,11 +126,8 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
           </span>
         ) : (
           <span
-            // "Atlas waits for your OK" is our sentence, not the name's: the page's direction. The rest starts where it
-            // is read from, and keeps that start when it is cut.
-            dir={preview.tone === "warn" ? undefined : "auto"}
             className={cn(
-              "min-w-0 flex-1 truncate rtl:text-right ltr:text-left",
+              "flex min-w-0 flex-1",
               preview.tone === "warn"
                 ? "font-semibold text-warn"
                 : preview.tone === "accent"
@@ -138,7 +137,15 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
                     : "text-muted",
             )}
           >
-            {preview.text}
+            {said.by ? <span className="shrink-0 whitespace-pre">{said.by}</span> : null}
+            <span
+              // "Atlas waits for your OK" is our sentence, not the name's: the page's direction. What someone wrote has
+              // its own, so it is cut at its end and never at its start.
+              dir={preview.tone === "warn" ? undefined : "auto"}
+              className="min-w-0 truncate"
+            >
+              {said.words}
+            </span>
           </span>
         )}
         {line?.needsMe ? (

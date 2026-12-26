@@ -16,12 +16,14 @@ const freePort = () => {
   void probe.stop(true)
   return port
 }
-const url = `http://localhost:${freePort()}`
+/** `APP_URL`: a build that is served already. Without it the tests build and serve their own. */
+const served = process.env["APP_URL"]
+const url = served ?? `http://localhost:${freePort()}`
 
-if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
-const server = run("serve", "--outdir", out, "--port", new URL(url).port)
+if (!served && (await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
+const server = served ? null : run("serve", "--outdir", out, "--port", new URL(url).port)
 export const stop = () => {
-  server.kill()
+  server?.kill()
   rmSync(out, { recursive: true, force: true })
 }
 
@@ -47,7 +49,9 @@ export const comes = async <A extends string | number | boolean>(f: () => Promis
 /** What the tests read in the page: the visible things by name, and the panes. */
 const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
-  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? e.textContent).startsWith(name))
+  // What is hidden from a screen reader (a photo's initials) is no part of a name.
+  const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
+  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? said(e)).startsWith(name))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
