@@ -1,7 +1,13 @@
 // An open Group's Rooms: its name on top, then its Sections with their Rooms, the Channels linked into it, and under
 // each Room the Threads I follow there. Every row has its menu on a right click, a long press and a button.
 import { can, type GroupView, loadThreadList, myRoomPermissions, sameId, threadIsUnread } from "@nawah/client"
-import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
+import {
+  type ChannelLink,
+  countsUnread,
+  isBotMember,
+  type Message as ChatMessage,
+  type RoomWithUnread,
+} from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
 import * as UI from "one/ui"
@@ -45,7 +51,8 @@ import { reloadGroup } from "../group/data.ts"
 import { appOrigin } from "../group/origin"
 import { markRoomsRead, useRoomActions } from "../group/roomActions.ts"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
-import { memberCount } from "../group/say.ts"
+import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
+import { addWords, memberCount } from "../group/say.ts"
 import { SectionSheet } from "../group/SectionSheet.tsx"
 import { useThreadActions } from "../thread/actions.ts"
 import { GroupAvatar } from "./avatars.tsx"
@@ -120,12 +127,24 @@ const look = (active: boolean, unread: boolean) =>
   )
 
 /** What is new: "@" when someone means me, else a dot. Said in words too. */
-const News = ({ unread, mentioned = false }: { unread: boolean; mentioned?: boolean }) =>
+const News = ({
+  unread,
+  mentioned = false,
+  quiet = false,
+}: {
+  unread: boolean
+  mentioned?: boolean
+  /** Muted, or below its level: grey. */
+  quiet?: boolean
+}) =>
   mentioned ? (
     <Badge mention label={t("common.mentionsYou")} />
   ) : unread ? (
     <>
-      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" />
+      <span
+        aria-hidden="true"
+        className={cn("h-2.5 w-2.5 shrink-0 rounded-pill", quiet ? "bg-control" : "bg-accent")}
+      />
       <span className="sr-only">{t("common.unread")}</span>
     </>
   ) : null
@@ -135,13 +154,20 @@ const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread;
   const toast = useToast()
   const act = useRoomActions(view.group.id)
   const [deleting, setDeleting] = useState(false)
+  /** null: not opened yet, so a long list holds no sheet per Room. */
+  const [muting, setMuting] = useState<boolean | null>(null)
   const { room } = r
+  const notify = useNotify(view.group.id, r)
+  const muted = notify?.muted === true
+  /** New, but at this level, or while it is muted, it doesn't call for me. */
+  const calls = countsUnread(r, notify?.level ?? notify?.groupLevel ?? "all", r.mutedUntil, Date.now())
   const href = roomHref(view.group.id, room.id)
   const manage = can(view.myPermissions, "ManageRooms")
   const roles = can(view.myPermissions, "ManageRoles")
   const items = keep([
     r.unread && { value: "read", label: t("gs.markRead"), icon: "check" },
     { value: "copy", label: t("gs.copyLink"), icon: "link" },
+    notify && { value: "mute", label: t(muted ? "gs.unmute" : "gs.mute"), icon: muted ? "bell" : "bellOff" },
     (manage || roles) && { value: "settings", label: t("gs.roomSettings"), icon: "gear", separated: true },
     roles && { value: "can", label: t("gs.roomCan"), icon: "shield" },
     manage && view.rooms.length > 1 && { value: "order", label: t("gs.orderRooms"), icon: "bullets" },
@@ -156,7 +182,10 @@ const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread;
   ])
   const pick = (v: string) => {
     if (v === "read") markRoomsRead(session, [r])
-    else if (v === "copy")
+    else if (v === "mute") {
+      if (muted) notify?.mute(null)
+      else setMuting(true)
+    } else if (v === "copy")
       void One.Clipboard.setString(`${appOrigin()}${href}`).then(
         () => toast(t("gs.linkCopied")),
         () => toast(t("copyFailed")),
@@ -173,7 +202,7 @@ const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread;
           <a
             href={href}
             aria-current={active ? "page" : undefined}
-            className={look(active, r.unread || r.mentioned)}
+            className={look(active, calls)}
             // Open already: it stays where it is.
             onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
           >
@@ -183,10 +212,19 @@ const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread;
             <span dir="auto" className="min-w-0 flex-1 truncate">
               {room.name}
             </span>
-            <News unread={r.unread} mentioned={r.mentioned} />
+            {muted ? (
+              <>
+                <Icon name="bellOff" size={16} className="text-muted" />
+                <span className="sr-only">{t("gs.muted")}</span>
+              </>
+            ) : null}
+            <News unread={r.unread} mentioned={r.mentioned} quiet={!calls} />
           </a>
         </Link>
       </WithMenu>
+      {muting === null ? null : (
+        <MuteSheet groupId={view.group.id} room={r} open={muting} onClose={() => setMuting(false)} />
+      )}
       <Confirm
         open={deleting}
         onClose={() => setDeleting(false)}
@@ -255,7 +293,7 @@ const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnr
                 <span dir="auto" className="min-w-0 flex-1 truncate">
                   {threadName(m) || t("title.thread")}
                 </span>
-                <News unread={fresh} />
+                <News unread={fresh} quiet={isMuted(r.mutedUntil, Date.now())} />
               </button>
             </WithMenu>
           </li>
@@ -438,15 +476,23 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const session = useSession()
   const toast = useToast()
   const single = useMobile()
+  const { store } = useSessionState()
   const [adding, setAdding] = useState(false)
+  const [muting, setMuting] = useState(false)
+  const notify = useNotify(view.group.id)
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
   const manage = can(view.myPermissions, "ManageRooms")
   const invites = can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots")
   const unread = view.rooms.filter((r) => r.unread)
   const groupId = view.group.id
   const items = keep([
-    invites && { value: "invite", label: t("gs.invite"), icon: "userPlus" },
+    invites && { value: "invite", label: addWords(store), icon: "userPlus" },
     unread.length > 0 && { value: "read", label: t("gs.markAllRead"), icon: "checkCheck" },
+    notify && {
+      value: "mute",
+      label: t(notify.muted ? "gs.unmute" : "gs.muteTitle"),
+      icon: notify.muted ? "bell" : "bellOff",
+    },
     { value: "settings", label: t("gs.settings"), icon: "gear" },
     manage && { value: "room", label: t("gs.addRoom"), icon: "plus", separated: true },
     manage && { value: "section", label: t("gs.addSection"), icon: "bullets" },
@@ -457,6 +503,9 @@ const GroupHead = ({ view }: { view: GroupView }) => {
     else if (v === "read") {
       markRoomsRead(session, unread)
       toast(t("gs.allRead"))
+    } else if (v === "mute") {
+      if (notify?.muted) notify.mute(null)
+      else setMuting(true)
     } else if (v === "settings") openGroupSettings(groupId)
     else if (v === "room") openSheet({ _tag: "AddRoom", groupId })
     else if (v === "section") setAdding(true)
@@ -494,6 +543,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
         trigger={<IconButton label={t("gs.more")} icon="more" />}
       />
       <SectionSheet view={view} asked={adding ? "new" : null} onClose={() => setAdding(false)} />
+      <MuteSheet groupId={groupId} open={muting} onClose={() => setMuting(false)} />
     </header>
   )
 }

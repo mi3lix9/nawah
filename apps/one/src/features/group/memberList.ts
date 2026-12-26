@@ -10,6 +10,8 @@ export type Member =
       readonly handle: string
       readonly p: PersonWithStatus
       readonly role: GroupMember["role"]
+      /** No heading says their role: the row does. */
+      readonly tagged?: true
       readonly presence: Presence
     }
   | {
@@ -25,7 +27,7 @@ export type MemberItem =
       readonly kind: "head"
       readonly key: string
       /** One of the app's own headings, or null for a role shown together: `role` has its name. */
-      readonly title: "owner" | "admins" | "online" | "notOnline" | "bots" | null
+      readonly title: "owner" | "admins" | "online" | "notOnline" | "bots" | "members" | null
       readonly role: Role | null
       readonly count: number
     }
@@ -126,6 +128,31 @@ export const memberItems = (
 }
 
 export const isMe = (store: Store, m: Member) => sameId(m.id, store.me?.person.id)
+
+/** A large Group's members as they came from the server, under one heading; the owner and the admins are tagged. */
+export const pageItems = (
+  store: Store,
+  list: Parameters<typeof memberItems>[1],
+  members: ReadonlyArray<GroupMember>,
+  order: ReadonlyArray<string>,
+  total: number,
+): ReadonlyArray<MemberItem> => {
+  const by = new Map(
+    memberItems(store, list, members, []).flatMap((x) => (x.kind === "member" ? [[x.m.id, x.m] as const] : [])),
+  )
+  const rows = order.flatMap((id) => by.get(id) ?? [])
+  if (rows.length === 0) return []
+  return [
+    { kind: "head", key: "members", title: "members", role: null, count: total },
+    ...rows.map((m, i) => ({
+      kind: "member" as const,
+      key: m.id,
+      m: m.kind === "person" ? { ...m, tagged: true as const } : m,
+      first: i === 0,
+      last: i === rows.length - 1,
+    })),
+  ]
+}
 
 /** Everyone in the list by name, without headings: for picking someone. */
 export const memberRows = (items: ReadonlyArray<MemberItem>): ReadonlyArray<Member> =>

@@ -37,7 +37,7 @@ export const BotsPage = ({ view }: { view: GroupView }) => {
   const bots = groupBotsOf(store, groupId)
   const open = bots?.find((b) => b.botId === openId)
   const add = can(view.myPermissions, "AddBots") ? (
-    <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId, bots: true })}>
+    <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId, first: "bots" })}>
       <Icon name="plus" size={18} />
       {t("gs.add")}
     </Button>

@@ -7,6 +7,7 @@ import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, Choice, Confirm, Empty, Row, RowGroup, SearchPill, Section, useToast } from "../../../ui/index.ts"
 import { reloadGroup } from "../data.ts"
+import { addWords } from "../say.ts"
 import { MemberFace } from "../MemberFace.tsx"
 import type { Member } from "../memberList.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
@@ -22,7 +23,7 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
   const [find, setFind] = useState("")
   const [shown, setShown] = useState(PART)
   const [asked, setAsked] = useState<Member | null>(null)
-  const { rows, loading, failed, retry } = useMemberRows(
+  const { rows, loading, failed, retry, more } = useMemberRows(
     view,
     find,
     (m) => m.kind === "person" && m.id !== view.me.memberId,
@@ -56,7 +57,7 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
           text={t("gs.nobodyElseText")}
           action={
             <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId })}>
-              {t("gs.invite")}
+              {addWords(store)}
             </Button>
           }
         />
@@ -75,12 +76,19 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
               }))}
               onPick={(id) => setAsked(rows.find((m) => m.id === id) ?? null)}
             />
-            {rows.length > shown ? (
+            {rows.length > shown || more ? (
               <RowGroup>
                 <Row
                   tone="accent"
-                  label={t("gs.showAll", { count: Math.min(PART, rows.length - shown) })}
-                  onClick={() => setShown(shown + PART)}
+                  label={
+                    rows.length > shown
+                      ? t("gs.showAll", { count: Math.min(PART, rows.length - shown) })
+                      : t("gs.showMore")
+                  }
+                  onClick={() => {
+                    setShown(shown + PART)
+                    if (rows.length < shown + PART) more?.()
+                  }}
                 />
               </RowGroup>
             ) : null}

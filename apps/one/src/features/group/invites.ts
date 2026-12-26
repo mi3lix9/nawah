@@ -1,32 +1,86 @@
-// The invite links I made while the app is open. A link is made once and shown again, not made anew at every look.
-import type { Invite } from "@nawah/contracts"
+// A Group's invite links. One of mine that still works for a while is shown again; a new one is made only when I ask
+// for another end or limit, or when there is none.
+import type { Invite, InviteCursor, PersonWithStatus } from "@nawah/contracts"
+import { useEffect, useState } from "react"
+import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
+import { useToast } from "../../ui/index.ts"
+import { DAY, type InviteOptions, usable, USUAL } from "./inviteRule.ts"
 
-export const DAY = 86_400_000
-export interface InviteOptions {
-  readonly days: 1 | 7 | 30
-  /** null: no limit. */
-  readonly uses: number | null
-}
-export const USUAL: InviteOptions = { days: 7, uses: null }
+const PART = 30
 
-const kept = new WeakMap<Session, Map<string, Promise<Invite>>>()
+const make = (session: Session, groupId: string, o: InviteOptions) =>
+  session.call("groups.createInvite", { groupId: groupId as never, expiresInMs: o.days * DAY, maxUses: o.uses })
 
-/** It would end within the hour: not one to send any more. */
-const ending = (invite: Invite, now: number) => invite.expiresAt < now + DAY / 24
-
-export const inviteFor = async (session: Session, groupId: string, o: InviteOptions): Promise<Invite> => {
-  if (!kept.has(session)) kept.set(session, new Map())
-  const mine = kept.get(session)!
-  const key = `${groupId} ${o.days} ${o.uses}`
-  const before = await mine.get(key)
-  if (before && !ending(before, Date.now())) return before
-  const made = session.call("groups.createInvite", {
-    groupId: groupId as never,
-    expiresInMs: o.days * DAY,
-    maxUses: o.uses,
-  })
-  mine.set(key, made)
-  made.catch(() => mine.delete(key))
-  return made
+/** The links that work, and the one to send now. */
+export const useInvites = (groupId: string) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const toast = useToast()
+  const me = store.me?.person.id
+  const [list, setList] = useState<ReadonlyArray<Invite>>([])
+  const [people, setPeople] = useState<ReadonlyArray<PersonWithStatus>>([])
+  const [next, setNext] = useState<InviteCursor | null>(null)
+  const [mine, setMine] = useState<Invite | null>(null)
+  const [state, setState] = useState<"loading" | "ready" | "failed" | "stopped">("loading")
+  const [listFailed, setListFailed] = useState(false)
+  const load = (after: InviteCursor | null) =>
+    session.call("groups.invites", { groupId: groupId as never, after, limit: PART }).then((page) => {
+      setList((l) => (after ? [...l, ...page.invites] : page.invites))
+      setPeople((p) => (after ? [...p, ...page.people] : page.people))
+      setNext(page.next)
+      return page.invites
+    })
+  const another = (o: InviteOptions) => {
+    setState("loading")
+    return make(session, groupId, o).then(
+      (invite) => {
+        setMine(invite)
+        setList((l) => [invite, ...l])
+        setState("ready")
+      },
+      () => setState("failed"),
+    )
+  }
+  const start = () => {
+    setState("loading")
+    setListFailed(false)
+    void load(null).then(
+      (invites) => {
+        const one = usable(invites, me, Date.now())
+        if (!one) return another(USUAL)
+        setMine(one)
+        setState("ready")
+      },
+      // An older server has no list; a link can still be made.
+      () => {
+        setListFailed(true)
+        return another(USUAL)
+      },
+    )
+  }
+  useEffect(start, [session, groupId])
+  return {
+    state,
+    mine,
+    /** The others, whoever made them. */
+    others: list.filter((i) => i.code !== mine?.code),
+    makerOf: (i: Invite) => people.find((p) => p.person.id === i.createdBy)?.person,
+    isMine: (i: Invite) => i.createdBy === me,
+    listFailed,
+    retry: start,
+    change: (o: InviteOptions) => void another(o),
+    more: next ? () => void load(next).catch((e: Error) => toast(e.message)) : null,
+    stop: (i: Invite) =>
+      session.call("groups.stopInvite", { groupId: groupId as never, code: i.code }).then(
+        () => {
+          setList((l) => l.filter((x) => x.code !== i.code))
+          if (i.code === mine?.code) {
+            setMine(null)
+            setState("stopped")
+          }
+        },
+        (e: Error) => toast(e.message),
+      ),
+  }
 }

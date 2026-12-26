@@ -10,6 +10,7 @@ import { ChannelInvitePane } from "../features/channels/sheets.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
+import { DeletedPage } from "../features/group/DeletedPage.tsx"
 import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
 import { GroupPages } from "../features/group/settings/GroupPages.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
@@ -91,6 +92,7 @@ export const pageOf = (
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)
     case "SettingsPage":
+      if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return card("settings", <SettingsView key={route.page} page={route.page} />)
     case "Join":
       return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))

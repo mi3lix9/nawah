@@ -1,7 +1,7 @@
 // New Group: a name, a photo, and people if I want them now. It starts with one Room, `general`.
 import { sameId, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { groupHref, navigate } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -10,6 +10,7 @@ import { recentPeople } from "../new/recent.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { markSkipped } from "./newGroups.ts"
 import { pickPhoto } from "./pick.ts"
+import { usePeopleSearch } from "./usePeopleSearch.ts"
 
 const FIRST_ROOM = "general"
 
@@ -22,30 +23,12 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
   const [name, setName] = useState("")
   const [bad, setBad] = useState<string | null>(null)
   const [photo, setPhoto] = useState<Photo | null>(null)
-  const [find, setFind] = useState("")
-  const [found, setFound] = useState<ReadonlyArray<PersonWithStatus>>([])
+  const { find, search, found, asked } = usePeopleSearch()
   const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
   const [busy, setBusy] = useState(false)
 
-  // From two letters, after a short pause; a late answer to an older question is dropped.
-  const latest = useRef("")
-  const search = (value: string) => {
-    setFind(value)
-    const q = value.trim()
-    latest.current = q
-    if (q.length < 2) return setFound([])
-    setTimeout(() => {
-      if (latest.current !== q) return
-      session.call("people.search", { query: q, limit: 20 }).then(
-        (people) => latest.current === q && setFound(people),
-        (e: Error) => toast(e.message),
-      )
-    }, 150)
-  }
-
   const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
-  const q = find.trim()
-  const people = (q.length >= 2 ? found : [...picked, ...recentPeople(store, 20).filter((p) => !isPicked(p))]).filter(
+  const people = (asked ? found : [...picked, ...recentPeople(store, 20).filter((p) => !isPicked(p))]).filter(
     (p) => !sameId(p.person.id, store.me?.person.id),
   )
 
@@ -162,7 +145,7 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
           </RowGroup>
         ) : (
           <p role="status" className="m-0 px-3 py-4 text-center text-sub text-muted">
-            {t(q.length >= 2 ? "gs.nobodyYet" : "gs.noPeople")}
+            {t(asked ? "gs.nobodyYet" : "gs.noPeople")}
           </p>
         )}
       </form>

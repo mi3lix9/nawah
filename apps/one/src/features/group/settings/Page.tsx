@@ -1,6 +1,6 @@
 // The frame of every page of Group settings: its name with Back, its button, and what stands in for it while it loads,
 // when it didn't, and for someone whose role doesn't allow it.
-import { can, type GroupView, shownName } from "@nawah/client"
+import { can, type GroupView } from "@nawah/client"
 import type { Permission } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { back, openGroupSettings } from "../../../app/nav.ts"
@@ -8,7 +8,7 @@ import { useShell } from "../../../app/shellContext.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Empty, Failed, Icon, KeepLive, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
-import { useMembers } from "../members.ts"
+import { useMembersById } from "./PeoplePick.tsx"
 
 export interface PageProps {
   readonly title: string
@@ -75,8 +75,8 @@ export const Waiting = ({ failed, title, retry }: { failed: boolean; title: stri
 
 /** Who can change what I may not: the owner by name, once the Members are known. */
 export const useWhoCan = (view: GroupView) => {
-  const owner = useMembers(view).members?.people.find((p) => p.person.id === view.group.ownerId)
-  return owner ? t("gs.ownerCan", { name: iso(shownName(owner.person)) }) : t("gs.anAdmin")
+  const [owner] = useMembersById(view, [view.group.ownerId]).rows
+  return owner ? t("gs.ownerCan", { name: iso(owner.name) }) : t("gs.anAdmin")
 }
 
 /** For a page I can read but not change. */

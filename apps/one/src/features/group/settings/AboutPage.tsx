@@ -1,25 +1,25 @@
 // Group settings › Name and photo, and whose Group it is.
-import { type GroupView, shownName } from "@nawah/client"
+import type { GroupView } from "@nawah/client"
 import { useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { Row, RowGroup, Section, useToast } from "../../../ui/index.ts"
-import { GroupAvatar, PersonAvatar, photoKey } from "../../shell/avatars.tsx"
+import { GroupAvatar, photoKey } from "../../shell/avatars.tsx"
 import { reloadGroup } from "../data.ts"
-import { useMembers } from "../members.ts"
+import { MemberFace } from "../MemberFace.tsx"
 import { PhotoError, PhotoMenu } from "../PhotoMenu.tsx"
 import { pickPhoto } from "../pick.ts"
 import { Page } from "./Page.tsx"
+import { useMembersById } from "./PeoplePick.tsx"
 import { SavedField } from "./SavedField.tsx"
 
 export const AboutPage = ({ view }: { view: GroupView }) => {
   const session = useSession()
   const toast = useToast()
-  const { members } = useMembers(view)
   const [error, setError] = useState<string | null>(null)
   const { group } = view
-  const owner = members?.people.find((p) => p.person.id === group.ownerId)
+  const [owner] = useMembersById(view, [group.ownerId]).rows
   const key = photoKey(group)
   const setPhoto = (photo: { contentType: "image/jpeg"; data: string } | null) => {
     setError(null)
@@ -64,10 +64,10 @@ export const AboutPage = ({ view }: { view: GroupView }) => {
         <Section title={t("gs.owner")}>
           <RowGroup>
             <Row
-              lead={<PersonAvatar person={owner.person} size={40} />}
-              label={<bdi>{shownName(owner.person)}</bdi>}
-              sub={<bdi dir="ltr">@{owner.person.handle}</bdi>}
-              onClick={() => openSheet({ _tag: "Profile", id: owner.person.id })}
+              lead={<MemberFace m={owner} plain />}
+              label={<bdi>{owner.name}</bdi>}
+              sub={<bdi dir="ltr">@{owner.handle}</bdi>}
+              onClick={() => openSheet({ _tag: "Profile", id: owner.id })}
             />
           </RowGroup>
         </Section>

@@ -61,8 +61,8 @@ export type NewStatusRulesSheet = {
 }
 
 export type Sheet =
-  /** Inviting to a Group; `bots`: straight to adding a Bot. */
-  | { readonly _tag: "AddMembers"; readonly groupId: string; readonly bots?: true }
+  /** Adding people to a Group. `first`: straight to its invite link, or to adding a Bot. */
+  | { readonly _tag: "AddMembers"; readonly groupId: string; readonly first?: "link" | "bots" }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
   | { readonly _tag: "NewGroup" }
   /** My own settings for a Group's summaries. */

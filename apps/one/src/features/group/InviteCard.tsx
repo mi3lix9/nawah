@@ -3,13 +3,14 @@ import { homeRowRef, homeRowTitle, isWorkspace } from "@nawah/client"
 import type { Invite } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { One } from "one"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { joinHref } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
   Choice,
+  Confirm,
   Empty,
   Failed,
   Icon,
@@ -22,94 +23,110 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
-import { inviteFor, type InviteOptions, USUAL } from "./invites.ts"
+import { DAY, type InviteOptions, USUAL } from "./inviteRule.ts"
+import { useInvites } from "./invites.ts"
 import { appOrigin } from "./origin"
 import { QrCode } from "./QrCode.tsx"
 import { canShare, shareLink } from "./share"
 
 const USES = { none: null, one: 1, ten: 10 } as const
 type Uses = keyof typeof USES
+const usesOf = (n: number | null): Uses => (n === null ? "none" : n === 1 ? "one" : "ten")
+const daysOf = (i: Invite) => {
+  const left = (i.expiresAt - Date.now()) / DAY
+  return left <= 1 ? 1 : left <= 7 ? 7 : 30
+}
+const dateOf = (at: number) => new Intl.DateTimeFormat(intlTag(), { day: "numeric", month: "long" }).format(at)
 
-export const InviteCard = ({ groupId, plain = false }: { groupId: string; plain?: boolean }) => {
-  const session = useSession()
+/** `sheet`: on a sheet, where a card's ground is another one, and without the links others made. */
+export const InviteCard = ({ groupId, sheet = false }: { groupId: string; sheet?: boolean }) => {
   const { store } = useSessionState()
   const toast = useToast()
-  const [options, setOptions] = useState<InviteOptions>(USUAL)
-  const [invite, setInvite] = useState<Invite | null>(null)
-  const [failed, setFailed] = useState(false)
+  const links = useInvites(groupId)
+  const { mine: invite, state } = links
   const [asking, setAsking] = useState<"days" | "uses" | "share" | null>(null)
-  const make = () => {
-    let live = true
-    setFailed(false)
-    setInvite(null)
-    inviteFor(session, groupId, options).then(
-      (i) => live && setInvite(i),
-      () => live && setFailed(true),
-    )
-    return () => {
-      live = false
-    }
-  }
-  useEffect(make, [session, groupId, options])
-  if (failed) return <Failed title={t("gs.linkFailed")} onRetry={make} />
+  const [stopping, setStopping] = useState<Invite | null>(null)
+  if (state === "failed") return <Failed title={t("gs.linkFailed")} onRetry={links.retry} />
   const url = invite ? `${appOrigin()}${joinHref(invite.code)}` : ""
-  const card = plain ? "bg-field" : ""
+  const card = sheet ? "bg-field" : ""
+  const options: InviteOptions = invite
+    ? { days: daysOf(invite), uses: invite.maxUses === null ? null : usesOf(invite.maxUses) === "one" ? 1 : 10 }
+    : USUAL
   const copy = () =>
     void One.Clipboard.setString(url).then(
       () => toast(t("gs.linkCopied")),
       () => toast(t("copyFailed")),
     )
-  const uses: Uses = options.uses === null ? "none" : options.uses === 1 ? "one" : "ten"
+  const uses = usesOf(options.uses)
   return (
     <>
-      <RowGroup className={card}>
-        <div className="flex flex-col items-center gap-3 p-4">
-          {invite ? <QrCode text={url} label={t("gs.qr")} /> : <Skeleton className="h-44 w-44" />}
-          <p
-            dir="ltr"
-            className="m-0 min-h-6 max-w-full text-center text-sub font-semibold wrap-anywhere text-ink select-text"
-          >
-            {invite ? url : <span role="status">{t("gs.makingLink")}</span>}
-          </p>
-          <div className="flex w-full gap-2">
-            <Button variant="main" className="flex-1" disabled={!invite} onClick={copy}>
-              <Icon name="copy" size={18} />
-              {t("gs.copy")}
-            </Button>
-            <Button className="flex-1" disabled={!invite} onClick={() => setAsking("share")}>
-              <Icon name="share" size={18} />
-              {t("gs.share")}
-            </Button>
-          </div>
-        </div>
-      </RowGroup>
-      <p className="m-0 px-3 text-meta text-muted">
-        {t(isWorkspace(store) ? "gs.anyoneJoinsServer" : "gs.anyoneJoins")}
-      </p>
-      <Section hint={t("gs.newLinkNote")}>
+      {state === "stopped" ? (
         <RowGroup className={card}>
-          <Row
-            icon="clock"
-            label={
-              invite
-                ? t("gs.ends", {
-                    date: new Intl.DateTimeFormat(intlTag(), { day: "numeric", month: "long" }).format(
-                      invite.expiresAt,
-                    ),
-                  })
-                : t("gs.linkEnds")
+          <Empty
+            icon="link"
+            title={t("gs.linkStopped")}
+            text={t("gs.stopText")}
+            action={
+              <Button variant="main" onClick={() => links.change(USUAL)}>
+                {t("gs.newLink")}
+              </Button>
             }
-            value={t("gs.change")}
-            onClick={() => setAsking("days")}
-          />
-          <Row
-            icon="users"
-            label={t("gs.uses")}
-            value={t(uses === "none" ? "gs.usesNone" : uses === "one" ? "gs.uses1" : "gs.uses10")}
-            onClick={() => setAsking("uses")}
           />
         </RowGroup>
-      </Section>
+      ) : (
+        <>
+          <RowGroup className={card}>
+            <div className="flex flex-col items-center gap-3 p-4">
+              {invite && state === "ready" ? (
+                <QrCode text={url} label={t("gs.qr")} />
+              ) : (
+                <Skeleton className="h-44 w-44" />
+              )}
+              <p
+                dir="ltr"
+                className="m-0 min-h-6 max-w-full text-center text-sub font-semibold wrap-anywhere text-ink select-text"
+              >
+                {invite && state === "ready" ? url : <span role="status">{t("gs.makingLink")}</span>}
+              </p>
+              <div className="flex w-full gap-2">
+                <Button variant="main" className="flex-1" disabled={state !== "ready"} onClick={copy}>
+                  <Icon name="copy" size={18} />
+                  {t("gs.copy")}
+                </Button>
+                <Button className="flex-1" disabled={state !== "ready"} onClick={() => setAsking("share")}>
+                  <Icon name="share" size={18} />
+                  {t("gs.share")}
+                </Button>
+              </div>
+            </div>
+          </RowGroup>
+          <p className="m-0 px-3 text-meta text-muted">
+            {t(isWorkspace(store) ? "gs.anyoneJoinsServer" : "gs.anyoneJoins")}
+          </p>
+          <Section hint={t("gs.newLinkNote")}>
+            <RowGroup className={card}>
+              <Row
+                icon="clock"
+                label={invite ? t("gs.ends", { date: dateOf(invite.expiresAt) }) : t("gs.linkEnds")}
+                value={t("gs.change")}
+                disabled={state !== "ready"}
+                onClick={() => setAsking("days")}
+              />
+              <Row
+                icon="users"
+                label={t("gs.uses")}
+                value={t(uses === "none" ? "gs.usesNone" : uses === "one" ? "gs.uses1" : "gs.uses10")}
+                disabled={state !== "ready"}
+                onClick={() => setAsking("uses")}
+              />
+              {invite ? (
+                <Row icon="stop" tone="danger" label={t("gs.stopThis")} onClick={() => setStopping(invite)} />
+              ) : null}
+            </RowGroup>
+          </Section>
+        </>
+      )}
+      {sheet ? null : <OtherLinks links={links} ask={setStopping} />}
       <Sheet
         open={asking === "days"}
         onCancel={() => setAsking(null)}
@@ -129,7 +146,7 @@ export const InviteCard = ({ groupId, plain = false }: { groupId: string; plain?
             ]}
             onPick={(v) => {
               setAsking(null)
-              setOptions({ ...options, days: Number(v) as 1 | 7 | 30 })
+              links.change({ ...options, days: Number(v) as 1 | 7 | 30 })
             }}
           />
         </div>
@@ -153,13 +170,65 @@ export const InviteCard = ({ groupId, plain = false }: { groupId: string; plain?
             ]}
             onPick={(v) => {
               setAsking(null)
-              setOptions({ ...options, uses: USES[v] })
+              links.change({ ...options, uses: USES[v] })
             }}
           />
         </div>
       </Sheet>
       <SendTo open={asking === "share"} url={url} groupId={groupId} onClose={() => setAsking(null)} />
+      <Confirm
+        open={stopping !== null}
+        onClose={() => setStopping(null)}
+        title={t("gs.stopTitle")}
+        text={t("gs.stopText")}
+        action={t("gs.stopDo")}
+        onConfirm={() => stopping && void links.stop(stopping)}
+      />
     </>
+  )
+}
+
+/** The other links that work: who made each, until when, and how many came with it. */
+const OtherLinks = ({ links, ask }: { links: ReturnType<typeof useInvites>; ask: (i: Invite) => void }) => {
+  if (links.listFailed) return <Failed title={t("gs.linksFailed")} onRetry={links.retry} />
+  if (links.others.length === 0) return null
+  return (
+    <Section title={t("gs.otherLinks")}>
+      <RowGroup>
+        {links.others.map((i) => {
+          const name = links.isMine(i) ? t("gs.you") : iso(links.makerOf(i)?.displayName ?? t("gs.someone"))
+          return (
+            <Row
+              key={i.code}
+              icon="link"
+              label={links.isMine(i) ? t("gs.madeByMe") : t("gs.madeBy", { name })}
+              sub={
+                <>
+                  <span dir="ltr" className="block">
+                    {`${appOrigin()}${joinHref(i.code)}`}
+                  </span>
+                  <span className="block">
+                    {[
+                      t("gs.ends", { date: dateOf(i.expiresAt) }),
+                      i.uses === 0 ? t("gs.nobodyJoined") : t("gs.linkJoined", { count: i.uses }),
+                      i.maxUses === null ? null : t("gs.linkFor", { count: i.maxUses }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </>
+              }
+              end={
+                <Button aria-label={t("gs.stopLinkOf", { name })} onClick={() => ask(i)}>
+                  {t("gs.stop")}
+                </Button>
+              }
+            />
+          )
+        })}
+        {links.more ? <Row tone="accent" label={t("gs.showMore")} onClick={links.more} /> : null}
+      </RowGroup>
+    </Section>
   )
 }
 

@@ -9,8 +9,7 @@ import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, type IconName, press, Row, RowGroup, Section, Sheet, useToast } from "../../../ui/index.ts"
 import { AskMember, type Asked, useCanAct } from "../MemberActions.tsx"
 import { MemberFace, useMemberLine } from "../MemberFace.tsx"
-import { type Member, memberItems, memberRows } from "../memberList.ts"
-import { useMembers } from "../members.ts"
+import type { Member } from "../memberList.ts"
 import { useRoleActions } from "../roleActions.ts"
 import { RoleDot } from "../RoleDot.tsx"
 
@@ -41,30 +40,15 @@ const Tile = ({
 
 export const MemberSheet = ({
   view,
-  memberId,
+  member,
   onClose,
 }: {
   view: GroupView
-  memberId: string | null
+  member: Member | null
   onClose: () => void
 }) => {
-  const { store } = useSessionState()
-  const { members } = useMembers(view)
   const [asked, setAsked] = useState<Asked | null>(null)
-  const one =
-    memberId === null || members === null
-      ? undefined
-      : memberRows(
-          memberItems(
-            store,
-            {
-              people: members.people.filter((p) => p.person.id === memberId),
-              bots: members.bots.filter((b) => b.bot.id === memberId),
-            },
-            view.members,
-            [],
-          ),
-        )[0]
+  const one = member ?? undefined
   return (
     <>
       <Sheet

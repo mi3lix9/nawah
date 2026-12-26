@@ -1,13 +1,13 @@
 // The list of Group settings: who the Group is, what I do most, and every page by name. With one pane a page itself;
 // beside a page it fills the list pane.
-import { can, homeRowRef, isWorkspace, type MuteFor, rowMuted } from "@nawah/client"
+import { can, isWorkspace } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { goHome, groupSettingsHref, leaveGroupSettings, useAppRoute } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { openSheet } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import {
   cn,
@@ -15,7 +15,6 @@ import {
   Empty,
   Icon,
   type IconName,
-  Menu,
   PageHeader,
   press,
   Row,
@@ -24,11 +23,12 @@ import {
   Section,
   useToast,
 } from "../../../ui/index.ts"
-import { useFolderActions } from "../../folders/actions.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
 import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
-import { memberCount } from "../say.ts"
+import { useDeleteGroup } from "../deleted.ts"
+import { MuteSheet, useNotify } from "../MuteSheet.tsx"
+import { addWords, memberCount } from "../say.ts"
 import { Loading, Offline } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
 
@@ -43,32 +43,18 @@ const Face = ({ icon, label }: { icon: IconName; label: string }) => (
   </>
 )
 
-const MUTES: ReadonlyArray<MuteFor> = ["1h", "8h", "1d", "7d", "forever"]
-
-/** Mute, for how long; or the way back. Nothing for a Group that isn't in my list. */
+/** Mute, for how long and how much it tells me; or the way back. */
 const MuteTile = ({ groupId }: { groupId: GroupId }) => {
-  const { store } = useSessionState()
-  const { mute } = useFolderActions()
-  const chat = { _tag: "Group", id: groupId } as const
-  const row = store.home.find((r) => homeRowRef(r).id === groupId)
-  if (!row) return null
-  if (rowMuted(row, Date.now()))
-    return (
-      <button type="button" className={TILE} onClick={() => void mute(chat, null)}>
-        <Face icon="bell" label={t("gs.unmute")} />
-      </button>
-    )
+  const notify = useNotify(groupId)
+  const [open, setOpen] = useState(false)
+  if (!notify) return null
   return (
-    <Menu
-      label={t("gs.muteTitle")}
-      items={MUTES.map((value) => ({ value, label: t(`mute.${value}`) }))}
-      onPick={(v) => void mute(chat, v as MuteFor)}
-      trigger={
-        <button type="button" className={TILE}>
-          <Face icon="bellOff" label={t("gs.mute")} />
-        </button>
-      }
-    />
+    <>
+      <button type="button" className={TILE} onClick={() => (notify.muted ? notify.mute(null) : setOpen(true))}>
+        <Face icon={notify.muted ? "bell" : "bellOff"} label={t(notify.muted ? "gs.unmute" : "gs.mute")} />
+      </button>
+      <MuteSheet groupId={groupId} open={open} onClose={() => setOpen(false)} />
+    </>
   )
 }
 
@@ -81,6 +67,8 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const roles = useRoles(groupId)
   const [find, setFind] = useState("")
   const [leaving, setLeaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const { remove } = useDeleteGroup()
   const view = store.groups[groupId]
   const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
   const list = useRef<HTMLDivElement>(null)
@@ -129,7 +117,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
               <div className="flex gap-2 pb-1">
                 {can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots") ? (
                   <button type="button" className={TILE} onClick={() => openSheet({ _tag: "AddMembers", groupId })}>
-                    <Face icon="userPlus" label={t("gs.invite")} />
+                    <Face icon="userPlus" label={addWords(store)} />
                   </button>
                 ) : null}
                 <MuteTile groupId={view.group.id} />
@@ -171,6 +159,9 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
                     current={open === "handover"}
                   />
                 ) : null}
+                {owner && !isWorkspace(store) ? (
+                  <Row icon="trash" tone="danger" label={t("gs.deleteGroup")} onClick={() => setDeleting(true)} />
+                ) : null}
                 {leaves ? (
                   <Row icon="logout" tone="danger" label={t("gs.leave")} onClick={() => setLeaving(true)} />
                 ) : null}
@@ -181,6 +172,14 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
           ) : null}
         </div>
       </div>
+      <Confirm
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={t("gs.deleteGroupTitle", { name: iso(view.group.name) })}
+        text={t("gs.deleteGroupText", { count: people })}
+        action={t("gs.deleteGroup")}
+        onConfirm={() => void remove(groupId)}
+      />
       <Confirm
         open={leaving}
         onClose={() => setLeaving(false)}

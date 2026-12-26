@@ -26,7 +26,7 @@ import { useRoleActions } from "../roleActions.ts"
 import { useRoleList } from "../useRoles.ts"
 import { FLAG_GROUPS, flagWords } from "./flags.ts"
 import { Lead, LookOnly, Page, Waiting } from "./Page.tsx"
-import { PeoplePick, useMemberRows } from "./PeoplePick.tsx"
+import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { SavedField } from "./SavedField.tsx"
 
 export const RolePage = ({ view, roleId }: { view: GroupView; roleId: string }) => {
@@ -199,12 +199,12 @@ const Holders = ({ view, role }: { view: GroupView; role: Role }) => {
     () => new Set(view.members.flatMap((m) => (m.roleIds.includes(role.id) ? [m.memberId as string] : []))),
     [view.members, role.id],
   )
-  const { rows, loading } = useMemberRows(view, "", (m) => ids.has(m.id))
+  const { rows, loading } = useMembersById(view, [...ids])
   if (!giveable && ids.size === 0) return null
   return (
     <Section title={t("gs.whoHas")}>
       <RowGroup>
-        {loading && ids.size > 0 ? <Row label={t("common.loading")} /> : null}
+        {loading && ids.size > rows.length ? <Row label={t("common.loading")} /> : null}
         {rows.slice(0, shown).map((m) => (
           <Row
             key={m.id}

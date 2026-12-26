@@ -8,8 +8,8 @@ import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, Empty, Icon, Row, RowGroup, useToast } from "../../../ui/index.ts"
 import { bannedNames } from "../MemberActions.tsx"
-import { useMembers } from "../members.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
+import { useMembersById } from "./PeoplePick.tsx"
 
 const PART = 50
 
@@ -17,9 +17,9 @@ export const BannedPage = ({ view }: { view: GroupView }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
-  const { members } = useMembers(view)
   const groupId = view.group.id
   const bans = store.bans[groupId]
+  const { rows: admins } = useMembersById(view, bans?.map((b) => b.by as string) ?? [])
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -42,10 +42,7 @@ export const BannedPage = ({ view }: { view: GroupView }) => {
   }
   useEffect(() => void load(null), [session, groupId])
   const nameOf = (id: string) =>
-    bannedNames.get(id) ??
-    knownName(store, id) ??
-    members?.people.find((p) => p.person.id === id)?.person.displayName ??
-    t("gs.someone")
+    bannedNames.get(id) ?? knownName(store, id) ?? admins.find((m) => m.id === id)?.name ?? t("gs.someone")
   const date = new Intl.DateTimeFormat(intlTag(), { day: "numeric", month: "long", year: "numeric" })
   const allow = (b: GroupBan) => {
     const name = nameOf(b.memberId)

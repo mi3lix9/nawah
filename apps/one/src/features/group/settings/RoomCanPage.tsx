@@ -19,7 +19,7 @@ import { useRoomActions } from "../roomActions.ts"
 import { useRoles } from "../useRoles.ts"
 import { flagWords, ROOM_CAN } from "./flags.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
-import { PeoplePick, useMemberRows } from "./PeoplePick.tsx"
+import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { RoomGone } from "./RoomPage.tsx"
 import { useOverwrites } from "./useOverwrites.ts"
 
@@ -39,9 +39,12 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
   const act = useRoomActions(groupId)
   const roles = useRoles(groupId)
   const { rows, ready, failed, retry } = useOverwrites(scope)
-  const { rows: people } = useMemberRows(view, "")
   const [picked, setPicked] = useState<Target | null>(null)
   const [extra, setExtra] = useState<ReadonlyArray<Target>>([])
+  const { rows: people } = useMembersById(
+    view,
+    [...rows.map((r) => r.target as Target), ...extra].flatMap((x) => (x.kind === "member" ? [x.id] : [])),
+  )
   const [adding, setAdding] = useState(false)
   const [flag, setFlag] = useState<(typeof ROOM_CAN)[number] | null>(null)
   const [lastFlag, setLastFlag] = useState<(typeof ROOM_CAN)[number]>("ViewRoom")

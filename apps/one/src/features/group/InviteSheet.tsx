@@ -1,55 +1,185 @@
-// Inviting people to a Group, and adding a Bot to it. Adding people by name joins the top of it with the server's
-// `groups.addPeople`.
-import { botDot, can, type GroupView, mayJoin } from "@nawah/client"
-import { useState } from "react"
+// Getting people into a Group: adding those I know, a link for anyone else, and a Bot.
+import { botDot, can, type GroupView, isWorkspace, mayJoin, sameId, shownName } from "@nawah/client"
+import { MAX_ADD_PEOPLE, type PersonWithStatus } from "@nawah/contracts"
+import { useEffect, useState } from "react"
 import { openNewBot, openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
-import { BotAvatar } from "../shell/avatars.tsx"
+import { Button, Empty, Row, RowGroup, SearchPill, Section, Sheet, useToast } from "../../ui/index.ts"
+import { recentPeople } from "../new/recent.ts"
+import { loadContactsList } from "../privacy/actions.ts"
+import { BotAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
 import { InviteCard } from "./InviteCard.tsx"
+import { usePeopleSearch } from "./usePeopleSearch.ts"
+
+type Page = "people" | "link" | "bots"
+const TITLES = { people: "gs.addPeople", link: "gs.invite", bots: "gs.addBot" } as const
 
 export const InviteSheet = ({
   view,
   open,
-  bots,
+  first: asked,
   onClose,
 }: {
   view: GroupView
   open: boolean
-  /** Straight to the Bots. */
-  bots: boolean
+  /** Straight to this page. */
+  first: Page | null
   onClose: () => void
 }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const toast = useToast()
   const invites = can(view.myPermissions, "CreateInvites")
-  const adds = can(view.myPermissions, "AddBots")
-  const [page, setPage] = useState<"link" | "bots">(bots || !invites ? "bots" : "link")
-  const step = page === "bots" && !bots && invites
+  // Everyone on a company's server is in its Group: new people come with a link.
+  const first: Page = asked ?? (!invites ? "bots" : isWorkspace(store) ? "link" : "people")
+  const [page, setPage] = useState<Page>(first)
+  const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
+  /** Who can only join with a link. */
+  const [left, setLeft] = useState<ReadonlyArray<PersonWithStatus>>([])
+  const [busy, setBusy] = useState(false)
+  const add = () => {
+    setBusy(true)
+    session
+      .call("groups.addPeople", { groupId: view.group.id, personIds: picked.map((p) => p.person.id) })
+      .then(
+        ({ added, skipped }) => {
+          void reloadGroup(session, view.group.id)
+          if (added.length > 0) toast(t("gs.addedPeople", { count: added.length }))
+          setLeft(picked.filter((p) => skipped.includes(p.person.id)))
+          setPicked([])
+          if (skipped.length === 0) onClose()
+        },
+        (e: Error) => toast(e.message),
+      )
+      .finally(() => setBusy(false))
+  }
   return (
     <Sheet
       open={open}
       onCancel={onClose}
-      label={t(page === "link" ? "gs.invite" : "gs.addBot")}
-      title={t(page === "link" ? "gs.invite" : "gs.addBot")}
-      {...(step ? { onBack: () => setPage("link") } : {})}
+      label={t(TITLES[page])}
+      title={t(TITLES[page])}
+      {...(page === first ? {} : { onBack: () => setPage(first) })}
       className="md:max-w-105"
+      foot={
+        page === "people" && picked.length > 0 ? (
+          <Button variant="main" wide busy={busy} onClick={add}>
+            {t("gs.addToGroup", { count: picked.length })}
+          </Button>
+        ) : null
+      }
     >
       <div className="flex flex-col gap-2 px-3 pb-4">
         {page === "link" ? (
-          <>
-            <InviteCard groupId={view.group.id} plain />
-            {adds ? (
-              <RowGroup className="bg-field">
-                <Row icon="bot" label={t("gs.addBot")} onClick={() => setPage("bots")} />
-              </RowGroup>
-            ) : null}
-          </>
-        ) : (
+          <InviteCard groupId={view.group.id} sheet />
+        ) : page === "bots" ? (
           <Bots view={view} close={onClose} />
+        ) : left.length > 0 ? (
+          <Empty
+            icon="link"
+            alert
+            title={t("gs.couldNotAdd", {
+              count: left.length,
+              names: iso(shownName(left[0]!.person)),
+            })}
+            text={
+              <>
+                {left.length > 1 ? (
+                  <span className="block pb-2 font-semibold text-ink">
+                    {left.map((p) => iso(shownName(p.person))).join(" · ")}
+                  </span>
+                ) : null}
+                {t("gs.couldNotAddWhy")}
+              </>
+            }
+            action={
+              <Button variant="main" onClick={() => setPage("link")}>
+                {t("gs.sendInvite")}
+              </Button>
+            }
+          />
+        ) : (
+          <People
+            view={view}
+            picked={picked}
+            onPick={setPicked}
+            go={setPage}
+            bots={can(view.myPermissions, "AddBots")}
+          />
         )}
       </div>
     </Sheet>
+  )
+}
+
+const People = ({
+  view,
+  picked,
+  onPick,
+  go,
+  bots,
+}: {
+  view: GroupView
+  picked: ReadonlyArray<PersonWithStatus>
+  onPick: (people: ReadonlyArray<PersonWithStatus>) => void
+  go: (page: Page) => void
+  bots: boolean
+}) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const { find, search, found, asked } = usePeopleSearch()
+  useEffect(() => void loadContactsList(session).catch(() => {}), [session])
+  const inside = new Set<string>(view.members.map((m) => m.memberId))
+  const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
+  const known = [...picked, ...recentPeople(store, 20), ...store.contacts]
+  const people = (asked ? found : known).filter(
+    (p, i, all) => !sameId(p.person.id, store.me?.person.id) && all.findIndex((x) => x.person.id === p.person.id) === i,
+  )
+  const full = picked.length >= MAX_ADD_PEOPLE
+  return (
+    <>
+      <SearchPill label={t("gs.findPeople")} value={find} onChange={search} />
+      {asked ? null : (
+        <RowGroup className="bg-field">
+          <Row icon="link" label={t("gs.sendInvite")} sub={t("gs.linkRowSub")} onClick={() => go("link")} />
+          {bots ? <Row icon="bot" label={t("gs.addBot")} onClick={() => go("bots")} /> : null}
+        </RowGroup>
+      )}
+      {people.length === 0 ? (
+        <Empty
+          title={t("gs.nobody")}
+          text={t(asked ? "gs.nobodyLink" : "gs.noKnown")}
+          {...(asked ? { action: <Button onClick={() => go("link")}>{t("gs.sendInvite")}</Button> } : {})}
+        />
+      ) : (
+        <Section
+          title={t(asked ? "gs.people" : "gs.contacts")}
+          {...(full ? { hint: t("gs.atMost", { count: MAX_ADD_PEOPLE }) } : {})}
+        >
+          <RowGroup label={t("gs.people")} className="bg-field">
+            {people.map((p) => {
+              const said = {
+                lead: <PersonAvatar person={p.person} size={40} />,
+                label: <bdi>{shownName(p.person)}</bdi>,
+                sub: <bdi dir="ltr">@{p.person.handle}</bdi>,
+              }
+              return inside.has(p.person.id) || (full && !isPicked(p)) ? (
+                <Row key={p.person.id} {...said} value={inside.has(p.person.id) ? t("gs.inGroup") : ""} />
+              ) : (
+                <Row
+                  key={p.person.id}
+                  {...said}
+                  check={isPicked(p)}
+                  onToggle={(on) => onPick(on ? [...picked, p] : picked.filter((x) => x.person.id !== p.person.id))}
+                />
+              )
+            })}
+          </RowGroup>
+        </Section>
+      )}
+    </>
   )
 }
 

@@ -20,7 +20,7 @@ import { useRoomActions } from "../roomActions.ts"
 import { RoleDot } from "../RoleDot.tsx"
 import { useRoles } from "../useRoles.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
-import { PeoplePick, useMemberRows } from "./PeoplePick.tsx"
+import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { RoomGone } from "./RoomPage.tsx"
 import { useOverwrites } from "./useOverwrites.ts"
 
@@ -30,7 +30,10 @@ export const RoomAccessPage = ({ view, roomId }: { view: GroupView; roomId: stri
   const act = useRoomActions(view.group.id)
   const roles = useRoles(view.group.id)
   const { rows, ready, failed, retry } = useOverwrites(scope)
-  const { rows: people } = useMemberRows(view, "")
+  const { rows: people } = useMembersById(
+    view,
+    rows.flatMap((r) => (r.target.kind === "member" ? [r.target.id as string] : [])),
+  )
   const [adding, setAdding] = useState(false)
   const everyone = roles.find((r) => r.everyone)
   if (!view.rooms.some((r) => r.room.id === roomId)) return <RoomGone view={view} />

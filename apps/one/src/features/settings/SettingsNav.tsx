@@ -15,6 +15,7 @@ import { customWords } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { useAuth, useSessionState } from "../../session/provider.tsx"
 import { Avatar, cn, Icon, type IconName, StatusDot } from "../../ui/index.ts"
+import { useDeletedGroups } from "../group/deleted.ts"
 import { useStatusActions } from "../status/actions.ts"
 import { RulesRow } from "../statusRules/RulesRow.tsx"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
@@ -167,6 +168,7 @@ const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage
 }
 
 const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
+  const { list: deleted } = useDeletedGroups()
   const auth = useAuth()
   const { server, stickers } = useSessionState().store
   return (
@@ -224,6 +226,19 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
                   </li>
                 )
               })}
+            {section === "mySettings.account" && deleted?.length ? (
+              <li>
+                <RowLink
+                  href={settingsHref("deleted")}
+                  className="flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]"
+                >
+                  <Tile icon="trash" color="#64748b" size={30} />
+                  <span className="min-w-0 flex-1 truncate">{t("gs.deletedGroups")}</span>
+                  <span className="text-[var(--muted)]">{deleted.length}</span>
+                  <Chevron className="md:hidden" />
+                </RowLink>
+              </li>
+            ) : null}
             {section === "mySettings.account" ? (
               <li>
                 <button

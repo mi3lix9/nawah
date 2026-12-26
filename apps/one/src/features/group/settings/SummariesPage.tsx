@@ -1,5 +1,6 @@
 // Group settings › Summaries: what I want of them, and for whoever manages the Bots which one may read the Group.
 import { can, directory, groupSettingOf, type GroupView, summariesOn, whoOf } from "@nawah/client"
+import { isBotMember } from "@nawah/contracts"
 import { useEffect } from "react"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -7,8 +8,8 @@ import { Empty, Row, RowGroup, Section, useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadGroupSettings, loadMine, setGroupSetting, setMine } from "../../summaries/data.ts"
-import { useMembers } from "../members.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
+import { useMembersById } from "./PeoplePick.tsx"
 
 /** `dailyStory` joins them with the story itself (specs/bot-summaries/SPEC.md §5). */
 const CHOICES = [
@@ -24,8 +25,11 @@ export const SummariesPage = ({ view }: { view: GroupView }) => {
   const on = summariesOn(store)
   const manages = on && can(view.myPermissions, "ManageBots")
   const { error, retry } = useLoad(on ? groupId : null, loadMine)
-  const { members } = useMembers(view)
-  const bots = members?.bots ?? []
+  const { rows } = useMembersById(
+    view,
+    view.members.map((m) => m.memberId as string).filter((id) => isBotMember(id as never)),
+  )
+  const bots = rows.flatMap((m) => (m.kind === "bot" ? [m.b] : []))
   const ids = manages ? bots.map((b) => b.bot.id).join(" ") : ""
   useEffect(() => {
     // A server may keep these to the Bot's owner: then the Bot that reads now is known from `mine` alone.

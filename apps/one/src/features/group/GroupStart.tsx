@@ -48,18 +48,24 @@ export const GroupStart = ({ conversationId }: { conversationId: string }) => {
       <GroupAvatar group={view.group} size={64} />
       <h2 className="m-0 text-title leading-tight font-bold text-ink">{t(alone ? "gs.justYou" : "gs.sayHello")}</h2>
       <p className="m-0 text-sub text-ink-2">
-        {skipped > 0 ? t("gs.skipped", { count: skipped }) : t(alone ? "gs.justYouText" : "gs.sayHelloText")}
+        {skipped > 0 ? t("gs.skipped", { count: skipped }) : t(alone ? "gs.justYouAdd" : "gs.sayHelloText")}
       </p>
       {greets && skipped === 0 ? (
         <Button variant="main" wide busy={busy} onClick={hello}>
           {t("gs.hello")}
         </Button>
       ) : null}
+      {invites && alone && skipped === 0 ? (
+        <Button variant="main" wide onClick={() => openSheet({ _tag: "AddMembers", groupId: view.group.id })}>
+          <Icon name="userPlus" size={18} />
+          {t("gs.addPeople")}
+        </Button>
+      ) : null}
       {invites ? (
         <Button
-          variant={alone || skipped > 0 ? "main" : "plain"}
+          variant={skipped > 0 ? "main" : "plain"}
           wide
-          onClick={() => openSheet({ _tag: "AddMembers", groupId: view.group.id })}
+          onClick={() => openSheet({ _tag: "AddMembers", groupId: view.group.id, first: "link" })}
         >
           <Icon name="link" size={18} />
           {t("gs.sendInvite")}

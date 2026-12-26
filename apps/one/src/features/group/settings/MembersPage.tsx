@@ -19,14 +19,19 @@ import {
 } from "../../../ui/index.ts"
 import { headWords, MemberFace, useMemberLine } from "../MemberFace.tsx"
 import { ListCard, ListHead } from "../ListCard.tsx"
-import { isMe, type MemberItem, memberItems } from "../memberList.ts"
-import { useMembers } from "../members.ts"
+import { isMe, type Member, type MemberItem, memberItems, pageItems } from "../memberList.ts"
+import { isLarge, useMemberPages, useMembers } from "../members.ts"
+import { addWord, addWords } from "../say.ts"
+import { RoleTag } from "../RoleTag.tsx"
 import { useRoles } from "../useRoles.ts"
 import { MemberSheet } from "./MemberSheet.tsx"
 import { allowed, ListPage, Offline } from "./Page.tsx"
 
+const tagOf = (m: Member) =>
+  m.kind === "bot" ? { tag: <BotTag /> } : m.tagged && m.role !== "member" ? { tag: <RoleTag role={m.role} /> } : {}
+
 /** Drawn once for as long as it says the same: the list moves its window at every few rows. */
-const Item = memo(({ x, onOpen }: { x: MemberItem; onOpen: (id: string) => void }) => {
+const Item = memo(({ x, onOpen }: { x: MemberItem; onOpen: (m: Member) => void }) => {
   const { store } = useSessionState()
   const line = useMemberLine()
   return x.kind === "head" ? (
@@ -36,10 +41,10 @@ const Item = memo(({ x, onOpen }: { x: MemberItem; onOpen: (id: string) => void 
       <Row
         lead={<MemberFace m={x.m} />}
         label={<bdi>{x.m.name}</bdi>}
-        {...(x.m.kind === "bot" ? { tag: <BotTag /> } : {})}
+        {...tagOf(x.m)}
         sub={line(x.m)}
         value={isMe(store, x.m) ? t("gs.you") : ""}
-        onClick={() => onOpen(x.m.id)}
+        onClick={() => onOpen(x.m)}
       />
     </ListCard>
   )
@@ -48,14 +53,23 @@ const Item = memo(({ x, onOpen }: { x: MemberItem; onOpen: (id: string) => void 
 export const MembersPage = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()
   const roles = useRoles(view.group.id)
-  const { members, failed, retry } = useMembers(view)
+  const all = useMembers(view)
   const [find, setFind] = useState("")
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<Member | null>(null)
+  const large = isLarge(view)
+  const pages = useMemberPages(view, find, large)
+  const { failed, retry } = large ? pages : all
+  const members = large ? (pages.found?.people ?? null) : all.members
   const items = useMemo(
-    () => (members ? memberItems(store, members, view.members, roles, find) : []),
+    () =>
+      members === null
+        ? []
+        : large
+          ? pageItems(store, members, view.members, pages.found!.order, pages.found!.total)
+          : memberItems(store, members, view.members, roles, find),
     // Of the store it reads only who is here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [members, view.members, roles, find, store.presence],
+    [members, pages.found, large, view.members, roles, large ? "" : find, store.presence],
   )
   const invites = allowed(view, "CreateInvites") || allowed(view, "AddBots")
   const invite = () => openSheet({ _tag: "AddMembers", groupId: view.group.id })
@@ -71,7 +85,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
         invites ? (
           <Button variant="main" onClick={invite}>
             <Icon name="userPlus" size={18} />
-            {t("gs.inviteShort")}
+            {addWord(store)}
           </Button>
         ) : null
       }
@@ -95,7 +109,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           icon="search"
           title={t("gs.nobody")}
           text={t("gs.nobodyText")}
-          {...(invites ? { action: <Button onClick={invite}>{t("gs.invite")}</Button> } : {})}
+          {...(invites ? { action: <Button onClick={invite}>{addWords(store)}</Button> } : {})}
         />
       ) : (
         <UI.VirtualList
@@ -104,6 +118,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           estimatedRowHeight={58}
           overscan={4}
           initialRowCount={20}
+          onEndReached={large ? pages.loadMore : () => {}}
           keyboardDismissMode="on-drag"
           style={{ flex: 1 }}
           header={<KeepLive />}
@@ -111,7 +126,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           renderItem={(x) => <Item x={x} onOpen={setOpen} />}
         />
       )}
-      <MemberSheet view={view} memberId={open} onClose={() => setOpen(null)} />
+      <MemberSheet view={view} member={open} onClose={() => setOpen(null)} />
     </ListPage>
   )
 }

@@ -28,7 +28,7 @@ export const GroupSheets = () => {
   let node: ReactNode = null
   switch (mine._tag) {
     case "AddMembers":
-      node = view ? <InviteSheet key={n} view={view} open={open} bots={mine.bots === true} onClose={close} /> : null
+      node = view ? <InviteSheet key={n} view={view} open={open} first={mine.first ?? null} onClose={close} /> : null
       break
     case "AddRoom":
       node = view ? <AddRoomSheet key={n} view={view} open={open} onClose={close} /> : null

@@ -31,6 +31,8 @@ export const SETTINGS_PAGES = [
   "privacy-groupAdds",
   "privacy-search",
   "privacy-forwards",
+  /** The Groups I deleted, for the 30 days they can come back. */
+  "deleted",
 ] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 

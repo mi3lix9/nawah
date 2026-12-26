@@ -7,22 +7,55 @@ import { useSessionState } from "../../../session/provider.tsx"
 import { BotTag, Empty, Failed, Row, RowGroup, SearchPill, Section, SkeletonRows } from "../../../ui/index.ts"
 import { MemberFace } from "../MemberFace.tsx"
 import { type Member, memberItems, memberRows } from "../memberList.ts"
-import { useMembers } from "../members.ts"
+import { isLarge, useMemberPages, useMembers, useWanted } from "../members.ts"
 import { RoleDot } from "../RoleDot.tsx"
 
 const PART = 40
 
-/** Every member by name; `keep` leaves some out. */
+/** Every member by name; `keep` leaves some out. A large Group's come from the server as they are looked for. */
 export const useMemberRows = (view: GroupView, find: string, keep: (m: Member) => boolean = () => true) => {
   const { store } = useSessionState()
-  const { members, failed, retry } = useMembers(view)
+  const large = isLarge(view)
+  const all = useMembers(view)
+  const pages = useMemberPages(view, find, large)
+  const members = large ? (pages.found?.people ?? null) : all.members
   const rows = useMemo(
-    () => (members ? memberRows(memberItems(store, members, view.members, [], find)) : []),
+    () => (members ? memberRows(memberItems(store, members, view.members, [], large ? "" : find)) : []),
     // Of the store it reads only who is here, which a picker doesn't show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [members, view.members, find],
+    [members, view.members, large, find],
   )
-  return { rows: rows.filter(keep), loading: members === null, failed, retry }
+  return {
+    rows: rows.filter(keep),
+    loading: members === null,
+    failed: large ? pages.failed : all.failed,
+    retry: large ? pages.retry : all.retry,
+    /** Fetches more of a large Group; null: everyone is here. */
+    more: large && pages.found?.next ? pages.loadMore : null,
+  }
+}
+
+/** These members, once they are loaded. */
+export const useMembersById = (view: GroupView, ids: ReadonlyArray<string>) => {
+  const { store } = useSessionState()
+  const { members } = useMembers(view)
+  const waiting = useWanted(view, ids)
+  const wanted = new Set(ids)
+  const rows =
+    members === null
+      ? []
+      : memberRows(
+          memberItems(
+            store,
+            {
+              people: members.people.filter((p) => wanted.has(p.person.id)),
+              bots: members.bots.filter((b) => wanted.has(b.bot.id)),
+            },
+            view.members,
+            [],
+          ),
+        )
+  return { rows, loading: members === null || waiting }
 }
 
 export const PeoplePick = ({
@@ -41,7 +74,7 @@ export const PeoplePick = ({
 }) => {
   const [find, setFind] = useState("")
   const [shown, setShown] = useState(PART)
-  const { rows, loading, failed, retry } = useMemberRows(view, find, keep)
+  const { rows, loading, failed, retry, more } = useMemberRows(view, find, keep)
   const q = find.trim().toLowerCase()
   const some = roles.filter((r) => r.name.toLowerCase().includes(q))
   return (
@@ -88,11 +121,18 @@ export const PeoplePick = ({
                 onToggle={(on) => onToggle("member", m.id, on)}
               />
             ))}
-            {rows.length > shown ? (
+            {rows.length > shown || more ? (
               <Row
                 tone="accent"
-                label={t("gs.showAll", { count: Math.min(PART, rows.length - shown) })}
-                onClick={() => setShown(shown + PART)}
+                label={
+                  rows.length > shown
+                    ? t("gs.showAll", { count: Math.min(PART, rows.length - shown) })
+                    : t("gs.showMore")
+                }
+                onClick={() => {
+                  setShown(shown + PART)
+                  if (rows.length < shown + PART) more?.()
+                }}
               />
             ) : null}
           </RowGroup>
