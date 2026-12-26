@@ -13,7 +13,7 @@ const draw = (s: Sheet, open: boolean): readonly [key: string, node: ReactNode] 
   const o = { open, onClose: () => openSheet(null) }
   switch (s._tag) {
     case "Account":
-      return ["account", <AccountSheet {...o} />]
+      return ["account", <AccountSheet {...o} opener={s.opener} />]
     case "Status":
       return ["status", <StatusSheet {...o} />]
     case "ChangePassword":

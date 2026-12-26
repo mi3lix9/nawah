@@ -173,6 +173,7 @@ export const settingsEn = {
   "set.photoChoose": "Choose a photo",
   "set.photoOther": "Choose another photo",
   "set.photoFailed": "That photo didn't work",
+  "set.photoLead": "It stays on this device. In the dark theme it is dimmed, so messages stay easy to read.",
   "set.photoStays": "The photo stays on this device.",
   "set.shareTheme": "Copy or paste a theme",
   "set.shareLead": "Use your theme on another device, or try one a friend sent you.",
@@ -201,7 +202,8 @@ export const settingsEn = {
   "blocked.about":
     "They can't message you, find you in search, or see your photo and Stories. You always look offline to them. They are not told. In Groups you share, you still see each other's messages.",
   "blocked.many": { one: "{count} person blocked", other: "{count} people blocked" },
-  // Folders and stickers
+  // Folders, stickers and stories
+  "story.offAbout": "Off hides the story row and the rings on photos. You can still post your own.",
   "folders.lead":
     "A Folder is a tab above your chats. It helps when the list gets long. Use the arrows to change the order.",
   "folders.count": { one: "{count} chat", other: "{count} chats" },
@@ -567,6 +569,7 @@ export const settingsAr: Translation<typeof settingsEn> = {
   "set.photoChoose": "اختر صورة",
   "set.photoOther": "اختر صورة أخرى",
   "set.photoFailed": "لم تنجح هذه الصورة",
+  "set.photoLead": "تبقى على هذا الجهاز. في المظهر الداكن تُعتم لتسهل قراءة الرسائل.",
   "set.photoStays": "تبقى الصورة على هذا الجهاز.",
   "set.shareTheme": "نسخ مظهر أو لصقه",
   "set.shareLead": "استخدم مظهرك على جهاز آخر، أو جرّب مظهرًا أرسله صديق.",
@@ -601,6 +604,7 @@ export const settingsAr: Translation<typeof settingsEn> = {
     many: "حُظر {count} شخصًا",
     other: "حُظر {count} شخص",
   },
+  "story.offAbout": "إيقافها يخفي صف القصص والحلقات حول الصور. ما زال بوسعك نشر قصصك.",
   "folders.lead": "المجلد تبويب فوق محادثاتك، يفيدك حين تطول القائمة. استخدم الأسهم لتغيير الترتيب.",
   "folders.count": {
     zero: "لا محادثات",

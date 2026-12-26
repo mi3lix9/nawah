@@ -22,8 +22,9 @@ import { type AppRoute, back, conversationHref, replace, withSide } from "./nav.
 export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
-  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. */
-  readonly kind: "chat" | "card" | "empty"
+  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. `pane`: on
+   *  the glass the list has, for pages of cards. */
+  readonly kind: "chat" | "card" | "pane" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -80,9 +81,13 @@ export const pageOf = (
       return card(`cj:${route.code}`, invited(o.single, gated(<ChannelInvitePane code={route.code} />)))
     case "Settings":
     case "Me":
-      return o.single ? null : card("settings", <SettingsView at={null} />)
+      return o.single ? null : { key: "settings", kind: "pane", node: <SettingsView at={null} /> }
     case "SettingsPage":
-      return card("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
+      return {
+        key: "settings",
+        kind: "pane",
+        node: <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />,
+      }
     case "Join":
       return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))
     case "StickerPack":

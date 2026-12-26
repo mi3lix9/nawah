@@ -224,7 +224,7 @@ const ColorSheet = ({
       }
     >
       <div className="flex flex-col gap-2 px-2 pb-2">
-        {one ? null : <Lead>{t("set.colorsLead")}</Lead>}
+        {one ? null : <Lead className="px-2">{t("set.colorsLead")}</Lead>}
         <RowGroup className="bg-field">
           {colors.map((c, i) => {
             const name = one ? t("set.color") : t("set.colorN", { n: i + 1 })
@@ -398,7 +398,7 @@ const PhotoSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) =
       }
     >
       <div className="flex flex-col gap-2 px-2 pb-2">
-        <Lead>{t("wallpaperPhotoHint")}</Lead>
+        <Lead className="px-2">{t("set.photoLead")}</Lead>
         {problem ? (
           <div role="alert">
             <Note icon="image" title={t("set.photoFailed")} warn>
@@ -442,7 +442,7 @@ export const ShareThemeSheet = ({ open, onClose }: { open: boolean; onClose: () 
       }
     >
       <div className="flex flex-col gap-3 px-3 pb-2">
-        <Lead>{t("set.shareLead")}</Lead>
+        <Lead className="px-1">{t("set.shareLead")}</Lead>
         <Button
           wide
           onClick={() =>

@@ -21,6 +21,8 @@ export const PasswordSheet = ({ open, onClose }: { open: boolean; onClose: () =>
   const save = () => {
     if (busy || offline) return
     if (current === "") return setWrong({ field: "current", text: t("enterCurrentPassword") })
+    // No password is shorter, so this one can't be right.
+    if (current.length < MIN) return setWrong({ field: "current", text: t("password.wrong") })
     if (next.length < MIN) return setWrong({ field: "next", text: t("mySettings.passwordShort") })
     setBusy(true)
     session
@@ -85,7 +87,7 @@ export const PasswordSheet = ({ open, onClose }: { open: boolean; onClose: () =>
         <RowGroup className="bg-field">
           <Row icon="eye" label={t("password.show")} on={show} onToggle={setShow} />
         </RowGroup>
-        <Lead>{t("password.others")}</Lead>
+        <Lead className="px-1">{t("password.others")}</Lead>
         {/* Enter in either field saves. */}
         <button type="submit" tabIndex={-1} aria-hidden="true" className="hidden" />
       </form>

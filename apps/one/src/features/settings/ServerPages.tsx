@@ -167,7 +167,7 @@ export const ServerSettingsPage = () => {
           }
         >
           <div className="px-2 pb-2">
-            <Lead>
+            <Lead className="px-2">
               {t("rules.now")}: <b className="text-ink">{picked.now}</b>
             </Lead>
             <Steps

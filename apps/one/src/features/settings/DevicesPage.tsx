@@ -1,7 +1,7 @@
 // Settings › Signed-in devices: this one, the others with a way to sign each out, and my password.
 import { rowTime } from "@nawah/client"
 import type { SessionInfo } from "@nawah/contracts"
-import { useEffect, useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -12,24 +12,20 @@ import { useLoad } from "./load.ts"
 import { Page, useOffline } from "./pieces.tsx"
 import { markSaved } from "./save.ts"
 
-let sessions: { readonly of: Session; readonly list: ReadonlyArray<SessionInfo> } | null = null
+const NONE: ReadonlyArray<SessionInfo> = []
+const sessions = new WeakMap<Session, ReadonlyArray<SessionInfo>>()
 const listeners = new Set<() => void>()
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 /** My sessions again: on the page, and after a new password signed the others out. */
 export const loadSessions = async (session: Session) => {
-  sessions = { of: session, list: await session.call("me.sessions", {}) }
+  sessions.set(session, await session.call("me.sessions", {}))
   for (const l of listeners) l()
 }
 
 const useSessions = () => {
   const session = useSession()
-  const [, redraw] = useState(0)
-  useEffect(() => {
-    const l = () => redraw((n) => n + 1)
-    listeners.add(l)
-    return () => void listeners.delete(l)
-  }, [])
-  return sessions?.of === session ? sessions.list : []
+  return useSyncExternalStore(subscribe, () => sessions.get(session) ?? NONE)
 }
 
 const isPhone = (device: string | null) => /android|iphone|ios|phone/i.test(device ?? "")

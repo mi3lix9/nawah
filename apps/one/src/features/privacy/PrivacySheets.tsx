@@ -258,7 +258,7 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
         </Button>
       }
     >
-      <div className="px-3 pb-2">
+      <div className="px-3 pt-1 pb-2">
         <SearchPill label={t("picker.search")} value={query} onChange={setQuery} data-autofocus="" />
       </div>
       {items.length === 0 ? (

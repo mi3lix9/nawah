@@ -150,7 +150,7 @@ const ReadySheet = ({ open, onClose }: { open: boolean; onClose: () => void }) =
   }
   return (
     <Sheet open={open} onCancel={onClose} label={t("rules.add")} title={t("rules.add")} className="md:max-w-110">
-      <div className="flex flex-col gap-2 px-2 pb-3">
+      <div className="flex flex-col gap-2 px-2 pt-1 pb-3">
         <SearchPill
           label={t("rules.searchTemplates")}
           placeholder={t("rules.searchFor")}

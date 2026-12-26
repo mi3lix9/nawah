@@ -3,7 +3,7 @@
 import type { Story, StoryOwner } from "@nawah/contracts"
 import { storyOwnerKey } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
@@ -49,9 +49,13 @@ const StoryGrid = ({
 )
 
 /** My stories that have ended. */
-let archive: { readonly of: Session; readonly stories: ReadonlyArray<Story> } | null = null
+const NONE: ReadonlyArray<Story> = []
+const archives = new WeakMap<Session, ReadonlyArray<Story>>()
+const listeners = new Set<() => void>()
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 const loadArchive = async (session: Session) => {
-  archive = { of: session, stories: await session.call("stories.archive", { offset: 0, limit: PAGE }) }
+  archives.set(session, await session.call("stories.archive", { offset: 0, limit: PAGE }))
+  for (const l of listeners) l()
 }
 
 export const StoriesPage = () => {
@@ -61,6 +65,7 @@ export const StoriesPage = () => {
   const actions = storyActions(session)
   const { save, row } = useSaves()
   const { state, retry } = useLoad("stories.archive", loadArchive)
+  const stories = useSyncExternalStore(subscribe, () => archives.get(session) ?? NONE)
   const [open, setOpen] = useState(false)
   const settings = store.stories?.settings
   const title = t("story.settingsTitle")
@@ -70,10 +75,9 @@ export const StoriesPage = () => {
         <Empty icon="camera" title={t("story.unavailable")} />
       </Page>
     )
-  const stories = archive?.of === session ? archive.stories : []
   return (
     <Page title={title} root state={state} onRetry={retry}>
-      <Section hint={t("story.turnOffAbout")}>
+      <Section hint={t("story.offAbout")}>
         <RowGroup>
           <Row
             icon="camera"

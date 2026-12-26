@@ -71,7 +71,7 @@ export const SignOutSheet = ({ open, onClose }: { open: boolean; onClose: () => 
       }
     >
       <div className="flex flex-col gap-2 px-2 pb-2">
-        <Lead>{t(unsent.length ? "out.unsentText" : "out.text")}</Lead>
+        <Lead className="px-2">{t(unsent.length ? "out.unsentText" : "out.text")}</Lead>
         {unsent.length ? (
           <RowGroup className="bg-field">
             {unsent.map((p) => {

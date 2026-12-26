@@ -264,7 +264,7 @@ const Picker = ({ target, draft, set }: Part & { target: Step }) => {
   )
   const heading = (words: string) => <h3 className="m-0 px-3 pt-3 pb-1 text-meta font-semibold text-muted">{words}</h3>
   return (
-    <div className="flex h-[60vh] flex-col gap-1 px-2">
+    <div className="flex h-[60vh] flex-col gap-1 px-2 pt-1">
       <SearchPill label={t("folders.findChat")} value={query} onChange={setQuery} data-autofocus="" />
       <UI.VirtualList<HomeRow>
         items={rows}

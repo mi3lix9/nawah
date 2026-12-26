@@ -126,7 +126,11 @@ export type Sheet =
   | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "Status" }
   /** My account: status, Do not disturb, notifications and theme, from any screen (features/settings/AccountSheet.tsx). */
-  | { readonly _tag: "Account" }
+  | {
+      readonly _tag: "Account"
+      /** What was pressed: with room for it, the sheet stands beside it. */
+      readonly opener?: unknown
+    }
   /** A photo, full size; `key` is its `photoKey`. */
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
   | { readonly _tag: "ChangePassword" }

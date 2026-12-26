@@ -151,7 +151,7 @@ const useLocate = (onFix: (fix: Fix) => void) => {
       }
     >
       <div className="px-2 pb-2">
-        <Lead>{t(step === "always" ? "rules.loc.alwaysBody" : "rules.loc.body")}</Lead>
+        <Lead className="px-2">{t(step === "always" ? "rules.loc.alwaysBody" : "rules.loc.body")}</Lead>
       </div>
     </Sheet>
   )

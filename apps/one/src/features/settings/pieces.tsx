@@ -79,7 +79,7 @@ export const Page = ({
       <PageHeader
         title={title}
         {...(root && !single ? {} : { onBack: back })}
-        className="max-w-170"
+        className="max-w-170 py-2"
         end={
           <>
             <span role="status" className="flex shrink-0 items-center gap-1 px-2 text-meta font-semibold text-ink-2">
@@ -128,8 +128,8 @@ export const Page = ({
 }
 
 /** The one sentence that says what the page is for. */
-export const Lead = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 px-3 py-1 text-sub wrap-anywhere text-ink-2">{children}</p>
+export const Lead = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <p className={cn("m-0 px-3 py-1 text-sub wrap-anywhere text-ink-2", className)}>{children}</p>
 )
 
 /** Something to know before the settings under it, with the one thing to do about it. */

@@ -16,12 +16,8 @@ import { pushWord } from "./now.ts"
 import { savePush, usePush } from "./push.ts"
 import { ModeChoice, ThemeRow } from "./theme/parts.tsx"
 
-/** What was pressed: with room for it, the sheet stands beside it. */
-let opener: unknown = null
-export const openAccount = (pressed: unknown = null) => {
-  opener = pressed
-  openSheet({ _tag: "Account" })
-}
+/** `opener`: what was pressed. */
+export const openAccount = (opener?: unknown) => openSheet({ _tag: "Account", opener })
 
 const QUICK: ReadonlyArray<{ emoji: string; text: AllKey; clearAfter: ClearAfter; long?: AllKey }> = [
   { emoji: "🗓️", text: "statusMeeting", clearAfter: "1h", long: "status.for1h" },
@@ -30,7 +26,7 @@ const QUICK: ReadonlyArray<{ emoji: string; text: AllKey; clearAfter: ClearAfter
   { emoji: "🏖️", text: "status.away", clearAfter: "today" },
 ]
 
-export const AccountSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
+export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose: () => void; opener: unknown }) => {
   const { store } = useSessionState()
   const me = store.me?.person
   const status = useMyStatus()
