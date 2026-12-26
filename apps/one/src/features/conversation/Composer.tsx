@@ -59,7 +59,7 @@ import {
   threadKey,
 } from "./composer/send.ts"
 import { busyElsewhere, touchKeyboard } from "./composer/touch"
-import { guestIn, type Offer, useOffers } from "./composer/useOffers.tsx"
+import { guestIn, type Offer, roomOf, useOffers } from "./composer/useOffers.tsx"
 import { FormatBar, WriteSheet } from "./composer/WriteSheet.tsx"
 import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
 import { findMessage } from "./message/find.ts"
@@ -227,6 +227,11 @@ const Writing = (p: ComposerProps) => {
   /** Where the word starts whose list Escape closed. */
   const [closed, setClosed] = useState<number | null>(null)
   const [panel, setPanel] = useState(false)
+  // What opens from the panel (a pack, a new sticker) stands in its place.
+  const sheet = useUi((u) => u.sheet !== null)
+  useEffect(() => {
+    if (sheet) setPanel(false)
+  }, [sheet])
   const [tall, setTall] = useState(false)
   const [hint, setHint] = useState<"short" | "failed" | null>(null)
   const [micOff, setMicOff] = useState(false)
@@ -477,7 +482,11 @@ const Writing = (p: ComposerProps) => {
         </div>
       </Rise>
     ) : guest ? (
-      <Note icon="bot" title={t("write.isGuest", { name: guest.name })} text={t("write.guestText")} />
+      <Note
+        icon="bot"
+        title={t(roomOf(store, p.conversationId) ? "write.isGuest" : "write.isGuestChat", { name: guest.name })}
+        text={t("write.guestText")}
+      />
     ) : hint ? (
       <Note icon="mic" title={t(hint === "short" ? "rec.short" : "rec.failed")} text={t("rec.shortText")} />
     ) : null)

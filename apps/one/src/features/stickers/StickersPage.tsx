@@ -2,7 +2,7 @@
 // switch. A Group's settings show the same rows for its own packs.
 import { isAddedPack, moveItem, stickerLibrary } from "@nawah/client"
 import { MAX_PACKS, type StickerPack } from "@nawah/contracts"
-import { openSheet, type Sheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Icon, IconButton, Switch } from "../../ui/index.ts"

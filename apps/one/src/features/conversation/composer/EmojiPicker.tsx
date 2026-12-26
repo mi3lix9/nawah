@@ -244,7 +244,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
     ) : (
       <div role="presentation" className="flex h-11.5 px-1.5">
         {r.cells.map((cell, i) => (
-          <div key={i} role="gridcell" className="h-full p-px" style={{ width: `${100 / columns}%` }}>
+          <div key={i} role="gridcell" className="h-full" style={{ width: `${100 / columns}%` }}>
             <CellButton
               cell={cell}
               index={r.start + i}

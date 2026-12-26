@@ -136,7 +136,11 @@ export const BigSticker = ({
   return (
     <button
       type="button"
-      aria-label={t(hasSound ? "stickers.playSound" : "stickers.big", { name: sticker.name })}
+      aria-label={
+        hasSound
+          ? `${t("stickers.playSound", { name: sticker.name })} ${formatDuration(Math.max(1000, sticker.soundMs ?? 0))}`
+          : t("stickers.big", { name: sticker.name })
+      }
       data-big-sticker={sticker.name}
       className="relative block rounded-card border-0 bg-transparent p-0 outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
       // Two quick taps play twice; they don't also reply or react, as on a bubble.

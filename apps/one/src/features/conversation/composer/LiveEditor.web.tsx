@@ -271,6 +271,7 @@ export function LiveEditor(p: EditorProps) {
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       role="textbox"
+      tabIndex={0}
       aria-multiline="true"
       aria-label={p.label}
       data-placeholder={p.placeholder}

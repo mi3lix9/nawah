@@ -6,16 +6,8 @@ import { filled, Mine } from "../message/mine.ts"
 
 const extOf = (name: string) => /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1]?.toUpperCase() ?? ""
 
-/** The end of a name, with its kind, is what tells two files apart: it is never cut. */
-export const FileName = ({ name, className }: { name: string; className?: string }) => {
-  const tail = name.length > 24 ? name.slice(-12) : ""
-  return (
-    <span dir="ltr" className={cn("flex min-w-0 font-medium", className)}>
-      <span className="truncate">{tail ? name.slice(0, -12) : name}</span>
-      {tail ? <span className="shrink-0 whitespace-pre">{tail}</span> : null}
-    </span>
-  )
-}
+/** The end of a name, with its kind, is what tells two files apart: a long one is cut before it. */
+const shortened = (name: string) => (name.length > 52 ? `${name.slice(0, 38)}…${name.slice(-12)}` : name)
 
 export const FileTile = ({
   name,
@@ -46,7 +38,9 @@ export const FileTile = ({
       </span>
     )}
     <span className="flex min-w-0 flex-1 flex-col items-start">
-      <FileName name={name} className="w-full" />
+      <bdi dir="ltr" className="text-start leading-snug font-medium wrap-anywhere">
+        {shortened(name)}
+      </bdi>
       <span className="text-meta opacity-70">{sub ?? (size > 0 ? formatBytes(size) : null)}</span>
     </span>
     {children}

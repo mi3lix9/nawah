@@ -4,6 +4,7 @@ import { formatBytes, overLimit } from "@nawah/client"
 import { MAX_ALBUM, MAX_BODY } from "@nawah/contracts"
 import { useState } from "react"
 import { formatNumber } from "@nawah/ui/i18n"
+import { useLayout } from "../../../app/layout.ts"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Icon, IconButton, KeepLive, press, Row } from "../../../ui/index.ts"
@@ -40,6 +41,7 @@ export const useReady = (o: {
 }): StepParts => {
   const { files, rest, tooBig } = o.batch
   const { store } = useSessionState()
+  const { size } = useLayout()
   const [caption, setCaption] = useState("")
   const [shown, setShown] = useState<string | null>(null)
   // Photos sent with a PDF go as files too: an album holds one kind.
@@ -98,9 +100,12 @@ export const useReady = (o: {
           </ul>
         ) : big ? (
           <>
-            <div className="mx-2 h-75 max-h-[32vh] shrink-0 overflow-hidden rounded-card bg-stage">
-              <Look key={big.key} f={big} whole />
-            </div>
+            {/* A landscape phone has room for the row of them or for this. */}
+            {size === "short" ? null : (
+              <div className="mx-2 h-75 max-h-[32vh] shrink-0 overflow-hidden rounded-card bg-stage">
+                <Look key={big.key} f={big} whole />
+              </div>
+            )}
             <ul className="m-0 flex shrink-0 list-none gap-2 overflow-x-auto p-2 [scrollbar-width:none]">
               <KeepLive />
               {files.map((f, i) => (

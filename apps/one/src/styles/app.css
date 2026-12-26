@@ -124,7 +124,7 @@ button:not(:disabled) {
 }
 /* More text than fits: what scrolled away fades at the top. */
 .md-editor-more {
-  mask-image: linear-gradient(transparent, #000 22px);
+  mask-image: linear-gradient(transparent, var(--ink) 22px);
 }
 /* Past what one message holds. */
 .md-over {
@@ -258,10 +258,6 @@ button:not(:disabled) {
   .talk-beside {
     display: none;
   }
-}
-.glass-send:enabled {
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 /* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
 .bubble-me {

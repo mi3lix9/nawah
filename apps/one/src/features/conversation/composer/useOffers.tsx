@@ -205,7 +205,7 @@ export const useOffers = (
         key: w.id,
         lead: <WhoAvatar who={w} size={36} />,
         label: w.name,
-        sub: w.guest ? t("write.guest") : `@${w.handle}`,
+        sub: w.guest ? t(at ? "write.guest" : "write.guestChat") : `@${w.handle}`,
         pick: mention(w.handle),
       })),
       ...(at
