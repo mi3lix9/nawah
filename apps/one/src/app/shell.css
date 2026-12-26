@@ -51,6 +51,7 @@
   pointer-events: none;
 }
 [data-rail] .side-row {
+  min-height: 48px;
   width: 48px;
   margin-inline: 6px;
   padding: 4px;

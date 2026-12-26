@@ -32,12 +32,12 @@ import {
   Menu,
 } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
-import { ringInside } from "../../ui/press.ts"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useRowActions } from "./rowActions.ts"
+import { dotsLook, rowLook } from "./rowLook.ts"
 import { SwipeRow } from "./SwipeRow.tsx"
 
 /** The photo of a chat, with its story ring; `size` px. */
@@ -176,12 +176,6 @@ const Face = ({ row, now, muted }: { row: HomeRow; now: number; muted: boolean }
   </span>
 )
 
-const look = cn(
-  "side-row relative mx-2 flex min-h-row w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink",
-  "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] aria-[current=page]:bg-selected",
-  ringInside,
-)
-
 export const ChatRow = ({
   row,
   active,
@@ -219,7 +213,7 @@ export const ChatRow = ({
         role="checkbox"
         aria-checked={picked}
         aria-label={labelOf(store, row, pinned, muted)}
-        className={look}
+        className={rowLook}
         onClick={() =>
           setUi((u) => {
             const key = row.type === "group" ? `g:${id}` : `c:${id}`
@@ -286,7 +280,7 @@ export const ChatRow = ({
               aria-label={labelOf(store, row, pinned, muted)}
               aria-current={active ? "page" : undefined}
               data-unread={unread ? "" : undefined}
-              className={look}
+              className={rowLook}
             >
               <Face row={row} now={now} muted={muted} />
               <Words row={row} pinned={pinned} muted={muted} />
@@ -295,12 +289,7 @@ export const ChatRow = ({
         </ContextMenu>
       </SwipeRow>
       {/* For a pointer and the keyboard. With a finger the same menu is in the chat's own. */}
-      <span
-        className={cn(
-          "rail-fade row-dots absolute end-3 top-1/2 -mt-5.5 flex rounded-pill bg-bg shadow-(--shadow)",
-          menu && "row-dots-open",
-        )}
-      >
+      <span className={dotsLook(menu)}>
         <Menu
           label={t("ctx.chat")}
           items={items}

@@ -1719,6 +1719,9 @@ export const webEn = {
   "list.leaveName": "Leave {name}?",
   "list.leaveText": "You stop getting its messages. To come back, you need an invite.",
   "list.addRoom": "Add a Room",
+  "list.deleteSection": "Delete {name}?",
+  "list.deleteSectionText":
+    "Its Rooms stay in the Group. The Section's permissions go with it, so who can see them may change.",
   "need.title": { one: "{count} thing needs you", other: "{count} things need you" },
   "need.approvals": { one: "{count} Approval", other: "{count} Approvals" },
   "need.mentions": { one: "{count} mention", other: "{count} mentions" },
@@ -1748,7 +1751,16 @@ export const webEn = {
   "newp.findChannel": "Read what others post",
   "newp.room": "A place for one subject",
   "newp.invite": "Share a link",
-  "newp.addPerson": "Find people on this server",
+  "newp.contacts": "Contacts",
+  "newp.recent": "Recent",
+  "newp.onServer": "On this server",
+  "newp.find": "Name or @handle",
+  "newp.noneTitle": "Nobody found",
+  "newp.noneText": "Nobody on this server has that name or @handle. Check the spelling.",
+  "newp.nobodyYet": "Type a name or @handle to find someone on this server.",
+  "newp.failed": "The search didn't work",
+  "newp.groupHint": "It starts with one Room, general. You can add more.",
+  "newp.members": "Who is in it",
 } as const
 
 export const webAr: Translation<typeof webEn> = {
@@ -3678,6 +3690,8 @@ export const webAr: Translation<typeof webEn> = {
   "list.leaveName": "مغادرة {name}؟",
   "list.leaveText": "لن تصلك رسائلها. للعودة تحتاج إلى دعوة.",
   "list.addRoom": "إضافة غرفة",
+  "list.deleteSection": "حذف {name}؟",
+  "list.deleteSectionText": "تبقى غرفه في المجموعة. وتزول معه أذوناته، فقد يتغير من يستطيع رؤيتها.",
   "need.title": {
     zero: "لا شيء ينتظرك",
     one: "شيء واحد ينتظرك",
@@ -3735,7 +3749,16 @@ export const webAr: Translation<typeof webEn> = {
   "newp.findChannel": "اقرأ ما ينشره الآخرون",
   "newp.room": "مكان لموضوع واحد",
   "newp.invite": "شارك رابطًا",
-  "newp.addPerson": "ابحث عن أشخاص على هذا الخادم",
+  "newp.contacts": "جهات الاتصال",
+  "newp.recent": "الأخيرة",
+  "newp.onServer": "على هذا الخادم",
+  "newp.find": "الاسم أو @المعرّف",
+  "newp.noneTitle": "لا أحد",
+  "newp.noneText": "لا أحد على هذا الخادم بهذا الاسم أو @المعرّف. تأكد من الكتابة.",
+  "newp.nobodyYet": "اكتب اسمًا أو @معرّفًا لإيجاد شخص على هذا الخادم.",
+  "newp.failed": "لم ينجح البحث",
+  "newp.groupHint": "تبدأ بغرفة واحدة، general. ويمكنك إضافة المزيد.",
+  "newp.members": "من فيها",
 }
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */

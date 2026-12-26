@@ -28,6 +28,7 @@ import { Button, cn, ContextMenu, Icon, IconButton, type IconName, Menu, SearchP
 import { TopBar } from "../conversation/topbar.tsx"
 import { tabClass } from "../folders/FolderTabs.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
+import { rowLook } from "../shell/rowLook.ts"
 import { TabHeader } from "../shell/TabHeader.tsx"
 import { ChannelListRow } from "./ChannelListRow.tsx"
 import { loadFeed, loadSaved, useChannelActions } from "./data.ts"
@@ -146,12 +147,13 @@ const Found = ({ query }: { query: string }) => {
     <div className="min-h-0 flex-1 overflow-y-auto pb-2">
       <ul className="flex flex-col gap-1">
         {rows.map((row) => (
-          <ChannelListRow
-            key={row.channel.id}
-            row={row}
-            from="feed"
-            active={route._tag === "Channel" && route.channelId === row.channel.id}
-          />
+          <li key={row.channel.id}>
+            <ChannelListRow
+              row={row}
+              from="feed"
+              active={route._tag === "Channel" && route.channelId === row.channel.id}
+            />
+          </li>
         ))}
       </ul>
       {rows.length === 0 ? (
@@ -187,7 +189,7 @@ const Feeds = () => {
                       type="button"
                       data-feed-item={f.id ?? "all"}
                       aria-current={active ? "page" : undefined}
-                      className="side-row mx-2 flex w-[calc(100%-16px)] items-center gap-3 rounded-lg px-2 py-1.5 text-start"
+                      className={rowLook}
                       onClick={() => {
                         pickFeed(f.id, active)
                         if (route._tag !== "Feed") void navigate(feedHref)
@@ -199,7 +201,7 @@ const Feeds = () => {
                       >
                         {f.emoji ?? <Icon name={f.icon} size={18} />}
                       </span>
-                      <span dir="auto" className="row-title min-w-0 flex-1 truncate text-sm font-medium">
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-name font-medium">
                         {f.name}
                       </span>
                       {f.fresh ? (

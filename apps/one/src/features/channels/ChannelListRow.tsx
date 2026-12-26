@@ -7,6 +7,7 @@ import { channelHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { Badge, cn, Icon } from "../../ui/index.ts"
 import { ChannelAvatar, useRowAvatar } from "../shell/avatars.tsx"
+import { rowLook } from "../shell/rowLook.ts"
 
 export const channelPreview = (row: ChannelRow): string => {
   const m = row.lastPost
@@ -37,7 +38,7 @@ export const ChannelListRow = ({
   const muted = channelMuted(row, Date.now())
   const unread = row.unreadPosts
   return (
-    <li data-channel-row={row.channel.id}>
+    <div data-channel-row={row.channel.id}>
       <Link href={to as never} asChild>
         <a
           href={to}
@@ -50,28 +51,28 @@ export const ChannelListRow = ({
             .join(", ")}
           aria-current={active ? "page" : undefined}
           data-unread={unread > 0 ? "" : undefined}
-          className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
+          className={rowLook}
         >
           <ChannelAvatar channel={row.channel} size={rowAvatar} badge={badge} />
           <div className="rail-fade min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span
                 dir="auto"
-                className={cn("row-title truncate text-sm", unread > 0 ? "font-semibold" : "font-medium")}
+                className={cn("min-w-0 truncate text-name", unread > 0 && !muted ? "font-bold" : "font-medium")}
               >
                 {row.channel.name}
               </span>
               {muted ? (
-                <span aria-hidden="true" className="flex shrink-0 text-[var(--muted)]">
-                  <Icon name="bellOff" size={13} />
+                <span aria-hidden="true" className="flex shrink-0 text-muted">
+                  <Icon name="bellOff" size={16} />
                 </span>
               ) : null}
-              <span className="row-time ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">
+              <span className="ms-auto shrink-0 ps-2 text-meta text-muted">
                 {rowTime(channelActivity(row), Date.now())}
               </span>
             </div>
-            <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
-              <span dir="auto" className="truncate text-[var(--muted)]">
+            <div className="flex items-center gap-1.5 text-sub">
+              <span dir="auto" className="truncate text-muted">
                 {channelPreview(row)}
               </span>
               {unread > 0 ? (
@@ -83,6 +84,6 @@ export const ChannelListRow = ({
           </div>
         </a>
       </Link>
-    </li>
+    </div>
   )
 }

@@ -8,10 +8,11 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { ContextMenu, Icon, IconButton, useToast, SearchPill } from "../../ui/index.ts"
+import { Button, ContextMenu, Empty, IconButton, SearchPill, useToast } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useListTop } from "./listTop.ts"
+import { rowLook } from "./rowLook.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 const addContact = () => openSheet({ _tag: "PickPeople", target: "contact", key: null })
@@ -33,7 +34,7 @@ const ContactRow = ({ p }: { p: PersonWithStatus }) => {
     <li>
       <ContextMenu
         label={t("ctx.contact")}
-        className="ctx-target outline-none"
+        className="outline-none"
         items={[
           { value: "message", label: t("contacts.message"), icon: "chat" },
           { value: "profile", label: t("mySettings.profile"), icon: "user" },
@@ -50,18 +51,13 @@ const ContactRow = ({ p }: { p: PersonWithStatus }) => {
                 : openSheet({ _tag: "ConfirmRemoveContact", personId: p.person.id, name })
         }
       >
-        <button
-          type="button"
-          aria-label={name}
-          onClick={message}
-          className="side-row mx-2 flex w-[calc(100%-1rem)] items-center gap-3 rounded-lg px-2 py-1.5 text-start"
-        >
+        <button type="button" aria-label={name} onClick={message} className={rowLook}>
           <PersonAvatar person={p.person} size={useRowAvatar()} dot={presenceOf(store, p)} />
           <span className="min-w-0 flex-1 leading-tight">
-            <span dir="auto" className="row-title block truncate text-sm font-semibold">
+            <span dir="auto" className="block truncate text-name font-medium">
               {name}
             </span>
-            <span dir="auto" className="row-sub block truncate text-xs text-[var(--muted)]">
+            <span dir="auto" className="block truncate text-sub text-muted">
               {statusWords(store, p, Date.now())}
             </span>
           </span>
@@ -74,8 +70,8 @@ const ContactRow = ({ p }: { p: PersonWithStatus }) => {
 const Section = ({ title, people }: { title: string; people: ReadonlyArray<PersonWithStatus> }) =>
   people.length === 0 ? null : (
     <section aria-label={title}>
-      <h3 className="px-4 pt-3 pb-1 text-xs font-medium text-[var(--muted)]">{`${title} · ${people.length}`}</h3>
-      <ul className="flex flex-col gap-px">
+      <h3 className="m-0 px-4 pt-3 pb-1 text-meta font-semibold text-muted">{`${title} · ${people.length}`}</h3>
+      <ul className="m-0 flex list-none flex-col p-0">
         {people.map((p) => (
           <ContactRow key={p.person.id} p={p} />
         ))}
@@ -106,42 +102,28 @@ export const ContactsList = () => {
       <TabHeader
         title={t("contacts.title")}
         action={
-          <IconButton
-            label={t("contacts.addPerson")}
-            icon="userPlus"
-            size={22}
-            className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-            onClick={addContact}
-          />
+          <IconButton label={t("contacts.addPerson")} icon="userPlus" className="-me-1 text-ink" onClick={addContact} />
         }
       >
         <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />
       </TabHeader>
       <nav ref={top} aria-label={t("contacts.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown.length === 0 ? (
-          <div role="status" className="flex flex-col items-center px-8 py-14 text-center">
+          <div role="status" className="flex min-h-full flex-col">
             {all.length === 0 ? (
-              <span
-                aria-hidden="true"
-                className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"
-              >
-                <Icon name="contacts" size={36} />
-              </span>
-            ) : null}
-            <p className="text-[17px] font-semibold">{t(all.length === 0 ? "contacts.none" : "contacts.noMatch")}</p>
-            {all.length === 0 ? (
-              <>
-                <p className="mt-1.5 max-w-72 text-sm leading-5 text-[var(--muted)]">{t("contacts.noneHint")}</p>
-                <button
-                  type="button"
-                  onClick={addContact}
-                  className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-[15px] font-semibold text-[var(--accent-ink)] active:opacity-80"
-                >
-                  <Icon name="userPlus" size={18} />
-                  {t("contacts.addPerson")}
-                </button>
-              </>
-            ) : null}
+              <Empty
+                icon="contacts"
+                title={t("contacts.none")}
+                text={t("contacts.noneHint")}
+                action={
+                  <Button variant="main" onClick={addContact}>
+                    {t("contacts.addPerson")}
+                  </Button>
+                }
+              />
+            ) : (
+              <Empty icon="search" title={t("contacts.noMatch")} />
+            )}
           </div>
         ) : (
           <>

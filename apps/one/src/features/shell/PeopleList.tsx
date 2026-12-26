@@ -25,6 +25,7 @@ import { RoleTag } from "../group/GroupSettings.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useListTop } from "./listTop.ts"
+import { rowLook } from "./rowLook.ts"
 import { TabHeader } from "./TabHeader.tsx"
 
 const MemberRow = ({
@@ -56,28 +57,23 @@ const MemberRow = ({
     <li>
       <ContextMenu
         label={t("ctx.member")}
-        className="ctx-target outline-none"
+        className="outline-none"
         items={[
           ...(chat ? [{ value: "message", label: t("contacts.message"), icon: "chat" as const }] : []),
           { value: "profile", label: t("mySettings.profile"), icon: "user" },
         ]}
         onPick={(v) => (v === "message" ? message() : profile())}
       >
-        <button
-          type="button"
-          aria-label={name}
-          onClick={message}
-          className="side-row mx-2 flex w-[calc(100%-1rem)] items-center gap-3 rounded-lg px-2 py-1.5 text-start"
-        >
+        <button type="button" aria-label={name} onClick={message} className={rowLook}>
           {avatar}
           <span className="min-w-0 flex-1 leading-tight">
             <span className="flex items-center gap-1.5">
-              <span dir="auto" className="row-title truncate text-sm font-semibold">
+              <span dir="auto" className="truncate text-name font-medium">
                 {name}
               </span>
               {tag}
             </span>
-            <span dir="auto" className="row-sub block truncate text-xs text-[var(--muted)]">
+            <span dir="auto" className="block truncate text-sub text-muted">
               {sub}
             </span>
           </span>
@@ -126,8 +122,8 @@ export const BotRow = ({ b }: { b: BotWithStatus }) => {
 const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode> }) =>
   rows.length === 0 ? null : (
     <section aria-label={title}>
-      <h3 className="px-4 pt-3 pb-1 text-xs font-medium text-[var(--muted)]">{`${title} · ${rows.length}`}</h3>
-      <ul className="flex flex-col gap-px">{rows}</ul>
+      <h3 className="m-0 px-4 pt-3 pb-1 text-meta font-semibold text-muted">{`${title} · ${rows.length}`}</h3>
+      <ul className="m-0 flex list-none flex-col p-0">{rows}</ul>
     </section>
   )
 
@@ -144,8 +140,7 @@ export const PeopleList = () => {
       <IconButton
         label={t("group.invite")}
         icon="userPlus"
-        size={22}
-        className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
+        className="-me-1 text-ink"
         onClick={() => openSheet({ _tag: "AddMembers", groupId: view.group.id })}
       />
     ) : null
@@ -156,11 +151,11 @@ export const PeopleList = () => {
       </TabHeader>
       <nav ref={top} aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {shown === null ? (
-          <p role="status" className="px-6 py-10 text-center text-sm text-[var(--muted)]">
+          <p role="status" className="m-0 px-6 py-10 text-center text-sub text-muted">
             {t("common.loading")}
           </p>
         ) : shown.online.length + shown.rest.length + shown.bots.length === 0 ? (
-          <p role="status" className="px-6 py-10 text-center text-sm text-[var(--muted)]">
+          <p role="status" className="m-0 px-6 py-10 text-center text-sub text-muted">
             {t("noMembersMatch", { query })}
           </p>
         ) : (

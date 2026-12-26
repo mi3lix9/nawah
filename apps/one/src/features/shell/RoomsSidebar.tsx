@@ -1,21 +1,22 @@
-// Port of apps/web/src/shell/RoomsSidebar.ts (and the sidebar part of apps/web/src/features/thread/threads.ts): a
-// multi-room Group's column. The Group header, its sections (folded by a click), rooms with icons and unread, and
-// under each room the open threads I follow. Right click / long press: room, section and thread menus.
+// A Group's Rooms: its name and what can be done with it at the top; then its Sections, each folding by its name, its
+// Rooms and Channels with what is unread, and under a Room the open Threads I follow. Every row's menu is on its button,
+// a right click and a long press.
 import {
+  applyGroupGet,
+  can,
   type GroupView,
   loadThreadList,
   markConversationRead,
   markThreadReadLocal,
+  myRoomPermissions,
   orderedRooms,
   sameId,
   setThreadSubscribed,
   threadIsUnread,
-  can,
-  myRoomPermissions,
 } from "@nawah/client"
 import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
-import { Link, One } from "one"
-import { useEffect, useState } from "react"
+import { Link } from "one"
+import { type ReactNode, useEffect, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
 import {
   back,
@@ -30,20 +31,32 @@ import {
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Badge, cn, ContextMenu, type ContextMenuItem, Icon, IconButton, useToast } from "../../ui/index.ts"
-import { ChatTitle } from "../conversation/topbar.tsx"
+import type { Session } from "../../session/session.ts"
+import {
+  Badge,
+  cn,
+  Confirm,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  IconButton,
+  Menu,
+  useToast,
+} from "../../ui/index.ts"
+import { pressRow, ringInside } from "../../ui/press.ts"
 import { RoomGlyph } from "../group/header.tsx"
 import { GroupAvatar } from "./avatars.tsx"
-import { absoluteHref } from "./platform.ts"
+import { useRowActions } from "./rowActions.ts"
+import { dotsLook } from "./rowLook.ts"
+import { SearchButton } from "./SearchButton.tsx"
 
-const SIDEBAR_THREADS = 5
-/** The sidebar's page per Room: enough to say "N more" exactly up to 20. */
-const SIDEBAR_LOAD = SIDEBAR_THREADS + 21
+const THREADS = 5
+/** The page per Room: enough to say "N more" exactly up to 20. */
+const THREADS_PAGE = THREADS + 21
 
-/** Loads the followed open threads of each room (web `LoadThreads` subscribed, on entering the Group). */
-const loadSidebarThreads = (session: Session, view: GroupView) =>
+/** Loads the followed open Threads of each Room. */
+const loadThreads = (session: Session, view: GroupView) =>
   Promise.all(
     view.rooms.map((r) =>
       session
@@ -52,151 +65,152 @@ const loadSidebarThreads = (session: Session, view: GroupView) =>
           closed: false,
           subscribed: true,
           before: null,
-          limit: SIDEBAR_LOAD,
+          limit: THREADS_PAGE,
         })
         .then((page) => session.update((s) => loadThreadList(s, r.room.conversationId, page)))
         .catch(() => {}),
     ),
   )
 
-/** One elbow of the tree: the line comes down from the Room's "#", then turns toward the thread. */
-const Connector = ({ last, roomy }: { last: boolean; roomy: boolean }) => (
-  <>
-    <span
-      aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute top-0 h-1/2 w-3 rounded-es-[7px] border-s border-b border-[var(--rule-strong)]",
-        roomy ? "start-[32px] w-4" : "start-[27px]",
-      )}
-    />
-    {last ? null : (
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute top-1/2 bottom-0 border-s border-[var(--rule-strong)]",
-          roomy ? "start-[32px]" : "start-[27px]",
-        )}
-      />
-    )}
-  </>
-)
+const items = (all: ReadonlyArray<ContextMenuItem | null>) => all.filter((i) => i !== null)
 
-/** The phone (touch) layout: taller rows and more air between rooms, sections and threads (Telegram/Discord mobile). */
-const useRoomy = useMobile
+/** A row with its menu: the button for a pointer and the keyboard, a right click and a long press on the row. */
+const WithMenu = ({
+  label,
+  of,
+  all,
+  onPick,
+  children,
+}: {
+  label: string
+  /** Whose menu it is. */
+  of: string
+  all: ReadonlyArray<ContextMenuItem>
+  onPick: (value: string) => void
+  children: ReactNode
+}) => {
+  const [open, setOpen] = useState(false)
+  if (all.length === 0) return <>{children}</>
+  return (
+    <div className="group/row relative">
+      <ContextMenu label={label} items={all} className="outline-none" onPick={onPick}>
+        {children}
+      </ContextMenu>
+      <span className={dotsLook(open)}>
+        <Menu
+          label={label}
+          items={all}
+          onPick={onPick}
+          open={open}
+          onOpenChange={setOpen}
+          trigger={<IconButton label={t("list.menuOf", { name: of })} icon="more" />}
+        />
+      </span>
+    </div>
+  )
+}
 
-const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; here: boolean }) => {
+const line = (active: boolean) =>
+  cn(
+    "mx-2 flex min-h-hit w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 text-start text-name",
+    active ? "bg-selected" : "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
+    ringInside,
+  )
+const slot = "flex w-6 shrink-0 items-center justify-center text-ink-2"
+
+const RoomThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; here: boolean }) => {
   const { store } = useSessionState()
   const session = useSession()
   const toast = useToast()
   const current = useUi((u) => u.threadRootId)
-  const roomy = useRoomy()
   const all = (store.threadLists[r.room.conversationId] ?? []).filter(
     (m) => m.threadClosedAt === null && store.threadSubscribed[m.id] === true,
   )
   if (all.length === 0) return null
-  const shown = all.slice(0, SIDEBAR_THREADS)
-  const rest = all.length - shown.length
-  const capped = all.length >= SIDEBAR_LOAD
+  const rest = all.length - THREADS
   const markRead = (rootId: string) => {
     session.update((s) => markThreadReadLocal(s, rootId))
     session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
   }
-  // In another room: that room, with the thread beside (or over) it.
+  // In another Room: that Room, with the Thread beside (or over) it.
   const open = (m: ChatMessage) => {
     markRead(m.id)
     if (here) openThread(m.id)
     else void navigate(withSide(roomHref(view.group.id, r.room.id), { _tag: "thread", rootId: m.id, pins: false }))
   }
   const fail = (e: Error) => toast(e.message)
+  const pick = (m: ChatMessage) => (v: string) => {
+    if (v === "open") open(m)
+    else if (v === "read") markRead(m.id)
+    else if (v === "leave")
+      session
+        .call("threads.subscribe", { rootMessageId: m.id as never, on: false })
+        .then(() => session.update((s) => setThreadSubscribed(s, m.id, false)))
+        .catch(fail)
+    else if (v === "close")
+      session
+        .call("threads.close", { rootMessageId: m.id as never })
+        .then((msg) =>
+          session.update((s) => ({
+            ...s,
+            threadLists: {
+              ...s.threadLists,
+              [msg.conversationId]: (s.threadLists[msg.conversationId] ?? []).map((x) =>
+                x.id === msg.id ? { ...x, threadClosedAt: msg.threadClosedAt } : x,
+              ),
+            },
+          })),
+        )
+        .catch(fail)
+    else if (v === "delete") openSheet({ _tag: "DeleteThread", rootId: m.id })
+  }
+  const mine = (m: ChatMessage) =>
+    sameId(m.authorId, store.me?.person.id) || can(myRoomPermissions(store, r.room.id), "ManageThreads")
   return (
-    // A small gap under the room, and between threads, so a highlighted one doesn't touch its neighbours.
-    <ul aria-label={t("threads.of", { room: r.room.name })} className={roomy ? "mt-0.5 mb-2" : "mt-1 mb-0.5"}>
-      {shown.map((m, i) => {
+    <ul aria-label={t("threads.of", { room: r.room.name })} className="m-0 flex list-none flex-col p-0">
+      {all.slice(0, THREADS).map((m) => {
         const fresh = threadIsUnread(store, m.id)
-        const mod = sameId(m.authorId, store.me?.person.id) || can(myRoomPermissions(store, r.room.id), "ManageThreads")
-        const items = (
-          [
-            { value: "open", label: t("ctx.open"), icon: "thread" },
-            fresh ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
-            { value: "leave", label: t("threads.unfollow"), icon: "bell" },
-            mod ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
-            mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
-          ] satisfies ReadonlyArray<ContextMenuItem | null>
-        ).filter((x) => x !== null)
+        const name = threadName(m) || t("title.thread")
         return (
-          <li key={m.id} className={cn("relative", roomy ? "py-0.5" : "py-px")}>
-            <Connector last={i === shown.length - 1 && rest === 0} roomy={roomy} />
-            <ContextMenu
+          <li key={m.id}>
+            <WithMenu
               label={t("threads.menu")}
-              items={items}
-              className="outline-none"
-              onPick={(v) => {
-                if (v === "open") open(m)
-                else if (v === "read") markRead(m.id)
-                else if (v === "leave")
-                  session
-                    .call("threads.subscribe", { rootMessageId: m.id as never, on: false })
-                    .then(() => session.update((s) => setThreadSubscribed(s, m.id, false)))
-                    .catch(fail)
-                else if (v === "close")
-                  session
-                    .call("threads.close", { rootMessageId: m.id as never })
-                    .then((msg) =>
-                      session.update((s) => ({
-                        ...s,
-                        threadLists: {
-                          ...s.threadLists,
-                          [msg.conversationId]: (s.threadLists[msg.conversationId] ?? []).map((x) =>
-                            x.id === msg.id ? { ...x, threadClosedAt: msg.threadClosedAt } : x,
-                          ),
-                        },
-                      })),
-                    )
-                    .catch(fail)
-                else if (v === "delete") openSheet({ _tag: "DeleteThread", rootId: m.id })
-              }}
+              of={name}
+              all={items([
+                { value: "open", label: t("ctx.open"), icon: "thread" },
+                fresh ? { value: "read", label: t("ctx.markRead"), icon: "checkCheck" } : null,
+                { value: "leave", label: t("threads.unfollow"), icon: "bell" },
+                mine(m) ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
+                mine(m) ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
+              ])}
+              onPick={pick(m)}
             >
               <button
                 type="button"
                 aria-current={current === m.id ? "true" : undefined}
-                aria-label={[threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", ")}
-                className={cn(
-                  "me-2 flex items-center rounded-lg text-start transition hover:bg-[var(--hover)]",
-                  roomy
-                    ? "ms-[48px] min-h-10 w-[calc(100%-56px)] px-3 text-[15px]"
-                    : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-[14px]",
-                  current === m.id && "bg-[var(--selected)] hover:bg-[var(--selected)]",
-                  fresh && "font-semibold",
-                  fresh || current === m.id ? "text-[var(--ink)]" : "text-[var(--muted)]",
-                )}
+                aria-label={[name, fresh ? t("common.unread") : null].filter(Boolean).join(", ")}
+                className={cn(line(current === m.id), "ps-11 text-sub", fresh ? "font-semibold" : "text-ink-2")}
                 onClick={() => open(m)}
               >
-                <span dir="auto" className="min-w-0 flex-1 truncate">
-                  {threadName(m) || t("title.thread")}
+                <Icon name="thread" size={18} className="shrink-0" />
+                <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
+                  {name}
                 </span>
-                {fresh ? (
-                  <span aria-hidden="true" className="ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
-                ) : null}
+                {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
               </button>
-            </ContextMenu>
+            </WithMenu>
           </li>
         )
       })}
       {rest > 0 ? (
-        <li className={cn("relative", roomy ? "py-0.5" : "py-px")}>
-          <Connector last roomy={roomy} />
-          {/* The room's Threads list lives in its header (the thread slice); this opens the room. */}
+        <li>
+          {/* The Room's own list of Threads has them all. */}
           <button
             type="button"
-            className={cn(
-              "me-2 flex items-center rounded-lg text-start text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-              roomy
-                ? "ms-[48px] min-h-10 w-[calc(100%-56px)] px-3 text-[13px]"
-                : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-xs",
-            )}
-            onClick={() => navigate(roomHref(view.group.id, r.room.id))}
+            className={cn(line(false), "ps-11 text-sub text-muted")}
+            onClick={() => void navigate(withSide(roomHref(view.group.id, r.room.id), { _tag: "threads" }))}
           >
-            {t("threads.more", { count: capped ? `${rest}+` : rest })}
+            {t("threads.more", { count: all.length >= THREADS_PAGE ? `${rest}+` : rest })}
           </button>
         </li>
       ) : null}
@@ -206,135 +220,96 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
 
 const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
   const session = useSession()
-  const toast = useToast()
+  const act = useRowActions()
   const href = roomHref(view.group.id, r.room.id)
   const admin = can(view.myPermissions, "ManageRooms")
-  const roomy = useRoomy()
-  const items = (
-    [
-      { value: "open", label: t("ctx.open"), icon: "hash", href },
-      r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
-      { value: "copy", label: t("ctx.copyLink"), icon: "link" },
-      admin ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
-      can(view.myPermissions, "ManageRoles")
-        ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield", separated: !admin }
-        : null,
-      admin && view.rooms.length > 1 ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true } : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
-  ).filter((i) => i !== null)
+  const { name, kind, icon } = r.room
   const markRead = () => {
     const id = r.room.conversationId
-    const s = session.getState().store
-    const known = Math.max(s.conversations[id]?.lastReadSeq ?? 0, s.messages[id]?.at(-1)?.seq ?? 0)
-    session.update((st) => markConversationRead(st, id, known))
+    session.update((st) =>
+      markConversationRead(st, id, Math.max(st.conversations[id]?.lastReadSeq ?? 0, st.messages[id]?.at(-1)?.seq ?? 0)),
+    )
     session.call("conversations.markRead", { conversationId: id as never, seq: 2_147_483_647 }).catch(() => {})
   }
+  const settings = { _tag: "RoomSettings", groupId: view.group.id, roomId: r.room.id, fromGroup: false } as const
   return (
     <li>
-      <ContextMenu
+      <WithMenu
         label={t("ctx.room")}
-        items={items}
-        className="outline-none"
-        onPick={(v) =>
-          v === "read"
-            ? markRead()
-            : v === "copy"
-              ? void One.Clipboard.setString(absoluteHref(href)).then((ok) =>
-                  toast(ok ? t("common.copied") : t("copyFailed")),
-                )
-              : v === "settings"
-                ? openSheet({ _tag: "RoomSettings", groupId: view.group.id, roomId: r.room.id, fromGroup: false })
-                : v === "permissions"
-                  ? openSheet({
-                      _tag: "RoomSettings",
-                      groupId: view.group.id,
-                      roomId: r.room.id,
-                      fromGroup: false,
-                      tab: "permissions",
-                    })
-                  : v === "delete"
-                    ? openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: r.room.id, name: r.room.name })
-                    : undefined
-        }
+        of={name}
+        all={items([
+          { value: "open", label: t("ctx.open"), icon: "hash", href },
+          r.unread ? { value: "read", label: t("ctx.markRead"), icon: "checkCheck" } : null,
+          { value: "copy", label: t("ctx.copyLink"), icon: "link" },
+          admin ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
+          can(view.myPermissions, "ManageRoles")
+            ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield", separated: !admin }
+            : null,
+          admin && view.rooms.length > 1
+            ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true }
+            : null,
+        ])}
+        onPick={(v) => {
+          if (v === "read") markRead()
+          else if (v === "copy") act.copyLink(href)
+          else if (v === "settings") openSheet(settings)
+          else if (v === "permissions") openSheet({ ...settings, tab: "permissions" })
+          else if (v === "delete") openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: r.room.id, name })
+        }}
       >
         <Link href={href as never} asChild>
           <a
             href={href}
             aria-current={active ? "page" : undefined}
-            // Already open (e.g. /g/:id showing its first room): stay put, like the old web, so the pane keeps its
-            // "new messages" divider instead of remounting under /g/:id/r/:room.
+            // Already open (its Group's address shows its first Room): it stays, with its "new messages" line.
             onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
-            aria-label={[
-              `#${r.room.name}`,
-              r.mentioned ? t("common.mentionsYou") : null,
-              r.unread ? t("common.unread") : null,
-            ]
+            aria-label={[name, r.mentioned ? t("common.mentionsYou") : null, r.unread ? t("common.unread") : null]
               .filter(Boolean)
               .join(", ")}
-            // The open room is a filled accent pill (Telegram's selected topic).
-            className={cn(
-              "mx-2 flex items-center rounded-md px-3 transition",
-              roomy ? "min-h-[52px] gap-3 rounded-xl ps-2 text-[16px]" : "gap-2 py-1.5 text-[15px]",
-              active
-                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
-              !active && (r.unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
-            )}
+            className={cn(line(active), r.unread && "font-bold")}
           >
-            {/* Phone: the glyph in a fixed tile, so emoji and drawn icons line up (Telegram's topic icons). */}
-            <span
-              className={cn(
-                "flex shrink-0 items-center justify-center",
-                roomy ? "h-8 w-8 rounded-[10px]" : "w-[18px]",
-                active ? "opacity-90" : "text-[var(--muted)]",
-                roomy && (active ? "bg-white/15" : "bg-[var(--surface-2)]"),
-              )}
-            >
-              <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={roomy ? 18 : 17} />
+            <span className={slot}>
+              <RoomGlyph icon={icon} kind={kind} size={20} />
             </span>
-            <span dir="auto" className="truncate">
-              {r.room.name}
+            <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
+              {name}
             </span>
-            <span className="ms-auto flex items-center gap-1">
-              {r.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}
-              {r.unread ? <Badge count={1} label={t("common.unread")} /> : null}
-            </span>
+            {r.unread || r.mentioned ? (
+              <Badge mention={r.mentioned} {...(r.unread ? { count: 1 } : {})} label="" />
+            ) : null}
           </a>
         </Link>
-      </ContextMenu>
-      <SidebarThreads view={view} r={r} here={active} />
+      </WithMenu>
+      <RoomThreads view={view} r={r} here={active} />
     </li>
   )
 }
 
-/** A channel linked into the Group: a room with 📢 that opens the channel inside the Group. */
+/** A Channel linked into the Group: it opens inside the Group. */
 const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: ChannelLink; active: boolean }) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()
-  const roomy = useRoomy()
   const href = groupChannelHref(view.group.id, link.channelId)
   const unread = (store.channels[link.channelId]?.unreadPosts ?? 0) > 0
-  const items = (
-    [
-      { value: "open", label: t("ctx.open"), icon: "megaphone", href },
-      can(view.myPermissions, "ManageRooms")
-        ? { value: "unlink", label: t("channel.unlinkHere"), icon: "close", danger: true, separated: true }
-        : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
-  ).filter((i) => i !== null)
+  const { name } = link.channel
   return (
     <li data-channel-link={link.channelId}>
-      <ContextMenu
+      <WithMenu
         label={t("ctx.room")}
-        items={items}
-        className="outline-none"
+        of={name}
+        all={items([
+          { value: "open", label: t("ctx.open"), icon: "megaphone", href },
+          can(view.myPermissions, "ManageRooms")
+            ? { value: "unlink", label: t("channel.unlinkHere"), icon: "close", danger: true, separated: true }
+            : null,
+        ])}
         onPick={(v) =>
           v === "unlink"
             ? void session
                 .call("channels.unlink", { channelId: link.channelId, groupId: view.group.id })
-                .then(() => session.call("groups.get", { groupId: view.group.id as never }))
-                .then((g) => session.update((st) => ({ ...st, groups: { ...st.groups, [g.group.id]: g } })))
+                .then(() => session.call("groups.get", { groupId: view.group.id }))
+                .then((g) => session.update((st) => applyGroupGet(st, g)))
                 .catch((e: Error) => toast(e.message))
             : undefined
         }
@@ -343,68 +318,43 @@ const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: Channel
           <a
             href={href}
             aria-current={active ? "page" : undefined}
-            aria-label={[link.channel.name, t("channel.one"), unread ? t("common.unread") : null]
-              .filter(Boolean)
-              .join(", ")}
-            className={cn(
-              "mx-2 flex items-center rounded-md px-3 transition",
-              roomy ? "min-h-[52px] gap-3 rounded-xl ps-2 text-[16px]" : "gap-2 py-1.5 text-[15px]",
-              active
-                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
-              !active && (unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
-            )}
+            aria-label={[name, t("channel.one"), unread ? t("common.unread") : null].filter(Boolean).join(", ")}
+            className={cn(line(active), unread && "font-bold")}
           >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "flex shrink-0 items-center justify-center text-[15px] leading-none",
-                roomy ? "h-8 w-8 rounded-[10px] text-[17px]" : "w-[18px]",
-                roomy && (active ? "bg-white/15" : "bg-[var(--surface-2)]"),
-              )}
-            >
-              📢
+            <span className={slot}>
+              <Icon name="megaphone" size={20} />
             </span>
-            <span dir="auto" className="truncate">
-              {link.channel.name}
+            <span dir="auto" className="min-w-0 truncate">
+              {name}
             </span>
-            <span
-              className={cn(
-                "ms-auto rounded-full px-1.5 text-[10px] font-semibold tracking-wide uppercase",
-                active ? "bg-white/20" : "bg-[var(--accent-soft)] text-[var(--accent)]",
-              )}
-            >
-              {t("channel.badge")}
-            </span>
+            <span className="shrink-0 text-meta font-normal text-muted">{t("channel.badge")}</span>
           </a>
         </Link>
-      </ContextMenu>
+      </WithMenu>
     </li>
   )
 }
 
 /** A heading that folds what is under it. */
-export const FoldHead = ({ name, folded, toggle }: { name: string; folded: boolean; toggle: () => void }) => {
-  const roomy = useRoomy()
-  return (
-    <button
-      type="button"
-      aria-expanded={!folded}
-      onClick={toggle}
-      className={cn(
-        "flex w-full items-center gap-1 px-4 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
-        roomy ? "min-h-10 pt-3 pb-1 text-[13px]" : "py-1.5",
-      )}
-    >
-      <span className={folded ? "-rotate-90 rtl:rotate-90" : ""}>
-        <Icon name="chevronDown" size={14} />
-      </span>
-      <span dir="auto">{name}</span>
-    </button>
-  )
-}
+export const FoldHead = ({ name, folded, toggle }: { name: string; folded: boolean; toggle: () => void }) => (
+  <button
+    type="button"
+    aria-expanded={!folded}
+    onClick={toggle}
+    className={cn(
+      "mx-2 flex min-h-hit w-[calc(100%-16px)] items-center gap-1.5 rounded-control px-2 pt-1 text-start text-meta font-semibold text-muted",
+      pressRow,
+      ringInside,
+    )}
+  >
+    <Icon name="chevronDown" size={16} className={folded ? "-rotate-90 rtl:rotate-90" : ""} />
+    <span dir="auto" className="min-w-0 truncate">
+      {name}
+    </span>
+  </button>
+)
 
-/** A Section's header: folds its rooms; for owner and admins, a right click edits or deletes it. */
+/** A Section's name: it folds its Rooms; its menu is for those who may change it. */
 const SectionHead = ({
   view,
   s,
@@ -418,44 +368,44 @@ const SectionHead = ({
 }) => {
   const session = useSession()
   const toast = useToast()
-  const head = <FoldHead name={s.name} folded={collapsed} toggle={toggle} />
+  const [deleting, setDeleting] = useState(false)
   const admin = can(view.myPermissions, "ManageRooms")
-  const manageRoles = can(view.myPermissions, "ManageRoles")
-  if (!admin && !manageRoles) return head
-  const items: ReadonlyArray<ContextMenuItem> = [
-    ...(admin ? [{ value: "edit", label: t("ctx.editSection"), icon: "edit" as const }] : []),
-    ...(manageRoles ? [{ value: "permissions", label: t("perm.tab.permissions"), icon: "shield" as const }] : []),
-    ...(admin
-      ? [{ value: "delete", label: t("deleteSection"), icon: "trash" as const, danger: true, separated: true }]
-      : []),
-  ]
+  const settings = { _tag: "SectionSettings", groupId: view.group.id, sectionId: s.id, fromGroup: false } as const
+  const remove = () =>
+    void session
+      .call("groups.deleteSection", { sectionId: s.id as never })
+      .then(() => session.call("groups.get", { groupId: view.group.id }))
+      .then((g) => session.update((st) => applyGroupGet(st, g)))
+      .catch((e: Error) => toast(e.message))
   return (
-    <ContextMenu
-      label={t("ctx.section")}
-      items={items}
-      className="outline-none"
-      onPick={(v) =>
-        v === "edit"
-          ? openSheet({ _tag: "SectionSettings", groupId: view.group.id, sectionId: s.id, fromGroup: false })
-          : v === "permissions"
-            ? openSheet({
-                _tag: "SectionSettings",
-                groupId: view.group.id,
-                sectionId: s.id,
-                fromGroup: false,
-                tab: "permissions",
-              })
-            : v === "delete"
-              ? void session
-                  .call("groups.deleteSection", { sectionId: s.id as never })
-                  .then(() => session.call("groups.get", { groupId: view.group.id as never }))
-                  .then((g) => session.update((st) => ({ ...st, groups: { ...st.groups, [g.group.id]: g } })))
-                  .catch((e: Error) => toast(e.message))
-              : undefined
-      }
-    >
-      {head}
-    </ContextMenu>
+    <>
+      <WithMenu
+        label={t("ctx.section")}
+        of={s.name}
+        all={items([
+          admin ? { value: "edit", label: t("ctx.editSection"), icon: "edit" } : null,
+          can(view.myPermissions, "ManageRoles")
+            ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield" }
+            : null,
+          admin ? { value: "delete", label: t("deleteSection"), icon: "trash", danger: true, separated: true } : null,
+        ])}
+        onPick={(v) => {
+          if (v === "edit") openSheet(settings)
+          else if (v === "permissions") openSheet({ ...settings, tab: "permissions" })
+          else if (v === "delete") setDeleting(true)
+        }}
+      >
+        <FoldHead name={s.name} folded={collapsed} toggle={toggle} />
+      </WithMenu>
+      <Confirm
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={t("list.deleteSection", { name: s.name })}
+        text={t("list.deleteSectionText")}
+        action={t("deleteSection")}
+        onConfirm={remove}
+      />
+    </>
   )
 }
 
@@ -464,53 +414,83 @@ const memberCount = (people: number, bots: number) =>
     ? `${t("group.members", { count: people })} · ${t("group.bots", { count: bots })}`
     : t("group.members", { count: people })
 
-/** The top of the Rooms: Back with one pane, then the Group's name and member count, one button to Group settings. */
+/** The top of the Rooms: Back with one pane, the Group's name (its settings), search, and what else can be done. */
 const GroupHead = ({ view }: { view: GroupView }) => {
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
+  const { store } = useSessionState()
+  const act = useRowActions()
+  const id = view.group.id
+  const row = store.home.find((r) => r.type === "group" && r.group.id === id)
+  const settings = () => openSheet({ _tag: "GroupSettings", groupId: id })
   return (
-    <header className="flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3">
+    <header className="flex shrink-0 items-center gap-1 px-2 pt-3 pb-2 short:pt-1.5 short:pb-0.5">
       {/* Beside a conversation the way back is the strip's, or the list is there too. */}
-      {useMobile() ? (
-        <IconButton
-          label={t("common.backToChats")}
-          icon="back"
-          size={20}
-          className="-ms-1 h-11 w-11 shrink-0 rounded-full"
-          onClick={back}
-        />
-      ) : null}
-      {/* The whole title opens Group settings. */}
-      <ChatTitle
-        avatar={<GroupAvatar group={view.group} size={40} />}
-        name={view.group.name}
-        sub={memberCount(people, view.members.length - people)}
-        label={t("settings.title")}
-        className="-my-1 -ms-1"
-        onClick={() => openSheet({ _tag: "GroupSettings", groupId: view.group.id })}
+      {useMobile() ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
+      <button
+        type="button"
+        aria-label={`${view.group.name}, ${t("settings.title")}`}
+        className={cn(
+          "flex min-h-hit min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-start",
+          pressRow,
+          ringInside,
+        )}
+        onClick={settings}
+      >
+        <GroupAvatar group={view.group} size={36} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-1 text-name leading-tight font-bold">
+            <span dir="auto" className="truncate">
+              {view.group.name}
+            </span>
+            <Icon name="chevronRight" size={16} className="shrink-0 rtl:-scale-x-100" />
+          </span>
+          <span className="truncate text-meta text-muted">{memberCount(people, view.members.length - people)}</span>
+        </span>
+      </button>
+      <SearchButton />
+      <Menu
+        label={t("list.menuOf", { name: view.group.name })}
+        items={items([
+          { value: "settings", label: t("settings.title"), icon: "gear" },
+          can(view.myPermissions, "CreateInvites")
+            ? { value: "invite", label: t("group.invite"), icon: "userPlus" }
+            : null,
+          store.summaries.mine[id] ? { value: "summaries", label: t("sum.title"), icon: "bot" } : null,
+          row?.type === "group" && row.unreadRooms > 0
+            ? { value: "read", label: t("folders.markAllRead"), icon: "checkCheck", separated: true }
+            : null,
+        ])}
+        onPick={(v) => {
+          if (v === "settings") settings()
+          else if (v === "invite") openSheet({ _tag: "AddMembers", groupId: id })
+          else if (v === "summaries") openSheet({ _tag: "MySummaries", groupId: id })
+          else if (v === "read" && row) act.markRead([row])
+        }}
+        trigger={<IconButton label={t("list.menuOf", { name: view.group.name })} icon="more" />}
       />
     </header>
   )
 }
 
-/** A Group's Sections and their rooms, threads and channels. `find` keeps the rooms and channels whose name has it. */
+/** A Group's Sections and their Rooms, Threads and Channels. `find` keeps the Rooms and Channels whose name has it. */
 export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string }) => {
   const { store } = useSessionState()
   const session = useSession()
   const route = useAppRoute()
-  const mobile = useMobile()
+  const single = useMobile()
   const [collapsed, setCollapsed] = useState<ReadonlyArray<string>>([])
   const groupId = view.group.id
   const roomIds = view.rooms.map((r) => r.room.id).join(",")
   useEffect(() => {
     const v = session.getState().store.groups[groupId]
-    if (v) void loadSidebarThreads(session, v)
+    if (v) void loadThreads(session, v)
   }, [session, groupId, roomIds])
-  const open = openConversationId(route, store, mobile)
+  const open = openConversationId(route, store, single)
   const rooms = orderedRooms(view).filter((r) => r.room.name.toLowerCase().includes(find))
   const links = store.server.rules.channels
     ? view.channelLinks.filter((l) => l.channel.name.toLowerCase().includes(find))
     : []
-  const bySection = (sectionId: string | null) => [
+  const inSection = (sectionId: string | null) => [
     ...rooms
       .filter((r) => r.room.sectionId === sectionId)
       .map((r) => <RoomRow key={r.room.id} view={view} r={r} active={open === r.room.conversationId} />),
@@ -525,41 +505,52 @@ export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string
         />
       )),
   ]
+  const list = "m-0 flex list-none flex-col p-0"
+  const loose = inSection(null)
   return (
     <>
-      {bySection(null).length ? (
-        <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null)}</ul>
-      ) : null}
+      {loose.length ? <ul className={list}>{loose}</ul> : null}
       {view.sections.map((s) => {
         // A search opens every Section and leaves out the ones without a match.
         const folded = find === "" && collapsed.includes(s.id)
-        const rows = bySection(s.id)
+        const rows = inSection(s.id)
         return find !== "" && rows.length === 0 ? null : (
-          <section key={s.id} className={mobile ? "mb-4" : "mb-2"}>
+          <section key={s.id} aria-label={s.name} className="pt-1">
             <SectionHead
               view={view}
               s={s}
               collapsed={folded}
               toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
             />
-            {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{rows}</ul>}
+            {folded ? null : <ul className={list}>{rows}</ul>}
           </section>
         )
       })}
+      {find === "" && can(view.myPermissions, "ManageRooms") ? (
+        <button
+          type="button"
+          className={cn(line(false), "mt-1 text-accent-text")}
+          onClick={() => openSheet({ _tag: "AddRoom", groupId })}
+        >
+          <span className="flex w-6 shrink-0 justify-center">
+            <Icon name="plus" size={20} />
+          </span>
+          {t("list.addRoom")}
+        </button>
+      ) : null}
     </>
   )
 }
 
 export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   const view = useSessionState().store.groups[groupId]
-  const mobile = useMobile()
   if (!view) return null
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
       <nav
         aria-label={t("group.roomsIn", { name: view.group.name })}
-        className={cn("min-h-0 flex-1 overflow-y-auto", mobile ? "px-1 pt-2 pb-6" : "py-2")}
+        className="min-h-0 flex-1 overflow-y-auto pb-6 max-md:pb-[max(24px,env(safe-area-inset-bottom))]"
       >
         <GroupRooms view={view} />
       </nav>

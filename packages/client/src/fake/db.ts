@@ -306,6 +306,8 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** How full the chat list is: `many` adds 1,200 chats, `long` one with a very long name, `one` and `none` leave that. */
+      readonly chats?: "many" | "long" | "one" | "none"
       /** `down`: it can't be reached. `slow`: it never answers. `error`: it answers every call with a failure. */
       readonly network?: "down" | "slow" | "error"
       /** The server waits for its owner; any setup code but "wrong" is right. */
@@ -322,6 +324,8 @@ export class FakeDb {
       })
     this.channels.seed()
     this.seedFolders()
+    if (options.chats === "many") this.seedMany(1200)
+    if (options.chats === "long") this.seedLong()
     this.agents.seed()
     this.templates.seed()
     this.summaries = new FakeSummaries(this)
@@ -480,7 +484,8 @@ export class FakeDb {
       if (!this.members.some((m) => m.groupId === g.id && m.memberId === this.meId)) continue
       rows.push(this.groupRow(g))
     }
-    return rows.sort((a, b) => activity(b) - activity(a))
+    const sorted = rows.sort((a, b) => activity(b) - activity(a))
+    return this.options.chats === "none" ? [] : this.options.chats === "one" ? sorted.slice(0, 1) : sorted
   }
 
   private groupRow(g: Group): HomeRow {
@@ -504,6 +509,37 @@ export class FakeDb {
       const g = this.groups.get(chat.id)
       if (g) this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(g) })
     } else this.emitHomeFor(chat.id)
+  }
+
+  /** A person I have a chat with, whose last message is this old. */
+  private addChat(key: string, name: string, body: string, minutes: number) {
+    const color = ["#2a7cab", "#c04a68", "#1c8274", "#b0602a", "#6a5fdb"][key.length % 5]!
+    const like = this.people.get("p_hussein")!
+    this.people.set(key, { ...like, id: id(key), handle: key, displayName: name, avatarColor: color })
+    this.status.set(key, this.status.get("p_hussein")!)
+    const chat = this.openChat(key)
+    this.insertMessage({ conversationId: chat.id, authorId: key, body, createdAt: this.now() - minutes * 60_000 })
+    // Old news: read.
+    if (minutes % 9 !== 0) this.participants.get(chat.id)?.set(this.meId, Number.MAX_SAFE_INTEGER)
+  }
+  private seedMany(count: number) {
+    const said = [
+      "See you there 👍",
+      "Found it, thanks",
+      "Who brings the tent?",
+      "شكرًا، بقراها الليلة",
+      "The numbers are in",
+    ]
+    for (let i = 0; i < count; i++)
+      this.addChat(`p_many_${i}`, `Person ${i + 1}`, said[i % said.length]!, 2000 + i * 37)
+  }
+  private seedLong() {
+    this.addChat(
+      "p_long",
+      "Abdulrahman Alexander Konstantinopoulos-Featherstonehaugh of the Saturday Book Club",
+      "https://example.com/a/very/long/address/that/does/not/break/anywhere/at/all?with=many&other=parts",
+      1,
+    )
   }
 
   /** Two folders, a pin and a muted Group, so fake mode shows the folder bar. */
