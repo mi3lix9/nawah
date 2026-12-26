@@ -110,6 +110,12 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
           <ThemeRow />
         </Section>
         <RowGroup className="bg-field">
+          <Row
+            icon="userPlus"
+            label={t("invite.row")}
+            sub={t("invite.rowSub")}
+            onClick={() => openSheet({ _tag: "MyInvite" })}
+          />
           <Row icon="user" label={t("account.profile")} onClick={() => go(settingsHref("profile"))} />
           <Row icon="gear" label={t("account.all")} onClick={() => go(settingsHref())} />
         </RowGroup>

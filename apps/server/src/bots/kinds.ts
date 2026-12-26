@@ -36,15 +36,16 @@ export const requireEverywhere = (sql: Sql, botId: string, place: "Group" | "cha
       })
   })
 
-/** May a turn of the Bot run in this conversation? Always for an "everywhere" Bot: its access settings decide there. */
+/** May a turn of the Bot run in this conversation? For an "everywhere" Bot its access settings decide; never in a deleted Group. */
 export const allowedIn = (sql: Sql, botId: BotId, conversationId: ConversationId) =>
   sql<{ ok: boolean }>`
-    SELECT b.kind = 'everywhere' OR (
+    SELECT (b.kind = 'everywhere' OR (
       EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = b.id)
       AND CASE b.kind
         WHEN 'me' THEN c.kind = 'bot-chat'
           AND EXISTS (SELECT 1 FROM participants o WHERE o.conversation_id = c.id AND o.member_id = b.owner_id)
-        ELSE COALESCE(c.group_id = b.home_group_id, false) END) AS ok
+        ELSE COALESCE(c.group_id = b.home_group_id, false) END))
+      AND NOT EXISTS (SELECT 1 FROM deleted_groups d WHERE d.deleted_group_id = c.group_id) AS ok
     FROM bots b, conversations c WHERE b.id = ${botId} AND c.id = ${conversationId}`.pipe(
     Effect.map((rows) => rows[0]?.ok === true),
     Effect.orDie,

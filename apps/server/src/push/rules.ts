@@ -1,4 +1,4 @@
-import type { NotifyReason } from "@nawah/contracts"
+import type { NotifyLevel, NotifyReason } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient, Statement } from "effect/sql"
 import { now } from "../util.ts"
@@ -27,11 +27,14 @@ export interface Standing {
   readonly dnd: boolean
   /** The mutes that hold now; empty: not muted. */
   readonly mutes: ReadonlyArray<Mute>
+  /** What they chose for the chat; a Room's own, else its Group's. */
+  readonly level: NotifyLevel
 }
 
 interface Row extends Omit<Standing, "mutes"> {
   readonly chatMuted: boolean
   readonly groupMuted: boolean
+  readonly threadMuted: boolean
   readonly chatMentions: boolean | null
   readonly chatAboutMe: boolean | null
   readonly chatWords: string | null
@@ -67,9 +70,12 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
         OR EXISTS (SELECT 1 FROM thread_reads tr WHERE tr.root_id = m.thread_root_id AND tr.member_id = p.member_id
                      AND tr.read_seq >= m.seq
                      AND (m.finished_at IS NULL OR tr.read_at IS NULL OR tr.read_at >= m.finished_at))) AS read,
-      COALESCE(ps.dnd, false) AS dnd,
+      (COALESCE(ps.dnd, false) AND COALESCE(ps.dnd_until > ${t}, true)) AS dnd,
       (COALESCE(mc.muted_until > ${t}, false) OR COALESCE(chm.muted_until > ${t}, false)) AS chat_muted,
       COALESCE(mg.muted_until > ${t}, false) AS group_muted,
+      -- A reply also sent to the Room is the Room's message too, which a muted thread doesn't hold back.
+      (NOT m.also_sent_to_room AND COALESCE(mt.muted_until > ${t}, false)) AS thread_muted,
+      COALESCE(lc.level, lg.level, 'all') AS level,
       ec.mentions AS chat_mentions, ec.about_me AS chat_about_me, ec.words AS chat_words,
       eg.mentions AS group_mentions, eg.about_me AS group_about_me, eg.words AS group_words
     FROM messages m
@@ -78,6 +84,9 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
     LEFT JOIN person_status ps ON ps.person_id = p.member_id
     LEFT JOIN chat_mutes mc ON mc.person_id = p.member_id AND mc.conversation_id = c.id
     LEFT JOIN chat_mutes mg ON mg.person_id = p.member_id AND mg.group_id = c.group_id
+    LEFT JOIN thread_mutes mt ON mt.person_id = p.member_id AND mt.root_id = m.thread_root_id
+    LEFT JOIN chat_levels lc ON lc.person_id = p.member_id AND lc.conversation_id = c.id
+    LEFT JOIN chat_levels lg ON lg.person_id = p.member_id AND lg.group_id = c.group_id
     LEFT JOIN channel_members chm ON chm.member_id = p.member_id AND chm.channel_id = c.channel_id
     LEFT JOIN mute_exceptions ec ON ec.person_id = p.member_id AND ec.conversation_id = c.id
     LEFT JOIN mute_exceptions eg ON eg.person_id = p.member_id AND eg.group_id = c.group_id
@@ -85,14 +94,16 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
       AND EXISTS (SELECT 1 FROM push_devices d WHERE d.person_id = p.member_id)
       AND NOT EXISTS (SELECT 1 FROM push_settings s WHERE s.person_id = p.member_id AND NOT s.enabled)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = p.member_id AND b.blocked_id = m.author_id)
+      AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = p.member_id AND mh.message_id = m.id)
       AND ${which}`
   return rows.map((r): Standing => {
     const mutes: Array<Mute> = []
-    if (r.chatMuted)
+    // A Room and its threads have no exceptions of their own: the Group's hold for them.
+    if (r.chatMuted || r.threadMuted)
       mutes.push({
-        mentions: r.chatMentions ?? mentionsByDefault(r.chatKind),
-        aboutMe: r.chatAboutMe ?? false,
-        words: r.chatWords ?? "",
+        mentions: r.chatMentions ?? r.groupMentions ?? mentionsByDefault(r.chatKind),
+        aboutMe: r.chatAboutMe ?? r.groupAboutMe ?? false,
+        words: r.chatWords ?? r.groupWords ?? "",
       })
     if (r.groupMuted)
       mutes.push({
@@ -110,6 +121,7 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
       read: r.read,
       dnd: r.dnd,
       mutes,
+      level: r.level,
     }
   })
 })
@@ -138,17 +150,21 @@ export const covered = (
 
 /** Why this message itself notifies them now, without any AI; null: it doesn't. */
 export const reasonFor = (s: Standing): "message" | "mention" | "reply" | null => {
-  if (s.read || s.dnd) return null
+  if (s.read || s.dnd || s.level === "nothing") return null
   if (s.inboxKind !== null) return s.mutes.every((m) => m.mentions) ? s.inboxKind : null
-  if (s.mutes.length > 0) return null
+  if (s.mutes.length > 0 || s.level === "mentions") return null
   if (s.chatKind === "chat" || s.chatKind === "bot-chat") return "message"
   return s.chatKind === "room" && (s.mainFlow || s.following) ? "message" : null
 }
 
-/** May a reading's finding notify them now? Only through a mute, and not about what already notified them. */
+/**
+ * May a reading's finding notify them now? Only through a mute, and not about what already notified them. They asked for
+ * it by name, so the level `mentions` lets it pass; `nothing` doesn't.
+ */
 export const readingPasses = (s: Standing, reason: Extract<NotifyReason, "about-me" | "words">): boolean =>
   !s.read &&
   !s.dnd &&
+  s.level !== "nothing" &&
   s.mutes.length > 0 &&
   reasonFor(s) === null &&
   s.mutes.every((m) => (reason === "about-me" ? m.aboutMe : m.words !== ""))

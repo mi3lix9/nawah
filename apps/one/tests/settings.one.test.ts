@@ -1,6 +1,6 @@
 import { expect, test } from "one/test"
 import { SETTINGS_PAGES, settingsAbove, settingsHref } from "../src/app/route.ts"
-import { findSettings, plain, type Setting, SETTINGS } from "../src/features/settings/search.ts"
+import { findSettings, isSheet, plain, type Setting, SETTINGS } from "../src/features/settings/search.ts"
 import { settingsAr, settingsEn } from "../src/features/settings/words.ts"
 import { allAr, allEn, type AllKey } from "../src/i18n.ts"
 import { getUi } from "../src/app/ui.ts"
@@ -33,9 +33,7 @@ test("what a server doesn't have isn't found", () => {
 })
 
 test("every page in the search exists, and Back from every page ends at the list", () => {
-  for (const s of SETTINGS)
-    if (!["Status", "Account", "ChangePassword", "SignOut"].includes(s.opens))
-      expect(SETTINGS_PAGES.includes(s.opens as never)).toBe(true)
+  for (const s of SETTINGS) if (!isSheet(s.opens)) expect(SETTINGS_PAGES.includes(s.opens as never)).toBe(true)
   for (const page of SETTINGS_PAGES) {
     let href = settingsHref(page)
     for (let i = 0; i < 4 && href !== "/settings"; i++) href = settingsAbove({ page: href.split("/")[2] as never })

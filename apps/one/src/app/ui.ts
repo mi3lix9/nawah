@@ -135,6 +135,8 @@ export type Sheet =
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
   | { readonly _tag: "ChangePassword" }
   | { readonly _tag: "SignOut" }
+  /** My personal invite link (features/settings/InviteSheet.tsx). */
+  | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }

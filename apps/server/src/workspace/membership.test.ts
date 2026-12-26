@@ -36,9 +36,11 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { PageMetas } from "../links/PageMetas.ts"
 import { liveConnector } from "../mcp/mcp.ts"
 import { MediaService } from "../media/MediaService.ts"
+import { MessageSearch } from "../messages/MessageSearch.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
+import { PersonInvites } from "../people/PersonInvites.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { Privacy } from "../permissions/Privacy.ts"
@@ -172,6 +174,44 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
       expect(yield* tag(groups.join(cy.id, invite.code))).toBe("NotFound")
       expect(yield* tag(groups.previewInvite(invite.code))).toBe("NotFound")
       expect(yield* (yield* PageMetas).card(`/join/${invite.code}`)).toBeNull()
+    }),
+  )
+
+  it.effect(
+    "a personal invite link works for as long as its owner is in the workspace; search leaves hidden Groups out",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ben, cy, outsider, home, other } = yield* world
+        const invites = yield* PersonInvites
+        const card = (code: string) => Effect.flatMap(Effect.service(PageMetas), (m) => m.card(`/u/${code}`))
+        const theirs = yield* invites.code(outsider.id)
+        expect(yield* tag(invites.preview(cy.id, theirs))).toBe("NotFound")
+        expect(yield* tag(invites.open(cy.id, theirs))).toBe("NotFound")
+        expect(yield* card(theirs)).toBeNull()
+        const code = yield* invites.code(ben.id)
+        expect((yield* invites.open(cy.id, code)).kind).toBe("chat")
+        yield* (yield* GroupService).removeMember(owner.id, home.id, asMember(ben.id))
+        expect(yield* tag(invites.preview(cy.id, code))).toBe("NotFound")
+        expect(yield* card(code)).toBeNull()
+        const found = () =>
+          Effect.flatMap(Effect.service(MessageSearch), (s) => s.searchAll(owner.id, "secret plans", null, 10))
+        expect((yield* found()).hits).toEqual([])
+        yield* setHome(other.id)
+        expect((yield* found()).hits).toHaveLength(1)
+      }),
+  )
+
+  it.effect("its people know each other, whoever added them: a Chat between them is no request", () =>
+    Effect.gen(function* () {
+      const { owner, ben, cy, home } = yield* world
+      const sql = yield* SqlClient.SqlClient
+      const conversations = yield* ConversationService
+      yield* sql`UPDATE group_members SET added_by = ${owner.id} WHERE group_id = ${home.id} AND member_id <> ${owner.id}`
+      for (const [from, to] of [
+        [owner, ben],
+        [cy, ben],
+      ] as const)
+        expect((yield* conversations.openChat(from.id, to.id)).request).toBeNull()
     }),
   )
 

@@ -30,9 +30,9 @@ export class Workspace extends Context.Service<
     /** The owner, and in a workspace whoever holds Administrator in its Group. */
     isAdmin(personId: PersonId): Effect.Effect<boolean>
     mine(personId: PersonId): Effect.Effect<MyServer>
-    /** A Group that people may see here: every Group on an open server, only the workspace's own otherwise. */
+    /** A Group that people may see here: every Group that isn't deleted on an open server, only the workspace's own otherwise. */
     shows(groupId: string): Effect.Effect<boolean>
-    // The same questions as SQL conditions, for a query to ask about every row at once; constants on an open server.
+    // The same questions as SQL conditions, for a query to ask about every row at once. On an open server those about people are constants.
     // Each argument is an SQL expression: sql`${id}`, or a column with its table's name (a bare `owner_id` would be
     // read as `server_state`'s own).
     /** `shows` for a Group id; a null one (a Chat's) is shown. */
@@ -68,7 +68,8 @@ export class Workspace extends Context.Service<
         const groups = yield* sql<{
           id: GroupId
           name: string
-        }>`SELECT id, name FROM groups ORDER BY created_at LIMIT 20`.pipe(Effect.orDie)
+        }>`SELECT id, name FROM groups WHERE id NOT IN (SELECT deleted_group_id FROM deleted_groups)
+           ORDER BY created_at LIMIT 20`.pipe(Effect.orDie)
         const saved = (yield* state).homeGroupId
         let home: GroupId | null = saved
         if (configured !== null) {
@@ -81,6 +82,12 @@ export class Workspace extends Context.Service<
             message: `This server has several Groups. Set NAWAH_HOME_GROUP to the one that is the workspace: ${groups
               .map((g) => `${g.id} (${g.name})`)
               .join(", ")}`,
+          })
+        // Its members are parked (groups/GroupDeletion.ts): nobody could sign in.
+        const [deleted] = yield* sql`SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${home}`.pipe(Effect.orDie)
+        if (deleted)
+          return yield* new BadSetting({
+            message: `NAWAH_HOME_GROUP: the Group "${home}" was deleted. Its owner can bring it back while the server is open, or name another one`,
           })
         if (home !== saved) yield* sql`UPDATE server_state SET home_group_id = ${home}`.pipe(Effect.orDie)
       }
@@ -120,12 +127,15 @@ export class Workspace extends Context.Service<
       })
 
       const groupShown = (groupId: Statement.Fragment) =>
-        workspace ? sql`(${groupId} IS NULL OR ${groupId} = (SELECT home_group_id FROM server_state))` : sql`TRUE`
+        workspace
+          ? sql`(${groupId} IS NULL OR ${groupId} = (SELECT home_group_id FROM server_state))`
+          : sql`NOT EXISTS (SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${groupId})`
 
       const conversationShown = (conversationId: Statement.Fragment) =>
         workspace
           ? sql`EXISTS (SELECT 1 FROM conversations shown WHERE shown.id = ${conversationId} AND ${groupShown(sql`shown.group_id`)})`
-          : sql`TRUE`
+          : sql`NOT EXISTS (SELECT 1 FROM deleted_groups JOIN conversations shown ON shown.group_id = deleted_group_id
+                            WHERE shown.id = ${conversationId})`
 
       const isMember = (personId: Statement.Fragment) =>
         workspace
@@ -168,7 +178,10 @@ export class Workspace extends Context.Service<
       })
 
       const shows = Effect.fn("Workspace.shows")(function* (groupId: string) {
-        return !workspace || (yield* homeGroupId) === groupId
+        // Null in a workspace that isn't set up yet, which shows none.
+        const [row] = yield* sql<{ shown: boolean | null }>`
+          SELECT ${groupShown(sql`${groupId}::text`)} AS shown`.pipe(Effect.orDie)
+        return row!.shown === true
       })
 
       return Workspace.of({

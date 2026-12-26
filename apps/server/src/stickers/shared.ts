@@ -35,9 +35,10 @@ export const toSticker = (r: StickerRow): Sticker =>
     soundMs: r.soundMs,
   }) as Sticker
 
-/** Pack `p` still exists for people: not deleted, and its owner or Group is still there. */
+/** Pack `p` still exists for people: not deleted, and its owner or Group is still there (a deleted Group isn't). */
 export const packLive = (sql: SqlClient.SqlClient) =>
-  sql`(p.deleted_at IS NULL AND (p.owner_id IS NOT NULL OR p.group_id IS NOT NULL))`
+  sql`(p.deleted_at IS NULL AND (p.owner_id IS NOT NULL OR p.group_id IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM deleted_groups d WHERE d.deleted_group_id = p.group_id))`
 
 /** Stickers by id, deleted ones too: what messages, reactions and saved stickers point at keeps showing. */
 export const loadStickers = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) {

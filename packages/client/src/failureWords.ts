@@ -24,6 +24,8 @@ const ar: Translation<typeof FAILURES> = {
   "turn-not-yours": "هذا الطلب ليس لك",
   "chat-not-yours": "هذه المحادثة ليست لك",
   "rules-not-yours": "لا يرى قواعد البوت أو يغيّرها إلا مالكه",
+  "chat-request-waiting": "لم يقبل محادثتك بعد",
+  "chat-request-open": "اقبل المحادثة أولًا",
 }
 export const failureAr = ar
 const tFailure = makeT(FAILURES, ar)

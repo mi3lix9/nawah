@@ -165,3 +165,65 @@ test(
   },
   LONG,
 )
+
+test(
+  "Do not disturb gets an end, and turning it on again has none",
+  async () => {
+    const app = await open("/settings", 390, 844)
+    await press(app, "Do not disturb", "Ends", "For 1 hour")
+    await comes(() => sheets(app), 0)
+    const left = await app.read<number>("return (nawahFake.status.get(nawahFake.meId).dndUntil - Date.now()) / 60000")
+    expect(Math.round(left)).toBe(60)
+    expect(await app.read<string>('return named("Ends").textContent')).not.toContain("turn it off")
+    await comes(() => focus(app).then((f) => f.startsWith("Ends")), true)
+    await press(app, "Ends", "Turn it off")
+    await comes(() => isOn(app, "Do not disturb"), "false")
+    await app.tap("Do not disturb")
+    await until("the end", () => app.read<boolean>('return named("Ends")?.textContent.includes("turn it off")'))
+  },
+  LONG,
+)
+
+test(
+  "my invite link comes from My account, and a new one replaces it",
+  async () => {
+    const app = await open("/", 390, 844)
+    await press(app, "My account", "Invite someone")
+    const link = () =>
+      app.read<string>(
+        `return [...document.querySelectorAll("[data-surface] bdi")].map((e) => e.textContent).find((x) => x.includes("/u/")) ?? ""`,
+      )
+    await until("the link", link)
+    const before = await link()
+    await press(app, "Make a new link", "Make a new link")
+    await comes(async () => (await link()) !== before && (await link()) !== "", true)
+  },
+  LONG,
+)
+
+test(
+  "chats that tell me something else are listed, and change back",
+  async () => {
+    const app = await open("/settings/notifications", 390, 844)
+    await until("the page", () =>
+      app
+        .has("All messages in every chat")
+        .then((x) => x || app.read<boolean>('return document.body.textContent.includes("All messages in every chat")')),
+    )
+    await app.read(`
+      const g = [...nawahFake.groups.values()].find((x) => x.name === "Nawah Team")
+      const room = [...nawahFake.rooms.values()].find((r) => r.groupId === g.id && r.name === "design") ?? [...nawahFake.rooms.values()].find((r) => r.groupId === g.id)
+      nawahFake.chats.setLevel({ _tag: "Group", id: g.id }, "mentions")
+      nawahFake.chats.setLevel({ _tag: "Conversation", id: room.conversationId }, "nothing")`)
+    await app.tap("NTNawah TeamMentions")
+    await app.tap("Nothing")
+    await until("Nothing", () => app.has("NTNawah TeamNothing"))
+    await app.tap("Change back: Nawah Team")
+    await comes(() => app.has("NTNawah TeamNothing"), false)
+    await app.tap("Change back: Nawah Team ›")
+    await until("none", () =>
+      app.read<boolean>('return document.body.textContent.includes("All messages in every chat")'),
+    )
+  },
+  LONG,
+)

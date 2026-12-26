@@ -21,7 +21,7 @@ import { openAccount } from "./AccountSheet.tsx"
 import { pushWord, rulesWord, useThemeWord } from "./now.ts"
 import { OfflineNote, useOffline } from "./pieces.tsx"
 import { usePush } from "./push.ts"
-import { findSettings, plain, type Setting } from "./search.ts"
+import { findSettings, isSheet, plain, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
 
 /** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
@@ -213,7 +213,7 @@ const Found = ({ query }: { query: string }) => {
   const found = findSettings(
     query,
     ({ opens }) =>
-      opens === "Status" || opens === "Account" || opens === "ChangePassword" || opens === "SignOut"
+      isSheet(opens)
         ? true
         : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
     t,
@@ -229,7 +229,7 @@ const Found = ({ query }: { query: string }) => {
           const { opens } = s
           return opens === "Account" ? (
             <Row key={s.label} label={label} onClick={() => openAccount()} />
-          ) : opens === "Status" || opens === "ChangePassword" || opens === "SignOut" ? (
+          ) : isSheet(opens) ? (
             <Row key={s.label} label={label} onClick={() => openSheet({ _tag: opens })} />
           ) : (
             <Row key={s.label} label={label} href={settingsHref(opens)} />

@@ -17,9 +17,10 @@ export interface StatusDraft {
 export const useStatusActions = () => {
   const session = useSession()
   const toast = useToast()
-  const set = (custom: CustomStatus | null, dnd: boolean) =>
+  /** `dndUntil` left out: an end that is set stays. */
+  const set = (custom: CustomStatus | null, dnd: boolean, dndUntil?: number | null) =>
     session
-      .call("me.setStatus", { custom, dnd })
+      .call("me.setStatus", { custom, dnd, ...(dndUntil === undefined ? {} : { dndUntil: dndUntil as never }) })
       .then((status) => {
         session.update((s) => (s.me ? { ...s, me: { ...s.me, status } } : s))
         setUi((u) => (u.sheet?._tag === "Status" ? { sheet: null } : {}))
@@ -31,12 +32,14 @@ export const useStatusActions = () => {
     return s.me ? myStatus(s, s.me) : null
   }
   return {
-    save: (d: StatusDraft) => set(customStatus({ ...d, clear: false }, Date.now()), d.dnd),
-    clear: () => set(null, current()?.dnd ?? false),
-    /** Do not disturb on or off. The custom status stays as it is, with its end. */
-    toggleDnd: () => {
-      const st = current()
-      return set(st?.custom ?? null, !(st?.dnd ?? false))
+    /** Do not disturb that a suggestion turned on ends with it. */
+    save: (d: StatusDraft) => {
+      const custom = customStatus({ ...d, clear: false }, Date.now())
+      const turnsOn = d.dnd && !(current()?.dnd ?? false)
+      return set(custom, d.dnd, turnsOn ? (custom?.until ?? null) : undefined)
     },
+    clear: () => set(null, current()?.dnd ?? false),
+    /** Do not disturb on, until then or until I turn it off (null), or off. My status stays as it is, with its end. */
+    setDnd: (dnd: boolean, until: number | null = null) => set(current()?.custom ?? null, dnd, until),
   }
 }

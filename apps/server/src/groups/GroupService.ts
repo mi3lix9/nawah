@@ -15,6 +15,7 @@ import {
   type GroupRole,
   type Invite,
   type InvitePreview,
+  type NotifyLevel,
   type MemberId,
   type PermissionSet,
   type PrivateRoom,
@@ -32,7 +33,7 @@ import { SqlClient } from "effect/sql"
 import { AuthService } from "../auth/AuthService.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { Workspace } from "../workspace/Workspace.ts"
-import { ConversationService } from "../conversations/ConversationService.ts"
+import { activeMute, ConversationService } from "../conversations/ConversationService.ts"
 import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { lockBots, requireEverywhere, sendHome } from "../bots/kinds.ts"
@@ -44,6 +45,7 @@ import { dropRows, goneMember, joinBotRows, joinRows, memberPersons, tellBotJoin
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
+import { unreadMain } from "../messages/hides.ts"
 import { publishMessage } from "../messages/publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 
@@ -128,6 +130,9 @@ const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("")
 
+/** Where a Group's photo is in the PhotoStore. */
+export const photoKey = (groupId: string) => `groups/${groupId}`
+
 export class GroupService extends Context.Service<
   GroupService,
   {
@@ -205,14 +210,15 @@ export class GroupService extends Context.Service<
     /**
      * The database half of a join, for a caller's own transaction (an account made with its membership); call
      * `announceJoin` once that commits. By invite code, whose use counts, or straight into a Group: no permission
-     * check there, callers decide. A banned person is refused either way.
+     * check there, callers decide. A banned person is refused either way. `addedBy`: someone else puts them in, which is
+     * kept, and refused when they left by themselves; left out, they come by themselves.
      */
     admit(
       me: PersonId,
-      by: { readonly code: string } | { readonly groupId: GroupId },
+      by: { readonly code: string } | { readonly groupId: GroupId; readonly addedBy?: PersonId },
     ): Effect.Effect<GroupMember, NotFound | Invalid | Conflict | Forbidden>
-    /** Tells people, the join room and automations about a member `admit` added. */
-    announceJoin(member: GroupMember): Effect.Effect<Group>
+    /** Tells people, the join room and automations about a member `admit` added. `by`: who added them, if they didn't join themselves. */
+    announceJoin(member: GroupMember, by?: PersonId): Effect.Effect<Group>
     /**
      * The workspace's Group (specs/server-owner/SPEC.md §3), for the transaction that claims the server: rooms
      * `announcements` and `general`, where joins show. No permission check: callers decide.
@@ -382,8 +388,8 @@ export class GroupService extends Context.Service<
         yield* permissions.seedRoles(groupId)
         yield* sql`INSERT INTO group_members ${sql.insert(
           nonEmpty([
-            { group_id: groupId, member_id: owner, role: "owner", joined_at: t },
-            ...others.map((m) => ({ group_id: groupId, member_id: m, role: "member", joined_at: t })),
+            { group_id: groupId, member_id: owner, role: "owner", joined_at: t, added_by: null },
+            ...others.map((m) => ({ group_id: groupId, member_id: m, role: "member", joined_at: t, added_by: owner })),
           ]),
         )}`
         return groupId
@@ -440,8 +446,6 @@ export class GroupService extends Context.Service<
         return group
       })
 
-      const photoKey = (groupId: GroupId) => `groups/${groupId}`
-
       const setPhoto = Effect.fn("GroupService.setPhoto")(function* (
         me: PersonId,
         groupId: GroupId,
@@ -477,14 +481,20 @@ export class GroupService extends Context.Service<
         yield* permissions.requireMember(groupId, me)
         const group = yield* loadGroup(groupId)
         const perms = yield* permissions.overview(groupId, me)
+        const at = yield* now
         const sections =
           yield* sql<SectionRow>`SELECT id, group_id, name, position FROM sections WHERE group_id = ${groupId} ORDER BY position`.pipe(
             Effect.orDie,
           )
-        const rooms = yield* sql<RoomRow & { unread: boolean; mentioned: boolean }>`
-          SELECT ${sql.unsafe(ROOM_COLUMNS)}, (c.last_main_seq > p.last_read_seq) AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned
+        const rooms = yield* sql<
+          RoomRow & { unread: boolean; mentioned: boolean; level: NotifyLevel | null; mutedUntil: number | null }
+        >`
+          SELECT ${sql.unsafe(ROOM_COLUMNS)}, ${unreadMain(sql)} AS unread, (p.last_mention_seq > p.last_read_seq) AS mentioned,
+                 cl.level, mu.muted_until
           FROM rooms r JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${me}
+          LEFT JOIN chat_levels cl ON cl.person_id = p.member_id AND cl.conversation_id = c.id
+          LEFT JOIN chat_mutes mu ON mu.person_id = p.member_id AND mu.conversation_id = c.id
           WHERE r.group_id = ${groupId} ORDER BY r.position`.pipe(Effect.orDie)
         const members = yield* sql<MemberRow>`
           SELECT ${sql.unsafe(MEMBER_COLUMNS)} FROM group_members gm WHERE gm.group_id = ${groupId}
@@ -503,6 +513,8 @@ export class GroupService extends Context.Service<
             unread: r.unread,
             mentioned: r.mentioned,
             myPermissions: perms.rooms.get(r.id as RoomId) ?? [],
+            level: r.level,
+            mutedUntil: activeMute(r.mutedUntil, at),
           })),
           members: members.map(toMember),
           me: toMember(mine),
@@ -783,10 +795,17 @@ export class GroupService extends Context.Service<
       })
 
       const loadInvite = Effect.fnUntraced(function* (code: string) {
-        const [inv] = yield* sql<{ groupId: string; expiresAt: number; maxUses: number | null; uses: number }>`
-          SELECT group_id, expires_at, max_uses, uses FROM invites
+        const [inv] = yield* sql<{
+          groupId: string
+          expiresAt: number
+          maxUses: number | null
+          uses: number
+          stoppedAt: number | null
+        }>`
+          SELECT group_id, expires_at, max_uses, uses, stopped_at FROM invites
           WHERE code = ${code} AND ${workspace.groupShown(sql`group_id`)}`.pipe(Effect.orDie)
         if (!inv) return yield* new NotFound({ what: "invite", id: code })
+        if (inv.stoppedAt !== null) return yield* new Invalid({ message: "This invite was stopped" })
         const t = yield* now
         if (inv.expiresAt <= t) return yield* new Invalid({ message: "This invite has expired" })
         if (inv.maxUses !== null && inv.uses >= inv.maxUses)
@@ -809,26 +828,36 @@ export class GroupService extends Context.Service<
       })
 
       const admit = Effect.fn("GroupService.admit")(
-        function* (me: PersonId, by: { readonly code: string } | { readonly groupId: GroupId }) {
+        function* (
+          me: PersonId,
+          by: { readonly code: string } | { readonly groupId: GroupId; readonly addedBy?: PersonId },
+        ) {
           const code = "code" in by ? by.code : null
           const groupId = "code" in by ? ((yield* loadInvite(by.code)).groupId as GroupId) : by.groupId
           const [banned] = yield* sql`SELECT 1 FROM group_bans WHERE group_id = ${groupId} AND member_id = ${me}`
           if (banned) return yield* new Forbidden({ message: "You're banned from this Group" })
-          const added = yield* joinRows(sql, permissions, groupId, me, "member")
+          const addedBy = "code" in by ? null : (by.addedBy ?? null)
+          // Whoever left by themselves comes back by themselves: with a link.
+          if (addedBy !== null) {
+            const [left] = yield* sql`SELECT 1 FROM group_leavers WHERE group_id = ${groupId} AND person_id = ${me}`
+            if (left) return yield* new Forbidden({ message: "They left this Group" })
+          }
+          const added = yield* joinRows(sql, permissions, groupId, me, "member", addedBy)
           if (!added) return yield* new Conflict({ message: "You are already a member" })
+          if (addedBy === null) yield* sql`DELETE FROM group_leavers WHERE group_id = ${groupId} AND person_id = ${me}`
           if (code === null) return added
           // Atomic: of two joins racing for the last use, one gets zero rows and rolls back.
           const t = yield* now
           const used = yield* sql`
             UPDATE invites SET uses = uses + 1
-            WHERE code = ${code} AND expires_at > ${t} AND (max_uses IS NULL OR uses < max_uses) RETURNING code`
-          if (used.length === 0) return yield* new Invalid({ message: "This invite has been used up" })
+            WHERE code = ${code} AND stopped_at IS NULL AND expires_at > ${t} AND (max_uses IS NULL OR uses < max_uses) RETURNING code`
+          if (used.length === 0) return yield* new Invalid({ message: "This invite doesn't work any more" })
           return added
         },
         Effect.catchTag("SqlError", Effect.die),
       )
 
-      const announceJoin = Effect.fn("GroupService.announceJoin")(function* (member: GroupMember) {
+      const announceJoin = Effect.fn("GroupService.announceJoin")(function* (member: GroupMember, by?: PersonId) {
         const me = asPerson(member.memberId)
         const snap = yield* snapshot(member.groupId)
         yield* events.publish(yield* memberPersons(sql, member.groupId), {
@@ -837,7 +866,12 @@ export class GroupService extends Context.Service<
           removed: false,
         })
         yield* publishHomeRow(me, member.groupId)
-        yield* notices.post(member.groupId, { type: "joined", member: asMember(me) })
+        yield* notices.post(
+          member.groupId,
+          by === undefined
+            ? { type: "joined", member: asMember(me) }
+            : { type: "added", actor: asMember(by), member: asMember(me) },
+        )
         // Automations waiting on `member-joined` (the scheduler hands them on).
         const [who] = yield* sql<{ name: string }>`SELECT display_name AS name FROM accounts WHERE id = ${me}`.pipe(
           Effect.orDie,
@@ -869,7 +903,7 @@ export class GroupService extends Context.Service<
             Effect.gen(function* () {
               yield* lockBots(sql, me)
               yield* requireEverywhere(sql, botId, "Group")
-              return yield* joinBotRows(sql, permissions, groupId, botId)
+              return yield* joinBotRows(sql, permissions, groupId, botId, me)
             }),
           )
           .pipe(Effect.catchTag("SqlError", Effect.die))
@@ -951,7 +985,13 @@ export class GroupService extends Context.Service<
         if ((yield* workspace.homeGroupId) !== null)
           return yield* new Forbidden({ message: "Ask an admin to remove you" })
         if (isOwner) return yield* new Invalid({ message: "The owner can't leave their Group" })
-        const home = yield* dropMember(groupId, me)
+        const t = yield* now
+        const home = yield* dropMember(
+          groupId,
+          me,
+          sql`INSERT INTO group_leavers (group_id, person_id, left_at) VALUES (${groupId}, ${me}, ${t})
+              ON CONFLICT DO NOTHING`.pipe(Effect.orDie),
+        )
         yield* notices.post(groupId, { type: "left", member: asMember(me) })
         return home
       })

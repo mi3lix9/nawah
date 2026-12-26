@@ -5,8 +5,11 @@ import { tClient } from "./messages.ts"
 import {
   AgentRpcs,
   ApiError,
+  ChatRpcs,
+  InviteCard,
   NawahRpcs,
   PageMeta,
+  personInvitePath,
   ServerInfo,
   SessionResponse,
   SummariesRule,
@@ -172,10 +175,9 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
-            Effect.provideContext(ctx),
-            Scope.provide(scope),
-          )
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
+            flatten: true,
+          }).pipe(Effect.provideContext(ctx), Scope.provide(scope))
           // Dropped before it ever opened (a refused session): nobody waits for this socket any more.
           yield* Scope.addFinalizer(scope, Deferred.die(opened, "closed"))
           return { rpc, opened }
@@ -332,6 +334,10 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         resetPassword: (input) => session("reset-password", input),
         invitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
+        personInvitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(personInvitePath(code))}`, Schema.NullOr(PageMeta)),
+        inviteCard: (code) =>
+          getPublic(`${baseUrl}/api/invite?code=${encodeURIComponent(code)}`, Schema.NullOr(InviteCard)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

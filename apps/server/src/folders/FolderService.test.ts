@@ -14,7 +14,8 @@ import {
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { flush, groupWith, listen, person, TestApp } from "../../test/support.ts"
+import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
+import { ChannelService } from "../channels/ChannelService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { now } from "../util.ts"
@@ -40,7 +41,7 @@ const grp = (id: string) => ({ _tag: "Group", id }) as ChatRef
 /** A 1:1 chat between two people; returns its ChatRef. */
 const chatWith = (me: Person, other: Person) =>
   Effect.gen(function* () {
-    const c = yield* (yield* ConversationService).openChat(me.id, other.id)
+    const c = yield* (yield* ConversationService).openInvitedChat(me.id, other.id)
     return conv(c.id)
   })
 
@@ -283,6 +284,81 @@ it.layer(TestApp, { timeout: 120_000 })("FolderService", (it) => {
       yield* svc.mute(me.id, chat, MUTE_FOREVER)
       const row = (yield* rowOf(me, chat)) as { unread: boolean; mentioned: boolean }
       expect(row.unread).toBe(false)
+    }),
+  )
+
+  it.effect("a Room mutes and has a level of its own, told by its Group's row", () =>
+    Effect.gen(function* () {
+      const svc = yield* folders
+      const groups = yield* GroupService
+      const { people, group, rooms } = yield* groupWith(["ann", "ben", "cat"], ["general", "random"])
+      const [ann, ben, cat] = people as [Person, Person, Person]
+      const [general, random] = [conv(rooms[0]!.conversationId), conv(rooms[1]!.conversationId)]
+      const seen = yield* listen(ben.id)
+      const row = Effect.map(rowOf(ben, grp(group.id)), (r) => r as Extract<HomeRow, { type: "group" }>)
+      for (const r of rooms) yield* send(ann.id, r.conversationId, "news")
+      expect(yield* row).toMatchObject({ unreadRooms: 2, badgeRooms: 2, level: "all", roomNotify: [] })
+
+      const until = (yield* now) + 60_000
+      yield* svc.mute(ben.id, random, until)
+      yield* flush
+      const roomNotify = [{ conversationId: random.id, level: null, mutedUntil: until }]
+      expect(seen.filter((e) => e._tag === "HomeRowUpserted").at(-1)).toMatchObject({
+        row: { type: "group", roomNotify },
+      })
+      expect(yield* row).toMatchObject({ unreadRooms: 2, badgeRooms: 1, mutedUntil: null })
+      expect((yield* groups.get(ben.id, group.id)).rooms.map((r) => r.mutedUntil)).toEqual([null, until])
+
+      // The Group says "mentions": the Rooms follow, but the one with a level of its own.
+      yield* svc.setLevel(ben.id, grp(group.id), "mentions")
+      expect(yield* row).toMatchObject({ level: "mentions", unreadRooms: 2, badgeRooms: 0 })
+      yield* svc.setLevel(ben.id, general, "all")
+      expect(yield* row).toMatchObject({ badgeRooms: 1 })
+      expect((yield* groups.get(ben.id, group.id)).rooms.map((r) => r.level)).toEqual(["all", null])
+      yield* TestClock.adjust("2 minutes")
+      yield* send(ann.id, rooms[1]!.conversationId, `@${ben.handle} look`)
+      expect(yield* row).toMatchObject({ badgeRooms: 2, mentioned: true })
+      yield* svc.setLevel(ben.id, random, "nothing")
+      expect(yield* row).toMatchObject({ unreadRooms: 2, badgeRooms: 1 })
+      yield* svc.setLevel(ben.id, random, null)
+      yield* svc.setLevel(ben.id, grp(group.id), null)
+      expect(yield* row).toMatchObject({ level: "all", badgeRooms: 2 })
+      // Only mine.
+      expect(yield* rowOf(cat, grp(group.id))).toMatchObject({ level: "all", badgeRooms: 2 })
+    }),
+  )
+
+  it.effect("a level or mute only for what is mine: not a Room I can't see, a stranger's chat, or a Channel", () =>
+    Effect.gen(function* () {
+      const svc = yield* folders
+      const groups = yield* GroupService
+      const { people, group } = yield* groupWith(["ann", "ben"])
+      const [ann, ben] = people as [Person, Person]
+      const cat = yield* person("cat")
+      const secret = yield* groups.createRoom(ann.id, group.id, "secret", null, null, null, {
+        roleIds: [],
+        memberIds: [],
+      })
+      const { channel } = yield* (yield* ChannelService).create(ann.id, {
+        name: "News",
+        handle: null,
+        about: null,
+        visibility: "private",
+      })
+      for (const [who, ref] of [
+        [ben, conv(secret.conversationId)],
+        [cat, grp(group.id)],
+        [cat, yield* chatWith(ann, ben)],
+        [ann, conv(channel.conversationId)],
+        [ann, conv("c_none")],
+      ] as const) {
+        expect(yield* svc.setLevel(who.id, ref, "nothing").pipe(Effect.flip)).toBeInstanceOf(Invalid)
+        expect(yield* svc.mute(who.id, ref, MUTE_FOREVER).pipe(Effect.flip)).toBeInstanceOf(Invalid)
+      }
+      // A Room still can't be pinned or put in a folder: only its Group is on the home list.
+      const room = conv(secret.conversationId)
+      yield* svc.mute(ann.id, room, MUTE_FOREVER)
+      expect(yield* svc.pin(ann.id, null, room, true).pipe(Effect.flip)).toBeInstanceOf(Invalid)
     }),
   )
 })

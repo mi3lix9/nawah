@@ -403,6 +403,7 @@ export const BOT_AGENT_DEFAULTS = {
   gatesFollowMode: false,
 }
 export const MESSAGE_AGENT_DEFAULTS = {
+  hidden: false,
   visibility: "all" as MessageVisibility,
   via: null,
   askedBy: null,

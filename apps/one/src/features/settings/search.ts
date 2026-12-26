@@ -4,7 +4,16 @@ import type { AllKey } from "../../i18n.ts"
 import type { SettingsPage } from "../../app/route.ts"
 
 /** What a result opens besides a page. */
-export type SettingsSheet = "Status" | "Account" | "ChangePassword" | "SignOut"
+export type SettingsSheet = "Status" | "Account" | "ChangePassword" | "SignOut" | "MyInvite"
+const SHEETS: ReadonlyArray<string> = [
+  "Status",
+  "Account",
+  "ChangePassword",
+  "SignOut",
+  "MyInvite",
+] satisfies ReadonlyArray<SettingsSheet>
+export const isSheet = (opens: SettingsPage | SettingsSheet): opens is SettingsSheet => SHEETS.includes(opens)
+
 export interface Setting {
   readonly label: AllKey
   /** The heading it is listed under. */
@@ -18,6 +27,8 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "find.name", under: "mySettings.profile", opens: "profile", more: "find.nameMore" },
   { label: "find.photo", under: "mySettings.profile", opens: "profile", more: "find.photoMore" },
   { label: "find.handle", under: "mySettings.profile", opens: "profile", more: "find.handleMore" },
+  { label: "invite.title", under: "mySettings.profile", opens: "MyInvite", more: "find.inviteMore" },
+  { label: "set.levels", under: "set.push", opens: "notifications", more: "find.levelsMore" },
   { label: "setStatus", under: "me.status", opens: "Status", more: "find.statusMore" },
   { label: "presence.dnd", under: "me.status", opens: "Account", more: "find.dndMore" },
   { label: "rules.title", under: "me.status", opens: "status-rules", more: "find.rulesMore" },
