@@ -55,6 +55,7 @@ import { MessagePruner } from "./messages/MessagePruner.ts"
 import { MessageSearch } from "./messages/MessageSearch.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
+import { SearchIndexes } from "./messages/searchIndexes.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
@@ -255,6 +256,7 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     MessagePruner,
+    SearchIndexes,
     GroupPurger,
     StatusRulesSweeper,
     AutomationScheduler,

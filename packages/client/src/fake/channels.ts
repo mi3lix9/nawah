@@ -662,13 +662,15 @@ export class FakeChannels {
   private readablePost(messageId: string): Message | null {
     const m = this.db.find(messageId)
     if (!m || !isPost(m)) return null
-    const channelId = m.channelId!
-    if (this.mine(channelId) || this.get(channelId).visibility === "public") return m
-    const topic = topicOf(m)
-    const shown = this.myLinks(channelId).some(
-      (l) => l.topicIds === null || (topic !== null && l.topicIds.includes(topic)),
-    )
-    return shown ? m : null
+    return this.shows(m.channelId!, m) ? m : null
+  }
+
+  /** I can read this post, or a comment on it: the whole channel is open to me, or a link shows the post's topic. */
+  shows(channelId: string, m: Message): boolean {
+    if (this.mine(channelId) || this.get(channelId).visibility === "public") return true
+    const post = m.threadRootId === null ? m : this.db.find(m.threadRootId)
+    const topic = post ? topicOf(post) : null
+    return this.myLinks(channelId).some((l) => l.topicIds === null || (topic !== null && l.topicIds.includes(topic)))
   }
 
   /** My saved posts I can still read, last saved first. */

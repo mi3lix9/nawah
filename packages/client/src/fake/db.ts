@@ -34,6 +34,7 @@ import {
   type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
+  searchText,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -1440,11 +1441,11 @@ export class FakeDb {
 
   searchMessages(conversationId: string, query: string, limit: number) {
     this.conversation(conversationId)
-    const q = query.trim().toLowerCase()
+    const q = searchText(query.trim())
     if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
     return (this.messages.get(conversationId) ?? [])
       .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply" || m.kind === "bot-html"))
-      .filter((m) => messageText(m).toLowerCase().includes(q))
+      .filter((m) => searchText(messageText(m)).includes(q))
       .slice(-Math.min(limit, 50))
       .reverse()
       .map((m) => this.read(m))
