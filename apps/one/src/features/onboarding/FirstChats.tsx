@@ -70,7 +70,10 @@ export const FirstChats = ({ card = false }: { card?: boolean }) => {
       <KeepLive />
       <section
         aria-label={t("first.who")}
-        className={cn("m-auto flex w-full max-w-115 flex-col gap-4 px-1 py-4", card && "glass rounded-sheet p-6")}
+        className={cn(
+          "m-auto flex w-full max-w-115 shrink-0 flex-col gap-4 px-1 py-4",
+          card && "glass rounded-sheet p-6",
+        )}
       >
         <header className="text-center">
           <h2 className="m-0 text-page leading-tight font-bold wrap-anywhere">

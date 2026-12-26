@@ -84,7 +84,7 @@ export const TextButton = ({
   <button
     type="button"
     disabled={disabled === true}
-    className="min-h-hit rounded-control px-2 text-sub font-semibold text-accent-text disabled:opacity-50"
+    className="inline-flex min-h-hit items-center justify-center rounded-control px-2 text-sub font-semibold text-accent-text disabled:opacity-50"
     onClick={onClick}
   >
     {label}
@@ -114,7 +114,7 @@ const Language = () => (
   <button
     type="button"
     lang={locale() === "ar" ? "en" : "ar"}
-    className="min-h-hit shrink-0 rounded-pill px-3 text-sub font-medium text-ink-2"
+    className="inline-flex min-h-hit shrink-0 items-center justify-center rounded-pill px-3 text-sub font-medium text-ink-2"
     onClick={switchLanguage}
   >
     {locale() === "ar" ? "English" : "العربية"}

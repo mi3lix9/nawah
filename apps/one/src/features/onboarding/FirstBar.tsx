@@ -155,7 +155,8 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   })
   if (step === null) return null
   return (
-    <div className="mx-auto flex w-full max-w-column shrink-0 flex-col px-2 pb-2">
+    // Above the messages: on Android their list runs on under this bar, and would take its presses.
+    <div className="relative z-10 mx-auto flex w-full max-w-column shrink-0 flex-col px-2 pb-2">
       {step === "hi" ? (
         <Button
           variant="main"
