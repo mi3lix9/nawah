@@ -128,7 +128,10 @@ export class FakeChats {
           (m) => c.channelId === null || this.db.channels.shows(c.channelId, m),
         ),
       )
-      .filter((m: Message) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply"))
+      .filter(
+        (m: Message) =>
+          m.deletedAt === null && !this.db.hidden.has(m.id) && (m.kind === "text" || m.kind === "bot-reply"),
+      )
       .filter((m) => searchText(messageText(m)).includes(q) && (before === null || newer(before, m) < 0))
       .sort(newer)
     const hits = found.slice(0, size).map((m): SearchHit => {

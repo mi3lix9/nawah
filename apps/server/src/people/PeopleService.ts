@@ -22,6 +22,8 @@ export interface StatusRow {
   readonly personId: string
   readonly presence: string
   readonly dnd: boolean
+  /** When `dnd` ends by itself. */
+  readonly dndUntil?: number | null
   readonly custom: CustomStatus | null
   /** When they were last online (the Presence entity writes it when they go offline); null when never seen. */
   readonly lastSeenAt?: number | null
@@ -30,9 +32,12 @@ export interface StatusRow {
 /**
  * What others see: DND wins over online/away, and a custom status past its `until` is gone. `exact: false` is the
  * view of someone who may not see their presence: always offline and never in "do not disturb", without the custom
- * status (it says where they are and what they do), with the time of `lastSeen` rounded (SPEC permissions §B).
+ * status (it says where they are and what they do), with the time of `lastSeen` rounded (SPEC permissions §B). `mine`:
+ * my own status, the only one that says when Do not disturb ends.
  */
-export const toStatus = (r: StatusRow, t: number, exact = true): Status => {
+export const toStatus = (r: StatusRow, t: number, exact = true, mine = false): Status => {
+  const dndUntil = r.dndUntil ?? null
+  const dnd = r.dnd && !(dndUntil !== null && dndUntil <= t)
   const custom = r.custom && !(r.custom.until !== undefined && r.custom.until <= t) ? r.custom : null
   const online = r.presence !== "offline"
   const lastSeenAt = r.lastSeenAt ?? null
@@ -40,8 +45,9 @@ export const toStatus = (r: StatusRow, t: number, exact = true): Status => {
     const lastSeen: LastSeen | null = !online && lastSeenAt !== null ? { at: lastSeenAt } : null
     return {
       personId: r.personId as PersonId,
-      presence: (r.dnd && online ? "dnd" : r.presence) as Presence,
-      dnd: r.dnd,
+      presence: (dnd && online ? "dnd" : r.presence) as Presence,
+      dnd,
+      dndUntil: mine && dnd ? dndUntil : null,
       custom,
       lastSeen,
     }
@@ -50,6 +56,7 @@ export const toStatus = (r: StatusRow, t: number, exact = true): Status => {
     personId: r.personId as PersonId,
     presence: "offline",
     dnd: false,
+    dndUntil: null,
     custom: null,
     lastSeen: online ? { approx: "recently" } : lastSeenAt === null ? null : { approx: roundLastSeen(lastSeenAt, t) },
   }
@@ -107,7 +114,7 @@ export class PeopleService extends Context.Service<
         const people = yield* sql<PersonRow & { lastSeenAt: number | null }>`
           SELECT ${sql.unsafe(PERSON_COLUMNS)}, last_seen_at FROM ${sql.unsafe(PERSON_FROM)} WHERE ${sql.in("id", unique)}`
         const statuses =
-          yield* sql<StatusRow>`SELECT person_id, presence, dnd, custom FROM person_status WHERE ${sql.in("person_id", unique)}`
+          yield* sql<StatusRow>`SELECT person_id, presence, dnd, dnd_until, custom FROM person_status WHERE ${sql.in("person_id", unique)}`
         const byId = new Map(statuses.map((s) => [s.personId, s]))
         const others = viewer ? unique.filter((id) => id !== viewer) : []
         // The viewer's Contacts and what they may see: three queries for any number of people.
@@ -140,6 +147,7 @@ export class PeopleService extends Context.Service<
                 },
                 t,
                 seesPresence.has(id),
+                id === viewer,
               ),
             },
           ]
@@ -226,7 +234,7 @@ export class PeopleService extends Context.Service<
         const person = yield* get(subject).pipe(Effect.orDie)
         const t = yield* now
         const [row] = yield* sql<StatusRow>`
-          SELECT p.id AS person_id, COALESCE(s.presence, 'offline') AS presence, COALESCE(s.dnd, false) AS dnd, s.custom,
+          SELECT p.id AS person_id, COALESCE(s.presence, 'offline') AS presence, COALESCE(s.dnd, false) AS dnd, s.dnd_until, s.custom,
                  p.last_seen_at
           FROM people p LEFT JOIN person_status s ON s.person_id = p.id WHERE p.id = ${subject}`.pipe(Effect.orDie)
         if (!row) return
@@ -248,6 +256,7 @@ export class PeopleService extends Context.Service<
             memberId: asMember(subject),
             presence: status.presence,
             dnd: status.dnd,
+            dndUntil: null,
             custom: status.custom,
             lastSeen: status.lastSeen,
           })

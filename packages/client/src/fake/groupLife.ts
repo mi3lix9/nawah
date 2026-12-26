@@ -50,9 +50,10 @@ export class FakeGroupLife {
     const skipped: Array<AddedPeople["skipped"][number]> = []
     for (const p of new Set(personIds)) {
       if (this.db.members.some((m) => m.groupId === groupId && m.memberId === p)) continue
-      if (this.db.people.has(p) && this.db.canSee(p, "groupAdds") && !this.db.roleBook.isBanned(groupId, p))
+      if (this.db.people.has(p) && this.db.canSee(p, "groupAdds") && !this.db.roleBook.isBanned(groupId, p)) {
         added.push(this.db.joinGroup(groupId, p))
-      else skipped.push(id(p))
+        this.db.putIn.add(`${groupId} ${p}`)
+      } else skipped.push(id(p))
     }
     return { added, skipped }
   }

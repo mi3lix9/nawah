@@ -70,7 +70,7 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
         OR EXISTS (SELECT 1 FROM thread_reads tr WHERE tr.root_id = m.thread_root_id AND tr.member_id = p.member_id
                      AND tr.read_seq >= m.seq
                      AND (m.finished_at IS NULL OR tr.read_at IS NULL OR tr.read_at >= m.finished_at))) AS read,
-      COALESCE(ps.dnd, false) AS dnd,
+      (COALESCE(ps.dnd, false) AND COALESCE(ps.dnd_until > ${t}, true)) AS dnd,
       (COALESCE(mc.muted_until > ${t}, false) OR COALESCE(chm.muted_until > ${t}, false)) AS chat_muted,
       COALESCE(mg.muted_until > ${t}, false) AS group_muted,
       -- A reply also sent to the Room is the Room's message too, which a muted thread doesn't hold back.
@@ -94,6 +94,7 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
       AND EXISTS (SELECT 1 FROM push_devices d WHERE d.person_id = p.member_id)
       AND NOT EXISTS (SELECT 1 FROM push_settings s WHERE s.person_id = p.member_id AND NOT s.enabled)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = p.member_id AND b.blocked_id = m.author_id)
+      AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = p.member_id AND mh.message_id = m.id)
       AND ${which}`
   return rows.map((r): Standing => {
     const mutes: Array<Mute> = []

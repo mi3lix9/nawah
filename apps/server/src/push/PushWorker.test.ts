@@ -38,7 +38,7 @@ const app = await pushApp()
 const { state, sentTo } = app
 
 const openChat = (a: Person, b: Person) =>
-  Effect.flatMap(Effect.service(ConversationService), (c) => c.openChat(a.id, b.id))
+  Effect.flatMap(Effect.service(ConversationService), (c) => c.openInvitedChat(a.id, b.id))
 const mute = (who: PersonId, chat: ChatRef) =>
   Effect.flatMap(Effect.service(FolderService), (f) => f.mute(who, chat, MUTE_FOREVER))
 const allow = (who: PersonId, chat: ChatRef, what: { mentions?: boolean; aboutMe?: boolean; words?: string }) =>
@@ -718,6 +718,32 @@ it.layer(app.layer, { timeout: 120_000 })("levels", (it) => {
       yield* send(ann.id, cid, `@${ben.handle} again`)
       yield* pushNow
       expect(sentTo(ben.phone)).toMatchObject([{ reason: "mention" }])
+    }),
+  )
+
+  it.effect("Do not disturb until a time is over every level, and once it is over the level decides alone", () =>
+    Effect.gen(function* () {
+      const { ann, ben, cat, cid, ref } = yield* team
+      const sql = yield* SqlClient.SqlClient
+      const t = yield* Effect.clockWith((c) => c.currentTimeMillis)
+      yield* setLevel(cat.id, ref, "mentions")
+      // As stored: the sweeper that ends it may not have come by yet.
+      const dndUntil = (until: number) =>
+        sql`INSERT INTO person_status (person_id, presence, dnd, dnd_until)
+            SELECT id, 'online', true, ${until}::float8 FROM people WHERE id IN (${ben.id}, ${cat.id})
+            ON CONFLICT (person_id) DO UPDATE SET dnd = true, dnd_until = EXCLUDED.dnd_until`
+      yield* dndUntil(t + 3_600_000)
+      yield* send(ann.id, cid, "@everyone during")
+      yield* pushNow
+      expect([sentTo(ben.phone), sentTo(cat.phone)]).toEqual([[], []])
+      yield* dndUntil(t - 1)
+      yield* send(ann.id, cid, "plain, after")
+      yield* pushNow
+      expect(sentTo(ben.phone).map((n) => n.reason)).toEqual(["message"])
+      expect(sentTo(cat.phone)).toEqual([])
+      yield* send(ann.id, cid, `@${cat.handle} after`)
+      yield* pushNow
+      expect(sentTo(cat.phone).map((n) => n.reason)).toEqual(["mention"])
     }),
   )
 

@@ -23,6 +23,7 @@ import {
 } from "../conversations/ConversationService.ts"
 import { dedupe, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
+import { notHidden } from "./hides.ts"
 import { bodyMatches } from "./bodyMatches.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -110,7 +111,7 @@ export class MessageSearch extends Context.Service<
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND ${bodyMatches(sql, text)}
-            AND ${sql.or(places)}
+            AND ${sql.or(places)} AND ${notHidden(sql, me)}
             AND ${before ? sql`(m.created_at, m.id) < (${before.createdAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.created_at DESC, m.id DESC LIMIT ${size + 1}`.pipe(Effect.orDie)
         const messages = yield* loadMessages(sql, rows.slice(0, size), me).pipe(Effect.orDie)
@@ -133,7 +134,7 @@ export class MessageSearch extends Context.Service<
             ? [
                 {
                   message,
-                  conversation: toConversation(c),
+                  conversation: toConversation(c, me),
                   title: c.title,
                   groupName: c.groupName,
                   withId: c.withId as MemberId | null,

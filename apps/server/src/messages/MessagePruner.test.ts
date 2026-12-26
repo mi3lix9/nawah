@@ -271,7 +271,7 @@ it.layer(TestApp, { timeout: 120_000 })("MessagePruner", (it) => {
       const messages = yield* MessageService
       const conversations = yield* ConversationService
       const [ann, ben] = [yield* person("ann"), yield* person("ben")]
-      const conversation = yield* conversations.openChat(ann.id, ben.id)
+      const conversation = yield* conversations.openInvitedChat(ann.id, ben.id)
       const cid = conversation.id
       const poll = yield* send(ann.id, cid, "", {
         content: {
@@ -312,7 +312,7 @@ it.layer(TestApp, { timeout: 120_000 })("MessagePruner", (it) => {
     Effect.gen(function* () {
       const conversations = yield* ConversationService
       const [ann, ben] = [yield* person("ann"), yield* person("ben")]
-      const conversation = yield* conversations.openChat(ann.id, ben.id)
+      const conversation = yield* conversations.openInvitedChat(ann.id, ben.id)
       yield* send(ann.id, conversation.id, "old")
       yield* wait(DAY / 2)
       yield* send(ann.id, conversation.id, "young")

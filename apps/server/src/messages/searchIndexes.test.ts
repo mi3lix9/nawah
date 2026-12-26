@@ -45,9 +45,11 @@ const indexes = Effect.flatMap(
   (sql) => sql<{ name: string; valid: boolean; oid: number }>`
     SELECT c.relname AS name, i.indisvalid AS valid, c.oid::int AS oid
     FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-    WHERE c.relname IN ('messages_newest', 'messages_search_trgm') ORDER BY 1`,
+    WHERE c.relname IN ('messages_newest', 'messages_search_trgm', 'messages_media_kind', 'messages_links') ORDER BY 1`,
 )
-const both = [
+const all = [
+  { name: "messages_links", valid: true },
+  { name: "messages_media_kind", valid: true },
   { name: "messages_newest", valid: true },
   { name: "messages_search_trgm", valid: true },
 ]
@@ -60,16 +62,16 @@ it.effect("no migration builds them; the build does, once, and builds an invalid
       expect(yield* indexes).toEqual([])
       yield* buildSearchIndexes
       const first = yield* indexes
-      expect(first).toMatchObject(both)
+      expect(first).toMatchObject(all)
       yield* buildSearchIndexes
       expect(yield* indexes).toEqual(first)
       // What a build that was cut off leaves.
       yield* sql`UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'messages_newest'::regclass`
       yield* buildSearchIndexes
       const again = yield* indexes
-      expect(again).toMatchObject(both)
-      expect(again[0]!.oid).not.toBe(first[0]!.oid)
-      expect(again[1]).toEqual(first[1])
+      expect(again).toMatchObject(all)
+      expect(again[2]!.oid).not.toBe(first[2]!.oid)
+      expect(again.toSpliced(2, 1)).toEqual(first.toSpliced(2, 1))
       // The lock is free again.
       expect(
         yield* sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
@@ -92,21 +94,21 @@ it.effect("while one server builds, another leaves it alone; two at once build e
       expect(yield* indexes).toEqual([])
       const build = buildSearchIndexes.pipe(Effect.provide(db(url)))
       yield* Effect.all([build, build], { concurrency: 2 })
-      expect(yield* indexes).toMatchObject(both)
+      expect(yield* indexes).toMatchObject(all)
     }).pipe(Effect.provide(db(url)))
   }),
 )
 
-it.effect("without the right to add pg_trgm the other is built, and at a start after someone added it, both", () =>
+it.effect("without the right to add pg_trgm the others are built, and at a start after someone added it, all", () =>
   Effect.gen(function* () {
     const { url, admin } = yield* migrated(`r_${random()}`)
     yield* buildSearchIndexes.pipe(Effect.provide(db(url)))
-    expect(yield* indexes.pipe(Effect.provide(db(url)))).toMatchObject([both[0]])
+    expect(yield* indexes.pipe(Effect.provide(db(url)))).toMatchObject(all.slice(0, 3))
     yield* Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) => sql`CREATE EXTENSION pg_trgm`).pipe(
       Effect.provide(db(admin)),
     )
     yield* buildSearchIndexes.pipe(Effect.provide(db(url)))
-    expect(yield* indexes.pipe(Effect.provide(db(url)))).toMatchObject(both)
+    expect(yield* indexes.pipe(Effect.provide(db(url)))).toMatchObject(all)
   }),
 )
 
@@ -114,7 +116,7 @@ it.layer(TestApp, { timeout: 120_000 })("the app", (it) => {
   it.effect("builds them in the background, and the planner takes them for what search writes", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      expect(yield* eventually(indexes, (r) => r.length === 2 && r.every((i) => i.valid))).toMatchObject(both)
+      expect(yield* eventually(indexes, (r) => r.length === 4 && r.every((i) => i.valid))).toMatchObject(all)
       // Enough messages for an index to be worth it; one word is in all of them, another in one.
       yield* sql`INSERT INTO conversations (id, kind, pair_key, created_at) VALUES ('c_plan', 'chat', 'plan', 1)`
       yield* sql`

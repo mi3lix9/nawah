@@ -170,6 +170,15 @@ describe("search in every chat in the fake", () => {
   })
 })
 
+describe("messages I deleted only for me in the fake", () => {
+  it("are left out of the search in every chat", () => {
+    const db = fresh()
+    const [first] = db.chats.searchAll("th", null, 50).hits
+    db.hide([first!.message.id])
+    assert.isFalse(db.chats.searchAll("th", null, 50).hits.some((h) => h.message.id === first!.message.id))
+  })
+})
+
 describe("personal invite links in the fake", () => {
   it("opens a Chat whatever their rule says; a block reads as a dead link", () => {
     const db = fresh()
@@ -185,6 +194,23 @@ describe("personal invite links in the fake", () => {
     db.blockedMe.add(stranger)
     throwsTag(() => db.chats.previewInvite("theirs"), "NotFound")
     throwsTag(() => db.chats.openInvite("dead"), "NotFound")
+  })
+
+  it("never leaves a Chat request, and accepts one that waits", () => {
+    const db = fresh()
+    const stranger = (handle: string) => {
+      const p = { ...db.people.get("p_omar")!, id: `p_${handle}` as never, handle }
+      db.people.set(p.id, p)
+      db.status.set(p.id, { ...db.status.get("p_omar")!, personId: p.id })
+      db.chats.invites.set(handle, p.id)
+      return p.id as string
+    }
+    stranger("one")
+    assert.isNull(db.chats.openInvite("one").request)
+    const asked = db.openChat(stranger("two"))
+    assert.isNotNull(asked.request)
+    const open = db.chats.openInvite("two")
+    assert.deepStrictEqual([open.id, open.request], [asked.id, null])
   })
 
   it("replacing my link kills the old one", () => {

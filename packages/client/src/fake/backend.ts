@@ -27,15 +27,16 @@ import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
   if (e instanceof FakeError) {
+    const code = e.code === undefined ? {} : { code: e.code }
     switch (e.tag) {
       case "NotFound":
         return new NotFound({ what: e.message, id: "" })
       case "Forbidden":
-        return new Forbidden({ message: e.message })
+        return new Forbidden({ message: e.message, ...code })
       case "Conflict":
         return new Conflict({ message: e.message })
       case "Invalid":
-        return new Invalid({ message: e.message })
+        return new Invalid({ message: e.message, ...code })
     }
   }
   return new Invalid({ message: String(e) })
@@ -64,7 +65,7 @@ export const fakeHandlers = (db: FakeDb) =>
   NawahRpcs.toLayer(
     NawahRpcs.of({
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
-      "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
+      "me.setStatus": ({ custom, dnd, dndUntil }) => run(() => db.setStatus(custom, dnd, dndUntil)),
       "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
       "accounts.photo": ({ memberId }) => run(() => db.accountPhoto(memberId)),
       "me.heartbeat": () => Effect.void,
@@ -392,6 +393,12 @@ export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
       "server.mine": () => run(() => db.myServer()),
+      "messages.hide": ({ messageIds }) => run(() => db.hide(messageIds)),
+      "messages.deleteItem": ({ messageId, mediaId }) => run(() => db.deleteItem(messageId, mediaId)),
+      "messages.shared": ({ conversationId, kind, beforeSeq, limit }) =>
+        run(() => db.shared(conversationId, kind, beforeSeq, limit)),
+      "chats.acceptRequest": ({ conversationId }) => run(() => db.acceptRequest(conversationId)),
+      "chats.deleteRequest": ({ conversationId }) => run(() => db.deleteRequest(conversationId)),
       "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
       "bots.move": ({ botId, connectorId, t3ProjectId }) => run(() => db.moveBot(botId, connectorId, t3ProjectId)),
       "bots.places": ({ botId }) => run(() => db.placesOf(botId)),

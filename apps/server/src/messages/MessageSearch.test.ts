@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { groupWith, person, send, TestApp } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
+import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { BanService } from "../groups/BanService.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -13,6 +14,7 @@ import { OverwriteService } from "../groups/OverwriteService.ts"
 import { BlocksService } from "../people/BlocksService.ts"
 import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { asMember } from "../util.ts"
+import { HideService } from "./HideService.ts"
 import { MessageSearch } from "./MessageSearch.ts"
 import { MessageService } from "./MessageService.ts"
 
@@ -21,7 +23,7 @@ const find = (who: { id: PersonId }, query: string, before: SearchCursor | null 
 const bodies = (who: { id: PersonId }, query: string) =>
   Effect.map(find(who, query), (page) => page.hits.map((h) => h.message.body))
 const openChat = (a: Person, b: Person) =>
-  Effect.flatMap(Effect.service(ConversationService), (c) => c.openChat(a.id, b.id))
+  Effect.flatMap(Effect.service(ConversationService), (c) => c.openInvitedChat(a.id, b.id))
 /** A word no other test of this file writes. */
 const word = () => `w${Math.random().toString(36).slice(2, 10)}`
 
@@ -72,6 +74,40 @@ it.layer(TestApp, { timeout: 120_000 })("MessageSearch", (it) => {
       const one = yield* (yield* MessageService).search(ann.id, chat.id, `${w} 100%`, 50)
       expect(yield* bodies(ann, `${w} 100%`)).toEqual([`${w} 100% done`])
       expect(one.map((m) => m.body)).toEqual([`${w} 100% done`])
+    }),
+  )
+
+  it.effect("not what I deleted only for me, in a Chat or a thread; the other person still finds it", () =>
+    Effect.gen(function* () {
+      const w = word()
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      const chat = yield* openChat(ann, ben)
+      const root = yield* send(ann.id, chat.id, `${w} root`)
+      const reply = yield* send(ann.id, chat.id, `${w} reply`, { threadRootId: root.id })
+      const secret = yield* send(ann.id, chat.id, `${w} secret`)
+      yield* send(ann.id, chat.id, `${w} quoting`, { replyToId: secret.id })
+      yield* (yield* HideService).hide(ben.id, [reply.id, secret.id])
+      const page = yield* find(ben, w)
+      expect(page.hits.map((h) => h.message.body)).toEqual([`${w} quoting`, `${w} root`])
+      expect(JSON.stringify(page)).not.toContain("secret")
+      expect(page.hits[1]!.message.replyCount).toBe(0)
+      expect(yield* bodies(ann, w)).toHaveLength(4)
+      // A page is full of what is left, not short by what is hidden.
+      expect((yield* find(ben, w, null, 2)).hits).toHaveLength(2)
+    }),
+  )
+
+  it.effect("a Chat request says that it is one, and a deleted one isn't found", () =>
+    Effect.gen(function* () {
+      const w = word()
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      const chat = yield* (yield* ConversationService).openChat(ann.id, ben.id)
+      yield* send(ann.id, chat.id, w)
+      const request = { from: ann.id, to: ben.id }
+      for (const p of [ann, ben]) expect((yield* find(p, w)).hits).toMatchObject([{ conversation: { request } }])
+      yield* (yield* ChatRequests).delete(ben.id, chat.id)
+      expect(yield* bodies(ben, w)).toEqual([])
+      expect(yield* bodies(ann, w)).toEqual([w])
     }),
   )
 

@@ -35,6 +35,7 @@ import { FolderService } from "../folders/FolderService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
+import { HideService } from "../messages/HideService.ts"
 import { MessageSearch } from "../messages/MessageSearch.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
@@ -201,6 +202,28 @@ it.layer(TestApp, { timeout: 120_000 })("deleting a Group", (it) => {
       expect(yield* conversations.groupRow(ben.id, group.id)).toEqual(row)
       const [thread] = yield* threads.inConversation(ben.id, cid, false, false, null, 10)
       expect(thread).toMatchObject({ root: { id: root.id }, mutedUntil: until })
+    }),
+  )
+
+  it.effect("what I deleted only for me stays so when it is back; meanwhile it is no Group we share", () =>
+    Effect.gen(function* () {
+      const deletion = yield* GroupDeletion
+      const messages = yield* MessageService
+      const conversations = yield* ConversationService
+      const { people, group, rooms } = yield* groupWith(["ann", "ben", "cy"])
+      const [ann, ben, cy] = people as [Person, Person, Person]
+      const cid = rooms[0]!.conversationId
+      const gone = yield* send(ann.id, cid, "see https://nawah.test/hidden")
+      yield* send(ann.id, cid, "see https://nawah.test/shown")
+      yield* (yield* HideService).hide(ben.id, [gone.id])
+      const links = messages.shared(ben.id, cid, "links", null, 10).pipe(Effect.map((all) => all.map((m) => m.body)))
+      expect(yield* links).toEqual(["see https://nawah.test/shown"])
+      yield* deletion.remove(ann.id, group.id)
+      expect(["NotFound", "Forbidden"]).toContain(yield* tag(links))
+      expect((yield* conversations.openChat(ben.id, ann.id)).request).toEqual({ from: ben.id, to: ann.id })
+      yield* deletion.restore(ann.id, group.id)
+      expect(yield* links).toEqual(["see https://nawah.test/shown"])
+      expect((yield* conversations.openChat(ben.id, cy.id)).request).toBeNull()
     }),
   )
 

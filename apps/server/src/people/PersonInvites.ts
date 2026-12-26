@@ -95,7 +95,7 @@ export class PersonInvites extends Context.Service<
 
       const open = Effect.fn("PersonInvites.open")(function* (me: PersonId, given: string) {
         const owner = yield* ownerOf(me, given)
-        return yield* conversations.openChat(me, owner, true).pipe(
+        return yield* conversations.openInvitedChat(me, owner).pipe(
           // Blocked since the check above: still the answer of a dead link.
           Effect.catchTag("Forbidden", () => Effect.fail(new NotFound({ what: "invite", id: given }))),
         )

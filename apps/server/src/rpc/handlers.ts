@@ -13,6 +13,7 @@ import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
+import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { FolderService } from "../folders/FolderService.ts"
@@ -70,6 +71,7 @@ export const handlers = Effect.gen(function* () {
   const overwrites = yield* OverwriteService
   const bans = yield* BanService
   const conversations = yield* ConversationService
+  const requests = yield* ChatRequests
   const messages = yield* MessageService
   const threads = yield* ThreadService
   const pins = yield* PinService
@@ -108,7 +110,7 @@ export const handlers = Effect.gen(function* () {
       people
         .withStatus([me], me)
         .pipe(Effect.flatMap(([p]) => (p ? Effect.succeed(p) : Effect.die(new NotFound({ what: "person", id: me }))))),
-    "me.setStatus": ({ custom, dnd }) => presenceClient(me).SetStatus({ custom, dnd }).pipe(dieCluster),
+    "me.setStatus": (status) => presenceClient(me).SetStatus(status).pipe(dieCluster),
     "me.setPhoto": ({ photo }) => photos.setMine(me, photo),
     "accounts.photo": ({ memberId }) => photos.photo(me, memberId),
     "me.heartbeat": ({ clientId, idle }) => {
@@ -125,14 +127,16 @@ export const handlers = Effect.gen(function* () {
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
     "people.search": ({ query, limit }) => people.search(me, query, limit),
     "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
-    "contacts.add": ({ personId, name }) => contacts.add(me, personId, name),
+    // Someone I add doesn't have to wait for me to accept their Chat too.
+    "contacts.add": ({ personId, name }) =>
+      contacts.add(me, personId, name).pipe(Effect.tap(() => conversations.acceptFrom(me, personId))),
     "contacts.remove": ({ personId }) => contacts.remove(me, personId),
     "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
     "privacy.get": () => privacySettings.get(me),
     "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
     "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
     "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
-    "blocks.add": ({ personId }) => blocks.add(me, personId),
+    "blocks.add": ({ personId }) => blocks.add(me, personId).pipe(Effect.andThen(requests.deleteFrom(me, personId))),
     "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
     "folders.get": () => folders.get(me),
@@ -306,7 +310,10 @@ export const handlers = Effect.gen(function* () {
     "conversations.markAllDelivered": () => conversations.markAllDelivered(me),
     "conversations.typing": ({ conversationId, threadRootId }) =>
       conversations.require(conversationId, me).pipe(
-        Effect.andThen(conversations.participantPersons(conversationId)),
+        // While a Chat is a request, nobody sees the other write.
+        Effect.flatMap(({ conversation }) =>
+          conversation.request === null ? conversations.participantPersons(conversationId) : Effect.succeed([]),
+        ),
         Effect.flatMap((ids) =>
           events.publish(
             ids.filter((p: PersonId) => p !== me),

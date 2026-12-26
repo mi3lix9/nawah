@@ -57,7 +57,14 @@ const newcomer = (db: FakeDb, key: string): Person => {
     contact: null,
   }
   db.people.set(person.id, person)
-  db.status.set(person.id, { personId: person.id, presence: "online", dnd: false, custom: null, lastSeen: null })
+  db.status.set(person.id, {
+    personId: person.id,
+    presence: "online",
+    dnd: false,
+    dndUntil: null,
+    custom: null,
+    lastSeen: null,
+  })
   return person
 }
 
@@ -237,6 +244,7 @@ describe("FakeDb privacy", () => {
   it("read receipts work both ways", () => {
     const d = new FakeDb(() => T0)
     const x = newcomer(d, "zqx")
+    d.theyHaveMe.add(x.id)
     const chat = d.openChat(x.id)
     const m = d.send({
       conversationId: chat.id,
@@ -304,6 +312,7 @@ describe("FakeDb blocking", () => {
   it("a block ends Chats and sends, adds to Groups, and hides a person who blocked me from search and presence", () => {
     const d = new FakeDb(() => T0)
     const x = newcomer(d, "zqx")
+    d.theyHaveMe.add(x.id)
     const chat = d.openChat(x.id)
     d.send({ conversationId: chat.id, body: "hi", clientId: "c-1", threadRootId: null, alsoSentToRoom: false })
     // The simulated person blocked me.
@@ -404,6 +413,7 @@ describe("contacts store", () => {
         memberId: "p_omar" as never,
         presence: "offline",
         dnd: false,
+        dndUntil: null,
         custom: null,
         lastSeen: { approx: "recently" },
       },

@@ -55,6 +55,8 @@ import { levelsAndInvites } from "./0054_levels_and_invites.ts"
 import { messageSearch } from "./0055_message_search.ts"
 import { deletedGroups } from "./0056_deleted_groups.ts"
 import { invitesAndMembers } from "./0057_invites_and_members.ts"
+import { hiddenAndShared } from "./0058_hidden_and_shared.ts"
+import { chatRequests } from "./0059_chat_requests.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -114,4 +116,6 @@ export const migrations = {
   "0055_message_search": messageSearch,
   "0056_deleted_groups": deletedGroups,
   "0057_invites_and_members": invitesAndMembers,
+  "0058_hidden_and_shared": hiddenAndShared,
+  "0059_chat_requests": chatRequests,
 }

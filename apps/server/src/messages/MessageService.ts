@@ -27,6 +27,9 @@ import {
   type PersonId,
   type RoomId,
   keepStickers,
+  known,
+  type SharedKind,
+  type MediaId,
   searchText,
   type StickerId,
   type StickerSpan,
@@ -36,7 +39,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { accessToConversation, topicFilter, topicVisible, type Access } from "../channels/shared.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
-import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
+import { acceptedFirst, ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
@@ -47,11 +50,13 @@ import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
+import { trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { bodyMatches } from "./bodyMatches.ts"
 import { dropPins } from "./pins.ts"
+import { notHidden, tombstone } from "./hides.ts"
 import { threadMutedUntil, threadMutes } from "./threadMutes.ts"
 import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
@@ -65,6 +70,10 @@ const MAX_THREAD_TITLE = 120
 const SPEECH_KINDS = new Set(["text", "bot-reply", "bot-html"])
 /** Kinds that preview a link: what people and Bots write, never pages, steps, cards or notices. */
 const PREVIEWED_KINDS = new Set(["text", "bot-reply"])
+
+/** The list of `messages.shared` a message's files are in; an album holds one group of kinds (`albumFault`). */
+const mediaKindOf = (kind: MediaRow["kind"] | undefined): Exclude<SharedKind, "links"> | null =>
+  kind === undefined ? null : kind === "voice" ? "voice" : kind === "image" || kind === "video" ? "photos" : "files"
 
 /** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
 export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
@@ -166,6 +175,12 @@ export class MessageService extends Context.Service<
       done: boolean,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
+    /** Takes one item out of the author's album; the last one deletes the message. */
+    deleteItem(
+      actor: PersonId,
+      messageId: MessageId,
+      mediaId: MediaId,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     react(
       actor: PersonId,
       messageId: MessageId,
@@ -185,6 +200,14 @@ export class MessageService extends Context.Service<
     list(
       me: PersonId,
       conversationId: ConversationId,
+      beforeSeq: number | null,
+      limit: number,
+    ): Effect.Effect<Array<Message>, NotFound | Forbidden>
+    /** The conversation's photos, files, links or voice messages, Thread replies too, newest first. Who may `list` may ask. */
+    shared(
+      me: PersonId,
+      conversationId: ConversationId,
+      kind: SharedKind,
       beforeSeq: number | null,
       limit: number,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden>
@@ -464,7 +487,12 @@ export class MessageService extends Context.Service<
         const fault = contentFault(content)
         if (fault) return yield* new Invalid({ message: fault })
         if (content._tag !== "media")
-          return { stored: content, mediaIds: [] as Array<string>, preview: storedSummary(content, [], input.body) }
+          return {
+            stored: content,
+            mediaKind: null,
+            mediaIds: [] as Array<string>,
+            preview: storedSummary(content, [], input.body),
+          }
         // A remote image is fetched now (once per URL a day) and kept; viewers never contact its source.
         const ids = yield* Effect.forEach(content.items, (i) =>
           i._tag === "upload"
@@ -488,7 +516,12 @@ export class MessageService extends Context.Service<
           _tag: "media",
           items: ids.map((mediaId) => ({ _tag: "upload", mediaId }) as never),
         }
-        return { stored, mediaIds: ids, preview: storedSummary(stored, rows, input.body) }
+        return {
+          stored,
+          mediaKind: mediaKindOf(byMedia.get(ids[0]!)?.kind),
+          mediaIds: ids,
+          preview: storedSummary(stored, rows, input.body),
+        }
       })
 
       /**
@@ -609,6 +642,14 @@ export class MessageService extends Context.Service<
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
+        // A Chat request: one message, still by the rule of "Who can message me"; an answer accepts it.
+        const request = isPerson ? (ctx?.conversation.request ?? null) : null
+        const asking = request?.from === input.authorId
+        if (asking) {
+          if (request!.sent) return yield* new Forbidden(known("chat-request-waiting"))
+          if (!(yield* privacy.canSee(input.authorId, request!.to, "messages")))
+            return yield* new Forbidden({ message: "You can't message this person" })
+        }
         // A forum room's root message is a Post. Checked after the resend lookup: a resend returns the first Post even if its tags are gone.
         // An outside person has no membership to read the room from: it is the conversation's.
         const roomId = ctx
@@ -681,6 +722,8 @@ export class MessageService extends Context.Service<
         const alsoSent = isReply && input.alsoSentToRoom
         const mainFlow = !isReply || alsoSent
 
+        if (request !== null && !asking)
+          yield* conversations.acceptRequest(input.authorId as PersonId, input.conversationId)
         const result = yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -691,6 +734,13 @@ export class MessageService extends Context.Service<
                 SET last_seq = last_seq + 1, last_message_at = ${t},
                     last_main_seq = CASE WHEN ${mainFlow} THEN last_seq + 1 ELSE last_main_seq END
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
+              // Under that lock, so two sends at once are still one message. No row: accepted a moment ago.
+              if (asking) {
+                const [left] = yield* sql<{ sent: boolean }>`
+                  SELECT sent_at IS NOT NULL AS sent FROM chat_requests WHERE conversation_id = ${input.conversationId} FOR UPDATE`
+                if (left?.sent) return yield* new Forbidden(known("chat-request-waiting"))
+                yield* sql`UPDATE chat_requests SET sent_at = ${t} WHERE conversation_id = ${input.conversationId}`
+              }
               // Page source ("@media" in CSS) is not prose: it mentions nobody.
               const mentions =
                 input.kind === "bot-html" || input.forwarded
@@ -699,7 +749,8 @@ export class MessageService extends Context.Service<
                       input.conversationId,
                       input.authorId,
                       input.body,
-                      perms === null || perms.includes("UseBots"),
+                      // In a request nobody else speaks: a guest Bot would.
+                      !asking && (perms === null || perms.includes("UseBots")),
                     )
               const groupMentioned =
                 perms !== null &&
@@ -719,7 +770,7 @@ export class MessageService extends Context.Service<
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
-                                      link_url, link_preview_off, asked_by, visibility, via, page_images, stickers)
+                                      link_url, link_preview_off, asked_by, visibility, via, page_images, stickers, media_kind, has_link)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
@@ -728,7 +779,8 @@ export class MessageService extends Context.Service<
                         ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
                         ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null},
                         ${input.kind === "bot-html" && pageUrls.length === 0 ? "[]" : null}::jsonb,
-                        ${JSON.stringify(stickers)}::jsonb)
+                        ${JSON.stringify(stickers)}::jsonb, ${rich?.mediaKind ?? null},
+                        ${PREVIEWED_KINDS.has(input.kind ?? "text") && findLinks(input.body).length > 0})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -824,7 +876,7 @@ export class MessageService extends Context.Service<
           )
           .pipe(
             Effect.catchTag("SqlError", Effect.die),
-            Effect.catch(() => Effect.succeed(null)),
+            Effect.catch((e) => (e === "duplicate" ? Effect.succeed(null) : Effect.fail(e))),
           )
         if (result === null) {
           // Lost the race on `clientId`: the first message is the answer.
@@ -833,6 +885,11 @@ export class MessageService extends Context.Service<
         }
 
         const message = yield* view(result.id, input.authorId).pipe(Effect.orDie)
+        // The other person hears of a request with its message: the row first, so an app knows where it goes.
+        if (asking) {
+          const row = yield* conversations.conversationRow(request!.to as PersonId, input.conversationId)
+          if (row) yield* events.publish([request!.to as PersonId], { _tag: "HomeRowUpserted", row })
+        }
         if (result.moved) yield* conversations.announce(input.conversationId, result.moved)
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
@@ -859,10 +916,13 @@ export class MessageService extends Context.Service<
         hideSender: boolean,
         clientId: string,
       ) {
-        yield* conversations.require(toConversationId, me)
+        const target = yield* conversations.require(toConversationId, me)
         // A resend after the sources were deleted still gets the first copies.
         const first = yield* Effect.forEach(messageIds, (_, i) => findDup(toConversationId, me, `${clientId}:${i}`))
         if (first.every((m) => m !== null)) return first as Array<Message>
+        // All or none, and a request takes one message.
+        if (target.conversation.request?.from === me && messageIds.length > 1)
+          return yield* new Forbidden(known("chat-request-waiting"))
         const sources = yield* Effect.forEach(messageIds, (id) =>
           Effect.gen(function* () {
             const row = yield* byId(id).pipe(Effect.catchTag("SqlError", Effect.die))
@@ -965,6 +1025,7 @@ export class MessageService extends Context.Service<
         function* (actor: PersonId, messageId: MessageId, body: string, spans?: ReadonlyArray<StickerSpan>) {
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
+          yield* acceptedFirst(conversation, actor)
           if (conversation.kind === "channel" && row.threadRootId === null && !(yield* isChannelAdmin(row, actor)))
             return yield* new Forbidden({ message: "Only the channel's admins can edit a post" })
           if (row.kind === "system" && row.ref === GROUP_EVENT_REF)
@@ -996,7 +1057,7 @@ export class MessageService extends Context.Service<
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, stickers = ${JSON.stringify(stickers)}::jsonb, edited_at = ${t}, link_url = ${linkUrl} WHERE id = ${messageId}`
+                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, stickers = ${JSON.stringify(stickers)}::jsonb, edited_at = ${t}, link_url = ${linkUrl}, has_link = ${PREVIEWED_KINDS.has(row.kind) && links.length > 0} WHERE id = ${messageId}`
                 // The Inbox shows what the message says now.
                 const preview = content ? contentSummary(content, body) : body
                 yield* sql`UPDATE inbox_items SET preview = ${preview.slice(0, 140)} WHERE message_id = ${messageId}`
@@ -1048,7 +1109,53 @@ export class MessageService extends Context.Service<
         if (row.threadRootId !== null)
           yield* publishMessage(conversationId, yield* view(row.threadRootId).pipe(Effect.orDie))
         if (conversation.kind === "channel") yield* channels.changed(conversationId, row.threadRootId === null)
+        if (conversation.request?.from === actor) yield* conversations.withdrawRequest(actor, conversationId)
       })
+
+      const deleteItem = Effect.fn("MessageService.deleteItem")(
+        function* (actor: PersonId, messageId: MessageId, mediaId: MediaId) {
+          const { row, conversation } = yield* loadOwned(actor, messageId)
+          if (row.authorId !== actor)
+            return yield* new Forbidden({ message: "Only the author can delete an album's items" })
+          // Nobody reads the file through this message any more; one that nothing else uses goes for good.
+          const dropFile = Effect.andThen(
+            sql`DELETE FROM message_media WHERE message_id = ${messageId} AND media_id = ${mediaId}`,
+            trashUnusedMedia([mediaId]).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          )
+          const last = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              // Locked, so two items deleted at once leave neither back.
+              const [m] = yield* sql<{ body: string; content: NewContent | null; deletedAt: number | null }>`
+                SELECT body, content, deleted_at FROM messages WHERE id = ${messageId} FOR UPDATE`
+              if (!m || m.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+              if (m.content?._tag !== "media") return yield* new Invalid({ message: "This message has no files" })
+              const items = m.content.items.filter((i) => i._tag !== "upload" || i.mediaId !== mediaId)
+              if (items.length === m.content.items.length) return yield* new NotFound({ what: "media", id: mediaId })
+              if (items.length === 0) return true
+              const stored = { _tag: "media", items } as unknown as NewContent
+              yield* sql`UPDATE messages SET content = ${JSON.stringify(stored)}::jsonb WHERE id = ${messageId}`
+              yield* dropFile
+              const left = yield* sql<MediaRow>`
+                SELECT ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE id IN (SELECT media_id FROM message_media WHERE message_id = ${messageId})`
+              yield* sql`UPDATE inbox_items SET preview = ${storedSummary(stored, left, m.body).slice(0, 140)} WHERE message_id = ${messageId}`
+              return false
+            }),
+          )
+          if (last) {
+            yield* del(actor, messageId)
+            yield* sql.withTransaction(dropFile)
+          }
+          const message = yield* view(messageId, actor)
+          if (!last) {
+            yield* publishMessage(message.conversationId, message)
+            yield* publishQuoting(message.conversationId, messageId)
+            if (conversation.kind === "channel")
+              yield* channels.changed(message.conversationId, row.threadRootId === null)
+          }
+          return message
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
 
       const react = Effect.fn("MessageService.react")(function* (
         actor: PersonId,
@@ -1058,6 +1165,7 @@ export class MessageService extends Context.Service<
         stickerId: StickerId | null = null,
       ) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
+        yield* acceptedFirst(conversation, actor)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
         if (on && row.kind === "system" && row.ref === GROUP_EVENT_REF)
           return yield* new Invalid({ message: "Notices can't get reactions" })
@@ -1110,10 +1218,31 @@ export class MessageService extends Context.Service<
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND (m.thread_root_id IS NULL OR m.also_sent_to_room)
-            AND ${topicFilter(sql, topics)}
+            AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
             AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
         return (yield* loadMessages(sql, [...rows].reverse(), me).pipe(Effect.orDie)) as Array<Message>
+      })
+
+      // One range of messages_media_kind or messages_links (searchIndexes.ts), which hold only these messages. The
+      // predicates are literal SQL (not parameters) so the planner matches the partial indexes.
+      const shared = Effect.fn("MessageService.shared")(function* (
+        me: PersonId,
+        conversationId: ConversationId,
+        kind: SharedKind,
+        beforeSeq: number | null,
+        limit: number,
+      ) {
+        const { conversation } = yield* conversations.require(conversationId, me)
+        const topics = yield* readableTopics(conversation.kind, conversationId, me)
+        const rows = yield* sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
+            AND ${kind === "links" ? sql`m.has_link` : sql`m.media_kind = ${kind}`}
+            AND ${beforeSeq === null ? sql`TRUE` : sql`m.seq < ${beforeSeq}`}
+            AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
+          ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
+        return (yield* loadMessages(sql, rows, me).pipe(Effect.orDie)) as Array<Message>
       })
 
       // Walks the conversation newest first on messages_conversation_seq and stops at `limit` hits; no
@@ -1131,7 +1260,7 @@ export class MessageService extends Context.Service<
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
-            AND ${topicFilter(sql, topics)}
+            AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
             AND m.kind IN ('text', 'bot-reply') AND ${bodyMatches(sql, text)}
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 50)}`.pipe(Effect.orDie)
         return (yield* loadMessages(sql, rows, me).pipe(Effect.orDie)) as Array<Message>
@@ -1149,15 +1278,18 @@ export class MessageService extends Context.Service<
         if (!topicVisible(topics, row.tags[0] ?? null)) return yield* new NotFound({ what: "message", id: rootId })
         const replies = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-          WHERE m.thread_root_id = ${rootId} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
+          WHERE m.thread_root_id = ${rootId} AND ${notHidden(sql, me)} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
         const [root, ...rest] = yield* loadMessages(sql, [row, ...[...replies].reverse()], me).pipe(Effect.orDie)
         const joined =
           yield* sql`SELECT 1 FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me}`.pipe(
             Effect.orDie,
           )
+        // A root I deleted for myself: its Thread still opens (from a mention, say), without what it said.
+        const [hidden] = yield* sql<{ at: number }>`
+          SELECT at FROM message_hides WHERE member_id = ${me} AND message_id = ${rootId}`.pipe(Effect.orDie)
         return {
-          root: root!,
+          root: hidden ? tombstone(root!, hidden.at) : root!,
           replies: rest,
           subscribed: joined.length > 0,
           mutedUntil: yield* threadMutedUntil(sql, me, rootId).pipe(Effect.orDie),
@@ -1172,7 +1304,8 @@ export class MessageService extends Context.Service<
 
       const rename = Effect.fn("MessageService.rename")(
         function* (actor: PersonId, rootId: MessageId, raw: string | null) {
-          const { row } = yield* loadOwned(actor, rootId)
+          const { row, conversation } = yield* loadOwned(actor, rootId)
+          yield* acceptedFirst(conversation, actor)
           if (row.threadRootId !== null) return yield* new Invalid({ message: "Not a thread root" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           const title = raw?.trim() || null
@@ -1206,7 +1339,7 @@ export class MessageService extends Context.Service<
 
       const receipts = Effect.fn("MessageService.receipts")(
         function* (actor: PersonId, messageId: MessageId) {
-          const { row } = yield* loadOwned(actor, messageId)
+          const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor)
             return yield* new Forbidden({ message: "Only the author can see who read a message" })
           // One query for every member. The state is the member's marks. A time is the first log row that reaches
@@ -1234,6 +1367,9 @@ export class MessageService extends Context.Service<
           // Read receipts work both ways: with mine off I see no one's reads, and a reader with theirs off shows none.
           const [mine] = yield* sql<{ readReceipts: boolean }>`SELECT read_receipts FROM people WHERE id = ${actor}`
           return rows.map((r) => {
+            // Someone who hasn't accepted my request: I don't learn that they have my message.
+            if (conversation.request?.to === r.memberId)
+              return { memberId: asMember(r.memberId), state: "sent" as const, deliveredAt: null, readAt: null }
             const reads = mine?.readReceipts !== false && r.readReceipts !== false
             return {
               memberId: asMember(r.memberId),
@@ -1257,9 +1393,10 @@ export class MessageService extends Context.Service<
         tag: "poll" | "todo",
       ) {
         const row = yield* byId(messageId).pipe(Effect.catchTag("SqlError", Effect.die))
-        yield* conversations
+        const { conversation } = yield* conversations
           .require(row.conversationId as ConversationId, actor)
           .pipe(Effect.catchTag("Forbidden", () => Effect.fail(new NotFound({ what: "message", id: messageId }))))
+        yield* acceptedFirst(conversation, actor)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
         const content = row.content
         if (content?._tag !== tag) return yield* new Invalid({ message: `This message has no ${tag}` })
@@ -1375,8 +1512,10 @@ export class MessageService extends Context.Service<
         body: string,
         mentions: ReadonlyArray<Mention>,
       ) {
+        // Not whoever deleted it only for themselves while it was being written.
+        const hidden = yield* sql<{ memberId: string }>`SELECT member_id FROM message_hides WHERE message_id = ${id}`
         const named = dedupe(mentions.map((m) => m.memberId as string)).filter(
-          (m) => m.startsWith("p_") && m !== reply.authorId,
+          (m) => m.startsWith("p_") && m !== reply.authorId && !hidden.some((h) => h.memberId === m),
         )
         if (named.length === 0) return []
         if (reply.mainFlow)
@@ -1429,6 +1568,7 @@ export class MessageService extends Context.Service<
             }>`
               UPDATE messages SET body = ${body}, streaming = ${streaming},
                 finished_at = CASE WHEN ${finished} THEN ${t}::float8 ELSE finished_at END,
+                has_link = kind = 'bot-reply' AND ${findLinks(body).length > 0},
                 link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
               WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id, seq,
                 (thread_root_id IS NULL OR also_sent_to_room) AS main_flow`
@@ -1483,6 +1623,8 @@ export class MessageService extends Context.Service<
         closePoll,
         mark,
         delete: del,
+        deleteItem,
+        shared,
         react,
         list,
         search,

@@ -17,6 +17,8 @@ interface PairRow {
   readonly blocked: boolean
   /** `photo` only: the target owns a Bot the viewer shares a conversation with and may use (level user or above). */
   readonly usesBot: boolean
+  /** The viewer asked to chat with the target, who hasn't accepted (`chat_requests`). */
+  readonly requested: boolean
   /** The viewer's own `lastSeen` rule (for reciprocity). */
   readonly viewerBase: PrivacyRule["base"] | null
   readonly viewerAllow: ReadonlyArray<string> | null
@@ -29,12 +31,14 @@ const hidesFromEverybody = (base: PrivacyRule["base"] | null, allow: ReadonlyArr
 /**
  * The rule (SPEC permissions §B): a block is a `nobody` for the blocked person; then `deny` wins; then, for `photo`
  * only, the owner of a Bot is visible to the people who use it (level user or above); then `allow`, then `base`. For `lastSeen`, someone who hides theirs
- * from everybody can't see anyone's exact time either.
+ * from everybody can't see anyone's exact time either, and nobody sees the presence of someone who hasn't accepted
+ * their Chat request.
  */
 const decide = (r: PairRow, key: PrivacyKey): boolean => {
   if (r.viewer === r.target) return true
   if (r.blocked) return false
   if (key === "lastSeen" && hidesFromEverybody(r.viewerBase, r.viewerAllow)) return false
+  if (key === "lastSeen" && r.requested) return false
   if (key === "photo" && r.usesBot && !(r.deny ?? []).includes(r.viewer)) return true
   const rule: PrivacyRule = {
     base: r.base ?? "everybody",
@@ -91,6 +95,7 @@ export class Privacy extends Context.Service<
             (EXISTS (SELECT 1 FROM contacts c WHERE c.person_id = pr.target AND c.contact_id = pr.viewer)
               OR ${workspace.coworkers(sql`pr.target`, sql`pr.viewer`)}) AS is_contact,
             EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = pr.target AND b.blocked_id = pr.viewer) AS blocked,
+            EXISTS (SELECT 1 FROM chat_requests q WHERE q.from_id = pr.viewer AND q.to_id = pr.target) AS requested,
             -- Only a refusing photo rule needs the Bot check: the viewer shares a conversation with a Bot of the
             -- target and is at level user or above for it (a person grant, else a Group grant, else the default).
             CASE WHEN ${key} <> 'photo' OR r.base IS NULL OR (r.base = 'everybody' AND r.deny = '[]'::jsonb) THEN false ELSE EXISTS (

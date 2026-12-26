@@ -61,6 +61,27 @@ it.layer(TestApp, { timeout: 120_000 })("PersonInvites", (it) => {
     }),
   )
 
+  it.effect("never a request: a stranger's Chat is open at once, and one that waited is accepted", () =>
+    Effect.gen(function* () {
+      const invites = yield* PersonInvites
+      const conversations = yield* ConversationService
+      const [ann, ben, cat] = [yield* person("ann"), yield* person("ben"), yield* person("cat")]
+      const code = yield* invites.code(ann.id)
+      const chat = yield* invites.open(ben.id, code)
+      expect(chat.request).toBeNull()
+      yield* send(ben.id, chat.id, "one")
+      yield* send(ben.id, chat.id, "two")
+      expect((yield* conversations.get(ann.id, chat.id)).conversation.request).toBeNull()
+
+      const asked = yield* conversations.openChat(cat.id, ann.id)
+      expect(asked.request).toEqual({ from: cat.id, to: ann.id })
+      yield* send(cat.id, asked.id, "one")
+      expect((yield* Effect.flip(send(cat.id, asked.id, "two")))._tag).toBe("Forbidden")
+      expect(yield* invites.open(cat.id, code)).toMatchObject({ id: asked.id, request: null })
+      yield* send(cat.id, asked.id, "two")
+    }),
+  )
+
   it.effect("my own link shows me, and opens nothing", () =>
     Effect.gen(function* () {
       const invites = yield* PersonInvites
