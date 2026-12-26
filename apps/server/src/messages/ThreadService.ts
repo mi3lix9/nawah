@@ -18,9 +18,18 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { dedupe, now } from "../util.ts"
-import { accessToConversation, audienceOf, channelOfConversation, topicFilter } from "../channels/shared.ts"
+import {
+  accessToConversation,
+  audienceOf,
+  channelOfConversation,
+  topicFilter,
+  topicVisible,
+} from "../channels/shared.ts"
+import { requireMuteTime } from "../folders/FolderService.ts"
+import { notHidden, unreadThread } from "./hides.ts"
 import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
+import { threadMutedUntil } from "./threadMutes.ts"
 
 /** A Bot turn still in flight writes into its thread: a thread can't be deleted under it. */
 const IN_FLIGHT = ["queued", "starting", "running", "awaiting-approval"]
@@ -58,6 +67,8 @@ export class ThreadService extends Context.Service<
     markRead(me: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /** I follow the thread (`on`) or stop following it; my other sessions hear it. */
     subscribe(me: PersonId, rootId: MessageId, on: boolean): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** The thread's replies notify me no more until `until`; null unmutes. Pushes ThreadSubscribed to my sessions. */
+    mute(me: PersonId, rootId: MessageId, until: number | null): Effect.Effect<void, NotFound | Forbidden | Invalid>
   }
 >()("@nawah/server/messages/ThreadService") {
   static readonly layer = Layer.effect(
@@ -128,15 +139,17 @@ export class ThreadService extends Context.Service<
         // All threads ride messages_threads_open / _closed: one range scan, newest reply first, stops at the limit.
         // The predicates are literal SQL (not parameters) so the planner matches the partial index.
         // Followed ones start from thread_subscriptions_member: my few threads in this conversation, then sort.
-        const rows = yield* sql<MessageRow & { unread: boolean; subscribed: boolean }>`
-          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq > COALESCE(tr.read_seq, 0) AS unread,
-            ts.member_id IS NOT NULL AS subscribed
+        const rows = yield* sql<MessageRow & { unread: boolean; subscribed: boolean; mutedUntil: number | null }>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, ${unreadThread(sql, me)} AS unread,
+            ts.member_id IS NOT NULL AS subscribed,
+            (SELECT tm.muted_until FROM thread_mutes tm
+             WHERE tm.root_id = m.id AND tm.person_id = ${me} AND tm.muted_until > ${yield* now}) AS muted_until
           FROM ${subscribed ? sql`thread_subscriptions ts JOIN messages m ON m.id = ts.root_id` : sql`messages m LEFT JOIN thread_subscriptions ts ON ts.root_id = m.id`}
             AND ts.member_id = ${me}
           LEFT JOIN thread_reads tr ON tr.root_id = m.id AND tr.member_id = ${me}
           WHERE m.conversation_id = ${conversationId} AND m.thread_root_id IS NULL AND m.last_reply_at IS NOT NULL
             AND ${subscribed ? sql`ts.conversation_id = ${conversationId}` : sql`TRUE`}
-            AND ${topicFilter(sql, topics)}
+            AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
             AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
             AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
@@ -145,6 +158,7 @@ export class ThreadService extends Context.Service<
           root,
           unread: rows[i]!.unread,
           subscribed: rows[i]!.subscribed,
+          mutedUntil: rows[i]!.mutedUntil,
         }))
       })
 
@@ -211,6 +225,7 @@ export class ThreadService extends Context.Service<
               yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`
               yield* sql`DELETE FROM thread_reads WHERE root_id = ${rootId}`
               yield* sql`DELETE FROM thread_subscriptions WHERE root_id = ${rootId}`
+              yield* sql`DELETE FROM thread_mutes WHERE root_id = ${rootId}`
               // A forum Post stays a Post (title, tags, listed with 0 replies); any other root is a plain message again.
               yield* sql`
                 UPDATE messages SET reply_count = 0, last_reply_seq = NULL, thread_closed_at = NULL, thread_closed_by = NULL,
@@ -285,10 +300,36 @@ export class ThreadService extends Context.Service<
             conversationId,
             rootMessageId: rootId,
             subscribed: on,
+            mutedUntil: yield* threadMutedUntil(sql, me, rootId).pipe(Effect.orDie),
           })
       })
 
-      return ThreadService.of({ inConversation, setClosed, delete: del, setTags, markRead, subscribe })
+      const mute = Effect.fn("ThreadService.mute")(function* (me: PersonId, rootId: MessageId, until: number | null) {
+        yield* requireMuteTime(until)
+        const { row, conversation } = yield* loadThread(me, rootId)
+        if (conversation.kind === "channel") {
+          const access = yield* accessToConversation(sql, conversation.id, me).pipe(Effect.orDie)
+          if (!access?.canRead || !topicVisible(access, row.tags[0] ?? null))
+            return yield* new NotFound({ what: "message", id: rootId })
+        }
+        yield* (
+          until === null
+            ? sql`DELETE FROM thread_mutes WHERE root_id = ${rootId} AND person_id = ${me}`
+            : sql`INSERT INTO thread_mutes (root_id, person_id, muted_until) VALUES (${rootId}, ${me}, ${until})
+                  ON CONFLICT (root_id, person_id) DO UPDATE SET muted_until = EXCLUDED.muted_until`
+        ).pipe(Effect.orDie)
+        const following = yield* sql`
+          SELECT 1 FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me}`.pipe(Effect.orDie)
+        yield* events.publish([me], {
+          _tag: "ThreadSubscribed",
+          conversationId: row.conversationId as ConversationId,
+          rootMessageId: rootId,
+          subscribed: following.length > 0,
+          mutedUntil: until,
+        })
+      })
+
+      return ThreadService.of({ inConversation, setClosed, delete: del, setTags, markRead, subscribe, mute })
     }),
   )
 }

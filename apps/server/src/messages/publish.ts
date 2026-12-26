@@ -4,11 +4,13 @@ import type { SqlClient } from "effect/sql"
 import type { LiveEvents } from "../events/LiveEvents.ts"
 import { audienceOf, channelOfConversation, topicOfMessage } from "../channels/shared.ts"
 import { mineOf } from "./content.ts"
+import { perViewer } from "./hides.ts"
 import { loadMessages, MESSAGE_COLUMNS, NON_ADMIN_VIEWER, type MessageRow } from "./rows.ts"
 
 /**
- * Tells `persons` a message changed. A poll message goes out once per person, each with their own `mine`
- * (the message itself has none: it is read without a viewer); every other message goes out once.
+ * Tells `persons` a message changed; whoever deleted it for themselves hears nothing. A poll message goes out once per
+ * person, each with their own `mine` (the message itself has none: it is read without a viewer); every other message
+ * goes out once.
  */
 export const publishMessage = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
@@ -16,15 +18,20 @@ export const publishMessage = Effect.fnUntraced(function* (
   persons: ReadonlyArray<PersonId>,
   message: Message,
 ) {
+  const groups = yield* perViewer(sql, persons, message).pipe(Effect.orDie)
   const content = message.content
-  if (content?._tag !== "poll") return yield* events.publish(persons, { _tag: "MessageUpserted", message })
+  if (content?._tag !== "poll") {
+    for (const g of groups) yield* events.publish(g.persons, { _tag: "MessageUpserted", message: g.message })
+    return
+  }
   const votes = yield* sql<{ optionId: string; memberId: string }>`
     SELECT option_id, member_id FROM poll_votes WHERE message_id = ${message.id}`.pipe(Effect.orDie)
-  for (const person of persons)
-    yield* events.publish([person], {
-      _tag: "MessageUpserted",
-      message: { ...message, content: { ...content, mine: mineOf(content.poll, votes, person) } },
-    })
+  for (const g of groups)
+    for (const person of g.persons)
+      yield* events.publish([person], {
+        _tag: "MessageUpserted",
+        message: { ...g.message, content: { ...content, mine: mineOf(content.poll, votes, person) } },
+      })
 })
 
 /**

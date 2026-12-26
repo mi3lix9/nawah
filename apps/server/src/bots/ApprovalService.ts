@@ -207,6 +207,9 @@ export class ApprovalService extends Context.Service<
           SELECT ${prefixed}
           FROM approvals a JOIN bots b ON b.id = a.bot_id
           WHERE b.owner_id = ${me} AND a.state = 'pending'
+            -- Not one from a deleted Group.
+            AND NOT EXISTS (SELECT 1 FROM deleted_groups d JOIN conversations c ON c.group_id = d.deleted_group_id
+                            WHERE c.id = a.conversation_id)
             AND (${before}::float8 IS NULL OR a.created_at < ${before})
           ORDER BY a.created_at DESC, a.id DESC LIMIT 100`
         return rows.map(toApproval)

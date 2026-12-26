@@ -204,7 +204,7 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | Method | Input | Output |
 |---|---|---|
 | `me.get` | – | Person, Status |
-| `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
+| `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd, dndUntil? (the server ends Do not disturb then; left out keeps an end already set) | Status (`dndUntil` only on my own) |
 | `me.update` | displayName, handle? (unique across people and Bots: `Conflict` when another account has it; pushes `PersonChanged`) | Person |
 | `me.changePassword` | current, next (≥ 8; wrong current → `Invalid` "Wrong password"; signs out my other sessions) | – |
 | `me.sessions` | – | SessionInfo[] (id, device from the User-Agent at sign-in, createdAt, expiresAt, current) |
@@ -241,11 +241,15 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `groups.join` | inviteCode | Group |
 | `groups.addBot` | groupId, botId (owner only) | GroupMember |
 | `groups.leave` / `groups.removeMember` | … | void |
-| `chats.open` | personId | Conversation |
+| `chats.open` | personId | Conversation (`request` set while it is a Chat request, see specs/permissions §B) |
+| `chats.acceptRequest` / `chats.deleteRequest` | conversationId (whoever was asked) | Conversation / void |
 | `messages.list` | conversationId, before? seq, limit ≤ 100 | Message[] (main flow only: no thread replies unless `alsoSentToRoom`) |
 | `messages.send` | conversationId, body, clientId (idempotency), threadRootId?, alsoSentToRoom? | Message |
 | `messages.edit` | messageId, body (author only) | Message |
 | `messages.delete` | messageId (author or Group admin) | void |
+| `messages.hide` | messageIds (1–100, any author; not a channel's) | void. "Delete only for me": gone from my lists, search, pins, Threads, previews and unread counts on every device; nobody else is told |
+| `messages.deleteItem` | messageId, mediaId (author only) | Message. One item of an album; the last one deletes the message |
+| `messages.shared` | conversationId, kind `photos \| files \| links \| voice`, beforeSeq, limit | Message[] (newest first, Thread replies too; whoever may call `messages.list`) |
 | `messages.forward` | messageIds (1–100, in order), toConversationId, hideSender, clientId (idempotency) | Message[] (the copies, in the target's main flow; each carries `forwardedFrom` = the first author, or null when `hideSender`). Caller must be in every source and the target; only undeleted text and finished Bot replies; copies mention no one; one rate-limit charge per call |
 | `messages.react` / `messages.unreact` | messageId, emoji | void |
 | `threads.list` | rootMessageId, before?, limit | Message[] |
