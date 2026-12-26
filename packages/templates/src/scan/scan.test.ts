@@ -1,3 +1,4 @@
+import { cpuMs } from "../cpu.testing.ts"
 import { describe, expect, it } from "@effect/vitest"
 import { scanFile } from "./index.ts"
 import { hideSecrets } from "./secrets.ts"
@@ -240,11 +241,13 @@ describe("hostile input", () => {
       "---\n",
       "discord.com/api/webhooks/",
     ]) {
-      const started = performance.now()
-      scanFile("skills/a/SKILL.md", fill(unit))
-      expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(1500)
+      const text = fill(unit)
+      expect(
+        cpuMs(() => scanFile("skills/a/SKILL.md", text)),
+        JSON.stringify(unit),
+      ).toBeLessThan(1500)
     }
-  })
+  }, 60_000)
 
   it("reports the first few of many", () => {
     expect(rules("a\u200bb\n".repeat(1000))).toHaveLength(5)

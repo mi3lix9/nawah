@@ -16,7 +16,7 @@ import { Effect, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { botWorld, setCapabilities, until } from "../../test/bots.ts"
+import { botWorld, setCapabilities, until, waitFor } from "../../test/bots.ts"
 import { fakeInternet, packageOf, published, REGISTRY, templateFilesIn } from "../../test/github.ts"
 import { listen, makeTestApp, person, send } from "../../test/support.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
@@ -63,6 +63,20 @@ const admins = new Set<string>()
 const app = makeTestApp(PhotoStore.layerMemory, {
   remote: net.layer,
   templates: { registryUrl: REGISTRY, githubToken: Redacted.make("the-token"), adminIds: admins },
+})
+
+const HOUR = "61 minutes"
+
+/** An hour later the gallery has been read again. The server's own reader wakes up too and may be the one that reads:
+ *  then `galleryRound` has nothing to do, and its answer is awaited here. */
+const nextGallery = Effect.gen(function* () {
+  yield* TestClock.adjust(HOUR)
+  yield* galleryRound()
+  const sql = yield* SqlClient.SqlClient
+  yield* waitFor(
+    sql<{ done: boolean }>`SELECT read_at = tried_at AS done FROM template_gallery`,
+    ([row]) => row?.done === true,
+  )
 })
 
 /** Ann with a computer that can write skills and a Bot of her own; Ben with nothing yet. */
@@ -699,7 +713,6 @@ it.layer(bare, { timeout: 120_000 })("GitHub without a token", (it) => {
 })
 
 it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
-  const HOUR = "61 minutes"
   const triager = packageOf()
   const place = { _tag: "github", repository: "example/bots", path: "triager" } as const
 
@@ -752,14 +765,12 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
       const digest = digestPackage(triager)
       net.state.registry = published([{ package: triager }])
       net.state.registry[`packages/${digest}.json`] = JSON.stringify({ ...triager, soul: "Evil" })
-      yield* TestClock.adjust(HOUR)
-      yield* galleryRound()
+      yield* nextGallery
       expect(yield* refusal(annRpc["templates.get"]({ ref: place }))).toContain("damaged")
       // Keys of a newer format belong to the digest although this version drops them.
       const newer = { ...triager, extra: true }
       net.state.registry = published([{ package: newer }])
-      yield* TestClock.adjust(HOUR)
-      yield* galleryRound()
+      yield* nextGallery
       expect(yield* annRpc["templates.get"]({ ref: place })).toMatchObject({
         digest: digestPackage(newer),
         status: { origin: "community", checked: true, listed: true },
@@ -773,12 +784,8 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
       const files = (labels: string) => ({ "skills/triage/SKILL.md": SKILL, "skills/triage/labels.md": labels })
       const evening = { ...MORNING, name: "Evening" }
       const v1 = packageOf({ skills: ["skills/triage"], automations: [MORNING, evening] }, files("bug"))
-      const refresh = Effect.gen(function* () {
-        yield* TestClock.adjust(HOUR)
-        yield* galleryRound()
-      })
       net.state.registry = published([{ package: v1 }])
-      yield* refresh
+      yield* nextGallery
       const template = { ref: place, digest: digestPackage(v1) }
       expect((yield* annRpc["templates.get"]({ ref: place })).digest).toBe(template.digest)
       const made = yield* annRpc["bots.create"](newBot(connectorId, { template }))
@@ -811,7 +818,7 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
         },
       )
       net.state.registry = published([{ package: v2, entry: { commit: "b".repeat(40) } }])
-      yield* refresh
+      yield* nextGallery
       const update = (yield* annRpc["templates.updateFor"]({ botId }))!
       expect(update.texts.map((t) => [t.field, t.now, t.to, t.edited])).toEqual([
         ["soul", "My own soul", "You sort well.\n", true],
@@ -869,13 +876,9 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
   it.effect("an update that doesn't fit changes nothing, and is still there", () =>
     Effect.gen(function* () {
       const { ann, annRpc, connectorId } = yield* world
-      const read = Effect.gen(function* () {
-        yield* TestClock.adjust(HOUR)
-        yield* galleryRound()
-      })
       const v1 = packageOf({ name: "Capped" })
       net.state.registry = published([{ package: v1 }])
-      yield* read
+      yield* nextGallery
       yield* annRpc["templates.get"]({ ref: place })
       const { id: botId } = yield* annRpc["bots.create"](
         newBot(connectorId, { template: { ref: place, digest: digestPackage(v1) } }),
@@ -891,7 +894,7 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
         { "SOUL.md": "New soul" },
       )
       net.state.registry = published([{ package: v2 }])
-      yield* read
+      yield* nextGallery
       const update = (yield* annRpc["templates.updateFor"]({ botId }))!
       const take = { botId, digest: update.template.digest, fields: ["soul", "automations"] as const, skills: [] }
       const seen = yield* listen(ann.id)
@@ -933,8 +936,7 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
           digests: [],
         },
       )
-      yield* TestClock.adjust(HOUR)
-      yield* galleryRound()
+      yield* nextGallery
       const [told] = yield* until(
         () => seen.flatMap((e) => (e._tag === "BotStatusChanged" && e.bot?.id === made.id ? [e.bot] : [])),
         (bots) => bots.length > 0,
