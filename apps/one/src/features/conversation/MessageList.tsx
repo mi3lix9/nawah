@@ -22,6 +22,8 @@ export interface Row {
   readonly ref?: string | null
   /** A message's time, for the day that floats over the list. */
   readonly at?: number
+  /** A day's own line. */
+  readonly day?: boolean
   /** The "N new messages" line. */
   readonly unread?: boolean
   /** Somebody else's, and new since I opened the chat. */
@@ -62,7 +64,7 @@ export const messageRows = (
     // Named after its first message: when an older page brings the day's start, this line goes and another one comes,
     // and the list never takes it for the row to hold still.
     if (o.days !== false && (!before || !sameDay(before.createdAt, m.createdAt)))
-      rows.push({ key: `day-${m.id}`, at: m.createdAt, node: <DayLine at={m.createdAt} /> })
+      rows.push({ key: `day-${m.id}`, day: true, at: m.createdAt, node: <DayLine at={m.createdAt} /> })
     const above = o.above?.get(m.id)
     if (above) rows.push(...above)
     else if (o.unread?.messageId === m.id)

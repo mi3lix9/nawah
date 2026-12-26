@@ -5,7 +5,7 @@ import * as UI from "one/ui"
 import { Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
-import { DayFloat, useFloatingDay } from "./DayFloat.tsx"
+import { DayFloat, type ShowDay } from "./DayFloat.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
 import { mountList, type Where } from "./reveal.ts"
@@ -22,6 +22,10 @@ const move = {
 }
 /** Older messages land at once: what I am reading stays where it is. */
 const MOTION = { prepend: null, append: move, insert: move, remove: move, move, resize: move }
+
+// The same functions on every draw: with new ones the list would go through all of its rows again.
+const keyOf = (r: Row) => r.key
+const nodeOf = (r: Row) => r.node
 
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
@@ -102,16 +106,18 @@ export const Scroller = ({
     list.current?.scrollToEnd({ animated: !reducedMotion() })
   }, [sent])
 
-  const day = useFloatingDay()
+  /** Its state is its own: a scroll must not draw the list again. */
+  const showDay = useRef<ShowDay>(() => {})
   /** The day of the topmost message under the bar: of the rows measured so far, the last that starts above it. */
   const dayAt = (offset: number) => {
     const line = offset + insets.top + 40
     let day: number | undefined
     let best = -Infinity
     for (const [key, y] of tops.current) {
-      if (y > line || y <= best) continue
       const row = byKey.current.get(key)
-      if (row?.at === undefined) continue
+      // The day's own line is right here and says it.
+      if (row?.day && y > offset + insets.top - 20 && y < line + 20) return undefined
+      if (y > line || y <= best || row?.at === undefined) continue
       best = y
       day = row.at
     }
@@ -133,12 +139,14 @@ export const Scroller = ({
           <UI.VirtualList
             ref={list}
             items={rows}
-            itemKey={(r) => r.key}
-            renderItem={(r) => r.node}
+            itemKey={keyOf}
+            renderItem={nodeOf}
             estimatedRowHeight={56}
             overscan={web ? 8 : 6}
             initialRowCount={16}
             followEnd
+            // A Thread reads from its first message down, however short.
+            {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
             {...(settled ? { motion: MOTION } : {})}
             header={
               <div className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
@@ -163,21 +171,24 @@ export const Scroller = ({
                   tops.current.delete(key)
                   byKey.current.delete(key)
                 }
+              // On its way to the first unread message it passes the last ones: nobody saw those.
+              if (!settled) return
               const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
               setSeen((n) => Math.max(n, newest))
             }}
             onScrollOffsetChange={(offset) => {
-              if (settled && Math.abs(offset - at.current.offset) > 0.5) day.show(dayAt(offset))
               at.current.offset = offset
             }}
             onScroll={(e) => {
+              // Somebody's own scroll, not the list following its end.
+              if (e.userInitiated) showDay.current(dayAt(e.offset.y))
               setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
             }}
             {...(onTop ? { onStartReached: onTop } : {})}
           />
         </div>
       </Fade>
-      <DayFloat label={day.label} shown={day.shown} top={insets.top} />
+      <DayFloat show={showDay} top={insets.top} />
       <JumpButton
         shown={away && settled}
         newer={newer}

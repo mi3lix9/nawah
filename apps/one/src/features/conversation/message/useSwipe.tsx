@@ -30,6 +30,8 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
   const stage = useRef<"none" | "reply" | "more">("none")
   const picked = useRef(0)
   const [column, setColumn] = useState<number | null>(null)
+  /** Only a row that moves has a transform: one on every row costs the browser a layer each, on every frame of a scroll. */
+  const [moving, setMoving] = useState(false)
   const drag = useDrag({
     value: x,
     axis: "x",
@@ -43,6 +45,7 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
     },
     onMove: (at, e) => {
       const by = pull(at)
+      if (!moving) setMoving(true)
       const next = by >= MORE && actions.length > 1 ? "more" : by >= REPLY ? "reply" : "none"
       const index =
         next === "more" ? Math.max(0, Math.min(actions.length - 1, Math.round(-e.translation.y / STEP))) : 0
@@ -57,13 +60,12 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
       stage.current = "none"
       picked.current = 0
       setColumn(null)
-      void spring(x, 0, snappy, velocity)
+      void spring(x, 0, snappy, velocity).then((rested) => rested && setMoving(false))
     },
   })
   const ref = useGesture(drag)
   const shown = useDerive(() => Math.min(1, pull(x.get()) / REPLY), [rtl])
-  const mark =
-    column === null ? (
+  const mark = !moving ? null : column === null ? (
       <span
         aria-hidden="true"
         className="talk-pill pointer-events-none absolute -end-12 top-1/2 -mt-4.5 flex h-9 w-9 items-center justify-center rounded-pill text-ink-2"
@@ -90,5 +92,5 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
         ))}
       </span>
     )
-  return { ref, motion: { translateX: x }, mark, raised: column !== null }
+  return { ref, motion: moving ? { translateX: x } : undefined, mark, raised: column !== null }
 }

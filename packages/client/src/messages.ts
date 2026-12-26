@@ -339,7 +339,7 @@ export const clientEn = {
   "body.replyPlaceholder": "Reply in thread…",
   "message.repliedInThread": "Replied in a thread",
   "message.thread": "Thread",
-  "message.edited": "(edited)",
+  "message.edited": "edited",
   "message.steps": { one: "{count} step", other: "{count} steps" },
   "message.working": "· working",
   "message.notSent": "Not sent · ",
@@ -1081,7 +1081,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "body.replyPlaceholder": "ردّ في السلسلة…",
   "message.repliedInThread": "ردّ في سلسلة",
   "message.thread": "سلسلة",
-  "message.edited": "(معدّلة)",
+  "message.edited": "معدّلة",
   "message.steps": {
     zero: "لا خطوات",
     one: "خطوة واحدة",

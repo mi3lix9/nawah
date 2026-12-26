@@ -16,7 +16,7 @@ export const jumpToMessage = (
   },
 ) => {
   if (m.threadRootId === null)
-    return void loadUntil(session, m.conversationId, (first) => first.seq <= m.seq).then(() =>
+    return void loadUntil(session, m.conversationId, (x) => x.seq <= m.seq).then(() =>
       revealMessage(m.id, "main"),
     )
   // A Bot chat's Thread is its page, not beside it.
@@ -32,9 +32,5 @@ export const jumpToMessage = (
 export const jumpToQuoted = (session: Session, messageId: string, conversationId: string, pane: Where) =>
   void (pane === "thread"
     ? Promise.resolve()
-    : loadUntil(
-        session,
-        conversationId,
-        () => session.getState().store.messages[conversationId]?.some((m) => m.id === messageId) ?? false,
-      )
+    : loadUntil(session, conversationId, (m) => m.id === messageId)
   ).then(() => revealMessage(messageId, pane))

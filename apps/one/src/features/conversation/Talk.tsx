@@ -28,7 +28,7 @@ export const Talk = ({
   const [bottom, footRef] = useHeight(68)
   return (
     <section aria-label={label} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...data}>
-      <div ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-2 pt-2">
+      <div ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-col gap-2">
         {head}
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{children({ top, bottom })}</div>
