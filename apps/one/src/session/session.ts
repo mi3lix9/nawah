@@ -66,6 +66,8 @@ export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
   readonly store: Store
   readonly connection: Connection
+  /** The chat list: `ready` once it is here, from the server or from the last visit. */
+  readonly chats: "loading" | "ready" | "failed"
 }
 
 export interface Session {
@@ -81,10 +83,14 @@ export interface Session {
   /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
   readonly mediaUrl: (id: MediaId) => Promise<string>
   readonly setOpenConversation: (conversationId: string | null) => void
+  /** Asks for the chat list again, after it failed. */
+  readonly reload: () => void
   /** Settles once the server first said whether it has Bot summaries (or couldn't be asked). */
   readonly summariesKnown: Promise<void>
   /** Asking a Bot privately. What it holds is in `store.followUps`, so it ends with this session. */
   readonly followUps: FollowUpActions
+  /** Disposed: what it still holds belongs to nobody. */
+  readonly ended: () => boolean
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
@@ -104,6 +110,8 @@ export const makeSession = (o: {
   /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
   readonly info: ServerInfo
   readonly onInfo: (info: ServerInfo) => void
+  /** The chat list of the last visit (`saved.ts`), shown until the server answers. */
+  readonly seed?: Store
   /** What this device keeps (`storage.ts`). */
   readonly prefs: {
     readonly read: (key: string) => string | null
@@ -112,7 +120,13 @@ export const makeSession = (o: {
 }): Session => {
   const runtime = o.runtime
   const listeners = new Set<() => void>()
-  let state: SessionState = { store: { ...emptyStore, server: o.info }, connection: "connecting" }
+  let state: SessionState = {
+    store: { ...(o.seed ?? emptyStore), server: o.info },
+    connection: "connecting",
+    chats: o.seed ? "ready" : "loading",
+  }
+  /** Conversations whose messages are from the last visit: more may have come since, so they never join a new page. */
+  let old = new Set(Object.keys(o.seed?.messages ?? {}))
   let openConversationId: string | null = null
   let disposed = false
   let disposing: Promise<void> | null = null
@@ -220,6 +234,42 @@ export const makeSession = (o: {
     })
   }
 
+  /** Drops the pages of the last visit. The open one stays on screen until the new page takes its place. */
+  const dropOld = () => {
+    if (old.size === 0) return
+    const open = openConversationId !== null && old.has(openConversationId) ? openConversationId : null
+    const gone = old
+    old = new Set()
+    update((s) => ({
+      ...s,
+      messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => id === open || !gone.has(id))),
+    }))
+    if (open !== null)
+      Promise.all([
+        call("conversations.get", { conversationId: open as never }),
+        call("messages.list", { conversationId: open as never, beforeSeq: null, limit: PAGE }),
+      ]).then(
+        ([view, page]) =>
+          update((s) => withLoaded({ ...s, messages: { ...s.messages, [open]: [] } }, open, view, page)),
+        () => {},
+      )
+  }
+
+  /** The chat list from the server. A failed load leaves the last one; the next reconnect tries again. */
+  const load = () => {
+    const heard = stickerChanges
+    if (state.chats === "failed") set({ ...state, chats: "loading" })
+    return run((c) => bootstrap(c.call)).then(
+      (r) => {
+        dropOld()
+        set({ ...state, store: applyBootstrap(state.store, r), chats: "ready" })
+        afterBootstrap()
+        if (heard !== stickerChanges) refreshStickers()
+      },
+      () => set({ ...state, chats: state.chats === "ready" ? "ready" : "failed" }),
+    )
+  }
+
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
     void loadRequests()
@@ -248,7 +298,6 @@ export const makeSession = (o: {
           set({ ...state, connection: "online" })
           follower.connected()
           const client = yield* NawahClient
-          const heard = stickerChanges
           yield* Effect.forkChild(
             client.info.pipe(
               Effect.tap((info) =>
@@ -263,19 +312,11 @@ export const makeSession = (o: {
               Effect.ensuring(Effect.sync(sayKnown)),
             ),
           )
-          // A failed load leaves the last store; the next reconnect tries again.
-          yield* Effect.forkChild(
-            bootstrap(client.call).pipe(
-              Effect.tap((r) => Effect.sync(() => update((s) => applyBootstrap(s, r)))),
-              Effect.tap(() => Effect.sync(afterBootstrap)),
-              Effect.tap(() => Effect.sync(() => heard !== stickerChanges && refreshStickers())),
-              Effect.ignore,
-            ),
-          )
+          void load()
           return
         }
         case "Disconnected":
-          return set({ ...state, connection: "offline" })
+          return set({ ...state, connection: "offline", chats: state.chats === "loading" ? "failed" : state.chats })
         case "Ended":
           return o.onEnded()
         case "StickersChanged":
@@ -352,8 +393,10 @@ export const makeSession = (o: {
     },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
+    reload: () => void load(),
     summariesKnown,
     followUps,
+    ended: () => disposed,
     dispose,
   }
 }

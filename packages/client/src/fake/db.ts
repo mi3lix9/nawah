@@ -306,6 +306,8 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** `down`: it can't be reached. `slow`: it never answers. `error`: it answers every call with a failure. */
+      readonly network?: "down" | "slow" | "error"
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
     } = {},

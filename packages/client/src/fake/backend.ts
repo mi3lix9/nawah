@@ -20,8 +20,10 @@ import {
   guardSummaries,
   NawahClient,
   type NawahClientShape,
+  Offline,
   type SummarySignal,
 } from "../NawahClient.ts"
+import { tClient } from "../messages.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
@@ -55,6 +57,17 @@ const fileUrl = async (file: Blob) => {
   let binary = ""
   for (const b of bytes) binary += String.fromCharCode(b)
   return `data:${file.type || "application/octet-stream"};base64,${btoa(binary)}`
+}
+
+/** The calls over the network the demo plays (`FakeDb.options.network`). */
+const reach = (db: FakeDb, call: Call): Call => {
+  const { network } = db.options
+  if (network === undefined) return call
+  const answer =
+    network === "slow"
+      ? Effect.never
+      : Effect.fail(new Offline({ message: tClient(network === "down" ? "fail.offline" : "fail.unexpected") }))
+  return (() => answer) as unknown as Call
 }
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
@@ -525,7 +538,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: guardSummaries(summariesOn, client as unknown as Call),
+        call: guardSummaries(summariesOn, reach(db, client as unknown as Call)),
         upload: (file, meta, onProgress) =>
           Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
             Effect.flatMap((url) =>
@@ -538,16 +551,21 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             const found = db.media.get(mediaId)
             return found ? Effect.succeed(found.url) : Effect.fail(new NotFound({ what: "media", id: mediaId }))
           }),
-        live: Stream.concat(
-          Stream.make({ _tag: "Connected" } as const),
-          client("events.subscribe", undefined).pipe(
-            Stream.map((event) => ({ _tag: "Event", event }) as const),
-            Stream.merge(
-              client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
-            ),
-            Stream.orDie,
-          ),
-        ),
+        live:
+          db.options.network === "down"
+            ? Stream.concat(Stream.make({ _tag: "Disconnected" } as const), Stream.never)
+            : Stream.concat(
+                Stream.make({ _tag: "Connected" } as const),
+                client("events.subscribe", undefined).pipe(
+                  Stream.map((event) => ({ _tag: "Event", event }) as const),
+                  Stream.merge(
+                    client("stickers.changes", undefined).pipe(
+                      Stream.map(() => ({ _tag: "StickersChanged" }) as const),
+                    ),
+                  ),
+                  Stream.orDie,
+                ),
+              ),
         summaries: Stream.suspend(() =>
           summariesOn()
             ? Stream.merge(

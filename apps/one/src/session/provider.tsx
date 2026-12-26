@@ -5,6 +5,7 @@ import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/cont
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { isVisible } from "../app/visible.ts"
+import type { Store } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
 import { enterAccount, leaveAccount } from "./account.ts"
@@ -14,7 +15,8 @@ import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
 import { applyServerLook, followServerLanguage } from "./serverLook.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
 import { restoreAccount } from "./restore.ts"
-import { readPref, writePref, writeToken } from "./storage.ts"
+import { forgetStore, readStore, saveStore } from "./saved.ts"
+import { readPref, readToken, writePref, writeToken } from "./storage.ts"
 
 type Runtime = ManagedRuntime.ManagedRuntime<never, never>
 /** `unreachable`: somebody may be signed in, but the server doesn't answer. */
@@ -84,6 +86,25 @@ const PAUSE_MS = 5000
 /** How long a first visit waits for the server's rules before the auth screens show without them. */
 const FIRST_ANSWER_MS = 2000
 
+const prefs = { read: readPref, write: writePref }
+
+/** How long the list rests before it is kept: writing it takes a few milliseconds, never while things change. */
+const REST_MS = 2000
+/** Keeps the session's chats for the next start, whenever they have changed and come to rest. */
+const keepStore = (session: Session, of: Server | null) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let kept = session.getState().store
+  session.subscribe(() => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const { store, chats, connection } = session.getState()
+      if (store === kept || chats !== "ready" || connection !== "online" || session.ended()) return
+      kept = store
+      saveStore(prefs, of, store)
+    }, REST_MS)
+  })
+}
+
 // One client per server, shared by every provider mount (StrictMode mounts twice); changeServer replaces it.
 let server = savedServer()
 let runtime: Promise<Runtime> | null = null
@@ -107,6 +128,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
       toasts.forget()
+      forgetStore(prefs)
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -128,7 +150,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         })
         .catch(() => {})
     }
-    const start = (rt: Runtime, person: Person) => {
+    const start = (rt: Runtime, person: Person, seed?: Store) => {
       if (current.current) return
       enterAccount(person.id)
       const session = makeSession({
@@ -138,9 +160,11 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         visible: isVisible,
         info: knownInfo(server),
         onInfo: learned,
-        prefs: { read: readPref, write: writePref },
+        prefs,
+        ...(seed ? { seed } : {}),
       })
       current.current = session
+      keepStore(session, server)
       setState((s) => ({ ...s, boot: "signed-in", session, ended: null }))
     }
     const enter = async (f: (c: NawahClientShape) => Effect.Effect<Person, AuthFailed>) => {
@@ -179,6 +203,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
         }
         leaveAccount()
+        forgetStore(prefs)
         server = next
         runtime = null
         saveServer(next)
@@ -199,10 +224,17 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       return
     }
     const settled = (boot: Boot) => live && setState((s) => (s.boot === "signed-in" ? s : { ...s, boot }))
+    // Who was here last opens at once, with the chats of that visit. The server still says whether their session holds.
+    const seed = readToken() === null ? null : readStore(prefs, server)
+    if (seed?.me) {
+      const { person } = seed.me
+      void getRuntime().then((rt) => live && actions.start(rt, person, seed))
+    }
     const restore = restoreAccount({
       ask: () => getRuntime().then((rt) => run(rt, (c) => c.restore)),
       found: (person) => void getRuntime().then((rt) => live && actions.start(rt, person)),
       none: () => {
+        if (current.current) return actions.signedOut(t("fail.session"))
         // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
         if (savedInfo(server)) settled("signed-out")
         else
