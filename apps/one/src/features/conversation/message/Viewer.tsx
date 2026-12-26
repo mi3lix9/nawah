@@ -51,12 +51,11 @@ const Slide = ({ m, playing }: { m: Media; playing: boolean }) => {
   if (!url) return null
   if (m.kind !== "video")
     return (
+      // The press is the row's: a browser would drag the picture itself.
       <img
         src={url}
         alt={m.name}
-        // Else the browser drags the picture itself.
-        {...(web ? { draggable: false } : {})}
-        className="max-h-full max-w-full object-contain select-none"
+        className="pointer-events-none max-h-full max-w-full object-contain select-none"
         onError={() => setBroken(true)}
       />
     )

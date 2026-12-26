@@ -146,7 +146,9 @@ test(
     )
     await sleep(700)
     const send = async () => {
-      await app.read('[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()')
+      await app.read(
+        '[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()',
+      )
       await sleep(400)
     }
     await send()
@@ -181,6 +183,43 @@ test(
     const app = await open("/", 1200, 800)
     await app.tap("Hussein Al-Hakim")
     await comes(() => app.read<boolean>(`return document.activeElement === document.querySelector("${EDITOR}")`), true)
+  },
+  LONG,
+)
+
+test(
+  "photos: swiped with a mouse, one deleted from the open album, pulled down to close",
+  async () => {
+    const app = await chat()
+    await app.read(
+      `const c = document.createElement("canvas"); c.width = 60; c.height = 40; c.getContext("2d").fillRect(0, 0, 60, 40); c.toBlob((b) => { const d = new DataTransfer(); for (let i = 0; i < 3; i++) d.items.add(new File([b], "p" + i + ".png", { type: "image/png" })); document.querySelector("${EDITOR}").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })) })`,
+    )
+    await until("the sheet", () => app.has("Add more"))
+    await sleep(700)
+    await app.read(
+      '[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()',
+    )
+    await app.tap("Open photo 1 of 3")
+    const where = () =>
+      app.read<string>('return document.querySelector("[data-surface=viewer] [role=status]")?.textContent ?? "closed"')
+    await comes(where, "1 / 3")
+    await sleep(700)
+    await app.drag([320, 400], -220)
+    await comes(where, "2 / 3")
+    await app.tap("Delete")
+    await sleep(500)
+    await app.read('[...document.querySelectorAll("[role=alertdialog] button")][0].click()')
+    await comes(where, "2 / 2")
+    const mouse = (type: string, y: number) =>
+      app.view.cdp("Input.dispatchMouseEvent", { type, x: 195, y, button: "left", buttons: 1, clickCount: 1 })
+    await sleep(500)
+    await mouse("mousePressed", 400)
+    for (let y = 410; y <= 620; y += 30) {
+      await mouse("mouseMoved", y)
+      await sleep(16)
+    }
+    await mouse("mouseReleased", 620)
+    await comes(where, "closed")
   },
   LONG,
 )
