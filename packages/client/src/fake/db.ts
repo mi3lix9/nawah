@@ -116,7 +116,9 @@ import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
+import { FakePush } from "./push.ts"
 import { FakeStatusRules } from "./statusRules.ts"
+import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
@@ -269,6 +271,8 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly push: FakePush = new FakePush(this)
+  readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -288,7 +292,7 @@ export class FakeDb {
   myServer(): MyServer {
     const r = this.serverRules
     return {
-      owner: true,
+      owner: this.options.owner !== false,
       canCreateGroups: r.createGroups !== "off",
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
@@ -308,6 +312,12 @@ export class FakeDb {
       readonly signedOut?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** `false`: a server without push keys. */
+      readonly push?: boolean
+      /** `false`: somebody else runs the server. */
+      readonly owner?: boolean
+      /** This many people I blocked, for long lists. */
+      readonly blocked?: number
     } = {},
   ) {
     this.seed()
@@ -326,7 +336,35 @@ export class FakeDb {
     this.summaries.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
+      ...[
+        ["Chrome on Windows", 24],
+        ["Firefox on Linux", 70],
+      ].map(([device, days], i) => ({
+        id: id<SessionInfo["id"]>(`ses_${i}`),
+        device: device as string,
+        createdAt: now() - Number(days) * DAY,
+        expiresAt: now() + 30 * DAY,
+        current: false,
+      })),
     ]
+    this.push.seed()
+    for (let i = 0; i < (options.blocked ?? 0); i++) this.addStranger(i)
+  }
+
+  /** Somebody made up whom I blocked. */
+  private addStranger(i: number) {
+    const p: Person = {
+      id: id(`p_stranger${i}`),
+      handle: `stranger_${i}`,
+      displayName: `Stranger ${i}`,
+      avatarColor: "#707579",
+      photoUpdatedAt: null,
+      createdAt: this.now(),
+      contact: null,
+    }
+    this.people.set(p.id, p)
+    this.status.set(p.id, { personId: p.id, presence: "offline", dnd: false, custom: null, lastSeen: null })
+    this.blocked.set(p.id, this.now() - i)
   }
 
   /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */

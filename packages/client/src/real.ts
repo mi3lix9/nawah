@@ -10,6 +10,7 @@ import {
   ServerInfo,
   SessionResponse,
   SummariesRule,
+  PushRpcs,
   SummaryRpcs,
   TicketResponse,
   Unauthenticated,
@@ -171,7 +172,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
             Effect.provideContext(ctx),
             Scope.provide(scope),
           )

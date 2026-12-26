@@ -9,6 +9,7 @@ import {
   NotFound,
   type LiveEvent,
   type Media,
+  PushRpcs,
   type SummaryEvent,
   SummaryRpcs,
 } from "@nawah/contracts"
@@ -18,6 +19,7 @@ import {
   AuthFailed,
   type Call,
   guardSummaries,
+  type LiveSignal,
   NawahClient,
   type NawahClientShape,
   type SummarySignal,
@@ -463,6 +465,19 @@ export const fakeSummaryHandlers = (db: FakeDb) => {
   )
 }
 
+/** PushRpcs (specs/bot-summaries/PUSH.md) over the same FakeDb: fake/push.ts. */
+export const fakePushHandlers = (db: FakeDb) =>
+  PushRpcs.toLayer(
+    PushRpcs.of({
+      "push.server": () => run(() => db.push.server),
+      "push.register": ({ device }) => run(() => db.push.register(device)),
+      "push.remove": ({ id }) => run(() => db.push.remove(id)),
+      "push.devices": () => run(() => db.push.devices),
+      "push.settings": () => run(() => db.push.settings),
+      "push.setSettings": ({ patch }) => run(() => db.push.setSettings(patch)),
+    }),
+  )
+
 export { FakeDb }
 
 /** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
@@ -470,8 +485,10 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs), { flatten: true }).pipe(
-        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db))),
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs), { flatten: true }).pipe(
+        Effect.provide(
+          Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db), fakeSummaryHandlers(db), fakePushHandlers(db)),
+        ),
       )
       let signedIn = db.options.signedOut !== true
       let needsSetup = db.options.needsSetup === true
@@ -525,7 +542,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: guardSummaries(summariesOn, client as unknown as Call),
+        call: db.trouble.through(guardSummaries(summariesOn, client as unknown as Call)),
         upload: (file, meta, onProgress) =>
           Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
             Effect.flatMap((url) =>
@@ -544,6 +561,18 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.map((event) => ({ _tag: "Event", event }) as const),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
+            Stream.merge(
+              Stream.callback<LiveSignal>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    db.trouble.listen((online) =>
+                      Queue.offerUnsafe(queue, { _tag: online ? "Connected" : "Disconnected" }),
+                    ),
+                  ),
+                  (off) => Effect.sync(off),
+                ),
+              ),
             ),
             Stream.orDie,
           ),
