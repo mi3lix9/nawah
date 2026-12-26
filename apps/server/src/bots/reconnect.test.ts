@@ -164,7 +164,7 @@ it.layer(TestApp, { timeout: 120_000 })("the connector restarts", (it) => {
       yield* w.fake.drop
       const back = yield* fakeConnector(w.connectorId, null)
       yield* waitFor(states(w.bot.id), (s) => s === "interrupted")
-      expect((yield* cards(w.turnId)).map((c) => c.c)).toEqual(["r1 expired"])
+      yield* waitFor(cards(w.turnId), (c) => c.map((x) => x.c).join() === "r1 expired")
       yield* answersNext(w, back)
       expect(tags(back)).toEqual(["ResumeTurn", "Stop", "StartTurn"])
     }),
@@ -187,7 +187,7 @@ it.layer(TestApp, { timeout: 120_000 })("the connector restarts", (it) => {
         )
         expect(tags(back)).toEqual(["Stop", "StartTurn"])
         expect(first(back, "Stop")).toMatchObject({ turnId: w.turnId, t3ThreadId: "t3-thread-1" })
-        expect((yield* cards(w.turnId)).map((c) => c.c)).toEqual(["r1 expired"])
+        yield* waitFor(cards(w.turnId), (c) => c.map((x) => x.c).join() === "r1 expired")
       }),
     )
 
@@ -271,7 +271,7 @@ it.layer(TestApp, { timeout: 120_000 })("the connector restarts", (it) => {
       const w = yield* waiting(["r1"])
       yield* (yield* as(w.owner.id))["connectors.revoke"]({ connectorId: w.connectorId })
       yield* waitFor(states(w.bot.id), (s) => s === "interrupted")
-      expect((yield* cards(w.turnId)).map((c) => c.c)).toEqual(["r1 expired"])
+      yield* waitFor(cards(w.turnId), (c) => c.map((x) => x.c).join() === "r1 expired")
     }),
   )
 })
