@@ -3,10 +3,11 @@
 import { directory, inboxVerbKey, rowTime, whoOf } from "@nawah/client"
 import type { Approval, InboxItem } from "@nawah/contracts"
 import { conversationHref, goHome, groupHref, navigate, withSide } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
+import { Button, Empty, Failed, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { revealMessage } from "../conversation/reveal"
@@ -142,6 +143,7 @@ export const InboxPage = () => {
   const read = useReadItems()
   const all = inboxOf(store)
   const unread = unreadItems(store)
+  const { narrow } = useShell()
   return (
     <>
       <TopBar
@@ -150,7 +152,9 @@ export const InboxPage = () => {
         actions={
           <>
             <SearchButton />
-            {unread.length === 0 ? null : (
+            {unread.length === 0 ? null : narrow ? (
+              <IconButton label={t("inbox.markAllRead")} icon="checkCheck" onClick={() => read(unread)} />
+            ) : (
               <Button variant="ghost" className="px-2 text-accent-text" onClick={() => read(unread)}>
                 {t("inbox.markAllRead")}
               </Button>

@@ -1,4 +1,5 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
+import { perStore } from "./perStore.ts"
 import {
   type Channel,
   isMuted,
@@ -76,7 +77,7 @@ export const botWho = (b: BotWithStatus): Who => ({
 })
 
 /** Everyone the store knows about, by member id. */
-export const directory = (store: Store): ReadonlyMap<string, Who> => {
+export const directory = perStore((store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {
@@ -123,7 +124,7 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
   store.bots.forEach(bot)
   if (store.me) person(store.me)
   return out
-}
+})
 
 export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
   dir.get(id) ?? {

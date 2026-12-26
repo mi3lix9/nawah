@@ -15,3 +15,8 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Laying out one chat never asks its neighbours: a long list measures each row as it comes. */
+[data-one-list-key] > .group\/row {
+  contain: layout style;
+}

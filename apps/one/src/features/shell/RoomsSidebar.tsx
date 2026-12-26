@@ -17,7 +17,7 @@ import {
 import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
 import { Link } from "one"
 import { type ReactNode, useEffect, useState } from "react"
-import { useMobile } from "../../app/layout.ts"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import {
   back,
   groupChannelHref,
@@ -48,8 +48,9 @@ import {
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { RoomGlyph } from "../group/header.tsx"
 import { GroupAvatar } from "./avatars.tsx"
+import { openFind } from "./findState.ts"
 import { useRowActions } from "./rowActions.ts"
-import { dotsLook } from "./rowLook.ts"
+import { RowDots } from "./RowDots.tsx"
 import { Said } from "./Said.tsx"
 import { SearchButton } from "./SearchButton.tsx"
 
@@ -91,23 +92,13 @@ const WithMenu = ({
   onPick: (value: string) => void
   children: ReactNode
 }) => {
-  const [open, setOpen] = useState(false)
   if (all.length === 0) return <>{children}</>
   return (
     <div className="group/row relative">
       <ContextMenu label={label} items={all} className="outline-none" onPick={onPick}>
         {children}
       </ContextMenu>
-      <span className={dotsLook(open)}>
-        <Menu
-          label={label}
-          items={all}
-          onPick={onPick}
-          open={open}
-          onOpenChange={setOpen}
-          trigger={<IconButton label={t("list.menuOf", { name: of })} icon="more" />}
-        />
-      </span>
+      <RowDots label={label} of={of} items={() => all} onPick={onPick} />
     </div>
   )
 }
@@ -418,6 +409,9 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const id = view.group.id
   const row = store.home.find((r) => r.type === "group" && r.group.id === id)
   const settings = () => openSheet({ _tag: "GroupSettings", groupId: id })
+  const { panes, listWidth } = useLayout()
+  /** Too narrow for the name and two buttons: Search is in the menu. */
+  const slim = panes > 1 && listWidth < 340
   return (
     <header className="flex shrink-0 items-center gap-1 px-2 pt-3 pb-2 short:pt-1.5 short:pb-0.5">
       {/* Beside a conversation the way back is the strip's, or the list is there too. */}
@@ -443,11 +437,12 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           <Said words={[t("settings.title")]} />
         </span>
       </button>
-      <SearchButton />
+      {slim ? null : <SearchButton />}
       <Menu
         label={t("list.menuOf", { name: view.group.name })}
         items={items([
-          { value: "settings", label: t("settings.title"), icon: "gear" },
+          slim ? { value: "search", label: t("list.search"), icon: "search" } : null,
+          { value: "settings", label: t("settings.title"), icon: "gear", separated: slim },
           can(view.myPermissions, "CreateInvites")
             ? { value: "invite", label: t("group.invite"), icon: "userPlus" }
             : null,
@@ -457,7 +452,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
             : null,
         ])}
         onPick={(v) => {
-          if (v === "settings") settings()
+          if (v === "search") openFind()
+          else if (v === "settings") settings()
           else if (v === "invite") openSheet({ _tag: "AddMembers", groupId: id })
           else if (v === "summaries") openSheet({ _tag: "MySummaries", groupId: id })
           else if (v === "read" && row) act.markRead([row])

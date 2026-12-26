@@ -14,23 +14,12 @@ import {
 import type { HomeRow } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link } from "one"
-import { useState } from "react"
+import { memo, useState } from "react"
 import { conversationHref, groupHref } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import {
-  Avatar,
-  Badge,
-  BotTag,
-  cn,
-  Confirm,
-  ContextMenu,
-  type ContextMenuItem,
-  Icon,
-  IconButton,
-  Menu,
-} from "../../ui/index.ts"
+import { Avatar, Badge, BotTag, cn, Confirm, ContextMenu, type ContextMenuItem, Icon } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
@@ -38,7 +27,8 @@ import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { splitAuthor } from "./preview.ts"
 import { useRowActions } from "./rowActions.ts"
-import { dotsLook, rowLook } from "./rowLook.ts"
+import { RowDots } from "./RowDots.tsx"
+import { rowLook } from "./rowLook.ts"
 import { Said } from "./Said.tsx"
 import { SwipeRow } from "./SwipeRow.tsx"
 
@@ -186,7 +176,8 @@ const Face = ({ row, now, muted }: { row: HomeRow; now: number; muted: boolean }
   </span>
 )
 
-export const ChatRow = ({
+/** Drawn again only when something of its own changes: the list draws itself more often. */
+export const ChatRow = memo(function ChatRow({
   row,
   active,
   pinned,
@@ -205,12 +196,11 @@ export const ChatRow = ({
   touch: boolean
   /** Selecting chats: whether this one is. null: not selecting. */
   picked: boolean | null
-}) => {
+}) {
   const { store } = useSessionState()
   const act = useRowActions()
   const folderAct = useFolderActions()
   const [leaving, setLeaving] = useState(false)
-  const [menu, setMenu] = useState(false)
   const muted = rowMuted(row, now)
   const unread = isUnread(row)
   const href = hrefOf(row)
@@ -296,25 +286,18 @@ export const ChatRow = ({
           </Link>
         </ContextMenu>
       </SwipeRow>
-      {/* For a pointer and the keyboard. With a finger the same menu is in the chat's own. */}
-      <span className={dotsLook(menu)}>
-        <Menu
-          label={t("ctx.chat")}
-          items={items}
-          onPick={pick}
-          open={menu}
-          onOpenChange={setMenu}
-          trigger={<IconButton label={t("list.menuOf", { name: title })} icon="more" />}
+      {/* With a finger the same menu is in the chat's own. */}
+      <RowDots label={t("ctx.chat")} of={title} items={() => items} onPick={pick} />
+      {leaving ? (
+        <Confirm
+          open
+          onClose={() => setLeaving(false)}
+          title={t("list.leaveName", { name: title })}
+          text={t("list.leaveText")}
+          action={t("group.leave")}
+          onConfirm={() => act.leave(id)}
         />
-      </span>
-      <Confirm
-        open={leaving}
-        onClose={() => setLeaving(false)}
-        title={t("list.leaveName", { name: title })}
-        text={t("list.leaveText")}
-        action={t("group.leave")}
-        onConfirm={() => act.leave(id)}
-      />
+      ) : null}
     </div>
   )
-}
+})

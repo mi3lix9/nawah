@@ -104,7 +104,7 @@ export const webEn = {
   formatting: "Formatting",
   writeMessage: "Write a message",
   conversation: "Conversation",
-  pickChat: "Pick a chat, a Group or a Bot.",
+  pickChat: "Choose a chat, or start a new one",
   // thread
   resizeThread: "Resize the thread",
   closeTask: "Close task",
@@ -1859,7 +1859,7 @@ export const webAr: Translation<typeof webEn> = {
   formatting: "التنسيق",
   writeMessage: "اكتب رسالة",
   conversation: "المحادثة",
-  pickChat: "اختر محادثة أو مجموعة أو بوتًا.",
+  pickChat: "اختر محادثة أو ابدأ واحدة جديدة",
   resizeThread: "تغيير عرض السلسلة",
   closeTask: "إغلاق المهمة",
   closeThread: "إغلاق السلسلة",
