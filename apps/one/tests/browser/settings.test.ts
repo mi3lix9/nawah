@@ -227,3 +227,30 @@ test(
   },
   LONG,
 )
+
+test(
+  "a choice that didn't save goes back and offers Try again",
+  async () => {
+    const app = await open("/settings/feed?fail=feed.setPrefs", 390, 844)
+    await app.tap("Never")
+    await until("Try again", () => app.read<boolean>('return named("Try again") !== undefined'))
+    expect(await isOn(app, "Never")).toBe("false")
+  },
+  LONG,
+)
+
+test(
+  "Focusing says that it turns on Do not disturb, and another suggestion takes it back",
+  async () => {
+    const app = await open("/settings", 390, 844)
+    const says = () => app.read<boolean>('return document.body.textContent.includes("Do not disturb turns on too")')
+    await press(app, "Set a status", "🎧")
+    await comes(says, true)
+    await app.tap("🗓️")
+    await comes(says, false)
+    await app.tap("Set status")
+    await comes(() => sheets(app), 0)
+    expect(await isOn(app, "Do not disturb")).toBe("false")
+  },
+  LONG,
+)
