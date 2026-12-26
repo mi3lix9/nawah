@@ -9,23 +9,6 @@ import { GlassFill } from "../../ui/GlassFill"
 
 export { RoomGlyph } from "../group/header.tsx"
 
-const Sep = () => (
-  <span aria-hidden="true" className="shrink-0 text-[var(--muted)] rtl:-scale-x-100">
-    <Icon name="chevronRight" size={16} />
-  </span>
-)
-
-/** "› Release plan", after a title; nothing without a name. */
-export const ThreadCrumb = ({ name }: { name: string | null }) =>
-  name === null ? null : (
-    <>
-      <Sep />
-      <span dir="auto" aria-current="page" data-crumb="thread" className="min-w-0 truncate text-[var(--ink-2)]">
-        {name}
-      </span>
-    </>
-  )
-
 /**
  * The top bar over the wallpaper, Telegram macOS-style: Back (phone), a title capsule, the pin capsule and an actions
  * capsule. On a phone Back and one joined title-and-actions capsule sit in a grid (auto · 1fr), so the title takes

@@ -1,0 +1,128 @@
+// A Bot's turn, its Approvals and New Bot in the real app, with the keyboard alone.
+import { afterAll, expect, test } from "bun:test"
+import { comes, open, SLIDE, sleep, stop, until } from "./app.ts"
+
+afterAll(stop)
+const LONG = 45_000
+type App = Awaited<ReturnType<typeof open>>
+
+const focused = (app: App) =>
+  app.read<string>(
+    'const e = document.activeElement; return (e.getAttribute("aria-label") || (e.id && document.querySelector(`label[for="${e.id}"]`)?.textContent) || e.textContent).trim()',
+  )
+/** Tab until what has the focus is called this. */
+const tabTo = async (app: App, name: string) => {
+  for (let i = 0; i < 90; i++) {
+    if ((await focused(app)).startsWith(name)) return
+    await app.view.press("Tab")
+    await sleep(15)
+  }
+  throw new Error(`Tab never reached ${name}`)
+}
+const press = async (app: App, name: string) => {
+  await tabTo(app, name)
+  await app.key("Enter")
+}
+const shows = (app: App, words: string) =>
+  until(words, () => app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(words)})`))
+const type = (app: App, text: string) => app.view.cdp("Input.insertText", { text })
+
+/** The Bot's chat on its start screen, and a first message to it. */
+const say = async (app: App, text: string) => {
+  await until("a message box", () =>
+    app.read<boolean>(
+      'const e = pane("main").querySelector(".md-editor"); e?.focus(); return document.activeElement === e',
+    ),
+  )
+  await type(app, text)
+  await sleep(80)
+  await app.key("Enter")
+}
+const chat = async (width: number, height: number) => {
+  const app = await open("/", width, height)
+  await app.tap("Atlas")
+  await sleep(SLIDE)
+  await app.tap("New Thread")
+  await sleep(300)
+  return app
+}
+
+test(
+  "an Approval is answered with the keyboard, says what Always allow covers, and keeps the focus",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "check the site")
+    await shows(app, "Can I run this command on")
+    await press(app, "Always allow…")
+    await shows(app, "Every \u2066bun run test\u2069 command")
+    await tabTo(app, "Only this command")
+    await app.key("ArrowDown")
+    await press(app, "Always allow")
+    await shows(app, "Always allowed")
+    await comes(() => app.read<boolean>('return document.activeElement?.closest("[data-answered]") !== null'), true)
+  },
+  LONG,
+)
+
+test(
+  "what I read stays where it is while a long answer is written",
+  async () => {
+    const app = await chat(1024, 768)
+    await say(app, "long answer")
+    const list = '[...document.querySelectorAll(".glass-scroll-body")].find(seen)'
+    await until("a long answer", () => app.read<boolean>(`return ${list}.scrollHeight > 3 * innerHeight`))
+    await app.read(`${list}.scrollTop = -900`)
+    await sleep(200)
+    const at = () =>
+      app.read<{ top: number; length: number }>(
+        `const l = ${list}; window.mark ??= [...l.querySelectorAll(".turn-caret > *")].find((e) => e.getBoundingClientRect().top > 200); return { top: window.mark.getBoundingClientRect().top, length: l.textContent.length }`,
+      )
+    const before = await at()
+    await sleep(1500)
+    const after = await at()
+    expect(after.length).toBeGreaterThan(before.length + 500)
+    expect(Math.abs(after.top - before.top)).toBeLessThan(2)
+  },
+  LONG,
+)
+
+test(
+  "a turn that breaks says what to do, and a message its computer can't take can be cancelled",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "go offline")
+    await shows(app, "Its computer went offline in the middle")
+    await shows(app, "Turn on")
+    await say(app, "are you there")
+    await shows(app, "Atlas\u2069 is waiting for")
+    await press(app, "Cancel the message")
+    await comes(() => app.has("Cancel the message"), false)
+  },
+  LONG,
+)
+
+test(
+  "New Bot, from what it does to its chat",
+  async () => {
+    const app = await open("/settings/bots", 390, 844)
+    await press(app, "New Bot")
+    await shows(app, "What should your Bot do?")
+    await press(app, "Next")
+    await shows(app, "Write one line, or pick an idea below.")
+    await tabTo(app, "What should your Bot do?")
+    await type(app, "Tell me every morning what needs me")
+    await press(app, "Next")
+    await shows(app, "Who is it for?")
+    await press(app, "Next")
+    await shows(app, "Give it a name and a face")
+    await tabTo(app, "Name")
+    // Letters no handle can have: it gets one by itself.
+    await type(app, "سنّي")
+    await press(app, "Next")
+    await shows(app, "Where does it work?")
+    await press(app, "Create the Bot")
+    await until("its chat", async () => (await app.path()).startsWith("/c/"))
+    await shows(app, "What can I do for you?")
+  },
+  LONG,
+)

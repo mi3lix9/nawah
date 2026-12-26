@@ -332,7 +332,7 @@ export const PictureCards = <V extends string>({
           <span
             aria-hidden="true"
             className={cn(
-              "flex h-21 w-full shrink-0 overflow-hidden rounded-control bg-surface-2 p-3",
+              "flex h-21 w-full shrink-0 overflow-hidden rounded-control bg-surface-2 p-2",
               three && "max-md:w-36",
             )}
           >

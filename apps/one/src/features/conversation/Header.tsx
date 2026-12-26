@@ -13,27 +13,16 @@ import {
 } from "@nawah/client"
 import { closeSide, openSide, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { threadName } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
-import { findRoot } from "../thread/actions.ts"
 import { ThreadsControl } from "../thread/threads.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
 import { PinCapsule } from "./pins/Pins.tsx"
 import { SearchField } from "./Search.tsx"
 import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
-
-/** The open thread's name, or null when none is open. */
-export const useOpenThreadName = () => {
-  const { store } = useSessionState()
-  const rootId = useUi((u) => u.threadRootId)
-  if (rootId === null) return null
-  const root = findRoot(store, rootId)
-  return (root && threadName(root)) || t("title.thread")
-}
 
 /** The top bar's Members toggle (a Room's), with the head count so it says something before it's opened. */
 export const MembersButton = ({ view }: { view: ConversationView }) => {

@@ -43,7 +43,7 @@
   "src/features/conversation/pins/Pins.tsx": 19,
   "src/features/conversation/reveal.web.ts": 2,
   "src/features/conversation/select.tsx": 13,
-  "src/features/conversation/topbar.tsx": 7,
+  "src/features/conversation/topbar.tsx": 5,
   "src/features/folders/EditFolderSheet.tsx": 24,
   "src/features/folders/FolderTabs.tsx": 11,
   "src/features/folders/FoldersPage.tsx": 4,
