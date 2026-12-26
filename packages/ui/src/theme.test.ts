@@ -133,7 +133,7 @@ describe("theme", () => {
       }
     }
     assert.deepStrictEqual(missing.slice(0, 8), [], `${missing.length} pairs under 4.5`)
-  })
+  }, 30_000) // 800 themes: a second alone, over the default five on a busy machine
 
   it("the default is Classic, after Telegram: AA blue with white text, green bubble by day, Night's by night", () => {
     assert.strictEqual(DEFAULT_THEME.name, "Classic")

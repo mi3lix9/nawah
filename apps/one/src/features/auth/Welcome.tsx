@@ -79,7 +79,7 @@ export const Welcome = ({
       <section
         aria-label={t("start.tour")}
         className={cn(
-          "relative flex w-full flex-1 flex-col px-5 text-ink",
+          "relative flex w-full flex-auto flex-col px-5 text-ink",
           card && "glass h-full max-h-180 w-110 rounded-sheet px-8 pb-8",
           wide && "mx-auto max-w-210",
         )}
@@ -90,8 +90,8 @@ export const Welcome = ({
           <span className="flex-1" />
           <LanguageButton />
         </header>
-        <div className={cn("flex min-h-0 flex-1", wide ? "flex-row items-stretch gap-8" : "flex-col")}>
-          <div className={cn("relative flex min-h-60 flex-1 flex-col", wide && "min-w-0")}>
+        <div className={cn("flex flex-auto", wide ? "flex-row items-stretch gap-8" : "flex-col")}>
+          <div className={cn("relative flex min-h-60 flex-col", wide ? "min-w-0 flex-1" : "flex-auto")}>
             <div className="-mx-2 flex shrink-0 items-center gap-1" role="group" aria-label={t("start.tour")}>
               {WORDS.map(([title], i) => (
                 <button

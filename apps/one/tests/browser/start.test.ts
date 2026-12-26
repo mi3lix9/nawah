@@ -6,7 +6,7 @@ import { comes, open, stop, until } from "./app.ts"
 afterAll(stop)
 
 const PHONE = [390, 844] as const
-const start = (path: string) => open(path, ...PHONE, 'document.querySelector("main h1") !== null')
+const start = (path: string) => open(path, ...PHONE)
 type App = Awaited<ReturnType<typeof open>>
 
 const title = (app: App) => app.read<string>('return document.querySelector("main h1")?.textContent ?? ""')

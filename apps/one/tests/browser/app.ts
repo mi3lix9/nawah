@@ -6,7 +6,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const root = join(import.meta.dir, "../..")
-const out = mkdtempSync(join(tmpdir(), "nawah-shell-"))
 const run = (...args: ReadonlyArray<string>) =>
   Bun.spawn(["one", ...args], { cwd: root, stdout: "ignore", stderr: "inherit" })
 
@@ -16,13 +15,22 @@ const freePort = () => {
   void probe.stop(true)
   return port
 }
-const url = `http://localhost:${freePort()}`
-
-if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
-const server = run("serve", "--outdir", out, "--port", new URL(url).port)
-export const stop = () => {
-  server.kill()
-  rmSync(out, { recursive: true, force: true })
+const serve = async () => {
+  const out = mkdtempSync(join(tmpdir(), "nawah-shell-"))
+  const url = `http://localhost:${freePort()}`
+  if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
+  const server = run("serve", "--outdir", out, "--port", new URL(url).port)
+  const stop = () => {
+    server.kill()
+    rmSync(out, { recursive: true, force: true })
+  }
+  return { url, stop }
+}
+let served: ReturnType<typeof serve> | null = null
+/** After a file's tests: the next file starts its own. */
+export const stop = async () => {
+  ;(await served)?.stop()
+  served = null
 }
 
 export const sleep = (ms: number) => Bun.sleep(ms)
@@ -61,8 +69,8 @@ const OWN_STORAGE = `
   } })
 `
 
-/** `ready`: what shows that the app is there, in the page; the signed-out pages have no list. */
-export const open = async (path: string, width: number, height: number, ready = 'pane("list") !== null') => {
+export const open = async (path: string, width: number, height: number) => {
+  const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
   const resize = (w: number, h: number) =>
     view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
@@ -118,6 +126,6 @@ export const open = async (path: string, width: number, height: number, ready = 
   await until("the server", async () => (await fetch(url)).ok)
   await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: OWN_STORAGE })
   await view.navigate(`${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
-  await until("the app", () => read<boolean>(`return ${ready}`))
+  await until("the app", () => read<boolean>('return document.querySelector("[data-pane=list], main h1") !== null'))
   return app
 }

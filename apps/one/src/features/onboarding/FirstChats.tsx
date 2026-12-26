@@ -5,7 +5,7 @@ import { useState } from "react"
 import { openNewBot, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, Row, RowGroup, Sheet } from "../../ui/index.ts"
+import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
 import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
@@ -67,6 +67,7 @@ export const FirstChats = ({ card = false }: { card?: boolean }) => {
   const me = useSessionState().store.me?.person
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+      <KeepLive />
       <section
         aria-label={t("first.who")}
         className={cn("m-auto flex w-full max-w-115 flex-col gap-4 px-1 py-4", card && "glass rounded-sheet p-6")}

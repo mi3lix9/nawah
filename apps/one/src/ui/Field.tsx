@@ -42,7 +42,7 @@ export function Field({
     id,
     value,
     // Empty, dir=auto is LTR: follow the page until something is typed.
-    ...(before ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
+    ...(before || code ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),
@@ -65,7 +65,10 @@ export function Field({
           // What stands in the box is on the left of a handle and at the end of a password, in Arabic too.
           <div className="relative min-w-0 flex-1" {...(before ? { dir: "ltr" } : {})}>
             {before ? (
-              <span aria-hidden="true" className="absolute inset-y-0 start-4 flex items-center text-body text-muted">
+              <span aria-hidden="true" className="absolute inset-y-0 flex items-center text-body text-muted"
+                // Inline: the classes for start and end follow the page's direction, not this box's.
+                style={{ insetInlineStart: 16 }}
+              >
                 {before}
               </span>
             ) : null}
@@ -76,10 +79,10 @@ export function Field({
                 box,
                 line,
                 "h-13",
-                before && "ps-9",
                 inside && "pe-13",
                 code && "text-center text-title tracking-[0.35em] tabular-nums",
               )}
+              {...(before ? { style: { paddingInlineStart: 36 } } : {})}
             />
             {inside ? <div className="absolute inset-y-0 end-1 flex items-center">{inside}</div> : null}
           </div>

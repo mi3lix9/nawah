@@ -9,7 +9,7 @@ import { useLayout } from "../../app/layout.ts"
 import { Wallpaper } from "../../app/Pane.tsx"
 import { t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
-import { cn, Icon, IconButton, type IconName, ownErrors, Photo } from "../../ui/index.ts"
+import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo } from "../../ui/index.ts"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -159,7 +159,7 @@ export const StartPage = (p: StartPageProps) => {
         className={cn(
           "flex",
           // Inside the app on a wide pane the words and their buttons stay together, in the middle.
-          !together && "flex-1",
+          !together && "flex-auto",
           wide ? "flex-row items-center gap-8" : "flex-col gap-5",
           card || wide ? "pt-2" : "pt-4",
         )}
@@ -169,7 +169,7 @@ export const StartPage = (p: StartPageProps) => {
           className={cn(
             "flex flex-col gap-2",
             wide && "min-w-0 flex-1",
-            p.words && !wide && !together && "flex-1",
+            p.words && !wide && !together && "flex-auto",
             p.words && "items-center justify-center text-center",
             p.words && card && "py-4",
           )}
@@ -199,7 +199,7 @@ export const StartPage = (p: StartPageProps) => {
     "relative flex w-full flex-col text-ink",
     card
       ? "glass w-110 rounded-sheet px-8 pt-4 pb-8"
-      : cn("px-5", !together && "min-h-full flex-1", !inside && "bg-pane", inside && !wide && "m-auto max-w-110"),
+      : cn("px-5", !together && "min-h-full flex-auto", !inside && "bg-pane", inside && !wide && "m-auto max-w-110"),
     wide && "mx-auto max-w-210",
   )
   const insets = card
@@ -227,7 +227,10 @@ export const StartPage = (p: StartPageProps) => {
     </div>
   )
   return inside ? (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{body}</div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <KeepLive />
+      {body}
+    </div>
   ) : (
     <StartGround card={card}>{body}</StartGround>
   )
@@ -238,7 +241,8 @@ export const StartGround = ({ card, children }: { card: boolean; children: React
   <main className="relative flex h-full min-h-0 flex-1 flex-col">
     <Wallpaper />
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className={cn("flex min-h-full flex-1 shrink-0 flex-col", card && "items-center justify-center p-6")}>
+      <KeepLive />
+      <div className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}>
         {children}
       </div>
     </div>

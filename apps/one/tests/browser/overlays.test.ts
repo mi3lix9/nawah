@@ -1,0 +1,125 @@
+import { afterAll, expect, test } from "bun:test"
+import { comes, open, sleep, stop, until } from "./app.ts"
+
+afterAll(stop)
+const LONG = 30_000
+/** Long enough for a sheet to come or go. */
+const SHEET = 900
+type App = Awaited<ReturnType<typeof open>>
+
+const surfaces = (app: App) => app.read<number>('return document.querySelectorAll("[data-surface]").length')
+const top = (app: App) =>
+  app.read<number>('return Math.round(document.querySelector("[data-surface]").getBoundingClientRect().top)')
+const focus = (app: App) =>
+  app.read<string>(
+    'const e = document.activeElement; return e === document.body ? "nothing" : (e.getAttribute("aria-label") ?? e.textContent)',
+  )
+const touch = (app: App, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+  app.view.cdp("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] })
+const middle = (app: App, name: string) =>
+  until(name, () =>
+    app.read<{ x: number; y: number } | null>(
+      `const e = named(${JSON.stringify(name)}); if (!e) return null; const r = box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }`,
+    ),
+  )
+
+test(
+  "a long press opens the menu, letting go picks nothing, and it closes",
+  async () => {
+    const app = await open("/kit", 390, 844)
+    const at = await middle(app, "Right click me")
+    await touch(app, "touchStart", at.x, at.y)
+    await sleep(SHEET)
+    await touch(app, "touchEnd")
+    await sleep(200)
+    expect(await surfaces(app)).toBe(1)
+    await comes(() => app.read<string>('return document.querySelector("[data-last]").dataset.last'), "—")
+    await app.key("Escape")
+    await comes(() => surfaces(app), 0)
+  },
+  LONG,
+)
+
+test(
+  "a sheet follows the finger, and a resize in the middle of it doesn't strand it",
+  async () => {
+    const app = await open("/kit", 390, 844)
+    await app.tap("Long sheet")
+    await sleep(SHEET)
+    const rest = await top(app)
+    await touch(app, "touchStart", 195, 500)
+    for (let y = 510; y <= 600; y += 10) await touch(app, "touchMove", 195, y)
+    await sleep(100)
+    expect(await top(app)).toBeGreaterThan(rest + 40)
+    await app.resize(394, 844)
+    await sleep(100)
+    await touch(app, "touchMove", 195, 604)
+    await touch(app, "touchEnd")
+    await comes(() => top(app), rest)
+  },
+  LONG,
+)
+
+test(
+  "Escape clears the search first, then closes the sheet and gives the focus back",
+  async () => {
+    const app = await open("/kit", 390, 844)
+    await app.tap("Sheet with a field")
+    await comes(() => focus(app), "Name or handle")
+    await app.view.type("sam")
+    const value = () => app.read<string>('return document.querySelector("[data-surface] input").value')
+    await comes(value, "sam")
+    await app.key("Escape")
+    await comes(value, "")
+    await sleep(SHEET)
+    expect(await surfaces(app)).toBe(1)
+    await app.key("Escape")
+    await comes(() => surfaces(app), 0)
+    await comes(() => focus(app), "Sheet with a field")
+  },
+  LONG,
+)
+
+test(
+  "a sheet opened from a menu has the keyboard, once the menu is gone too",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Product team, Group")
+    const at = await until("a message", () =>
+      app.read<{ x: number; y: number } | null>(
+        'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y < 700); return e ? { x: box(e).x + 20, y: box(e).y + 20 } : null',
+      ),
+    )
+    await sleep(SHEET)
+    for (const type of ["mousePressed", "mouseReleased"])
+      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    await app.tap("Forward")
+    await sleep(SHEET)
+    expect(await surfaces(app)).toBe(1)
+    expect(await app.read<boolean>('return !!document.activeElement.closest("[data-surface]")')).toBe(true)
+  },
+  LONG,
+)
+
+test(
+  "a mouse selects a sheet's words instead of dragging it",
+  async () => {
+    const app = await open("/kit", 500, 844)
+    await app.tap("Sheet beside its button")
+    await sleep(SHEET)
+    const rest = await top(app)
+    const at = await app.read<{ x: number; y: number }>(
+      'const r = box(document.querySelector("[data-surface] h2")); return { x: r.x + 10, y: r.y + 8 }',
+    )
+    const mouse = (type: string, y: number) =>
+      app.view.cdp("Input.dispatchMouseEvent", { type, x: at.x, y, button: "left", buttons: 1, clickCount: 1 })
+    await mouse("mousePressed", at.y)
+    for (let i = 1; i <= 8; i++) await mouse("mouseMoved", at.y + i * 15)
+    expect(await top(app)).toBe(rest)
+    await mouse("mouseReleased", at.y + 120)
+    await sleep(100)
+    expect(await surfaces(app)).toBe(1)
+    expect(await top(app)).toBe(rest)
+  },
+  LONG,
+)

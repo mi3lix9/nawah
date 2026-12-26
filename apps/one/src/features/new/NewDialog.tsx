@@ -182,7 +182,9 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
                     dot={presenceOf(store, p)}
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <bdi className="truncate font-medium">{shownName(p.person)}</bdi>
+                    <span className="truncate font-medium">
+                      <bdi>{shownName(p.person)}</bdi>
+                    </span>
                     <span className="truncate text-sub text-muted">
                       <bdi dir="ltr">@{p.person.handle}</bdi>
                     </span>
