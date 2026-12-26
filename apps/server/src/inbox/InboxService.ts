@@ -118,8 +118,10 @@ export class InboxService extends Context.Service<
         )
         if (items.length === 0) return []
         const t = yield* now
-        // From a chat whose level is `nothing` a mention or reply is listed, already read: it counts in no badge.
-        const inQuiet = items.filter((i) => i.conversationId && (i.kind === "mention" || i.kind === "reply"))
+        // From a chat whose level is `nothing` a mention or reply is listed, already read: it counts in no badge. Not one
+        // without a message: that is a word to a Bot's owner about the Bot (`tellOwner`), which only looks like one.
+        const isSaid = (i: NewInboxItem) => (i.kind === "mention" || i.kind === "reply") && i.messageId != null
+        const inQuiet = items.filter((i) => i.conversationId && isSaid(i))
         const quiet =
           inQuiet.length === 0
             ? new Set<string>()
@@ -135,8 +137,7 @@ export class InboxService extends Context.Service<
                   (r) => `${r.personId}|${r.conversationId}`,
                 ),
               )
-        const isQuiet = (i: NewInboxItem) =>
-          (i.kind === "mention" || i.kind === "reply") && quiet.has(`${i.personId}|${i.conversationId}`)
+        const isQuiet = (i: NewInboxItem) => isSaid(i) && quiet.has(`${i.personId}|${i.conversationId}`)
         const rows = items.map((i) => ({
           id: newId("i"),
           person_id: i.personId,

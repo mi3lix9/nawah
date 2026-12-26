@@ -3,6 +3,7 @@ import type { ConversationId, HomeRow, LiveEvent, Message, PersonId } from "@naw
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
+import { botWorld } from "../../test/bots.ts"
 import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { ContactsService } from "../people/ContactsService.ts"
@@ -91,6 +92,30 @@ it.layer(TestApp, { timeout: 120_000 })("delete only for me", (it) => {
       expect(yield* counts).toEqual({ unreadRooms: 1, badgeRooms: 1, room: true, level: "mentions" })
       yield* hides.hide(ben!.id, [mention.id])
       expect(yield* counts).toEqual({ unreadRooms: 0, badgeRooms: 0, room: false, level: "mentions" })
+    }),
+  )
+
+  it.effect("a Bot's reply I deleted for myself while it was written is no mention of me once it is finished", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const { owner, bot, chat: botChat } = yield* botWorld()
+      const reply = yield* messages.send({
+        conversationId: botChat.id,
+        authorId: bot.id,
+        body: "",
+        clientId: null,
+        threadRootId: null,
+        alsoSentToRoom: false,
+        kind: "bot-reply",
+        streaming: true,
+      })
+      yield* (yield* HideService).hide(owner.id, [reply.id])
+      const seen = yield* listen(owner.id)
+      yield* messages.setBody(reply.id, `@${owner.handle} done`, false)
+      yield* flush
+      expect(yield* (yield* InboxService).list(owner.id, null, 10)).toEqual([])
+      expect(yield* rowOf(owner.id, botChat.id)).toMatchObject({ unread: false, mentioned: false })
+      expect(JSON.stringify(seen)).not.toContain(reply.id)
     }),
   )
 

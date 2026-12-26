@@ -30,6 +30,7 @@ import {
   known,
   type SharedKind,
   type MediaId,
+  searchText,
   type StickerId,
   type StickerSpan,
   type TurnId,
@@ -52,6 +53,7 @@ import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
+import { bodyMatches } from "./bodyMatches.ts"
 import { dropPins } from "./pins.ts"
 import { notHidden, tombstone } from "./hides.ts"
 import { threadMutedUntil, threadMutes } from "./threadMutes.ts"
@@ -1246,13 +1248,12 @@ export class MessageService extends Context.Service<
         const { conversation } = yield* conversations.require(conversationId, me)
         const topics = yield* readableTopics(conversation.kind, conversationId, me)
         const text = query.trim()
-        if (text.length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
-        const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+        if (searchText(text).length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
             AND ${topicFilter(sql, topics)} AND ${notHidden(sql, me)}
-            AND m.kind IN ('text', 'bot-reply') AND m.body ILIKE ${pattern}
+            AND m.kind IN ('text', 'bot-reply') AND ${bodyMatches(sql, text)}
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 50)}`.pipe(Effect.orDie)
         return (yield* loadMessages(sql, rows, me).pipe(Effect.orDie)) as Array<Message>
       })
@@ -1472,6 +1473,63 @@ export class MessageService extends Context.Service<
           ),
         )
 
+      interface WrittenReply {
+        readonly authorId: string
+        readonly conversationId: string
+        readonly seq: number
+        readonly mainFlow: boolean
+      }
+
+      /** A Bot reply that isn't being written any more mentions who it names (a team handoff reads these), as a sent message would. */
+      const mentionsOfReply = Effect.fnUntraced(function* (id: MessageId, reply: WrittenReply, body: string) {
+        const [conv] = yield* sql<{ roomId: string | null }>`
+          SELECT r.id AS room_id FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id WHERE c.id = ${reply.conversationId}`
+        const perms = yield* roomPermissions(conv?.roomId ?? null, reply.authorId, "bot-reply").pipe(
+          Effect.orElseSucceed(() => [] as PermissionSet),
+        )
+        const mentions = yield* resolveMentions(
+          reply.conversationId as ConversationId,
+          reply.authorId,
+          body,
+          perms === null || perms.includes("UseBots"),
+        )
+        yield* sql`UPDATE messages SET mentions = ${JSON.stringify(mentions)}::jsonb WHERE id = ${id}`
+        return mentions
+      })
+
+      /** The "@" marker and the Inbox item of whoever a finished reply names: `send` saw it empty. At most one item each. */
+      const tellMentioned = Effect.fnUntraced(function* (
+        id: MessageId,
+        reply: WrittenReply,
+        body: string,
+        mentions: ReadonlyArray<Mention>,
+      ) {
+        // Not whoever deleted it only for themselves while it was being written.
+        const hidden = yield* sql<{ memberId: string }>`SELECT member_id FROM message_hides WHERE message_id = ${id}`
+        const named = dedupe(mentions.map((m) => m.memberId as string)).filter(
+          (m) => m.startsWith("p_") && m !== reply.authorId && !hidden.some((h) => h.memberId === m),
+        )
+        if (named.length === 0) return []
+        if (reply.mainFlow)
+          yield* sql`UPDATE participants SET last_mention_seq = GREATEST(last_mention_seq, ${reply.seq})
+                     WHERE conversation_id = ${reply.conversationId} AND ${sql.in("member_id", named)}`
+        const told = yield* sql<{ personId: string }>`
+          SELECT person_id FROM inbox_items
+          WHERE message_id = ${id} AND kind IN ('mention', 'reply') AND NOT pin AND ${sql.in("person_id", named)}`
+        return yield* inbox.create(
+          named
+            .filter((m) => !told.some((r) => r.personId === m))
+            .map((m) => ({
+              personId: asPerson(m),
+              kind: "mention",
+              actorId: asMember(reply.authorId),
+              conversationId: reply.conversationId as ConversationId,
+              messageId: id,
+              preview: body.slice(0, 140),
+            })),
+        )
+      })
+
       const setBody = Effect.fn("MessageService.setBody")(function* (
         messageId: MessageId,
         body: string,
@@ -1482,8 +1540,13 @@ export class MessageService extends Context.Service<
         // A finished Bot reply previews its first link.
         const finalLink = streaming ? null : (findLinks(body)[0] ?? null)
         const t = yield* now
-        const changed = yield* sql.withTransaction(
+        const { rows: changed, created } = yield* sql.withTransaction(
           Effect.gen(function* () {
+            // The conversation before the message, as `send` locks them.
+            if (!streaming)
+              yield* sql`
+                SELECT 1 FROM conversations WHERE id = (SELECT conversation_id FROM messages WHERE id = ${messageId})
+                FOR NO KEY UPDATE`
             const [before] = yield* sql<{ streaming: boolean }>`
               SELECT streaming FROM messages WHERE id = ${messageId} FOR UPDATE`
             const finished = before?.streaming === true && !streaming
@@ -1492,37 +1555,36 @@ export class MessageService extends Context.Service<
               linkUrl: string | null
               kind: string
               conversationId: string
+              seq: number
+              mainFlow: boolean
             }>`
               UPDATE messages SET body = ${body}, streaming = ${streaming},
                 finished_at = CASE WHEN ${finished} THEN ${t}::float8 ELSE finished_at END,
                 has_link = kind = 'bot-reply' AND ${findLinks(body).length > 0},
                 link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
-              WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id`
-            if (finished && !quiet && rows.length > 0) yield* pushQueue.message(messageId, rows[0]!.kind)
-            return rows
+              WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id, seq,
+                (thread_root_id IS NULL OR also_sent_to_room) AS main_flow`
+            const done = rows[0]
+            if (streaming || done === undefined) return { rows, created: [] }
+            const mentions = done.kind === "bot-reply" ? yield* mentionsOfReply(messageId, done, body) : []
+            if (!finished || quiet) return { rows, created: [] }
+            const created = yield* tellMentioned(messageId, done, body, mentions)
+            yield* pushQueue.message(messageId, done.kind)
+            return { rows, created }
           }),
         )
         if (changed.length === 0) return
-        // A finished Bot reply mentions who it names (a team handoff reads these), as a sent message would.
-        const done = changed[0]!
-        if (!streaming && done.kind === "bot-reply") {
-          const [conv] = yield* sql<{ roomId: string | null }>`
-            SELECT r.id AS room_id FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id WHERE c.id = ${done.conversationId}`
-          const perms = yield* roomPermissions(conv?.roomId ?? null, done.authorId, "bot-reply").pipe(
-            Effect.orElseSucceed(() => [] as PermissionSet),
-          )
-          const mentions = yield* resolveMentions(
-            done.conversationId as ConversationId,
-            done.authorId,
-            body,
-            perms === null || perms.includes("UseBots"),
-          )
-          yield* sql`UPDATE messages SET mentions = ${JSON.stringify(mentions)}::jsonb WHERE id = ${messageId}`
-        }
         // A Bot reply starts empty: its Inbox item shows the text it ended with.
         yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
         const message = yield* view(messageId)
         yield* publishMessage(message.conversationId, message)
+        for (const item of created) {
+          yield* events.publish([item.personId], { _tag: "InboxCreated", item })
+          const row = yield* message.channelId !== null
+            ? Effect.succeed(null)
+            : conversations.rowOf(item.personId, message.conversationId)
+          if (row) yield* events.publish([item.personId], { _tag: "HomeRowUpserted", row })
+        }
         if (!streaming) yield* fillPreview(changed[0]!.authorId, messageId, changed[0]!.linkUrl)
       }, Effect.orDie)
 

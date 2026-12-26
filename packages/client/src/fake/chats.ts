@@ -12,6 +12,7 @@ import {
   type SearchCursor,
   type SearchHit,
   type SearchPage,
+  searchText,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
 import type { FakeDb } from "./db.ts"
@@ -117,17 +118,21 @@ export class FakeChats {
   }
 
   searchAll(query: string, before: SearchCursor | null, limit: number): SearchPage {
-    const q = query.trim().toLowerCase()
+    const q = searchText(query.trim())
     if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
     const size = Math.min(limit, 50)
     const found = [...this.db.conversations.values()]
       .filter((c) => this.readable(c))
-      .flatMap((c) => this.db.messages.get(c.id) ?? [])
+      .flatMap((c) =>
+        (this.db.messages.get(c.id) ?? []).filter(
+          (m) => c.channelId === null || this.db.channels.shows(c.channelId, m),
+        ),
+      )
       .filter(
         (m: Message) =>
           m.deletedAt === null && !this.db.hidden.has(m.id) && (m.kind === "text" || m.kind === "bot-reply"),
       )
-      .filter((m) => messageText(m).toLowerCase().includes(q) && (before === null || newer(before, m) < 0))
+      .filter((m) => searchText(messageText(m)).includes(q) && (before === null || newer(before, m) < 0))
       .sort(newer)
     const hits = found.slice(0, size).map((m): SearchHit => {
       const conversation = this.db.conversations.get(m.conversationId)!

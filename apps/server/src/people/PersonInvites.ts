@@ -32,7 +32,7 @@ export class PersonInvites extends Context.Service<
     code(me: PersonId): Effect.Effect<string>
     /** A new code; the old one is dead. */
     reset(me: PersonId): Effect.Effect<string, RateLimited>
-    /** NotFound for a dead code, and just the same when either of us blocked the other. */
+    /** NotFound for a dead code, and just the same when either of us blocked the other (the public card, `PageMetas`, can't tell). */
     preview(me: PersonId, code: string): Effect.Effect<PersonInvitePreview, NotFound | RateLimited>
     /** Opens or starts the Chat. NotFound as `preview`; Invalid for my own link. */
     open(me: PersonId, code: string): Effect.Effect<Conversation, NotFound | Invalid | RateLimited>
@@ -54,7 +54,7 @@ export class PersonInvites extends Context.Service<
         if (!limiter.hit(me, t)) return yield* new RateLimited({ retryAfterMs: limiter.wait(me, t) })
       })
 
-      /** Whose link it is. Every way it can fail gives the same answer, so it never says that I'm blocked. */
+      /** Whose link it is. Every way it can fail gives the same answer, so this answer never says that I'm blocked. */
       const ownerOf = Effect.fnUntraced(function* (me: PersonId, code: string) {
         yield* admit(lookups, me)
         const [owner] = yield* sql<{ id: PersonId }>`

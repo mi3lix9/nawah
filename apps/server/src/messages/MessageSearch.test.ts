@@ -1,7 +1,8 @@
 import { it } from "@effect/vitest"
-import { Invalid, type Message, type Person, type PersonId, type SearchCursor } from "@nawah/contracts"
+import { Invalid, type Message, type Person, type PersonId, type SearchCursor, searchText } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
+import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { groupWith, person, send, TestApp } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
@@ -107,6 +108,58 @@ it.layer(TestApp, { timeout: 120_000 })("MessageSearch", (it) => {
       yield* (yield* ChatRequests).delete(ben.id, chat.id)
       expect(yield* bodies(ben, w)).toEqual([])
       expect(yield* bodies(ann, w)).toEqual([w])
+    }),
+  )
+
+  it.effect(
+    "Arabic: hamza, tashkeel, tatweel, ة and ى don't have to match, here and in one chat; the text is shown as written",
+    () =>
+      Effect.gen(function* () {
+        const w = word()
+        const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+        const chat = yield* openChat(ann, ben)
+        const said = ["أحمد", "إيمان", "آمنة", "مَرْحَبًا", "مرحـــبا", "المدرسة", "مستشفى", "Straße ÉCOLE"]
+        for (const s of said) yield* send(ann.id, chat.id, `${w} ${s}`)
+        const messages = yield* MessageService
+        const one = (query: string) =>
+          messages.search(ben.id, chat.id, query, 50).pipe(Effect.map((all) => all.map((m) => m.body)))
+        for (const [query, found] of [
+          ["احمد", ["أحمد"]],
+          ["أحمد", ["أحمد"]],
+          ["ايمان", ["إيمان"]],
+          ["امنه", ["آمنة"]],
+          ["مرحبا", ["مرحـــبا", "مَرْحَبًا"]],
+          ["مَرحبا", ["مرحـــبا", "مَرْحَبًا"]],
+          ["المدرسه", ["المدرسة"]],
+          ["مستشفي", ["مستشفى"]],
+          ["straße école", ["Straße ÉCOLE"]],
+        ] as const) {
+          expect(yield* bodies(ben, `${w} ${query}`)).toEqual(found.map((f) => `${w} ${f}`))
+          expect(yield* one(`${w} ${query}`)).toEqual(found.map((f) => `${w} ${f}`))
+        }
+        // Nothing is left of it to look for: not everything.
+        expect(yield* Effect.flip(find(ben, "ـــ"))).toBeInstanceOf(Invalid)
+        expect(yield* Effect.flip(messages.search(ben.id, chat.id, "ـــ", 50))).toBeInstanceOf(Invalid)
+        // The fake matches with the helper, the server with its SQL twin.
+        const sql = yield* SqlClient.SqlClient
+        for (const s of [...said, "ٱلرَّحْمٰنِ", "100% _done_ \\ ok", "ؤئء", "أ"]) {
+          const [row] = yield* sql<{ text: string }>`SELECT nawah_search_text(${s}) AS text`
+          expect(row!.text).toBe(searchText(s))
+        }
+      }),
+  )
+
+  it.effect("tries are limited: 60 a minute", () =>
+    Effect.gen(function* () {
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      yield* Effect.forEach(Array.from({ length: 60 }), () => find(ann, word()))
+      expect(yield* Effect.flip(find(ann, word()))).toMatchObject({
+        _tag: "RateLimited",
+        retryAfterMs: expect.any(Number),
+      })
+      expect((yield* find(ben, word())).hits).toEqual([])
+      yield* TestClock.adjust("1 minute")
+      expect((yield* find(ann, word())).hits).toEqual([])
     }),
   )
 

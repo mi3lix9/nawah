@@ -16,10 +16,13 @@ import { as, botWorld, turnStates, waitFor } from "../../test/bots.ts"
 import { groupWith, person, send } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { BotService } from "../bots/BotService.ts"
+import { tellOwner } from "../bots/cards.ts"
 import { syncBot } from "../connectors/online.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
 import { FolderService } from "../folders/FolderService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { BlocksService } from "../people/BlocksService.ts"
@@ -626,6 +629,74 @@ it.layer(app.layer, { timeout: 120_000 })("levels", (it) => {
       yield* send(ann.id, cid, "@everyone now")
       yield* pushNow
       expect(reasons(ben.phone)).toEqual(["mention", "reply", "mention"])
+    }),
+  )
+
+  for (const where of ["a Bot Chat", "a Room", "a thread"] as const)
+    it.effect(`mentions: in ${where}, a Bot's reply that names me once it is finished is a mention, only once`, () =>
+      Effect.gen(function* () {
+        const messages = yield* MessageService
+        const conversations = yield* ConversationService
+        const sql = yield* SqlClient.SqlClient
+        const { owner, bot, chat } = yield* botWorld()
+        const phone = yield* addPhone(owner)
+        const groups = yield* GroupService
+        const made = where === "a Bot Chat" ? null : yield* groups.create(owner.id, "Team", "general", [])
+        if (made) yield* groups.addBot(owner.id, made.group.id, bot.id)
+        const cid = made ? made.room.conversationId : chat.id
+        const row = made
+          ? conversations.groupRow(owner.id, made.group.id)
+          : conversations.conversationRow(owner.id, cid)
+        yield* setLevel(owner.id, { _tag: "Conversation", id: cid }, "mentions")
+        const from = { conversationId: cid, authorId: bot.id, clientId: null, alsoSentToRoom: false } as const
+        // A thread that isn't mine: in one of mine, any reply is a reply to me.
+        const root = where === "a thread" ? yield* messages.send({ ...from, body: "Status", threadRootId: null }) : null
+        const reply = (body: string) =>
+          Effect.gen(function* () {
+            const m = yield* messages.send({
+              ...from,
+              body: "",
+              threadRootId: root?.id ?? null,
+              kind: "bot-reply",
+              streaming: true,
+            })
+            yield* messages.setBody(m.id, body.slice(0, 8), true)
+            yield* pushNow
+            yield* messages.setBody(m.id, body, false)
+            yield* pushNow
+            return m
+          })
+        const items = sql<{ kind: string; messageId: string; read: boolean }>`
+          SELECT kind, message_id, read_at IS NOT NULL AS read FROM inbox_items
+          WHERE person_id = ${owner.id} AND kind IN ('mention', 'reply') ORDER BY created_at, id`
+        yield* reply("All done")
+        expect(sentTo(phone)).toEqual([])
+        expect(yield* row).toMatchObject({ mentioned: false })
+
+        const m = yield* reply(`@${owner.handle} all done`)
+        const item = { kind: "mention", messageId: m.id, read: false }
+        expect(sentTo(phone)).toMatchObject([{ reason: "mention", messageId: m.id }])
+        expect(yield* items).toEqual([item])
+        // A thread's reply isn't in the main flow, which is what the "@" marker is about.
+        expect(yield* row).toMatchObject({ mentioned: root === null })
+
+        // Written again, also after the turn went back to writing: no second item, no second notification.
+        yield* messages.setBody(m.id, `@${owner.handle} all done`, false)
+        yield* messages.setBody(m.id, "", true)
+        yield* messages.setBody(m.id, `@${owner.handle} all done now`, false)
+        expect(yield* items).toEqual([item])
+      }),
+    )
+
+  it.effect("nothing: what a Bot's owner is told about the Bot itself stays unread", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat } = yield* botWorld()
+      const services = { inbox: yield* InboxService, events: yield* LiveEvents }
+      yield* setLevel(owner.id, { _tag: "Conversation", id: chat.id }, "nothing")
+      yield* tellOwner(services, owner.id, bot.id, '"Daily" was turned off after 3 failed runs in a row', chat.id)
+      expect(yield* services.inbox.list(owner.id, null, 10)).toMatchObject([
+        { preview: '"Daily" was turned off after 3 failed runs in a row', readAt: null },
+      ])
     }),
   )
 

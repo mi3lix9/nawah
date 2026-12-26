@@ -118,6 +118,56 @@ describe("search in every chat in the fake", () => {
     )
     throwsTag(() => db.chats.searchAll(" a ", null, 10), "Invalid")
   })
+
+  it("finds Arabic however it is spelled, in one chat too, and shows it as written", () => {
+    const db = fresh()
+    const c = [...db.conversations.values()].find((x) => x.kind === "chat" && db.participants.get(x.id)!.has(db.meId))!
+    for (const [said, query] of [
+      ["أحمد", "احمد"],
+      ["مَرْحَبًا", "مرحبا"],
+      ["مرحـــبا", "مرحبا"],
+      ["المدرسة", "المدرسه"],
+      ["مستشفى", "مستشفي"],
+    ] as const) {
+      const { id } = db.insertMessage({ conversationId: c.id, authorId: db.meId, body: `qzx ${said}` })
+      const all = db.chats.searchAll(`qzx ${query}`, null, 50).hits.map((h) => h.message)
+      assert.strictEqual(all.find((m) => m.id === id)?.body, `qzx ${said}`)
+      assert.isTrue(db.searchMessages(c.id, `qzx ${query}`, 50).some((m) => m.id === id))
+    }
+    throwsTag(() => db.chats.searchAll("ـــ", null, 10), "Invalid")
+    throwsTag(() => db.searchMessages(c.id, "ـــ", 10), "Invalid")
+  })
+
+  it("in a private Channel linked into my Group, only the topics the link shows, comments too", () => {
+    const db = fresh()
+    const { group } = db.createGroup("Readers", "general")
+    const ch = [...db.channels.channels.values()].find((x) => x.topics.length > 1)!
+    db.channels.channels.set(ch.id, { ...ch, visibility: "private" })
+    const [shown, other] = ch.topics.map((t) => t.id as string) as [string, string]
+    const post = (body: string, tags: Array<string>) => {
+      const m = db.insertMessage({ conversationId: ch.conversationId, authorId: "p_omar", body })
+      return db.replace({ ...m, channelId: ch.id, tags } as never)
+    }
+    const a = post("qzx shown", [shown])
+    const b = post("qzx other", [other])
+    post("qzx none", [])
+    for (const [root, body] of [
+      [a, "qzx comment shown"],
+      [b, "qzx comment other"],
+    ] as const)
+      db.insertMessage({ conversationId: ch.conversationId, authorId: "p_omar", body, threadRootId: root.id })
+    const found = () =>
+      db.chats
+        .searchAll("qzx", null, 50)
+        .hits.map((h) => h.message.body)
+        .sort()
+    db.channels.links.length = 0
+    db.channels.links.push({ channelId: ch.id, groupId: group.id, sectionId: null, position: 1, topicIds: [shown] })
+    db.channels.members.get(ch.id)?.delete(db.meId)
+    assert.deepStrictEqual(found(), ["qzx comment shown", "qzx shown"])
+    db.channels.links[0] = { ...db.channels.links[0]!, topicIds: null }
+    assert.strictEqual(found().length, 5)
+  })
 })
 
 describe("messages I deleted only for me in the fake", () => {
