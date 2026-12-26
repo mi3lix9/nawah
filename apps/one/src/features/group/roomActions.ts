@@ -7,7 +7,7 @@ import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
 import { reloadGroup } from "./data.ts"
 
-export interface NewRoom {
+interface NewRoom {
   readonly name: string
   readonly kind: RoomKind
   readonly sectionId: string | null

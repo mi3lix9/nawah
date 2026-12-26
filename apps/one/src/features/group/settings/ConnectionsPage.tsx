@@ -34,7 +34,7 @@ export const CONNECTION_ICON = {
 const newId = (kind: ConnectionKind) => `new-${kind}`
 const kindOfNew = (id: string) => KINDS.find((k) => newId(k) === id)
 
-export const embedSnippet = (src: string) => `<script src="${src}" async></script>`
+const embedSnippet = (src: string) => `<script src="${src}" async></script>`
 
 export const ConnectionsPage = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()

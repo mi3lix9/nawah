@@ -37,7 +37,7 @@ const TagLabel = ({ tag }: { tag: RoomTag }) => (
 )
 
 /** I may change this Post's tags: it is mine, or I keep this Room's Threads tidy. */
-export const canTagPost = (store: Parameters<typeof myConversationPermissions>[0], root: ChatMessage) => {
+const canTagPost = (store: Parameters<typeof myConversationPermissions>[0], root: ChatMessage) => {
   if (sameId(root.authorId, store.me?.person.id)) return true
   const set = myConversationPermissions(store, root.conversationId)
   return set !== null && can(set, "ManageThreads")

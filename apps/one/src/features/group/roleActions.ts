@@ -4,7 +4,7 @@ import type { GroupMember, Permission, Role } from "@nawah/contracts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 
-export type RolePatch = {
+type RolePatch = {
   readonly name?: string
   readonly color?: string | null
   readonly permissions?: ReadonlyArray<Permission>
@@ -84,4 +84,3 @@ export const useRoleActions = (groupId: string) => {
     },
   }
 }
-export type RoleActions = ReturnType<typeof useRoleActions>

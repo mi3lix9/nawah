@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 
-export const LARGE = 200
+const LARGE = 200
 /** The most the server gives at once. */
 const PART = 100
 
