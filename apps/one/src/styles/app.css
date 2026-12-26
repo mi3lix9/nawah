@@ -524,3 +524,31 @@ dialog[open],
 :where([data-panes="2"], [data-panes="3"]) .feed-scroll-pill {
   mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
 }
+
+/* A Bot's turn: the dot that breathes while it works, and the caret right after its last word. */
+.turn-live {
+  animation: turn-live calc(var(--spring-smooth-time) * 1.6) linear infinite alternate;
+}
+@keyframes turn-live {
+  to {
+    opacity: 0.25;
+  }
+}
+.turn-caret > :last-child > :not(ul, ol, pre, div):last-child::after,
+.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-inline-start: 0.2em;
+  border-radius: calc(var(--round-tight) / 3);
+  vertical-align: -0.15em;
+  background: var(--bot);
+  animation: turn-live calc(var(--spring-smooth-time) * 1.6) linear infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-live,
+  .turn-caret *::after {
+    animation: none !important;
+  }
+}

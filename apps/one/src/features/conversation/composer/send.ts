@@ -255,6 +255,10 @@ export const sendSticker = (session: Session, key: string, sticker: Sticker, toa
   return sendBody(session, key, bigSticker(sticker), toast)
 }
 
+/** Sends these words as if they were typed in the composer under `key`; its draft stays. */
+export const sendText = (session: Session, key: string, body: string, toast: (text: string) => void) =>
+  sendBody(session, key, { body, stickers: [] }, toast)
+
 /** A text message from the composer under `key`, with the reply, topic and note it was set to. */
 const sendBody = (session: Session, key: string, what: StickerBody, toast: (text: string) => void) => {
   const ui = getUi()

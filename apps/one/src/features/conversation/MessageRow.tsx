@@ -9,7 +9,6 @@ import {
   isMessagePinned,
   groupMentionHandles,
   rolesOf,
-  approvalClosed,
   bodyWords,
   bigStickerOf,
   packLinkIn,
@@ -43,9 +42,9 @@ import { useRef } from "react"
 import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
 import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
-import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
+import { ApprovalCard } from "../bot/turn/Approval.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
-import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
+import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageContent } from "./message/Content.tsx"
@@ -96,7 +95,6 @@ const runs = (a: Message, b: Message) =>
   a.kind === "text" &&
   b.kind === "text"
 
-/** Steps show folded under their reply, closed approvals and gone deletions not at all. */
 /** The Rooms of a Group I can see, as `@name` links. */
 const groupRooms = (store: Store, groupId: string) => store.groups[groupId]?.rooms.map((r) => r.room) ?? []
 
@@ -128,16 +126,12 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
 const searchTag = (conversationId: string) => (tag: string) =>
   setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
 
-export const shownInList = (store: Store, m: Message) =>
-  !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
+/** Steps show folded inside their reply, gone deletions not at all. */
+export const shownInList = (m: Message) => m.kind !== "bot-step" && !deletedGone(m)
 
 /** Whether Body draws a text bubble, which then holds the reactions and the replies footer. */
 const inBubble = (m: Message, editing: boolean) =>
-  m.deletedAt === null &&
-  !editing &&
-  !(m.kind === "approval" && m.ref) &&
-  m.kind !== "bot-html" &&
-  !(m.kind === "bot-reply" && m.body === "" && m.streaming)
+  m.deletedAt === null && !editing && !(m.kind === "approval" && m.ref) && m.kind !== "bot-html"
 
 /** The first line inside the first bubble of a run in a Room: the sender in their own color, and a role tag. */
 const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store; act: MessageActions }) => {
@@ -281,7 +275,7 @@ export const MessageRow = (p: MessageRowProps) => {
       ? () => act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
       : undefined,
   )
-  if (!shownInList(store, m)) return null
+  if (!shownInList(m)) return null
   if (isFromBlocked(store, m) && !revealed) return <BlockedRow id={m.id} />
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
@@ -372,6 +366,11 @@ export const MessageRow = (p: MessageRowProps) => {
   const picked = pickable && selectingHere.ids.includes(m.id)
   const current = !inThread && threadRootId === m.id
 
+  /** A Bot's turn keeps one width from its first line to its last word. */
+  const turn = m.kind === "bot-reply" && m.deletedAt === null && !big
+
+  const wide = turn || (m.deletedAt === null && (m.kind === "approval" || m.kind === "bot-html"))
+
   const body = (() => {
     if (m.deletedAt !== null)
       return (
@@ -380,9 +379,8 @@ export const MessageRow = (p: MessageRowProps) => {
         </p>
       )
     if (editingNow) return <EditForm body={editingNow.body} picks={editingNow.picks} store={store} act={act} />
-    if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} act={act} />
+    if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} />
     if (m.kind === "bot-html") return <PageCard m={m} act={act} />
-    if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
     const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
     // One sticker alone: big, without a bubble; its time and reactions are chips under it.
     if (big) {
@@ -432,20 +430,35 @@ export const MessageRow = (p: MessageRowProps) => {
         </div>
       )
     }
+    const drawBlocks = (blocks: ReturnType<typeof parseMarkdown>) => (
+      <Markdown
+        blocks={blocks}
+        stickers={m.stickers}
+        onSticker={act.openSticker}
+        mentioned={bodyMentions(store, m)}
+        onHashtag={searchTag(m.conversationId)}
+      />
+    )
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
     // A content message's body is its caption, under the content; it may be empty.
     const text =
       m.body === "" && (m.content || m.story) ? (
         <span className="flex-1" />
       ) : (
-        <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown
-            blocks={parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)}
-            stickers={m.stickers}
-            onSticker={act.openSticker}
-            mentioned={bodyMentions(store, m)}
-            onHashtag={searchTag(m.conversationId)}
-          />
+        <div
+          className={cn(
+            "flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text",
+            turn && "w-full",
+          )}
+        >
+          {turn ? (
+            <>
+              <TurnText m={m} names={bodyNames(store, m)} draw={drawBlocks} />
+              <TurnEnd m={m} store={store} />
+            </>
+          ) : (
+            drawBlocks(parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers))
+          )}
         </div>
       )
     // The link preview goes under the text, so the time drops to its own line below the card.
@@ -466,7 +479,7 @@ export const MessageRow = (p: MessageRowProps) => {
         data-bubble=""
         data-internal={isInternal(m) ? "" : undefined}
         dir="auto"
-        className={cn(bubbleClass(mine, last), m.streaming && "caret")}
+        className={cn(bubbleClass(mine, last), turn && "w-full")}
         style={isInternal(m) ? internalStyle : undefined}
       >
         {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
@@ -477,6 +490,7 @@ export const MessageRow = (p: MessageRowProps) => {
         ) : null}
         {m.story ? <StoryQuote quote={m.story} store={store} mine={mine} /> : null}
         {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} mine={mine} /> : null}
+        {turn ? <TurnStatus m={m} store={store} /> : null}
         {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
         {m.reactions.length > 0 || card ? (
           <>
@@ -505,13 +519,13 @@ export const MessageRow = (p: MessageRowProps) => {
     // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
     "relative flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
     mine ? "items-end" : "items-start",
-    m.kind === "approval" && "w-full",
+    wide && "w-full max-w-160",
   )
   const menu = m.deletedAt === null && m.kind !== "approval" && selectingHere === null && !editing
   const column = (
     <>
       {/* Only rows with no bubble (cards, deleted, editing) keep the name and time above. */}
-      {grouped || bubbled || (mine && m.deletedAt === null) ? null : (
+      {grouped || bubbled || (mine && m.deletedAt === null) || (wide && !named) ? null : (
         <div className="flex items-baseline gap-2 px-1 pb-0.5">
           {named ? (
             <SenderButton
@@ -529,10 +543,6 @@ export const MessageRow = (p: MessageRowProps) => {
       )}
       {body}
       {bubbled ? null : <Reactions m={m} store={store} act={act} />}
-      {/* In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply. */}
-      {m.kind === "bot-reply" && !p.run && (inThread || m.botTurnId !== null) ? (
-        <StepsDetails m={m} store={store} />
-      ) : null}
       {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" && !bubbled ? (
         <div className="mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5">
           <Replies m={m} mine={false} act={act} />

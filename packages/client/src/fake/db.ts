@@ -1033,6 +1033,8 @@ export class FakeDb {
   }
 
   private startTurn(botId: string, c: Conversation, trigger: Message) {
+    // Its computer is off: the message waits, and no reply begins.
+    if (this.botStatus.get(botId)?.state === "off") return
     const turnId = this.nextId("t")
     const single = this.bots.get(botId)?.chatMode === "single" && c.kind === "bot-chat"
     const rootId = single && trigger.threadRootId === null ? null : (trigger.threadRootId ?? trigger.id)
@@ -1064,6 +1066,10 @@ export class FakeDb {
       this.publish(reply)
     })
     if (/\bask\b/i.test(trigger.body)) return this.askTurn(turn)
+    const end = ENDS.find(([word]) => word.test(trigger.body))
+    if (end) return this.brokenTurn(turn, end[1])
+    if (/\blong\b/i.test(trigger.body)) return this.longTurn(turn)
+    if (/\bthree\b/i.test(trigger.body)) return this.threeTurn(turn)
     if (/\b(page|html)\b/i.test(trigger.body)) return this.pageTurn(turn)
     const intro = `On it. ${trigger.body.replace(/@atlas\s*/i, "").trim() ? "Looking at your request now." : "What do you need?"} `
     words(intro).forEach((w, i) => at(400 + i * 90, () => this.stream(turn, w)))
@@ -1075,7 +1081,7 @@ export class FakeDb {
       }),
     )
     at(1500, () => this.step(turn, { kind: "file", title: "Read apps/web/src/checkout.test.ts", detail: null }))
-    at(2100, () => this.requestApproval(turn, "Bash", "Run the test suite", "bun run test"))
+    at(2100, () => this.requestApproval(turn, "command", "bun run test", "To see what the change broke"))
   }
 
   /** "ask me something": a to-do list, then a question, no text until it is answered. */
@@ -1086,6 +1092,47 @@ export class FakeDb {
     at(900, () => this.step(turn, { kind: "file", title: "Read apps/web/src/features/bot/view.ts", detail: null }))
     at(1200, () => this.todo(turn, 1))
     at(1800, () => this.askQuestions(turn))
+  }
+
+  /** "fail", "limit", "restart", "go offline": two steps, a few words, then the server's own line about the end. */
+  private brokenTurn(turn: Turn, end: string) {
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    at(400, () => this.step(turn, { kind: "search", title: "Searched the calendar", detail: null }))
+    at(800, () => this.step(turn, { kind: "error", title: "Couldn't open a web page", detail: null }))
+    if (!end.startsWith("Couldn't")) at(1000, () => this.stream(turn, "I looked at this week's calendar first."))
+    at(1300, () => {
+      this.finish(turn, end)
+      if (end.includes("offline")) this.setBotStatus(turn.botId, "off", "off, messages wait")
+    })
+  }
+
+  /** "long": 400 paragraphs, code and lists, as fast as a model writes. */
+  private longTurn(turn: Turn) {
+    const parts = Array.from({ length: 400 }, (_, i) =>
+      i % 9 === 4
+        ? `\`\`\`ts\nconst part${i} = read("notes/${i}.md")\n\nsave(part${i})\n\`\`\``
+        : i % 7 === 3
+          ? `- **${i}** is decided\n- the rest waits for Zahraa`
+          : `Part ${i}: the login fix ships on Thursday, and two people are away next week, so the demo moves.`,
+    )
+    const pieces = words(parts.join("\n\n"))
+    for (let i = 0; i * 12 < pieces.length; i++)
+      turn.timers.push(
+        this.later(300 + i * 40, () => !turn.done && this.stream(turn, pieces.slice(i * 12, i * 12 + 12).join(""))),
+      )
+    turn.timers.push(this.later(400 + (pieces.length / 12) * 40, () => !turn.done && this.finish(turn)))
+  }
+
+  /** "three": three Approvals at once. */
+  private threeTurn(turn: Turn) {
+    turn.timers.push(this.later(400, () => this.askThree(turn)))
+  }
+
+  private askThree(turn: Turn) {
+    this.stream(turn, "I can do this in three steps. Each one waits for your OK.")
+    this.requestApproval(turn, "command", "git push origin main", "To publish the news page")
+    this.requestApproval(turn, "file_change", "news.md, index.md", "Adds week 52 to the news page")
+    this.requestApproval(turn, "command", "bun run test --filter website", "To check that every page still opens")
   }
 
   /** "show me a page": a short reply, then an HTML page in the turn's flow (like T3's html_render). */
@@ -1236,6 +1283,7 @@ export class FakeDb {
       authorId: turn.botId,
       body: step.title,
       kind: "bot-step",
+      ref: step.kind,
       threadRootId: turn.rootId,
       botTurnId: turn.id,
     })
@@ -1248,7 +1296,7 @@ export class FakeDb {
       (r) =>
         r.botId === turn.botId &&
         r.tool === tool &&
-        (r.pattern === null || r.pattern === (r.match === "prefix" ? commandPrefix(detail) : detail)),
+        (r.pattern === null || r.pattern === (r.match === "prefix" ? commandPrefix(summary) : summary)),
     )
     if (rule) {
       this.step(turn, {
@@ -1275,7 +1323,7 @@ export class FakeDb {
       decidedAt: null,
       createdAt: this.now(),
       reason: "mode",
-      similar: commandPrefix(detail),
+      similar: tool === "command" ? commandPrefix(summary) : null,
       action: null,
       groupId: null,
     }
@@ -1355,20 +1403,21 @@ export class FakeDb {
         id: id(this.nextId("r")),
         botId: a.botId,
         tool: a.tool,
-        pattern: decision === "always-allow-similar" ? a.similar : a.detail,
+        pattern: decision === "always-allow-similar" ? a.similar : a.summary,
         match: decision === "always-allow-similar" ? "prefix" : "exact",
         createdBy: id(this.meId),
         createdAt: this.now(),
       })
     }
     const turn = this.turns.get(a.turnId)
-    if (turn && !turn.done) {
+    const more = [...this.approvals.values()].some((x) => x.turnId === a.turnId && x.state === "pending")
+    if (turn && !turn.done && !more) {
       turn.approvalId = null
       if (decision === "deny") {
         this.step(turn, { kind: "info", title: `Denied: ${a.summary}`, detail: null })
         this.finish(turn, "Okay, I won't run that. Tell me if you want another way.")
       } else this.finishAfterAllow(turn)
-    } else this.setBotStatus(a.botId, "idle", null)
+    } else if (!more) this.setBotStatus(a.botId, "idle", null)
     return next
   }
 
@@ -3427,6 +3476,15 @@ export class FakeDb {
 
 const activity = (row: HomeRow) =>
   row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
+
+/** What a message says to see a turn end badly, and the server's line about it. */
+const ENDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bfail\b/i, "Failed: The page asks for a sign-in"],
+  [/\blimit\b/i, "Failed: Claude AI usage limit reached"],
+  [/\brestart\b/i, "Interrupted: the server restarted."],
+  [/\bgo offline\b/i, "Interrupted: your computer went offline."],
+  [/\bno start\b/i, "Couldn't start this turn: T3 Code didn't answer"],
+]
 
 const words = (text: string) => text.match(/\S+\s*/g) ?? []
 
