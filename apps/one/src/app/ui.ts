@@ -349,6 +349,8 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId: string | null
   readonly failed: boolean
+  /** Why, in words. */
+  readonly error?: string
   /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
   readonly content?: NewContent | null
   /** Files to upload first (shown on the pending bubble), then sent as one media message. */

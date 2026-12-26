@@ -48,7 +48,7 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
   const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
   return (
     <div data-sender="" className="mb-px flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold">
-      <SenderButton who={who} act={act} className={cn("relative min-w-0", reach)}>
+      <SenderButton who={who} act={act} className={cn("relative min-h-6 min-w-0", reach)}>
         <span
           dir="auto"
           className={cn("block truncate hover:underline", who.bot && "text-bot")}

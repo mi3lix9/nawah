@@ -480,8 +480,10 @@ const Talking = (p: MessageRowProps) => {
         {named ? (
           <div className="me-2 w-8 shrink-0">
             {last ? (
-              <SenderButton who={who} act={act} tab={false} className="block rounded-pill">
-                <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
+              <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
+                <span aria-hidden="true">
+                  <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
+                </span>
               </SenderButton>
             ) : null}
           </div>

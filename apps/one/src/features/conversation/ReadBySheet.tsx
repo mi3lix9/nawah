@@ -1,11 +1,12 @@
 import { directory, timeLabel, whoOf } from "@nawah/client"
-import type { MessageReceipt } from "@nawah/contracts"
+import { isBotMember, type MessageReceipt } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Failed, Row, RowGroup, Section, Sheet, SkeletonRows } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
+import { findMessage } from "./message/find.ts"
 
 /** Who read a message of mine and when, whom it only reached, and whom it didn't yet. */
 export const ReadBySheet = ({ messageId, open }: { messageId: string; open: boolean }) => {
@@ -25,12 +26,14 @@ export const ReadBySheet = ({ messageId, open }: { messageId: string; open: bool
     }
   }, [session, messageId, open, tries])
   const { store } = useSessionState()
+  // A Bot in a Room reads only what it is asked, so it says nothing here.
+  const bots = store.conversations[findMessage(store, messageId)?.conversationId ?? ""]?.conversation.kind !== "room"
   const dir = directory(store)
   const rows = (state: MessageReceipt["state"], at: (r: MessageReceipt) => number | null) =>
     typeof list === "string" || list === null
       ? []
       : list
-          .filter((r) => r.state === state)
+          .filter((r) => r.state === state && (bots || !isBotMember(r.memberId)))
           .map((r) => {
             const who = whoOf(dir, r.memberId)
             const time = at(r)

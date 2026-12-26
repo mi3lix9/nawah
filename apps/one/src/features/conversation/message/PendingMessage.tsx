@@ -128,9 +128,10 @@ export const PendingMessage = ({
         )}
       </div>
       {p.failed ? (
+        <div role="alert" className="flex flex-col items-end">
+          {p.error ? <p className="talk-pill m-0 mt-1 rounded-control px-3 py-1 text-end text-meta text-ink">{p.error}</p> : null}
         <button
           type="button"
-          role="alert"
           className={cn(
             "talk-pill mt-1 inline-flex min-h-hit items-center gap-2 rounded-pill px-3 text-sub font-semibold text-danger",
             press,
@@ -141,6 +142,7 @@ export const PendingMessage = ({
           {t("message.notSent")}
           <span className="underline underline-offset-3">{t("message.retry")}</span>
         </button>
+        </div>
       ) : null}
     </div>
   )

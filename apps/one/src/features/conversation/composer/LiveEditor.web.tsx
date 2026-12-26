@@ -270,7 +270,6 @@ export function LiveEditor(p: EditorProps) {
       data-placeholder={p.placeholder}
       aria-autocomplete="list"
       aria-controls={p.listId ?? undefined}
-      aria-expanded={p.listId ? "true" : "false"}
       // Empty, dir=auto is LTR and the placeholder reads backwards: follow the page until there is text.
       dir={p.text === "" ? undefined : "auto"}
       className={p.className}

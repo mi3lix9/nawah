@@ -4,7 +4,7 @@ import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon } from "../../../ui/index.ts"
+import { cn, Icon, KeepLive } from "../../../ui/index.ts"
 import { InlineSticker } from "../../stickers/Sticker.tsx"
 import { MentionButton } from "./MentionButton.tsx"
 
@@ -168,6 +168,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
           aria-label={t("format.codeblock")}
           className="overflow-x-auto rounded-tight bg-current/10 px-3 py-2 font-mono text-meta"
         >
+          <KeepLive />
           <code>{b.text}</code>
         </pre>
       )
@@ -207,6 +208,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
       // Wide tables scroll inside the bubble instead of stretching it.
       return (
         <div key={key} tabIndex={0} role="region" aria-label={t("talk.table")} className="max-w-full overflow-x-auto">
+          <KeepLive />
           <table className="border-collapse text-sm">
             <thead>
               <tr>

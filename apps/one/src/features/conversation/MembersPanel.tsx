@@ -1,6 +1,5 @@
-// Port of apps/web/src/features/conversation/members.ts: a Room's "who's here" panel (people by role and presence,
-// Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
-// shows on hover (`hoverSender` / `leaveSender`). It fills the shell's side pane.
+// Who is in a Room, in the side pane: people by role and presence, Bots with what they do now, and a menu for each. And the
+// card of one of them: from the list, or from a message's sender while the mouse rests on them.
 import {
   botDot,
   botStateWords,
@@ -23,20 +22,13 @@ import { useShell } from "../../app/shellContext.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import {
-  BotBadge,
-  Button,
-  cn,
-  ContextMenu,
-  type ContextMenuItem,
-  IconButton,
-  StatusDot,
-  useToast,
-} from "../../ui/index.ts"
+import { BotTag, Button, cn, IconButton, Menu, type MenuItem, StatusDot, useToast } from "../../ui/index.ts"
+import { pressRow, ringInside } from "../../ui/press.ts"
 import { homePlace } from "../bot/home.ts"
 import { useEscape } from "../auth/story.ts"
 import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
+import { SidePage } from "./SidePage.tsx"
 
 type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
@@ -217,8 +209,8 @@ const Card = ({
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-[var(--shadow)]",
-        over ? "mt-1" : "fixed",
+        "enter-rise z-40 w-72 overflow-hidden rounded-card bg-bg text-ink shadow-(--shadow)",
+        over ? "mx-3 mt-1 mb-2" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
       style={
@@ -244,10 +236,10 @@ const Card = ({
         <button
           type="button"
           aria-label={t("members.profileOf", { name })}
-          className="-mx-1 -mt-8 flex max-w-[calc(100%+8px)] flex-col items-start rounded-lg p-1 text-start transition hover:bg-[var(--hover)]"
+          className="-mx-1 -mt-8 flex max-w-[calc(100%+8px)] flex-col items-start rounded-control p-1 text-start"
           onClick={() => openMemberProfile(idOf(row))}
         >
-          <span className="rounded-full border-[3px] border-[var(--bg)] bg-[var(--bg)]">
+          <span className="rounded-pill border-3 border-bg bg-bg">
             {person ? (
               <PersonAvatar person={person.person} size={56} dot={dot} />
             ) : (
@@ -255,21 +247,21 @@ const Card = ({
             )}
           </span>
           <span className="mt-1.5 flex max-w-full min-w-0 items-center gap-1.5">
-            <span dir="auto" className="truncate text-base font-semibold">
+            <span dir="auto" className="truncate text-name font-semibold">
               {name}
             </span>
-            {bot ? <BotBadge /> : null}
+            {bot ? <BotTag /> : null}
             {row.kind === "person" && row.role !== "member" ? (
-              <span className="shrink-0 rounded bg-[var(--warn-soft)] px-1.5 text-[11px] font-semibold text-[var(--warn)]">
+              <span className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny font-semibold text-warn">
                 {t(`role.${row.role}`)}
               </span>
             ) : null}
           </span>
-          <span dir="ltr" className="max-w-full truncate text-sm text-[var(--mention)]">
+          <span dir="ltr" className="max-w-full truncate text-sub text-mention">
             @{handleOf(row)}
           </span>
         </button>
-        <p className="mt-2 flex items-center gap-2 text-sm text-[var(--ink-2)]">
+        <p className="mt-2 flex items-center gap-2 text-sub text-ink-2">
           <StatusDot dot={dot} size={8} />
           <span className="min-w-0 truncate">
             {person
@@ -278,27 +270,27 @@ const Card = ({
           </span>
         </p>
         {custom ? (
-          <p dir="auto" className="mt-1 truncate text-sm text-[var(--ink-2)]">
+          <p dir="auto" className="mt-1 truncate text-sub text-ink-2">
             {`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}
           </p>
         ) : null}
         {common.length > 0 || bot ? (
-          <div className="mt-3 space-y-1.5 border-t border-[var(--rule)] pt-3 text-sm">
+          <div className="mt-3 space-y-1.5 border-t border-glass-border pt-3 text-sub">
             {common.length > 0 ? (
               <p className="flex items-center gap-2">
-                <span className="flex shrink-0 -space-x-1.5">
+                <span className="flex shrink-0 -space-x-1.5 rtl:space-x-reverse">
                   {common.slice(0, 3).map((g) => (
-                    <span key={g.group.id} className="rounded-full border-2 border-[var(--bg)]">
+                    <span key={g.group.id} className="rounded-pill border-2 border-bg">
                       <GroupAvatar group={g.group} size={18} />
                     </span>
                   ))}
                 </span>
-                <span className="text-[var(--muted)]">{`${t("profile.groups")} · ${common.length.toLocaleString()}`}</span>
+                <span className="text-muted">{`${t("profile.groups")} · ${common.length.toLocaleString()}`}</span>
               </p>
             ) : null}
             {owner ? (
               <p className="flex gap-2">
-                <span className="text-[var(--muted)]">{t("profile.owner")}</span>
+                <span className="text-muted">{t("profile.owner")}</span>
                 <span dir="auto" className="min-w-0 truncate">
                   {owner}
                 </span>
@@ -306,7 +298,7 @@ const Card = ({
             ) : null}
             {bot ? (
               <p className="flex gap-2">
-                <span className="text-[var(--muted)]">{t("bs.runsOn")}</span>
+                <span className="text-muted">{t("bs.runsOn")}</span>
                 <span dir="auto" className="min-w-0 truncate">
                   {homePlace(store, bot.bot)}
                 </span>
@@ -316,11 +308,11 @@ const Card = ({
         ) : null}
         <div className="mt-3 flex gap-2">
           {message ? (
-            <Button variant="primary" className="flex-1" onClick={message}>
+            <Button variant="main" className="flex-1 px-3" onClick={message}>
               {t(bot ? "botProfile.openChat" : "members.message")}
             </Button>
           ) : null}
-          <Button className="flex-1" onClick={() => openMemberProfile(idOf(row))}>
+          <Button className="flex-1 px-3" onClick={() => openMemberProfile(idOf(row))}>
             {t("members.profile")}
           </Button>
         </div>
@@ -329,7 +321,7 @@ const Card = ({
   )
 }
 
-const Row = ({
+const MemberLine = ({
   store,
   conversationId,
   row,
@@ -365,7 +357,7 @@ const Row = ({
       groupId && canRemoveMember(store, groupId, id)
         ? { value: "remove", label: t("members.remove"), icon: "logout", danger: true, separated: true }
         : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
+    ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
   const pick = (v: string) => {
     if (v === "profile") openMemberProfile(id)
@@ -385,42 +377,49 @@ const Row = ({
     }
   }
   return (
-    <li className="relative">
-      {/* Right click or a long press, like Discord's member list. */}
-      <ContextMenu label={t("members.actions")} items={items} onPick={pick} className="outline-none">
+    <li className="flex flex-col">
+      <div className="flex items-center gap-1 pe-2">
         <button
           type="button"
-          aria-expanded={open ? "true" : "false"}
+          aria-expanded={open}
           data-member={id}
-          data-dim={dim ? "true" : undefined}
           className={cn(
-            "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
-            open && "bg-[var(--hover)]",
-            dim && "opacity-50 hover:opacity-100",
+            "flex min-h-13 min-w-0 flex-1 items-center gap-3 px-3 py-1.5 text-start text-ink",
+            pressRow,
+            ringInside,
+            open && "bg-hover",
           )}
           onClick={(e) => setUi({ memberCard: open ? null : { id, y: (e as unknown as { clientY: number }).clientY } })}
         >
-          {row.kind === "person" ? (
-            <PersonAvatar person={row.p.person} size={32} dot={row.presence} />
-          ) : (
-            <BotAvatar bot={row.b.bot} size={32} dot={botDot(store, row.b)} />
-          )}
-          <span className="min-w-0 flex-1">
+          <span className={dim ? "opacity-60" : undefined}>
+            {row.kind === "person" ? (
+              <PersonAvatar person={row.p.person} size={36} dot={row.presence} />
+            ) : (
+              <BotAvatar bot={row.b.bot} size={36} dot={botDot(store, row.b)} />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span dir="auto" className="truncate text-sm font-medium">
+              <span dir="auto" className={cn("truncate text-body leading-snug", dim && "text-ink-2")}>
                 {name}
               </span>
-              {row.kind === "bot" ? <BotBadge /> : null}
+              {row.kind === "bot" ? <BotTag /> : null}
             </span>
             {sub ? (
-              <span dir="auto" className="block truncate text-xs text-[var(--muted)]">
+              <span dir="auto" className="truncate text-meta text-muted">
                 {sub}
               </span>
             ) : null}
           </span>
         </button>
-      </ContextMenu>
-      {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel (fixed, out of the list's clip). */}
+        <Menu
+          label={t("members.actions")}
+          items={items}
+          onPick={pick}
+          trigger={<IconButton label={`${t("members.actions")}: ${name}`} icon="more" size={20} />}
+        />
+      </div>
+      {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel. */}
       {open && over ? <Card store={store} conversationId={conversationId} row={row} over /> : null}
     </li>
   )
@@ -454,26 +453,25 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
     setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
     if (side !== null) closeSide()
   }
+  const { rooms, group } = (room.conversation.groupId && store.groups[room.conversation.groupId]) || {}
+  const name = rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
   return (
-    <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[65px] shrink-0 items-center justify-between gap-2 border-b border-[var(--rule)] ps-4 pe-2">
-        <h2 className="text-sm font-semibold">{t("members.title")}</h2>
-        <IconButton label={t("members.hide")} icon="close" size={18} onClick={hide} />
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {memberSections(store, room.conversation.id).map((s) => (
-          <section key={s.key} aria-label={s.title ?? t(`members.${s.key as "admins"}`)}>
-            <h3 className="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
-              {`${s.title ?? t(`members.${s.key as "admins"}`)} — ${s.rows.length.toLocaleString()}`}
-            </h3>
-            <ul>
-              {s.rows.map((r) => (
-                <Row key={idOf(r)} store={store} conversationId={conversationId} row={r} over={!canDock} />
-              ))}
-            </ul>
-          </section>
-        ))}
+    <SidePage title={t("members.title")} sub={name} onClose={hide}>
+      <div data-members-panel="" className="flex flex-col pb-4">
+        {memberSections(store, room.conversation.id).map((s) => {
+          const title = s.title ?? t(`members.${s.key as "admins"}`)
+          return (
+            <section key={s.key} aria-label={title}>
+              <h3 className="m-0 px-3 pt-4 pb-1 text-meta font-semibold text-muted">{`${title} · ${s.rows.length}`}</h3>
+              <ul className="m-0 flex list-none flex-col p-0">
+                {s.rows.map((r) => (
+                  <MemberLine key={idOf(r)} store={store} conversationId={conversationId} row={r} over={!canDock} />
+                ))}
+              </ul>
+            </section>
+          )
+        })}
       </div>
-    </div>
+    </SidePage>
   )
 }

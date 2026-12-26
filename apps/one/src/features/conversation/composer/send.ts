@@ -172,7 +172,6 @@ const post = (
   session: Session,
   p: Pending,
   draftKey: string,
-  toast: (text: string) => void,
   refitted = false,
 ): Promise<void> => {
   // What went up already, so a second try sends it instead of uploading every file again.
@@ -204,12 +203,12 @@ const post = (
           const next = { ...p, ...refitStickers({ body: p.body, stickers: p.stickers }, fresh) }
           if (next.body !== p.body) {
             setPending(p.clientId, () => ({ body: next.body, stickers: next.stickers }))
-            return post(session, { ...next, content: uploaded, files: [] }, draftKey, toast, true)
+            return post(session, { ...next, content: uploaded, files: [] }, draftKey, true)
           }
         }
         if (!getUi().pending[p.clientId]) return // its sender signed out
-        setPending(p.clientId, () => ({ failed: true }))
-        toast(moved ? t("stickers.moved") : e.message)
+        // Said on the message itself: a toast would lie over it.
+        setPending(p.clientId, () => ({ failed: true, error: moved ? t("stickers.moved") : e.message }))
       },
     )
 }
@@ -255,10 +254,10 @@ export const resolveDraft = (store: Store, key: string, draft: string): StickerB
   resolveStickers(draft, getUi().stickerPicks[key] ?? {}, stickerLibrary(store))
 
 /** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
-export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
+export const submitDraft = (session: Session, key: string) => {
   const store = session.getState().store
   const what = resolveDraft(store, key, getUi().drafts[key] ?? "")
-  if (!sendBody(session, key, what, toast)) return false
+  if (!sendBody(session, key, what)) return false
   what.stickers.forEach((s) => usedSticker(s.sticker.id))
   const { [key]: _, ...stickerPicks } = getUi().stickerPicks
   const { [key]: _gone, ...linkDismissed } = getUi().linkDismissed
@@ -267,13 +266,13 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
 }
 
 /** Sends one sticker big from the composer under `key`; its draft stays. */
-export const sendSticker = (session: Session, key: string, sticker: Sticker, toast: (text: string) => void) => {
+export const sendSticker = (session: Session, key: string, sticker: Sticker) => {
   usedSticker(sticker.id)
-  return sendBody(session, key, bigSticker(sticker), toast)
+  return sendBody(session, key, bigSticker(sticker))
 }
 
 /** A text message from the composer under `key`, with the reply, topic and note it was set to. */
-const sendBody = (session: Session, key: string, what: StickerBody, toast: (text: string) => void) => {
+const sendBody = (session: Session, key: string, what: StickerBody) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
   const { body, stickers } = what
@@ -298,7 +297,7 @@ const sendBody = (session: Session, key: string, what: StickerBody, toast: (text
     pending: { ...u.pending, [p.clientId]: p },
     sentCounts: counted(u.sentCounts, p),
   }))
-  void post(session, p, key, toast)
+  void post(session, p, key)
   return true
 }
 
@@ -311,7 +310,6 @@ export const sendContent = (
   key: string,
   what: { readonly content?: NewContent; readonly files?: ReadonlyArray<Picked> },
   caption: string,
-  toast: (text: string) => void,
 ) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
@@ -332,16 +330,16 @@ export const sendContent = (
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
   setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p }, sentCounts: counted(u.sentCounts, p) }))
-  void post(session, p, key, toast)
+  void post(session, p, key)
   return true
 }
 
 /** Resends a failed message with the same clientId, so the server returns the first one if it did get it. */
-export const retrySend = (session: Session, clientId: string, toast: (text: string) => void) => {
+export const retrySend = (session: Session, clientId: string) => {
   const p = getUi().pending[clientId]
   if (!p) return
   setUi((u) => ({ pending: { ...u.pending, [clientId]: { ...p, failed: false } } }))
-  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId, toast)
+  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
 }
 
 // Typing in a thread shows in that thread, not in the room; each place has its own 3 s cool-down.

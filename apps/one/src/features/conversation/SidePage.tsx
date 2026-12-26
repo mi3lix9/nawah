@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { back } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
-import { IconButton } from "../../ui/index.ts"
+import { IconButton, KeepLive } from "../../ui/index.ts"
 
 export const SidePage = ({
   title,
@@ -41,7 +41,10 @@ export const SidePage = ({
         {end}
       </header>
       {top ? <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">{top}</div> : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        <KeepLive />
+        {children}
+      </div>
       {foot ? <footer className="shrink-0 p-3">{foot}</footer> : null}
     </div>
   )

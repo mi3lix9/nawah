@@ -1,7 +1,7 @@
 // The frame of every conversation (a chat, a Room, a Thread, a Bot's Thread, a channel): the messages fill it, and the top
 // bar and the composer float over them. Their real heights keep the first and the last message clear.
 import type { ReactNode } from "react"
-import { cn } from "../../ui/index.ts"
+import { cn, KeepLive } from "../../ui/index.ts"
 import { useHeight } from "./useHeight.ts"
 
 export interface Insets {
@@ -45,6 +45,7 @@ export const TalkSpace = ({ insets, className, children }: { insets: Insets; cla
     className={cn("mx-auto flex min-h-0 w-full max-w-column flex-1 flex-col overflow-y-auto px-3", className)}
     style={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }}
   >
+    <KeepLive />
     {children}
   </div>
 )

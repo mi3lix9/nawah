@@ -356,6 +356,18 @@ export class FakeDb {
     return `${prefix}_${this.seq.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
   }
 
+  /** Whether the app reaches the server; `nawahFake.setOnline(false)` pulls the plug. */
+  online = true
+  private readonly plugs = new Set<(online: boolean) => void>()
+  setOnline(online: boolean) {
+    this.online = online
+    for (const f of this.plugs) f(online)
+  }
+  onPlug(f: (online: boolean) => void) {
+    this.plugs.add(f)
+    return () => this.plugs.delete(f)
+  }
+
   listen(f: (e: LiveEvent) => void) {
     this.listeners.add(f)
     return () => this.listeners.delete(f)

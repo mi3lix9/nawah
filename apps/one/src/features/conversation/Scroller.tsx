@@ -5,6 +5,7 @@ import * as UI from "one/ui"
 import { Values } from "one/values"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
+import { KeepLive } from "../../ui/index.ts"
 import { DayFloat, type ShowDay } from "./DayFloat.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
@@ -150,6 +151,7 @@ export const Scroller = ({
             {...(settled ? { motion: MOTION } : {})}
             header={
               <div className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
+                <KeepLive />
                 {head}
               </div>
             }

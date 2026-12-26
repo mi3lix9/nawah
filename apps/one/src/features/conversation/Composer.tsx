@@ -46,7 +46,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useDismiss, useToast } from "../../ui/index.ts"
+import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useDismiss } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
@@ -200,7 +200,7 @@ const Strip = (p: {
       label={p.close}
       icon="close"
       size={16}
-      className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
+      className="shrink-0"
       onClick={p.onClose}
     />
   </div>
@@ -328,7 +328,7 @@ const LinkStrip = ({ draftKey }: { draftKey: string }) => {
         label={t("link.removePreview")}
         icon="close"
         size={16}
-        className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
+        className="shrink-0"
         onClick={() => dismissLink(draftKey, found.url)}
       />
     </div>
@@ -447,7 +447,6 @@ const DockedPanel = ({ onClose, children }: { onClose: () => void; children: Rea
 export const Composer = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
   const placeKey = p.threadRootId ? threadKey(p.threadRootId) : p.conversationId
   // A message being changed takes this composer; what was being written here waits under its own key.
   const editing = useUi((u) => (u.editing?.key === placeKey ? u.editing.messageId : null))
@@ -564,7 +563,7 @@ export const Composer = (p: ComposerProps) => {
     change(r.text, { x: sel?.x ?? 0, y: sel?.y ?? 0, ...r.sel })
   }
   const sendBig = (sticker: Sticker) => {
-    if (sendSticker(session, draftKey, sticker, toast)) setEmojiOpen(false)
+    if (sendSticker(session, draftKey, sticker)) setEmojiOpen(false)
   }
   /** From the panel: big when there is nothing written, else into the text. */
   const pickSticker = (sticker: Sticker) => (draft.trim() === "" && editing === null ? sendBig(sticker) : insertSticker(sticker))
@@ -576,7 +575,7 @@ export const Composer = (p: ComposerProps) => {
   }
   const submit = () => {
     if (editing !== null) return saveEdit()
-    if (submitDraft(session, draftKey, toast)) pickSel(null)
+    if (submitDraft(session, draftKey)) pickSel(null)
   }
   const escape = () => {
     if (emojiOpen) setEmojiOpen(false)
@@ -626,7 +625,7 @@ export const Composer = (p: ComposerProps) => {
     draft.trim() === "" && !full && editing === null ? (
       <VoiceButton
         onState={setRecording}
-        onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "", toast)}
+        onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "")}
       />
     ) : null
   const expand = (

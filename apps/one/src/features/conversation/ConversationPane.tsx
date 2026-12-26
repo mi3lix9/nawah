@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, useToast } from "../../ui/index.ts"
+import { Button, Empty, Failed } from "../../ui/index.ts"
 import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
@@ -40,14 +40,13 @@ const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
 export const OfflineNote = () => {
   const session = useSession()
   const { connection } = useSessionState()
-  const toast = useToast()
   const offline = connection === "offline"
   const was = useRef(offline)
   const pending = useRef(useUi((u) => u.pending))
   pending.current = useUi((u) => u.pending)
   useEffect(() => {
     if (was.current && connection === "online")
-      for (const p of Object.values(pending.current)) if (p.failed) retrySend(session, p.clientId, toast)
+      for (const p of Object.values(pending.current)) if (p.failed) retrySend(session, p.clientId)
     if (connection !== "connecting") was.current = offline
   }, [connection])
   if (!offline) return null

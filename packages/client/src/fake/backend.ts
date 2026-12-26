@@ -278,7 +278,11 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
       "messages.search": ({ conversationId, query, limit }) =>
         run(() => db.searchMessages(conversationId, query, limit)),
-      "messages.send": (input) => run(() => db.send(input)),
+      "messages.send": (input) =>
+        run(() => {
+          if (!db.online) throw new FakeError("Invalid", "Lost the connection. Retrying…")
+          return db.send(input)
+        }),
       "messages.edit": ({ messageId, body, stickers }) => run(() => db.edit(messageId, body, stickers)),
       "links.preview": ({ url }) => run(() => fakeLinkPreview(url)),
       "messages.removeLinkPreview": ({ messageId }) => run(() => db.removeLinkPreview(messageId)),
@@ -542,6 +546,16 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           Stream.make({ _tag: "Connected" } as const),
           client("events.subscribe", undefined).pipe(
             Stream.map((event) => ({ _tag: "Event", event }) as const),
+            Stream.merge(
+              Stream.callback<{ readonly _tag: "Connected" | "Disconnected" }>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    db.onPlug((on) => Queue.offerUnsafe(queue, { _tag: on ? "Connected" : "Disconnected" })),
+                  ),
+                  (off) => Effect.sync(off),
+                ),
+              ),
+            ),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
             ),

@@ -105,6 +105,7 @@ export const Shell = () => {
   const listOpen = useUi((u) => u.listOpen)
   const membersOpen = useUi((u) => u.membersOpen)
   const gone = useUi((u) => u.missing)
+  const teamRun = useUi((u) => u.teamRunPanel !== null)
 
   const single = layout.panes === 1
   const groupId = groupOf(route)
@@ -296,7 +297,8 @@ export const Shell = () => {
           <Pane
             {...pane("side")}
             label={sideLabel(sideKept)}
-            ground="glass"
+            // A Thread is a chat: over the wallpaper, like the one it is in.
+            ground={sideKept?._tag === "thread" && !sideKept.pins && !teamRun ? "none" : "glass"}
             grip={single && boxes.side.shown && top === "side"}
           >
             {sideKept && (shownSide === null || sideReady) ? (

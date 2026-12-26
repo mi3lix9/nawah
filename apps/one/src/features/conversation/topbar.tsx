@@ -101,7 +101,6 @@ export const ChatTitle = (o: {
 }) => (
   <button
     type="button"
-    aria-label={`${o.name}, ${o.label}`}
     data-chat-title=""
     disabled={o.disabled}
     className={cn(
@@ -112,7 +111,9 @@ export const ChatTitle = (o: {
     )}
     onClick={o.onClick}
   >
-    {o.avatar}
+    <span aria-hidden="true" className="flex shrink-0">
+      {o.avatar}
+    </span>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1.5">
         <span dir="auto" className="truncate text-name leading-tight font-semibold">
@@ -130,5 +131,6 @@ export const ChatTitle = (o: {
         </span>
       ) : null}
     </span>
+    <span className="sr-only">, {o.label}</span>
   </button>
 )
