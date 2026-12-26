@@ -5,8 +5,8 @@
 import { homeGroupId, isWorkspace } from "@nawah/client"
 import { router, Slot } from "one"
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { BotThreadsSidebar } from "../features/bot/chat.tsx"
-import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
+import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
+import { isBotThreads } from "../features/bot/mode.ts"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
@@ -85,12 +85,22 @@ const GroupLoad = ({ groupId, roomId }: { groupId: string; roomId: string | unde
   return null
 }
 
+/** A Bot's Threads are its chat's pages; anywhere else a Thread opens beside the conversation. */
+const Threads = ({ conversationId }: { conversationId: string }) => {
+  const { store } = useSessionState()
+  return isBotThreads(store, conversationId) ? (
+    <BotThreadsPanel conversationId={conversationId} />
+  ) : (
+    <ThreadsPanel conversationId={conversationId} />
+  )
+}
+
 const SidePane = ({ side, conversationId }: { side: Side; conversationId: string | null }) => {
   switch (side._tag) {
     case "thread":
       return <ThreadPanel key={side.rootId} rootId={side.rootId} />
     case "threads":
-      return conversationId ? <ThreadsPanel conversationId={conversationId} /> : null
+      return conversationId ? <Threads conversationId={conversationId} /> : null
     case "pins":
       return conversationId ? <PinsPanel /> : null
     case "members":
@@ -119,8 +129,7 @@ export const Shell = () => {
   // The list's button is in a chat's top bar, so the list only hides where there is one.
   const canHide = page?.kind === "chat" && route._tag !== "Feed"
   const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
-  // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
-  const want = { ...open, rooms: open.rooms || (bot && !single) }
+  const want = open
   const dock = isRoom && membersOpen
   const hidden = !listOpen && canHide
   const placed = useMemo(
@@ -223,15 +232,7 @@ export const Shell = () => {
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
   const pageKept = useKept<Page>(page, moving)
   const sideKept = useKept<Side>(shownSide, moving)
-  const roomsNow = useMemo(
-    () =>
-      open.rooms && groupId !== null
-        ? { group: groupId, chat: null }
-        : bot && !single
-          ? { group: null, chat: conversationId }
-          : null,
-    [open.rooms, groupId, bot, single, conversationId],
-  )
+  const roomsNow = useMemo(() => (open.rooms && groupId !== null ? { group: groupId } : null), [open.rooms, groupId])
   const roomsKept = useKept(roomsNow, moving)
   const pageReady = useSettled(page?.key ?? null, moving && single)
   const sideReady = useSettled(shownSide ? sideKey(shownSide) : null, moving)
@@ -247,9 +248,7 @@ export const Shell = () => {
   const tab = tabOf(route)
   const roomsLabel = roomsKept?.group
     ? t("groupRooms", { name: store.groups[roomsKept.group]?.group.name ?? "" })
-    : t("botChat.threadsOf", {
-        name: roomsKept?.chat ? (botOfChat(store, roomsKept.chat)?.bot.displayName ?? "") : "",
-      })
+    : t("groupRooms", { name: "" })
 
   return (
     <ShellContext value={context}>
@@ -272,7 +271,6 @@ export const Shell = () => {
             grip={single && boxes.rooms.shown && top === "rooms"}
           >
             {roomsKept?.group ? <RoomsSidebar groupId={roomsKept.group} /> : null}
-            {roomsKept?.chat ? <BotThreadsSidebar conversationId={roomsKept.chat} /> : null}
           </Pane>
           <Pane
             {...pane("main")}

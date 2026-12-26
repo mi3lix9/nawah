@@ -438,23 +438,6 @@ button:not(:disabled) {
 .enter-rise {
   animation: enter-rise var(--dur-2) var(--ease-out) both;
 }
-/* A phone's threads drawer in a Bot chat slides in from the end edge, like Telegram's topics. */
-@keyframes drawer-from-start {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes drawer-from-end {
-  from {
-    transform: translateX(100%);
-  }
-}
-.drawer-end[role="dialog"] {
-  animation: drawer-from-end var(--dur-2) var(--ease-out) both;
-}
-:root[dir="rtl"] .drawer-end[role="dialog"] {
-  animation-name: drawer-from-start;
-}
 dialog[open],
 [role="dialog"] {
   animation: enter-pop var(--dur-2) var(--ease-out) both;
@@ -523,6 +506,31 @@ dialog[open],
 }
 :where([data-panes="2"], [data-panes="3"]) .feed-scroll-pill {
   mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
+}
+
+/* A Bot chat's header is one card of two lines; the messages run under its lower edge. */
+.bot-top ~ .glass-scroll {
+  margin-top: calc(var(--space-10) * -1);
+}
+.bot-top ~ .glass-scroll > .glass-scroll-body::after {
+  content: "";
+  flex: none;
+  height: calc(var(--space-10) + var(--space-3));
+}
+.bot-top ~ .glass-scroll > .glass-scroll-body {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent var(--space-6),
+    var(--ink) var(--space-10),
+    var(--ink) calc(100% - 84px),
+    transparent calc(100% - var(--hit))
+  );
+}
+.bot-top ~ .glass-scroll > .day-float {
+  top: var(--space-10);
+}
+.bot-top ~ .pin-capsule-line {
+  z-index: 10;
 }
 
 /* A Bot's turn: the dot that breathes while it works, and the caret right after its last word. */

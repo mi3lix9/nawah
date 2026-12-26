@@ -144,7 +144,7 @@ export const useThreadActions = () => {
     /** Opens the rename field in the thread's header (opening the thread first). */
     startRename: (root: ChatMessage) => {
       const page = isBotThreads(session.getState().store, root.conversationId)
-      setUi({ threadRename: threadName(root), botDrawer: false, ...(page ? { threadRootId: root.id } : {}) })
+      setUi({ threadRename: threadName(root), ...(page ? { threadRootId: root.id } : {}) })
       if (!page && getUi().threadRootId !== root.id) openThread(root.id)
     },
     submitRename: (rootId: string) => {

@@ -124,7 +124,7 @@ export const ThreadPanel = ({
 }: {
   rootId: string
   /** A threads-mode Bot chat: the thread is the page, full width under its own header, centred like a chat. */
-  full?: { readonly header: ReactNode; readonly below?: ReactNode }
+  full?: { readonly header: ReactNode; /** Right over the composer. */ readonly above?: ReactNode }
 }) => {
   const { store } = useSessionState()
   const renaming = useUi((u) => u.threadRename)
@@ -237,11 +237,12 @@ export const ThreadPanel = ({
         className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {header}
-        {full.below}
+        {root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} standalone /> : null}
         {root ? <TeamRunCapsule root={root} /> : null}
         <PostTagsBar root={root} />
         <ClosedBanner root={root} />
         {body}
+        {full.above ? <div className={cn("flex flex-col", column)}>{full.above}</div> : null}
         {composer}
       </section>
     )

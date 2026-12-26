@@ -59,7 +59,8 @@ export const waitingOn = (
   const view = store.conversations[conversationId]
   const bot = view?.conversation.kind === "bot-chat" ? view.members.bots[0] : undefined
   const last = list.findLast((m) => m.deletedAt === null && m.kind !== "bot-step")
-  if (!bot || !last || last.kind !== "text" || !sameId(last.authorId, store.me?.person.id)) return null
+  if (!bot || !last || last.kind !== "text" || last.replyCount > 0 || !sameId(last.authorId, store.me?.person.id))
+    return null
   const state = (store.botStatus[bot.bot.id] ?? bot.status).state
   return {
     message: last,

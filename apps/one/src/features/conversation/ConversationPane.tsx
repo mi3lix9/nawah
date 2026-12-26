@@ -6,16 +6,17 @@ import { openSheet } from "../../app/ui.ts"
 import { useRef } from "react"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
+import { BotHeader } from "../bot/chat/Header.tsx"
+import { NeedsYou } from "../bot/chat/NeedsYou.tsx"
+import { BotThreadsPage } from "../bot/chat/Page.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { Composer } from "./Composer.tsx"
 import { ConversationHeader } from "./Header.tsx"
 import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
 import { messageRows, shownMessages, useTailRows } from "./MessageList.tsx"
-import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
-import { BackPill } from "./topbar.tsx"
+import { PinCapsule } from "./pins/Pins.tsx"
 import { PostsList } from "../forum/Forum.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
@@ -101,15 +102,14 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const header = selected ? (
     <SelectBar list={selected} glass />
   ) : bot ? (
-    <BotChatHeader conversationId={conversationId} back={<BackPill />} />
+    <BotHeader bot={bot} conversationId={conversationId} rootId={null} />
   ) : (
     <ConversationHeader view={view} />
   )
   return (
     <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
       {header}
-      {bot ? <NeedsYouStrip bot={bot} /> : null}
-      {bot ? <NextCapsule bot={bot.bot} /> : null}
+      {bot ? <PinCapsule conversationId={conversationId} threadRootId={null} standalone /> : null}
       <Scroller
         glass
         keepScrollOn={selected !== null}
@@ -140,7 +140,10 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       ) : blockedWith ? (
         <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
       ) : (
-        <Composer conversationId={conversationId} threadRootId={null} />
+        <>
+          {bot ? <NeedsYou bot={bot} conversationId={conversationId} /> : null}
+          <Composer conversationId={conversationId} threadRootId={null} />
+        </>
       )}
     </section>
   )

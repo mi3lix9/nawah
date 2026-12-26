@@ -113,32 +113,26 @@ export const RequestCard = ({ request: r, handle }: { request: BotRequest; handl
       .finally(() => setBusy(false))
   }
   return (
-    <div
-      role="group"
-      aria-label={words}
-      className="flex flex-col gap-3 rounded-xl border border-[color-mix(in_srgb,var(--warn)_45%,transparent)] bg-[var(--surface)] p-3 shadow-sm"
-    >
+    <div role="group" aria-label={words} className="flex flex-col gap-3 rounded-card bg-warn-soft p-4 text-ink">
       <div className="flex items-center gap-3">
         <PersonAvatar
           person={{ id: r.personId, displayName: name, avatarColor: who.color, photoUpdatedAt: who.photoUpdatedAt }}
-          size={32}
+          size={40}
         />
-        <p className="min-w-0 flex-1 text-sm">
-          <span className="font-medium">{words}</span>
-          <span className="block text-xs text-[var(--muted)]">{`${dayLabel(r.createdAt, Date.now())} · ${timeLabel(r.createdAt)}`}</span>
+        <p className="m-0 flex min-w-0 flex-1 flex-col">
+          <span className="text-name font-semibold wrap-anywhere">{words}</span>
+          <span className="text-meta text-ink-2">{`${dayLabel(r.createdAt, Date.now())} · ${timeLabel(r.createdAt)}`}</span>
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="danger" className="h-8 px-3 max-md:h-11" disabled={busy} onClick={() => answer("decline")}>
-          {t("request.decline")}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="main" className="flex-auto" disabled={busy} onClick={() => answer("once")}>
+          {t("request.once")}
         </Button>
-        <span className="flex-1" />
-        <Button variant="secondary" className="h-8 px-3 max-md:h-11" disabled={busy} onClick={() => answer("always")}>
+        <Button className="flex-auto" disabled={busy} onClick={() => answer("always")}>
           {t("request.always")}
         </Button>
-        <Button variant="primary" className="h-8 px-3 max-md:h-11" disabled={busy} onClick={() => answer("once")}>
-          <Icon name="check" size={15} />
-          {t("request.once")}
+        <Button className="flex-auto text-danger" disabled={busy} onClick={() => answer("decline")}>
+          {t("request.decline")}
         </Button>
       </div>
     </div>
@@ -160,19 +154,14 @@ export const RequestNotice = ({ message: m }: { message: ChatMessage }) => {
     <div data-notice="bot-request" className="flex flex-col items-center gap-2 px-4 py-1.5">
       <p
         role="status"
-        className={cn(
-          "inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium",
-          state === "open"
-            ? "bg-[var(--warn-soft)] text-[var(--ink)]"
-            : state === "allowed"
-              ? "bg-[var(--surface-2)] text-[var(--ok)]"
-              : "bg-[var(--surface-2)] text-[var(--muted)]",
-        )}
+        className="glass m-0 inline-flex max-w-full items-center gap-2 rounded-pill px-4 py-1.5 text-meta font-medium text-ink-2"
       >
-        <span className={cn("flex", state === "open" && "text-[var(--warn)]")}>
-          <Icon name={NOTICE_ICONS[state]} size={13} />
-        </span>
-        <span className="truncate">
+        <Icon
+          name={NOTICE_ICONS[state]}
+          size={16}
+          className={state === "open" ? "text-warn" : state === "allowed" ? "text-ok" : undefined}
+        />
+        <span className="min-w-0 wrap-anywhere">
           {state !== "open"
             ? t(`request.${state}`)
             : owner
@@ -181,7 +170,7 @@ export const RequestNotice = ({ message: m }: { message: ChatMessage }) => {
         </span>
       </p>
       {request ? (
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-120">
           <RequestCard request={request} handle={handle} />
         </div>
       ) : null}

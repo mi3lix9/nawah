@@ -68,6 +68,8 @@ describe("a message its Bot hasn't taken yet", () => {
     assert.strictEqual(waitingOn(store("working"), "c_1", [said({ streaming: true }), mine])?.why, "next")
     assert.strictEqual(waitingOn(store("needs-you"), "c_1", [mine])?.why, "next")
   })
+  it("a message answered in its own Thread waits for nothing", () =>
+    assert.isNull(waitingOn(store("idle"), "c_1", [{ ...(mine as object), replyCount: 2 } as never])))
   it("is over once the Bot answers under it, and never counts what others or the Bot wrote", () => {
     assert.isNull(waitingOn(store("working"), "c_1", [mine, said({ streaming: true })]))
     assert.isNull(waitingOn(store("idle"), "c_1", [said({ streaming: false })]))

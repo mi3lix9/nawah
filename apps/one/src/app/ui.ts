@@ -280,7 +280,6 @@ export interface Ui {
   } | null
   /** A Bot chat's threads search, and its phone drawer. */
   readonly botThreadsQuery: string
-  readonly botDrawer: boolean
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
@@ -388,7 +387,6 @@ let state: Ui = {
   startingThread: null,
   search: null,
   botThreadsQuery: "",
-  botDrawer: false,
   replyingTo: {},
   linkDismissed: {},
   editing: null,

@@ -1,6 +1,6 @@
 // Small parts the proactive-Bot screens share: section titles, choice chips, the rooms a Bot is in, empty states.
 import { connectionsOn, type Store, type TaskNames } from "@nawah/client"
-import type { Automation, AutomationOutcome } from "@nawah/contracts"
+import type { Automation, AutomationOutcome, ConnectionKind } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { reloadGroup } from "../group/data.ts"
 import { iso, t } from "../../i18n.ts"
@@ -27,6 +27,10 @@ export const Empty = ({ icon, text, children }: { icon: IconName; text: string; 
     {children}
   </div>
 )
+
+/** The picture of a Connection's kind. */
+export const connectionIcon = (kind: ConnectionKind): IconName =>
+  ({ email: "mail", "web-chat": "globe", telegram: "send", webhook: "link" } as const)[kind]
 
 /** The emoji for a trigger kind, in lists. */
 export const triggerEmoji = (a: Pick<Automation, "when">) =>

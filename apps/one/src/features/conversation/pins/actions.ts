@@ -57,7 +57,7 @@ export const jumpToMessage = (
   if (m.threadRootId !== null) {
     const botPage = isBotThreads(s, m.conversationId)
     if (getUi().threadRootId !== m.threadRootId) {
-      if (botPage) setUi({ threadRootId: m.threadRootId, threadRename: null, botDrawer: false })
+      if (botPage) setUi({ threadRootId: m.threadRootId, threadRename: null })
       else openThread(m.threadRootId)
     }
     void revealMessage(m.id, botPage ? "main" : "thread")
