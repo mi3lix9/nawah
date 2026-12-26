@@ -19,7 +19,7 @@ import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { reducedMotion } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, Icon, IconButton, Menu, SkeletonRows } from "../../ui/index.ts"
+import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, SkeletonRows } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { useNow } from "../stories/data.ts"
@@ -209,7 +209,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               estimatedRowHeight={short ? 52 : single ? 72 : 66}
               overscan={6}
               initialRowCount={14}
-              header={top}
+              header={
+                <>
+                  <KeepLive />
+                  {top}
+                </>
+              }
               empty={empty}
               footer={
                 few && store.home.length === 1 ? (

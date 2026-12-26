@@ -31,6 +31,7 @@ import { PersonAvatar } from "./avatars.tsx"
 import { useMuteClock } from "./clock.ts"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
+import { Said } from "./Said.tsx"
 import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
@@ -76,7 +77,6 @@ const TabLink = (o: {
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
-      aria-label={o.badge ? t("withUnread", { label: o.label, count: o.badge }) : o.label}
       {...(o.active ? { onClick: o.onAgain } : {})}
       className={cn(
         "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
@@ -84,7 +84,7 @@ const TabLink = (o: {
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
     >
-      <span className="relative flex h-6 items-center justify-center">
+      <span aria-hidden="true" className="relative flex h-6 items-center justify-center">
         {o.icon}
         {o.dot && !o.badge ? (
           <span
@@ -99,7 +99,8 @@ const TabLink = (o: {
           </span>
         ) : null}
       </span>
-      {o.stacked ? null : <span className="w-full truncate text-center">{o.label}</span>}
+      <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>
+      {o.badge ? <Said words={[t("list.unreadCount", { count: o.badge })]} /> : null}
     </a>
   </Link>
 )

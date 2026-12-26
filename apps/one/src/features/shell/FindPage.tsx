@@ -19,7 +19,7 @@ import { channelHref, conversationHref, navigate, roomHref, settingsHref, type S
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, cn, Empty, Icon, type IconName, useToast } from "../../ui/index.ts"
+import { Button, Chip, cn, Empty, Icon, type IconName, useToast, KeepLive } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 import { revealMessage } from "../conversation/reveal"
 import { snippet, splitHits } from "../conversation/Search.tsx"
@@ -185,6 +185,7 @@ export const FindPage = ({ now }: { now: number }) => {
         ))}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3" role="region" aria-label={t("search.results")}>
+        <KeepLive />
         {q === "" ? (
           <>
             {last.length === 0 ? null : (
@@ -223,7 +224,7 @@ export const FindPage = ({ now }: { now: number }) => {
             )}
           </>
         ) : none ? (
-          <div role="status" className="flex flex-1 flex-col">
+          <div role="status" className="flex flex-auto flex-col">
             <Empty
               icon="search"
               title={t("find.nothing", { query: query.trim() })}

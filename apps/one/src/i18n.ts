@@ -1688,6 +1688,7 @@ export const webEn = {
   "sum.yours": "Your summaries",
   // The chat list, search and the Inbox (features/shell)
   "list.search": "Search",
+  "list.unreadCount": { one: "{count} unread", other: "{count} unread" },
   "list.reopen": "Open the chat list",
   "list.unread": "Unread",
   "list.menuOf": "Menu of {name}",
@@ -3639,6 +3640,14 @@ export const webAr: Translation<typeof webEn> = {
   "sum.allowHint": "ما دام متوقفًا، لا يستطيع صاحب البوت تشغيل الملخصات هنا.",
   "sum.yours": "ملخصاتك",
   "list.search": "بحث",
+  "list.unreadCount": {
+    zero: "غير المقروء: {count}",
+    one: "غير المقروء: {count}",
+    two: "غير المقروء: {count}",
+    few: "غير المقروء: {count}",
+    many: "غير المقروء: {count}",
+    other: "غير المقروء: {count}",
+  },
   "list.reopen": "فتح قائمة المحادثات",
   "list.unread": "غير مقروءة",
   "list.menuOf": "قائمة {name}",

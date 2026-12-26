@@ -19,7 +19,7 @@ import { openConversationId, roomHref, useAppRoute } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, Menu, type MenuItem, Tooltip, SearchPill } from "../../ui/index.ts"
+import { cn, Icon, IconButton, Menu, type MenuItem, Tooltip, SearchPill, KeepLive } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { RoomGlyph } from "../group/header.tsx"
 import { useNow } from "../stories/data.ts"
@@ -192,6 +192,7 @@ export const WorkspaceList = ({ rail }: { rail: Rail }) => {
         </p>
       ) : null}
       <nav ref={top} aria-label={t("tabs.home")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <KeepLive />
         {view === undefined ? null : rail ? (
           <RailRooms view={view} open={open} />
         ) : (

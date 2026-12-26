@@ -40,19 +40,21 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
             <span className="relative">
               <button
                 type="button"
-                aria-label={mine ? t("story.openMine") : t("story.add")}
-                className="rounded-full"
+                className="relative rounded-pill"
                 onClick={() => (mine ? openStories(me.key, { only: true }) : openComposer())}
               >
+                <span className="sr-only">{mine ? t("story.openMine") : t("story.add")}</span>
                 <Ringed tone={mine ? "unseen" : null} size={SIZE} render={(s) => <OwnerAvatar owner={me} size={s} />} />
               </button>
               <button
                 type="button"
                 aria-label={t("story.add")}
                 onClick={() => openComposer()}
-                className="absolute -end-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] ring-2 ring-[var(--bg)]"
+                className="absolute -end-3.5 -bottom-3.5 flex h-hit w-hit items-center justify-center rounded-pill"
               >
-                <Icon name="plus" size={13} />
+                <span className="flex h-5 w-5 items-center justify-center rounded-pill bg-accent text-accent-ink ring-2 ring-bg">
+                  <Icon name="plus" size={13} />
+                </span>
               </button>
             </span>
             <span className="w-full truncate text-center text-[11px] font-medium max-md:text-[12.5px]">
@@ -64,12 +66,10 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
             const tone = ringState(ring)
             return (
               <li key={owner.key} className="flex w-16 shrink-0 flex-col items-center gap-1">
-                <button
-                  type="button"
-                  aria-label={t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}
-                  className="rounded-full"
-                  onClick={() => openStories(owner.key)}
-                >
+                <button type="button" className="relative rounded-pill" onClick={() => openStories(owner.key)}>
+                  <span className="sr-only">
+                    {t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}
+                  </span>
                   <Ringed
                     tone={tone}
                     size={SIZE}

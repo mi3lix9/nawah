@@ -17,7 +17,7 @@ import { Link } from "one"
 import { useState } from "react"
 import { conversationHref, groupHref } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
-import { iso, t } from "../../i18n.ts"
+import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import {
   Avatar,
@@ -39,6 +39,7 @@ import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.ts
 import { splitAuthor } from "./preview.ts"
 import { useRowActions } from "./rowActions.ts"
 import { dotsLook, rowLook } from "./rowLook.ts"
+import { Said } from "./Said.tsx"
 import { SwipeRow } from "./SwipeRow.tsx"
 
 /** The photo of a chat, with its story ring; `size` px. */
@@ -71,11 +72,9 @@ const countOf = (row: HomeRow) => (row.type === "group" ? row.unreadRooms : 1)
 export const hrefOf = (row: HomeRow) =>
   row.type === "group" ? groupHref(row.group.id) : conversationHref(row.conversation.id)
 
-/** Everything the row says, for a screen reader. */
-const labelOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) => {
-  const line = nowLineOf(store, row)
-  return [
-    homeRowTitle(row),
+/** What the row shows only as a picture, in words: after its name. */
+const stateOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) =>
+  [
     isBotChat(row) ? t("who.bot") : row.type === "group" ? t("title.group") : null,
     pinned ? t("folders.pinned") : null,
     muted ? t("mute.muted") : null,
@@ -85,12 +84,8 @@ const labelOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) =>
       : isUnread(row)
         ? t("common.unread")
         : null,
-    line ? iso(line.text) : null,
-    line?.needsMe ? t("sum.waitsOnYou") : null,
-  ]
-    .filter(Boolean)
-    .join(", ")
-}
+    nowLineOf(store, row)?.needsMe ? t("sum.waitsOnYou") : null,
+  ].filter(Boolean)
 
 const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: boolean }) => {
   const { store } = useSessionState()
@@ -106,7 +101,12 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
         <span dir="auto" className={cn("min-w-0 truncate text-name", loud ? "font-bold" : "font-medium")}>
           {homeRowTitle(row)}
         </span>
-        {isBotChat(row) ? <BotTag /> : null}
+        <Said words={stateOf(store, row, pinned, muted)} />
+        {isBotChat(row) ? (
+          <span aria-hidden="true" className="flex">
+            <BotTag />
+          </span>
+        ) : null}
         <span className="ms-auto flex shrink-0 items-center gap-1 ps-1 text-muted">
           {muted ? <Icon name="bellOff" size={16} /> : null}
           {pinned ? <Icon name="pin" size={16} /> : null}
@@ -149,7 +149,10 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
           </span>
         )}
         {line?.needsMe ? (
-          <span className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny leading-normal font-semibold text-warn">
+          <span
+            aria-hidden="true"
+            className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny leading-normal font-semibold text-warn"
+          >
             {t("home.you")}
           </span>
         ) : null}
@@ -219,7 +222,6 @@ export const ChatRow = ({
         type="button"
         role="checkbox"
         aria-checked={picked}
-        aria-label={labelOf(store, row, pinned, muted)}
         className={rowLook}
         onClick={() =>
           setUi((u) => {
@@ -231,7 +233,7 @@ export const ChatRow = ({
       >
         <Tick on={picked} round />
         <Face row={row} now={now} muted={muted} />
-        <Words row={row} pinned={false} muted={muted} />
+        <Words row={row} pinned={pinned} muted={muted} />
       </button>
     )
 
@@ -284,7 +286,6 @@ export const ChatRow = ({
           <Link href={href as never} asChild>
             <a
               href={href}
-              aria-label={labelOf(store, row, pinned, muted)}
               aria-current={active ? "page" : undefined}
               data-unread={unread ? "" : undefined}
               className={rowLook}

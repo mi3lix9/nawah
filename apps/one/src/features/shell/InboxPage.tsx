@@ -6,7 +6,7 @@ import { conversationHref, goHome, groupHref, navigate, withSide } from "../../a
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, SkeletonRows, useToast } from "../../ui/index.ts"
+import { Button, Empty, Failed, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { revealMessage } from "../conversation/reveal"
@@ -159,6 +159,7 @@ export const InboxPage = () => {
         }
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-2 pb-6">
+        <KeepLive />
         {chats === "loading" ? (
           <div className="mx-auto w-full max-w-column rounded-card bg-pane">
             <SkeletonRows rows={4} photo />

@@ -333,3 +333,94 @@ test(
   },
   LONG,
 )
+
+test(
+  "one pane: Back from a Bot chat shows the list, not an empty screen",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Atlas, Bot")
+    await sleep(SLIDE)
+    // The list is under the chat: out of reach, for the keyboard and a screen reader too.
+    await comes(() => app.has("Mama, Pinned"), false)
+    await app.tap("Back")
+    await sleep(SLIDE)
+    for (const name of ["Mama, Pinned", "Contacts"]) await comes(() => app.has(name), true)
+    await comes(() => app.has("Back"), false)
+  },
+  LONG,
+)
+
+test(
+  "a phone on its side has the list and the chat, and more than one row",
+  async () => {
+    const app = await open("/", 844, 390)
+    await app.tap("Atlas, Bot")
+    await sleep(SLIDE)
+    for (const name of ["Mama, Pinned", "Hussein Al-Hakim, Unread", "Contacts"]) await comes(() => app.has(name), true)
+    // Beside its list a chat needs no Back; its first button hides the list.
+    await comes(
+      () => app.read<boolean>('return document.querySelector("[aria-label=Back]")?.checkVisibility() ?? false'),
+      false,
+    )
+    await app.tap("Hide the chat list")
+    await sleep(SLIDE)
+    // The photos stay, to open another chat; the tabs come back with the list.
+    await comes(() => app.has("Mama, Pinned"), true)
+    await comes(() => app.has("Contacts"), false)
+    await app.tap("Show the chat list")
+    await sleep(SLIDE)
+    await comes(() => app.has("Contacts"), true)
+  },
+  LONG,
+)
+
+const touch = (app: App, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+  app.view.cdp("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] })
+const middleOf = (app: App, name: string) =>
+  until(name, () =>
+    app.read<{ x: number; y: number } | null>(
+      `const e = named(${JSON.stringify(name)}); if (!e) return null; const r = box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }`,
+    ),
+  )
+/** A finger that rests half a second first is a long press: where a busy machine makes it one, it swipes again. */
+const swipe = async (app: App, name: string, by: number) => {
+  for (let turn = 0; turn < 4; turn++) {
+    const at = await middleOf(app, name)
+    await touch(app, "touchStart", at.x, at.y)
+    for (let i = 1; i <= 8; i++) await touch(app, "touchMove", at.x + (by * i) / 8, at.y)
+    await touch(app, "touchEnd")
+    await sleep(500)
+    if (!(await app.read<boolean>('return document.querySelector("[data-surface]") !== null'))) return
+    await app.key("Escape")
+    await sleep(SLIDE)
+  }
+}
+
+test(
+  "a swipe on a chat acts on it and opens nothing: toward the end reads it, toward the start uncovers Pin and Mute",
+  async () => {
+    const app = await open("/", 390, 844)
+    await swipe(app, "Hussein Al-Hakim, Unread", 130)
+    await comes(() => app.has("Hussein Al-Hakim, Unread"), false)
+    await swipe(app, "Hussein Al-Hakim", -150)
+    await app.tap("Pin")
+    await comes(() => app.has("Hussein Al-Hakim, Pinned"), true)
+    await comes(() => app.path(), "/?fake=1")
+  },
+  LONG,
+)
+
+test(
+  "a long press on a chat opens its menu, and the chat stays closed",
+  async () => {
+    const app = await open("/", 390, 844)
+    const at = await middleOf(app, "Hussein Al-Hakim")
+    await touch(app, "touchStart", at.x, at.y)
+    // The finger is still down.
+    await comes(() => app.has("Copy link"), true)
+    await touch(app, "touchEnd")
+    await sleep(SLIDE)
+    await comes(() => app.path(), "/?fake=1")
+  },
+  LONG,
+)

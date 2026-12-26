@@ -43,12 +43,14 @@ import {
   IconButton,
   Menu,
   useToast,
+  KeepLive,
 } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { RoomGlyph } from "../group/header.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 import { useRowActions } from "./rowActions.ts"
 import { dotsLook } from "./rowLook.ts"
+import { Said } from "./Said.tsx"
 import { SearchButton } from "./SearchButton.tsx"
 
 const THREADS = 5
@@ -188,7 +190,6 @@ const RoomThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; he
               <button
                 type="button"
                 aria-current={current === m.id ? "true" : undefined}
-                aria-label={[name, fresh ? t("common.unread") : null].filter(Boolean).join(", ")}
                 className={cn(line(current === m.id), "ps-11 text-sub", fresh ? "font-semibold" : "text-ink-2")}
                 onClick={() => open(m)}
               >
@@ -196,6 +197,7 @@ const RoomThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; he
                 <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
                   {name}
                 </span>
+                <Said words={[fresh && t("common.unread")]} />
                 {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
               </button>
             </WithMenu>
@@ -263,9 +265,6 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             aria-current={active ? "page" : undefined}
             // Already open (its Group's address shows its first Room): it stays, with its "new messages" line.
             onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
-            aria-label={[name, r.mentioned ? t("common.mentionsYou") : null, r.unread ? t("common.unread") : null]
-              .filter(Boolean)
-              .join(", ")}
             className={cn(line(active), r.unread && "font-bold")}
           >
             <span className={slot}>
@@ -274,6 +273,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
               {name}
             </span>
+            <Said words={[r.mentioned && t("common.mentionsYou"), r.unread && t("common.unread")]} />
             {r.unread || r.mentioned ? (
               <Badge mention={r.mentioned} {...(r.unread ? { count: 1 } : {})} label="" />
             ) : null}
@@ -315,12 +315,7 @@ const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: Channel
         }
       >
         <Link href={href as never} asChild>
-          <a
-            href={href}
-            aria-current={active ? "page" : undefined}
-            aria-label={[name, t("channel.one"), unread ? t("common.unread") : null].filter(Boolean).join(", ")}
-            className={cn(line(active), unread && "font-bold")}
-          >
+          <a href={href} aria-current={active ? "page" : undefined} className={cn(line(active), unread && "font-bold")}>
             <span className={slot}>
               <Icon name="megaphone" size={20} />
             </span>
@@ -328,6 +323,7 @@ const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: Channel
               {name}
             </span>
             <span className="shrink-0 text-meta font-normal text-muted">{t("channel.badge")}</span>
+            <Said words={[unread && t("common.unread")]} />
           </a>
         </Link>
       </WithMenu>
@@ -428,7 +424,6 @@ const GroupHead = ({ view }: { view: GroupView }) => {
       {useMobile() ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
       <button
         type="button"
-        aria-label={`${view.group.name}, ${t("settings.title")}`}
         className={cn(
           "flex min-h-hit min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-start",
           pressRow,
@@ -445,6 +440,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
             <Icon name="chevronRight" size={16} className="shrink-0 rtl:-scale-x-100" />
           </span>
           <span className="truncate text-meta text-muted">{memberCount(people, view.members.length - people)}</span>
+          <Said words={[t("settings.title")]} />
         </span>
       </button>
       <SearchButton />
@@ -552,6 +548,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
         aria-label={t("group.roomsIn", { name: view.group.name })}
         className="min-h-0 flex-1 overflow-y-auto pb-6 max-md:pb-[max(24px,env(safe-area-inset-bottom))]"
       >
+        <KeepLive />
         <GroupRooms view={view} />
       </nav>
     </div>

@@ -8,7 +8,7 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, ContextMenu, Empty, IconButton, SearchPill, useToast } from "../../ui/index.ts"
+import { Button, ContextMenu, Empty, IconButton, SearchPill, useToast, KeepLive } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useListTop } from "./listTop.ts"
@@ -108,6 +108,7 @@ export const ContactsList = () => {
         <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />
       </TabHeader>
       <nav ref={top} aria-label={t("contacts.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <KeepLive />
         {shown.length === 0 ? (
           <div role="status" className="flex min-h-full flex-col">
             {all.length === 0 ? (

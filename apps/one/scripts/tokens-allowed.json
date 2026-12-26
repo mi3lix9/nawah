@@ -138,7 +138,7 @@
   "src/features/stories/StoriesPage.tsx": 14,
   "src/features/stories/StoryComposer.tsx": 54,
   "src/features/stories/StoryQuote.tsx": 1,
-  "src/features/stories/StoryRow.tsx": 9,
+  "src/features/stories/StoryRow.tsx": 8,
   "src/features/stories/StoryViewer.tsx": 43,
   "src/features/stories/ViewersPanel.tsx": 8,
   "src/features/stories/parts.tsx": 6,

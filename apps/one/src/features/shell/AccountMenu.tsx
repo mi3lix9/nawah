@@ -101,9 +101,11 @@ export const AccountButton = ({ me, dnd, dot }: { me: PersonWithStatus; dnd: boo
       trigger={
         <button
           type="button"
-          aria-label={[t("accountMenu"), dnd ? t("presence.dnd") : null].filter(Boolean).join(", ")}
           className={cn("-ms-1 flex h-hit w-hit shrink-0 items-center justify-center rounded-pill", press)}
         >
+          <span className="sr-only">
+            {[t("accountMenu"), dnd ? t("presence.dnd") : null].filter(Boolean).join(", ")}
+          </span>
           <PersonAvatar person={me.person} size={36} dot={dnd ? "dnd" : dot} />
         </button>
       }
