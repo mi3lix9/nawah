@@ -11,16 +11,27 @@ import {
   presenceOf,
   rowTime,
   shownName,
+  botWho,
+  type Who,
   whoOf,
 } from "@nawah/client"
-import type { HomeRow, Message } from "@nawah/contracts"
-import { type ReactNode, useEffect } from "react"
-import { channelHref, conversationHref, navigate, roomHref, settingsHref, type SettingsPage } from "../../app/nav.ts"
+import type { HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
+import { type ReactNode, useEffect, useMemo } from "react"
+import {
+  channelHref,
+  conversationHref,
+  navigate,
+  roomHref,
+  settingsHref,
+  type SettingsPage,
+  withSide,
+} from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, cn, Empty, Icon, type IconName, useToast, KeepLive } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
+import { loadUntil } from "../conversation/load.ts"
 import { revealMessage } from "../conversation/reveal"
 import { snippet, splitHits } from "../conversation/Search.tsx"
 import { RoomGlyph } from "../group/header.tsx"
@@ -29,6 +40,7 @@ import { ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
 import { hrefOf, RowPhoto } from "./ChatRow.tsx"
 import { FIND_KINDS, findAll, type FoundChat, placeOf, plain, unloadedGroups, wordsOf } from "./find.ts"
 import { foundIt, setFind } from "./findState.ts"
+import { useSearchAll } from "./useSearchAll.ts"
 
 const PHOTO = 40
 const PAGES: ReadonlyArray<readonly [SettingsPage, IconName]> = [
@@ -45,6 +57,15 @@ const PAGES: ReadonlyArray<readonly [SettingsPage, IconName]> = [
   ["blocked", "ban"],
   ["contacts", "contacts"],
 ]
+
+const whoIs = (p: PersonWithStatus): Who => ({
+  id: p.person.id,
+  name: shownName(p.person),
+  handle: p.person.handle,
+  color: p.person.avatarColor,
+  bot: false,
+  photoUpdatedAt: p.person.photoUpdatedAt,
+})
 
 const go = (href: string) => {
   foundIt()
@@ -113,8 +134,26 @@ export const FindPage = ({ now }: { now: number }) => {
     q === "" || kind !== null
       ? []
       : PAGES.filter(([p]) => pageShown(p, store.server) && plain(titleOf(p)).includes(q)).slice(0, 4)
-  const none = found.chats.length + found.rooms.length + found.messages.length + pages.length === 0
-  const dir = directory(store)
+  const everywhere = useSearchAll(query, kind === null || kind === "messages")
+  // Who wrote what the server found may be nobody this device knows.
+  const dir = useMemo(() => {
+    const known = new Map(directory(store))
+    for (const p of [...(everywhere.members?.people ?? []), ...(everywhere.members?.former ?? [])])
+      if (!known.has(p.person.id)) known.set(p.person.id, whoIs(p))
+    for (const b of [...(everywhere.members?.bots ?? []), ...(everywhere.members?.guests ?? [])])
+      if (!known.has(b.bot.id)) known.set(b.bot.id, botWho(b))
+    return known
+  }, [store, everywhere.members])
+  const searching = everywhere.state === "searching"
+  const messages = (
+    everywhere.hits?.map((h) => ({
+      m: h.message,
+      place: h.title ?? (h.withId ? whoOf(dir, h.withId).name : ""),
+    })) ?? found.messages.map((m) => ({ m, place: placeOf(store, m.conversationId).name }))
+  ).map((x) => ({ ...x, name: whoOf(dir, x.m.authorId).name }))
+  const note =
+    everywhere.state === "failed" ? t("find.failed") : everywhere.state === "offline" ? t("find.offline") : null
+  const none = found.chats.length + found.rooms.length + messages.length + pages.length === 0 && !searching
 
   useEffect(() => {
     void eachFew(unloadedGroups(session.getState().store), (groupId) =>
@@ -131,8 +170,14 @@ export const FindPage = ({ now }: { now: number }) => {
       (e: Error) => toast(e.message),
     )
   const openMessage = (m: Message) => {
-    go(conversationHref(m.conversationId))
-    void revealMessage(m.id, "main")
+    const { conversationId: id, threadRootId: root } = m
+    const inThread = root !== null && !m.alsoSentToRoom
+    go(withSide(conversationHref(id), inThread ? { _tag: "thread", rootId: root, pins: false } : null))
+    // An old message is loaded first, page by page.
+    const here = session.getState().store.messages[id]?.some((x) => x.id === m.id)
+    void (inThread || here ? Promise.resolve() : loadUntil(session, id, m.seq)).then(() =>
+      revealMessage(m.id, inThread ? "thread" : "main"),
+    )
   }
   const chatLine = (c: FoundChat) =>
     c._tag === "person" ? (
@@ -228,7 +273,7 @@ export const FindPage = ({ now }: { now: number }) => {
             <Empty
               icon="search"
               title={t("find.nothing", { query: query.trim() })}
-              text={t("find.nothingText")}
+              text={t(note ? "find.nothingHere" : "find.nothingText")}
               action={
                 <Button variant="main" onClick={() => setFind("")}>
                   {t("find.clear")}
@@ -259,28 +304,40 @@ export const FindPage = ({ now }: { now: number }) => {
                 ))}
               </Part>
             )}
-            {found.messages.length === 0 ? null : (
-              <Part title={t("find.messages")} note={t("find.local")}>
-                {found.messages.map((m) => {
-                  const who = whoOf(dir, m.authorId)
-                  const place = placeOf(store, m.conversationId).name
-                  return (
-                    <Line key={m.id} lead={<WhoAvatar who={who} size={PHOTO} />} onClick={() => openMessage(m)}>
-                      <span className="flex min-w-0 items-baseline gap-2">
-                        <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
-                          {who.name}
-                          {place && place !== who.name ? (
-                            <span className="font-normal text-muted">{` · ${place}`}</span>
-                          ) : null}
-                        </span>
-                        <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, now)}</span>
+            {messages.length === 0 && !searching ? null : (
+              <Part title={t("find.messages")} {...(note ? { note } : {})}>
+                {messages.map(({ m, name, place }) => (
+                  <Line
+                    key={m.id}
+                    lead={<WhoAvatar who={whoOf(dir, m.authorId)} size={PHOTO} />}
+                    onClick={() => openMessage(m)}
+                  >
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
+                        {name}
+                        {place && place !== name ? (
+                          <span className="font-normal text-muted">{` · ${place}`}</span>
+                        ) : null}
                       </span>
-                      <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">
-                        <Hits text={snippet(messageText(m), query)} query={query} />
-                      </span>
-                    </Line>
-                  )
-                })}
+                      <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, now)}</span>
+                    </span>
+                    <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">
+                      <Hits text={snippet(messageText(m), query)} query={query} />
+                    </span>
+                  </Line>
+                ))}
+                {searching ? (
+                  <li role="status" className="px-4 py-3 text-sub text-muted">
+                    {t("find.searching")}
+                  </li>
+                ) : null}
+                {everywhere.more ? (
+                  <li className="px-2">
+                    <Button variant="ghost" className="text-accent-text" onClick={everywhere.more}>
+                      {t("find.more")}
+                    </Button>
+                  </li>
+                ) : null}
               </Part>
             )}
             {pages.length === 0 ? null : (

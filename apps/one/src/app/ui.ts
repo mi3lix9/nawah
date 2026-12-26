@@ -229,7 +229,7 @@ export interface Ui {
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
   /** The New dialog's tab; set it with `newOpen` to open on another tab. */
-  readonly newKind: "chat" | "group"
+  readonly newKind: "chat" | "group" | "invite"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
   /** What the `:name:`s of each draft stand for, when picked: they win over my library's names. */

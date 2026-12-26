@@ -1,6 +1,6 @@
 // New Chat: a person first, then what else can start. New Group is its second page. New Bot, New Channel, a Room and an
 // invite have sheets of their own. Open while `ui.newOpen`; `ui.newKind` is the page.
-import { can, channelsOn, homeGroup, presenceOf, shownName, type Store } from "@nawah/client"
+import { can, channelsOn, homeGroup, isWorkspace, presenceOf, shownName, type Store } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { conversationHref, groupHref, navigate } from "../../app/nav.ts"
@@ -23,6 +23,7 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
+import { InvitePage } from "./InvitePage.tsx"
 import { PersonAvatar } from "../shell/avatars.tsx"
 
 const close = () => setUi({ newOpen: false })
@@ -153,6 +154,15 @@ const startsOf = (store: Store) => {
     },
   })
   return [
+    // A company's people come by its own invite.
+    home || isWorkspace(store)
+      ? null
+      : {
+          label: t("invite.title"),
+          sub: t("invite.sub"),
+          icon: "userPlus" as const,
+          go: () => setUi({ newKind: "invite" }),
+        },
     home && can(home.myPermissions, "CreateInvites")
       ? sheet(t("group.invite"), t("newp.invite"), "userPlus", { _tag: "AddMembers", groupId: home.group.id })
       : null,
@@ -285,20 +295,22 @@ const NewGroup = () => {
 
 export const NewDialog = () => {
   const { store } = useSessionState()
-  const group = useUi((u) => u.newKind) === "group" && store.myServer.canCreateGroups
+  const kind = useUi((u) => u.newKind)
+  const group = kind === "group" && store.myServer.canCreateGroups
+  const invite = kind === "invite"
   const back = () => setUi({ newKind: "chat" })
-  const title = t(group ? "newGroup" : "newChat")
+  const title = t(group ? "newGroup" : invite ? "invite.title" : "newChat")
   return (
     <Sheet
       open
       label={title}
       title={title}
       onCancel={() => setUi({ newOpen: false, newKind: "chat" })}
-      {...(group ? { onBack: back } : {})}
-      sizeKey={group ? "group" : "chat"}
+      {...(group || invite ? { onBack: back } : {})}
+      sizeKey={group ? "group" : invite ? "invite" : "chat"}
       className="md:w-105"
     >
-      {group ? <NewGroup /> : <NewChat />}
+      {group ? <NewGroup /> : invite ? <InvitePage /> : <NewChat />}
     </Sheet>
   )
 }

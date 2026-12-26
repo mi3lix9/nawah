@@ -563,7 +563,9 @@ export class FakeDb {
     const like = this.people.get("p_hussein")!
     this.people.set(key, { ...like, id: id(key), handle: key, displayName: name, avatarColor: color })
     this.status.set(key, this.status.get("p_hussein")!)
-    const chat = this.openChat(key)
+    // Not through `openChat`: it tells the whole list of each new chat, and asks a stranger first.
+    const chat = this.addConversation("chat")
+    this.participants.get(chat.id)!.set(this.meId, 0).set(key, 0)
     this.insertMessage({ conversationId: chat.id, authorId: key, body, createdAt: this.now() - minutes * 60_000 })
     // Old news: read.
     if (minutes % 9 !== 0) this.participants.get(chat.id)?.set(this.meId, Number.MAX_SAFE_INTEGER)

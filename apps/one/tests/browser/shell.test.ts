@@ -444,3 +444,111 @@ test(
   },
   LONG,
 )
+
+test(
+  "search finds a message of a chat that was never opened, and opens it there",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await type(app, "kabsa")
+    await until("the message", () => app.read<boolean>('return pane("list").querySelector("mark") !== null'))
+    await app.read('pane("list").querySelector("mark").closest("button").click()')
+    await sleep(SLIDE)
+    await comes(async () => /^\/(c|g|ch|feed)\//.test(await app.path()), true)
+  },
+  LONG,
+)
+
+test(
+  "a stranger's request waits in its own card, and accepting it makes it a chat",
+  async () => {
+    const app = await open("/?asks", 390, 844)
+    await until("the card", () => app.has("1 person wants to chat"))
+    await comes(() => app.has("Mahdi"), false)
+    await app.tap("1 person wants to chat")
+    await app.tap("Accept")
+    await sleep(SLIDE)
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await comes(() => app.has("Mahdi"), true)
+    await comes(() => app.has("1 person wants to chat"), false)
+  },
+  LONG,
+)
+
+test(
+  "a deleted request asks first, and is gone",
+  async () => {
+    const app = await open("/?asks", 1440, 900)
+    await app.tap("1 person wants to chat")
+    await app.tap("Delete")
+    await until("the question", () => app.read<boolean>('return document.body.innerText.includes("Delete this chat?")'))
+    await sleep(400)
+    await app.read(
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Delete").click()',
+    )
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("Nobody is waiting")'), true)
+  },
+  LONG,
+)
+
+test(
+  "a Group on Nothing stops counting on the tab, and a Room can have its own level",
+  async () => {
+    const app = await open("/", 1440, 900)
+    const count = () => app.read<number>('return Number(/([0-9]+) unread/.exec(said(named("Chats")))?.[1] ?? 0)')
+    await until("the count", count)
+    /** The button shows once the keyboard is on it; Enter opens its menu. */
+    const openMenu = async (of: string) => {
+      await until(`the menu of ${of}`, () =>
+        app.read<boolean>(
+          `const b = document.querySelector('[aria-label="Menu of ${of}"]'); b?.focus(); return document.activeElement === b && b !== null`,
+        ),
+      )
+      await app.key("Enter")
+      await sleep(400)
+    }
+    const before = await count()
+    await openMenu("Book Club")
+    await app.tap("Tell me about")
+    await sleep(300)
+    await app.tap("Nothing")
+    await comes(count, before - 1)
+    await comes(() => app.has("Book Club, Group, Muted"), true)
+    await app.tap("Nawah Team")
+    await sleep(SLIDE)
+    await openMenu("design")
+    await app.tap("Tell me about")
+    await sleep(300)
+    await app.tap("Mentions and replies")
+    await sleep(SLIDE)
+    await openMenu("design")
+    await app.tap("Tell me about")
+    await sleep(300)
+    await comes(
+      () =>
+        app.read<string>('return document.querySelector("[role=menuitemradio][aria-checked=true]")?.textContent ?? ""'),
+      "Mentions and replies",
+    )
+  },
+  LONG,
+)
+
+test(
+  "my invite link is in New Chat, and a new one takes its place",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("New Chat, Group or Bot")
+    await app.tap("Invite someone")
+    const link = () => app.read<string>(`return document.querySelector('[aria-label="Your link"]')?.textContent ?? ""`)
+    const first = await until("the link", link)
+    expect(first).toContain("/u/")
+    await app.tap("Make a new link")
+    await sleep(500)
+    await app.read('[...document.querySelectorAll("[role=alertdialog] button")][0].click()')
+    await comes(async () => (await link()) !== first, true)
+  },
+  LONG,
+)

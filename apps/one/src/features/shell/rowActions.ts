@@ -5,10 +5,11 @@ import {
   isPinned,
   markConversationRead,
   type MuteFor,
+  muteUntil,
   rowMuted,
   rowUnread,
 } from "@nawah/client"
-import type { HomeRow } from "@nawah/contracts"
+import type { ChatRef, HomeRow, NotifyLevel } from "@nawah/contracts"
 import { One } from "one"
 import { goHome } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
@@ -16,6 +17,7 @@ import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
+import { levelOf, muteOf, withLevel, withMute } from "./levels.ts"
 import { absoluteHref } from "./platform.ts"
 
 const ALL = 2_147_483_647
@@ -51,7 +53,34 @@ export const useRowActions = () => {
     // One after another: each answer is the whole order.
     for (const r of rows) await folders.pin(folderId, homeRowRef(r), on)
   }
+  /** Mutes a chat, a Group or a Room, here at once; a failure puts it back. */
+  const mute = (chat: ChatRef, choice: MuteFor | null) => {
+    const before = store()
+    session.update((s) => withMute(s, chat, choice === null ? null : muteUntil(choice, Date.now())))
+    return session
+      .call("chats.mute", { chat, until: choice === null ? null : muteUntil(choice, Date.now()) })
+      .then(() => true)
+      .catch((e: Error) => {
+        session.update((s) => withMute(s, chat, muteOf(before, chat)))
+        fail(e)
+        return false
+      })
+  }
   return {
+    muteOne: (chat: ChatRef, choice: MuteFor | null) => {
+      void mute(chat, choice).then((ok) => {
+        if (ok && choice !== null)
+          toast(t("list.muted", { count: 1 }), { label: t("mute.unmute"), onClick: () => void mute(chat, null) })
+      })
+    },
+    level: (chat: ChatRef, level: NotifyLevel | null) => {
+      const before = levelOf(store(), chat)
+      session.update((s) => withLevel(s, chat, level))
+      session.call("chats.setLevel", { chat, level }).catch((e: Error) => {
+        session.update((s) => withLevel(s, chat, before))
+        fail(e)
+      })
+    },
     markRead: (rows: ReadonlyArray<HomeRow>) => void markRead(rows).catch(fail),
     pin: (rows: ReadonlyArray<HomeRow>, folderId: string | null, on: boolean) => {
       const change = rows.filter((r) => isPinned(store(), folderId, homeRowRef(r)) !== on)
@@ -60,11 +89,11 @@ export const useRowActions = () => {
     mute: (rows: ReadonlyArray<HomeRow>, choice: MuteFor | null) => {
       const now = Date.now()
       const change = rows.filter((r) => choice !== null || rowMuted(r, now))
-      for (const r of change) void folders.mute(homeRowRef(r), choice)
+      for (const r of change) void mute(homeRowRef(r), choice)
       if (choice !== null && change.length > 0)
         toast(t("list.muted", { count: change.length }), {
           label: t("mute.unmute"),
-          onClick: () => change.forEach((r) => void folders.mute(homeRowRef(r), null)),
+          onClick: () => change.forEach((r) => void mute(homeRowRef(r), null)),
         })
     },
     copyLink: (href: string) =>

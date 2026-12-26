@@ -10,6 +10,7 @@ import {
   markThreadReadLocal,
   myRoomPermissions,
   orderedRooms,
+  roomLevel,
   sameId,
   setThreadSubscribed,
   threadIsUnread,
@@ -50,6 +51,8 @@ import { RoomGlyph } from "../group/header.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 import { openFind } from "./findState.ts"
 import { useRowActions } from "./rowActions.ts"
+import { groupLevel, refOfRoom, roomCounts, roomIsMuted } from "./levels.ts"
+import { notifyItems, pickNotify } from "./notifyMenu.ts"
 import { RowDots } from "./RowDots.tsx"
 import { Said } from "./Said.tsx"
 import { SearchButton } from "./SearchButton.tsx"
@@ -217,6 +220,11 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
   const href = roomHref(view.group.id, r.room.id)
   const admin = can(view.myPermissions, "ManageRooms")
   const { name, kind, icon } = r.room
+  const { store } = useSessionState()
+  const now = Date.now()
+  const silenced = roomIsMuted(r, now)
+  const quiet = silenced || roomLevel(r.level, groupLevel(store, view.group.id)) === "nothing"
+  const loud = roomCounts(store, view.group.id, r, now)
   const markRead = () => {
     const id = r.room.conversationId
     session.update((st) =>
@@ -233,6 +241,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
         all={items([
           { value: "open", label: t("ctx.open"), icon: "hash", href },
           r.unread ? { value: "read", label: t("ctx.markRead"), icon: "checkCheck" } : null,
+          ...notifyItems({ muted: silenced, level: r.level, room: true }),
           { value: "copy", label: t("ctx.copyLink"), icon: "link" },
           admin ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
           can(view.myPermissions, "ManageRoles")
@@ -243,6 +252,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             : null,
         ])}
         onPick={(v) => {
+          if (pickNotify(v, refOfRoom(r), { mute: act.muteOne, level: act.level })) return
           if (v === "read") markRead()
           else if (v === "copy") act.copyLink(href)
           else if (v === "settings") openSheet(settings)
@@ -256,7 +266,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             aria-current={active ? "page" : undefined}
             // Already open (its Group's address shows its first Room): it stays, with its "new messages" line.
             onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
-            className={cn(line(active), r.unread && "font-bold")}
+            className={cn(line(active), loud && "font-bold")}
           >
             <span className={slot}>
               <RoomGlyph icon={icon} kind={kind} size={20} />
@@ -264,9 +274,17 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
               {name}
             </span>
-            <Said words={[r.mentioned && t("common.mentionsYou"), r.unread && t("common.unread")]} />
+            {quiet ? <Icon name="bellOff" size={16} className="shrink-0 text-muted" /> : null}
+            <Said
+              words={[quiet && t("mute.muted"), r.mentioned && t("common.mentionsYou"), r.unread && t("common.unread")]}
+            />
             {r.unread || r.mentioned ? (
-              <Badge mention={r.mentioned} {...(r.unread ? { count: 1 } : {})} label="" />
+              <Badge
+                mention={r.mentioned}
+                {...(r.unread ? { count: 1 } : {})}
+                tone={loud ? "accent" : "muted"}
+                label=""
+              />
             ) : null}
           </a>
         </Link>

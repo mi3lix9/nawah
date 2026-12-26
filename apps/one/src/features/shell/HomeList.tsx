@@ -11,7 +11,7 @@ import {
 } from "@nawah/client"
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import * as UI from "one/ui"
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
@@ -32,6 +32,8 @@ import { FindField } from "./FindField.tsx"
 import { useListTopBy } from "./listTop.ts"
 import { NeedCard, NeedChip } from "./NeedCard.tsx"
 import { PickBar, PickHead } from "./Picking.tsx"
+import { RequestsCard } from "./Requests.tsx"
+import { asksMe, requestsOf } from "./requests.ts"
 import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
@@ -84,7 +86,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   useListTopBy("chats", () => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() }))
   const session = useSession()
-  const { store, chats } = useSessionState()
+  const { store: whole, chats } = useSessionState()
+  // Who asks to chat waits in a card of their own, and isn't counted among my chats.
+  const store = useMemo(
+    () => (requestsOf(whole).length === 0 ? whole : { ...whole, home: whole.home.filter((r) => !asksMe(whole, r)) }),
+    [whole],
+  )
   const route = useAppRoute()
   const { size, panes } = useLayout()
   const single = panes === 1
@@ -116,6 +123,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
     <>
       {short ? null : <StoryRow folded={false} />}
       {short ? null : <NeedCard />}
+      <RequestsCard now={now} />
       {few ? null : (
         <FolderTabs
           store={store}

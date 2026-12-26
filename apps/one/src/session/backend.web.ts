@@ -1,6 +1,6 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
-// `&chats=many|long|one|none`, `&net=down|slow|error`.
+// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks`.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -51,6 +51,9 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           ...(query.has("net") ? { network: query.get("net") as "down" } : {}),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        // Somebody I don't know asks to chat.
+        if (query.has("asks"))
+          db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
         Object.assign(globalThis, { nawahFake: db })
         return m.layerFake(db) as Layer.Layer<never>

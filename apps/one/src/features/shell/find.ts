@@ -1,5 +1,5 @@
 // Search from every screen: my chats, Groups and Channels, people in my Contacts, Rooms, and the messages this device
-// has. Searching every message there is needs the server, one chat at a time (`messages.search`). Pure.
+// has, which stand in for the server's (./useSearchAll.ts) until it answers. Pure.
 import {
   directory,
   homeRowActivity,

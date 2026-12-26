@@ -2,6 +2,9 @@
 // focus, a right click, a long press); a swipe with a finger; a checkbox while chats are being selected.
 import {
   botDot,
+  countedRooms,
+  homeRowRef,
+  rowCounts,
   homeRowPreview,
   homeRowTitle,
   nowLineOf,
@@ -25,6 +28,7 @@ import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
+import { pickNotify } from "./notifyMenu.ts"
 import { splitAuthor } from "./preview.ts"
 import { useRowActions } from "./rowActions.ts"
 import { RowDots } from "./RowDots.tsx"
@@ -56,8 +60,10 @@ export const RowPhoto = ({ row, now, size }: { row: HomeRow; now: number; size: 
 
 const isBotChat = (row: HomeRow) => row.type === "conversation" && row.conversation.kind === "bot-chat"
 const isUnread = (row: HomeRow) => (row.type === "group" ? row.unreadRooms > 0 : row.unread)
-/** A Group counts its Rooms with something new; a chat only knows that there is. */
-const countOf = (row: HomeRow) => (row.type === "group" ? row.unreadRooms : 1)
+/** A Group counts its Rooms that tell me something, or, where none does, all with something new; a chat only knows that
+ *  there is. */
+const countOf = (store: Store, row: HomeRow, now: number) =>
+  row.type === "group" ? countedRooms(store, row, now) || row.unreadRooms : 1
 
 export const hrefOf = (row: HomeRow) =>
   row.type === "group" ? groupHref(row.group.id) : conversationHref(row.conversation.id)
@@ -77,13 +83,14 @@ const stateOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) =>
     nowLineOf(store, row)?.needsMe ? t("sum.waitsOnYou") : null,
   ].filter(Boolean)
 
-const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: boolean }) => {
+const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; muted: boolean; now: number }) => {
   const { store } = useSessionState()
   const unread = isUnread(row)
   const line = nowLineOf(store, row)
   const preview = homeRowPreview(store, row)
   const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
-  const loud = unread && !muted
+  /** It counts: unread at the level I chose, and not muted. */
+  const loud = rowCounts(store, row, now)
   const said = splitAuthor(preview.text)
   return (
     <span className="rail-fade flex min-w-0 flex-1 flex-col">
@@ -149,8 +156,8 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
         {unread || row.mentioned ? (
           <Badge
             mention={row.mentioned}
-            {...(unread ? { count: countOf(row) } : {})}
-            tone={muted ? "muted" : "accent"}
+            {...(unread ? { count: countOf(store, row, now) } : {})}
+            tone={loud ? "accent" : "muted"}
             label=""
           />
         ) : null}
@@ -160,21 +167,24 @@ const Words = ({ row, pinned, muted }: { row: HomeRow; pinned: boolean; muted: b
 }
 
 /** Beside its words, or on the strip, where only the photo is left: it carries the count there. */
-const Face = ({ row, now, muted }: { row: HomeRow; now: number; muted: boolean }) => (
-  <span className="relative shrink-0">
-    <RowPhoto row={row} now={now} size={useRowAvatar()} />
-    {isUnread(row) || row.mentioned ? (
-      <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
-        <Badge
-          {...(row.mentioned ? { mention: true } : { count: countOf(row) })}
-          tone={muted ? "muted" : "accent"}
-          label=""
-          className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
-        />
-      </span>
-    ) : null}
-  </span>
-)
+const Face = ({ row, now }: { row: HomeRow; now: number }) => {
+  const { store } = useSessionState()
+  return (
+    <span className="relative shrink-0">
+      <RowPhoto row={row} now={now} size={useRowAvatar()} />
+      {isUnread(row) || row.mentioned ? (
+        <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
+          <Badge
+            {...(row.mentioned ? { mention: true } : { count: countOf(store, row, now) })}
+            tone={rowCounts(store, row, now) ? "accent" : "muted"}
+            label=""
+            className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
+          />
+        </span>
+      ) : null}
+    </span>
+  )
+}
 
 /** Drawn again only when something of its own changes: the list draws itself more often. */
 export const ChatRow = memo(function ChatRow({
@@ -201,7 +211,9 @@ export const ChatRow = memo(function ChatRow({
   const act = useRowActions()
   const folderAct = useFolderActions()
   const [leaving, setLeaving] = useState(false)
-  const muted = rowMuted(row, now)
+  /** Nothing from it reaches me, for a time or for good. */
+  const silenced = rowMuted(row, now)
+  const muted = silenced || row.level === "nothing"
   const unread = isUnread(row)
   const href = hrefOf(row)
   const id = row.type === "group" ? row.group.id : row.conversation.id
@@ -222,8 +234,8 @@ export const ChatRow = memo(function ChatRow({
         }
       >
         <Tick on={picked} round />
-        <Face row={row} now={now} muted={muted} />
-        <Words row={row} pinned={pinned} muted={muted} />
+        <Face row={row} now={now} />
+        <Words row={row} pinned={pinned} muted={muted} now={now} />
       </button>
     )
 
@@ -246,6 +258,7 @@ export const ChatRow = memo(function ChatRow({
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   const pick = (v: string) => {
+    if (pickNotify(v, homeRowRef(row), { mute: act.muteOne, level: act.level })) return
     if (pickChatFolderItem(v, { store, row, folderId, now, act: folderAct })) return
     if (v === "read") act.markRead([row])
     else if (v === "copy") act.copyLink(href)
@@ -266,9 +279,9 @@ export const ChatRow = memo(function ChatRow({
             run: () => act.pin([row], folderId, !pinned),
           },
           {
-            label: t(muted ? "mute.unmute" : "mute.title"),
-            icon: muted ? "bell" : "bellOff",
-            run: () => act.mute([row], muted ? null : "forever"),
+            label: t(silenced ? "mute.unmute" : "mute.title"),
+            icon: silenced ? "bell" : "bellOff",
+            run: () => act.mute([row], silenced ? null : "forever"),
           },
         ]}
       >
@@ -280,8 +293,8 @@ export const ChatRow = memo(function ChatRow({
               data-unread={unread ? "" : undefined}
               className={rowLook}
             >
-              <Face row={row} now={now} muted={muted} />
-              <Words row={row} pinned={pinned} muted={muted} />
+              <Face row={row} now={now} />
+              <Words row={row} pinned={pinned} muted={muted} now={now} />
             </a>
           </Link>
         </ContextMenu>
