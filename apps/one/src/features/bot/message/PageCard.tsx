@@ -12,19 +12,19 @@ export const PageCard = ({ m, act }: { m: Message; act: MessageActions }) => {
       role="group"
       aria-label={t("page.label", { title })}
       data-page=""
-      className="w-[36rem] max-w-full overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--bg)]"
+      className="w-[36rem] max-w-full overflow-hidden rounded-card border border-rule bg-bg"
     >
-      <div className="flex items-center gap-2 border-b border-[var(--rule)] py-1 ps-3 pe-1 text-[13px]">
-        <span className="flex shrink-0 text-[var(--muted)]">
+      <div className="flex items-center gap-2 border-b border-rule py-1 ps-3 pe-1 text-meta">
+        <span className="flex shrink-0 text-muted">
           <Icon name="file" size={14} />
         </span>
-        <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-[var(--ink)]">
+        <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-ink">
           {title}
         </span>
         <button
           type="button"
           aria-label={t("page.fullScreen")}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--ink-2)] hover:bg-[var(--hover)]"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-ink-2"
           onClick={() => act.openPage(m.id, title)}
         >
           <Icon name="expand" size={14} />

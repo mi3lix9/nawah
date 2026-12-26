@@ -37,7 +37,7 @@ const Faces = ({ store, run }: { store: Store; run: TeamRun }) => (
       .map((id) => {
         const bot = botById(store, id)
         return bot ? (
-          <span key={id} className="rounded-full ring-2 ring-bubble">
+          <span key={id} className="rounded-pill ring-2 ring-bubble">
             <BotAvatar bot={bot} size={22} />
           </span>
         ) : null

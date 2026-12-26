@@ -4,13 +4,12 @@ import { removeConnection, upsertConnection } from "@nawah/client"
 import type { Connection, ConnectionDraft } from "@nawah/contracts"
 import { useState } from "react"
 import { openSheet, type Sheet as SheetT } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Icon, Input, Select, Switch, useToast } from "../../ui/index.ts"
-import { CommandBox } from "../group/sheets.tsx"
-import { Block, SwitchLine } from "../statusRules/fields.tsx"
-import { connectionEmoji } from "./ConnectionsTab.tsx"
+import { Button, Confirm, Field, Icon, Row, RowGroup, Select, SkeletonRows, useToast } from "../../ui/index.ts"
 import { loadConnections, saveConnection, useLoad } from "./data.ts"
+import { connectionIcon } from "./parts.tsx"
+import { SecretLink } from "./SecretLink.tsx"
 
 export const embedSnippet = (src: string) => `<script src="${src}" async></script>`
 
@@ -25,55 +24,41 @@ export const EditConnectionSheet = ({ s }: { s: EditSheet }) => {
   useLoad(s.connectionId ? s.groupId : null, loadConnections)
   if (s.connectionId === null) return <ConnectionForm key="new" s={s} saved={undefined} />
   const list = store.connections[s.groupId]
-  if (list === undefined) return <p className="p-5 text-sm text-[var(--muted)]">{t("common.loading")}</p>
+  if (list === undefined) return <SkeletonRows rows={4} />
   const saved = list.find((c) => c.id === s.connectionId)
-  if (!saved) return <p className="p-5 text-sm text-[var(--muted)]">{t("ag.connNotFound")}</p>
+  if (!saved) return <p className="p-5 text-sub text-muted">{t("ag.connNotFound")}</p>
   return <ConnectionForm key={saved.id} s={s} saved={saved} />
 }
 
-/** The inbound address, hidden until asked for (it is a secret), with Copy and, for keyed URLs, a new one. */
+/** Back to where it was opened from: the Bot's settings, or its Group's. */
+export const leaveConnection = (s: EditSheet) =>
+  openSheet(
+    s.fromBot
+      ? { _tag: "BotSettings", botId: s.fromBot, tab: "connections" }
+      : { _tag: "GroupSettings", groupId: s.groupId, tab: "connections" },
+  )
+
 const ConnectionAddress = ({ connection }: { connection: Connection }) => {
   const session = useSession()
   const toast = useToast()
-  const [shown, setShown] = useState(false)
-  const kind = connection.kind
+  const { kind, address } = connection
+  if (!address) return null
+  const renew = () =>
+    session.call("connections.rotateKey", { id: connection.id }).then(
+      (c: Connection) => {
+        session.update((st) => upsertConnection(st, c))
+        toast(t("ag.addr.rotated"))
+      },
+      (e: Error) => toast(e.message),
+    )
   const keyed = kind === "webhook" || kind === "email"
-  if (!connection.address) return null
   return (
-    <Block title={t(`ag.addr.${kind}`)}>
-      {shown ? (
-        <CommandBox
-          text={kind === "web-chat" ? embedSnippet(connection.address) : connection.address}
-          label={t(`ag.addr.${kind}`)}
-        />
-      ) : (
-        <Button variant="secondary" className="mt-3 h-8 self-start px-3 text-xs" onClick={() => setShown(true)}>
-          <Icon name="eye" size={14} />
-          {t("ag.addr.show")}
-        </Button>
-      )}
-      <p className="text-xs text-[var(--muted)]">{t(`ag.addr.${kind}Hint`)}</p>
-      {keyed ? (
-        <>
-          <p className="text-xs text-[var(--muted)]">{t("ag.addr.secret")}</p>
-          <Button
-            variant="secondary"
-            className="h-8 self-start px-3 text-xs"
-            onClick={() =>
-              session.call("connections.rotateKey", { id: connection.id }).then(
-                (c: Connection) => {
-                  session.update((st) => upsertConnection(st, c))
-                  toast(t("ag.addr.rotated"))
-                },
-                (e: Error) => toast(e.message),
-              )
-            }
-          >
-            {t("ag.rotate")}
-          </Button>
-        </>
-      ) : null}
-    </Block>
+    <SecretLink
+      text={kind === "web-chat" ? embedSnippet(address) : address}
+      label={t(`ag.addr.${kind}`)}
+      hint={`${t(`ag.addr.${kind}Hint`)}${keyed ? ` ${t("ag.addr.secret")}` : ""}`}
+      {...(keyed ? { renew } : {})}
+    />
   )
 }
 
@@ -90,7 +75,10 @@ const ConnectionForm = ({ s, saved }: { s: EditSheet; saved: Connection | undefi
   const [token, setToken] = useState("")
   const [from, setFrom] = useState(saved?.fromAddress ?? "")
   const [busy, setBusy] = useState(false)
-  const back = () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
+  const back = () => leaveConnection(s)
+  const [removing, setRemoving] = useState(false)
+  /** What Telegram or the server said about it: beside the field, not in passing. */
+  const [problem, setProblem] = useState<string | null>(null)
   const valid =
     name.trim() !== "" && roomId !== "" && (kind !== "telegram" || saved !== undefined || token.trim() !== "")
   const save = () => {
@@ -104,6 +92,7 @@ const ConnectionForm = ({ s, saved }: { s: EditSheet; saved: Connection | undefi
       ...(kind === "email" && from.trim() ? { fromAddress: from.trim() } : {}),
     }
     setBusy(true)
+    setProblem(null)
     saveConnection(session, s.groupId, s.connectionId, draft).then(
       (c) => {
         setBusy(false)
@@ -113,10 +102,19 @@ const ConnectionForm = ({ s, saved }: { s: EditSheet; saved: Connection | undefi
       },
       (e: Error) => {
         setBusy(false)
-        toast(e.message)
+        setProblem(e.message)
       },
     )
   }
+  const remove = () =>
+    saved &&
+    session.call("connections.delete", { id: saved.id }).then(
+      () => {
+        session.update((st) => removeConnection(st, saved.id, s.groupId))
+        back()
+      },
+      (e: Error) => toast(e.message),
+    )
   return (
     <form
       aria-label={t("ag.connection")}
@@ -126,89 +124,88 @@ const ConnectionForm = ({ s, saved }: { s: EditSheet; saved: Connection | undefi
         save()
       }}
     >
-      <div className="flex flex-col gap-5 p-5">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-2)] text-xl"
-          >
-            {connectionEmoji(kind)}
-          </span>
-          <p className="min-w-0 flex-1 text-xs text-[var(--muted)]">{t(`ag.conn.${kind}Hint`)}</p>
-        </div>
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          {t("ag.name")}
-          <Input dir="auto" maxLength={60} value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        </label>
+      <div className="flex flex-col gap-4 p-5 max-md:p-4">
+        <p className="m-0 flex items-start gap-3 text-sub text-muted">
+          <Icon name={connectionIcon(kind)} size={22} className="text-ink-2" />
+          {t(`ag.conn.${kind}Hint`)}
+        </p>
+        {kind === "telegram" && !saved ? (
+          <ol className="m-0 flex list-decimal flex-col gap-2 ps-5 text-sub">
+            <li>
+              <b className="font-semibold">{t("conn.tg1")}</b>
+              <span className="block text-meta text-muted">{t("conn.tg1Hint")}</span>
+            </li>
+            <li>
+              <b className="font-semibold">{t("conn.tg2")}</b>
+              <span className="block text-meta text-muted">{t("conn.tg2Hint")}</span>
+            </li>
+            <li>
+              <b className="font-semibold">{t("conn.tg3")}</b>
+            </li>
+          </ol>
+        ) : null}
+        {kind === "telegram" ? (
+          <Field
+            label={t("ag.token")}
+            type="password"
+            autoComplete="off"
+            value={token}
+            placeholder={saved ? t("ag.tokenKeep") : "123456:ABC-DEF…"}
+            onChange={(v) => {
+              setToken(v)
+              setProblem(null)
+            }}
+            hint={t("ag.tokenHint")}
+            error={problem}
+          />
+        ) : null}
+        <Field label={t("ag.name")} maxLength={60} value={name} onChange={setName} />
         <Select
           label={t("ag.landsIn")}
           value={roomId}
-          options={rooms.map((r) => ({ value: r.id, label: `#${r.name}` }))}
+          options={rooms.map((r) => ({ value: r.id, label: r.name }))}
           onPick={setRoomId}
         />
-        {kind === "telegram" ? (
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            {t("ag.token")}
-            <Input
-              dir="ltr"
-              type="password"
-              autoComplete="off"
-              value={token}
-              placeholder={saved ? t("ag.tokenKeep") : "123456:ABC-DEF…"}
-              onChange={(e) => setToken(e.currentTarget.value)}
-            />
-            <span className="text-xs font-normal text-[var(--muted)]">{t("ag.tokenHint")}</span>
-          </label>
-        ) : null}
         {kind === "email" ? (
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            {t("ag.from")}
-            <Input
-              dir="ltr"
-              type="email"
-              value={from}
-              placeholder="support@example.com"
-              onChange={(e) => setFrom(e.currentTarget.value)}
-            />
-          </label>
+          <Field label={t("ag.from")} type="email" value={from} placeholder="support@example.com" onChange={setFrom} />
         ) : null}
-        <SwitchLine
-          label={t("ag.on")}
-          control={<Switch label={t("ag.on")} checked={enabled} onCheckedChange={setEnabled} />}
-        />
+        {saved ? (
+          <RowGroup className="bg-surface-2">
+            <Row label={t("ag.on")} on={enabled} onToggle={setEnabled} />
+          </RowGroup>
+        ) : (
+          <p className="m-0 rounded-control border border-rule px-4 py-3 text-sub">{t(`conn.get.${kind}`)}</p>
+        )}
         {saved?.lastError ? (
-          <p className="flex items-start gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">
-            <Icon name="info" size={14} />
+          <p role="alert" className="m-0 flex items-start gap-2 text-sub text-danger">
+            <Icon name="info" size={18} />
             {saved.lastError}
+          </p>
+        ) : null}
+        {problem && kind !== "telegram" ? (
+          <p role="alert" className="m-0 text-sub font-semibold text-danger">
+            {problem}
           </p>
         ) : null}
         {saved ? <ConnectionAddress connection={saved} /> : null}
         {saved ? (
-          <div className="border-t border-[var(--rule)] pt-4">
-            <Button
-              variant="danger"
-              onClick={() =>
-                session.call("connections.delete", { id: saved.id }).then(
-                  () => {
-                    session.update((st) => removeConnection(st, saved.id, s.groupId))
-                    back()
-                  },
-                  (e: Error) => toast(e.message),
-                )
-              }
-            >
-              <Icon name="trash" size={15} />
-              {t("ag.removeConn")}
-            </Button>
-          </div>
+          <Button className="self-start text-danger" onClick={() => setRemoving(true)}>
+            <Icon name="trash" size={18} />
+            {t("ag.removeConn")}
+          </Button>
         ) : null}
+        <Confirm
+          open={removing}
+          onClose={() => setRemoving(false)}
+          title={t("conn.removeAsk", { name: iso(saved?.name ?? "") })}
+          text={t("conn.removeSure")}
+          action={t("ag.removeConn")}
+          onConfirm={() => void remove()}
+        />
       </div>
-      <footer className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-[var(--rule)] bg-[var(--bg)] px-5 py-3 max-md:pb-[max(12px,env(safe-area-inset-bottom))]">
-        <Button variant="secondary" onClick={back}>
-          {saved ? t("common.close") : t("common.cancel")}
-        </Button>
-        <Button variant="primary" type="submit" disabled={!valid || busy}>
-          {t("common.save")}
+      <footer className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-rule bg-bg px-4 py-3 max-md:pb-[max(var(--space-3),env(safe-area-inset-bottom))]">
+        <Button variant="main" type="submit" className="min-w-45 max-md:flex-1" busy={busy} disabled={!valid || busy}>
+          {t(saved ? "common.save" : "conn.connect")}
         </Button>
       </footer>
     </form>

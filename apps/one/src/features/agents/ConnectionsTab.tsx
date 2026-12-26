@@ -33,10 +33,10 @@ export const ConnectionsTab = ({ view }: { view: GroupView }) => {
     }).catch((e: Error) => toast(e.message))
   return (
     <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-4 shadow-xs">
+      <section className="flex flex-col gap-3 rounded-card border border-rule bg-bg p-4 shadow-xs">
         <SectionTitle title={t("ag.connections")} hint={t("ag.connectionsHint")} />
         {list === undefined ? (
-          <p className="text-sm text-[var(--muted)]">{t("common.loading")}</p>
+          <p className="text-sub text-muted">{t("common.loading")}</p>
         ) : list.length === 0 ? (
           <Empty icon="link" text={t("ag.noConnectionsYet")} />
         ) : (
@@ -51,20 +51,20 @@ export const ConnectionsTab = ({ view }: { view: GroupView }) => {
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)]"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-surface-2"
                   >
                     {connectionEmoji(c.kind)}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span dir="auto" className="truncate text-sm font-medium">
+                    <span dir="auto" className="truncate text-sub font-medium">
                       {c.name}
                     </span>
-                    <span className="truncate text-xs text-[var(--muted)]">
+                    <span className="truncate text-meta text-muted">
                       {/* The address is a secret: only the Connection's sheet shows it, behind Show address. */}
                       {`${t(`ag.conn.${c.kind}`)} → #${roomOf(view, c.roomId)}`}
                     </span>
                     {c.lastError ? (
-                      <span className="flex items-center gap-1 text-xs text-[var(--danger)]">
+                      <span className="flex items-center gap-1 text-meta text-danger">
                         <Icon name="info" size={12} />
                         {c.lastError}
                       </span>
@@ -87,8 +87,7 @@ export const ConnectionsTab = ({ view }: { view: GroupView }) => {
             {CONNECTION_KINDS.map((k) => (
               <Button
                 key={k}
-                variant="secondary"
-                className="h-8 px-3 text-xs"
+                className="h-8 px-3 text-meta"
                 onClick={() => openSheet({ _tag: "EditConnection", groupId, connectionId: null, kind: k })}
               >
                 <span aria-hidden="true">{connectionEmoji(k)}</span>
@@ -98,7 +97,7 @@ export const ConnectionsTab = ({ view }: { view: GroupView }) => {
           </div>
         ) : null}
       </section>
-      <p className="px-1 text-xs text-[var(--muted)]">{t("ag.outsideHint")}</p>
+      <p className="px-1 text-meta text-muted">{t("ag.outsideHint")}</p>
     </div>
   )
 }

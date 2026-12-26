@@ -77,7 +77,7 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
         <>
           {/* Down here it is read before the button, however long the lists above are. */}
           {ready ? (
-            <p role="status" className="w-full text-[13px]">
+            <p role="status" className="w-full text-meta">
               {[
                 t("bs.moveFiles"),
                 ...(cleared > 0 ? [t("bs.moveRules", { count: cleared })] : []),
@@ -85,17 +85,15 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
               ].join(" ")}
             </p>
           ) : null}
-          <Button variant="primary" className="max-md:h-11" disabled={!ready || busy} onClick={move}>
+          <Button variant="main" disabled={!ready || busy} onClick={move}>
             {t("bs.moveIt")}
           </Button>
-          <Button variant="secondary" className="max-md:h-11" onClick={done}>
-            {t("common.cancel")}
-          </Button>
+          <Button onClick={done}>{t("common.cancel")}</Button>
         </>
       }
     >
       <PageHead titleRef={titleRef} title={t("bs.moveTitle")} lead={t("bs.moveLead")} />
-      <h4 className="mb-2 text-sm font-semibold">{t("bs.computer")}</h4>
+      <h4 className="mb-2 text-sub font-semibold">{t("bs.computer")}</h4>
       {store.connectors.length === 0 ? (
         <NoRows load={null} empty={t("bs.noComputers")} />
       ) : (
@@ -111,7 +109,7 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
         />
       )}
       {computers.length < store.connectors.length ? (
-        <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.moveSkillsComputer")}</p>
+        <p className="mt-2 px-1 text-meta text-muted">{t("bs.moveSkillsComputer")}</p>
       ) : null}
       {computer ? (
         <>
@@ -125,8 +123,8 @@ export const Move = ({ bot, titleRef, done }: PageProps & { done: () => void }) 
             ]}
             pick={(v) => setPlace(v as "folder" | "project")}
           />
-          {skilled ? <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.moveSkillsFolder")}</p> : null}
-          {capable ? null : <p className="mt-2 px-1 text-xs text-[var(--muted)]">{t("bs.updateConnector")}</p>}
+          {skilled ? <p className="mt-2 px-1 text-meta text-muted">{t("bs.moveSkillsFolder")}</p> : null}
+          {capable ? null : <p className="mt-2 px-1 text-meta text-muted">{t("bs.updateConnector")}</p>}
           {place === "project" ? (
             <div className="mt-2.5">
               {!projects || projects.length === 0 ? (

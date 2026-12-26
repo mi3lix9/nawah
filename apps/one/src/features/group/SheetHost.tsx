@@ -32,7 +32,7 @@ import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/Templat
 import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
 import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
-import { EditConnectionSheet } from "../agents/ConnectionSheet.tsx"
+import { EditConnectionSheet, leaveConnection } from "../agents/ConnectionSheet.tsx"
 import { ApplyTemplateSheet } from "../agents/Templates.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import {
@@ -302,7 +302,7 @@ const backOf = (s: SheetT) =>
           : s._tag === "EditAutomation" && s.groupId
             ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "automations" })
             : s._tag === "EditConnection"
-              ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
+              ? () => leaveConnection(s)
               : s._tag === "ApplyTemplate"
                 ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
                 : null)

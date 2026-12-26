@@ -39,7 +39,7 @@ export const ModeNotes = ({ store, bot }: { store: Store; bot: Bot }) => {
     : modeNote(store, bot.connectorId, bot.runtimeMode, bot.model)
   return (
     <>
-      {limit ? <p className="mt-2 px-1 text-xs text-[var(--muted)]">{limit}</p> : null}
+      {limit ? <p className="mt-2 px-1 text-meta text-muted">{limit}</p> : null}
       {note ? (
         <div className="mt-2.5">
           <Note>{note}</Note>

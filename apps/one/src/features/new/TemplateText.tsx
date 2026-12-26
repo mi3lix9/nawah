@@ -1,10 +1,11 @@
 // A stranger's text, shown as text: no Markdown, no links, no HTML, nothing loaded. What hides in it shows by its code.
+import { ringInside } from "../../ui/press.ts"
 import { changedLines, firstPieces, lineDiff, linePieces, type ShownPart, textDirection } from "@nawah/client"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
-import { focusRing, SmallButton } from "../bot/settings/parts.tsx"
+import { SmallButton } from "../bot/settings/parts.tsx"
 
 /** Pieces of one line drawn at first, and more with each press: a line can be 256 KB long. */
 const PIECES = 100
@@ -35,7 +36,7 @@ export const Shown = ({ text, first = PIECES }: { text: string; first?: number }
             dir="ltr"
             role="img"
             aria-label={`${t("gal.hiddenChar")}: ${part.hidden}${part.count > 1 ? ` ×${formatNumber(part.count)}` : ""}`}
-            className="mx-0.5 inline-block rounded bg-[var(--warn-soft)] px-1 font-mono text-[11px] text-[var(--ink)] ring-1 ring-[var(--warn)]"
+            className="mx-0.5 inline-block rounded bg-warn-soft px-1 font-mono text-meta text-ink ring-1 ring-warn"
           >
             {part.hidden}
             {part.count > 1 ? ` ×${formatNumber(part.count)}` : null}
@@ -46,8 +47,8 @@ export const Shown = ({ text, first = PIECES }: { text: string; first?: number }
         <button
           type="button"
           className={cn(
-            "mx-1 inline-flex min-h-7 items-center rounded-md bg-[var(--surface-2)] px-2 text-[12px] font-medium text-[var(--accent)] max-md:min-h-11",
-            focusRing,
+            "mx-1 inline-flex min-h-7 items-center rounded-control bg-surface-2 px-2 text-meta font-medium text-accent-text",
+            ringInside,
           )}
           onClick={() => setPieces((n) => n + PIECES)}
         >
@@ -58,13 +59,10 @@ export const Shown = ({ text, first = PIECES }: { text: string; first?: number }
   )
 }
 
-const box = "overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface-2)]/40"
+const box = "overflow-hidden rounded-card border border-rule bg-surface-2/40"
 /** Every line starts on the file's side, whatever the page's language, so indentation reads as it was written. */
 const lineClass = (dir: "ltr" | "rtl") =>
-  cn(
-    "min-w-0 flex-1 py-px pe-3 whitespace-pre-wrap [overflow-wrap:anywhere]",
-    dir === "ltr" ? "text-left!" : "text-right!",
-  )
+  cn("min-w-0 flex-1 py-px pe-3 whitespace-pre-wrap wrap-anywhere", dir === "ltr" ? "text-left!" : "text-right!")
 
 /** Lines drawn at once: a file can have 256 KB of them. */
 const STEP = 400
@@ -83,17 +81,17 @@ export const TextFile = ({ label, text, line = null }: { label: string; text: st
   const first = useMemo(() => firstPieces(lines.slice(0, shown)), [lines, shown])
   return (
     <div role="group" aria-label={label} data-text-file="" className={box}>
-      <div dir={dir} className="py-2 text-[13px] leading-relaxed select-text">
+      <div dir={dir} className="py-2 text-meta leading-relaxed select-text">
         {lines.slice(0, shown).map((words, i) => (
           <div
             key={i}
             ref={i + 1 === line ? marked : undefined}
             data-line={i + 1}
-            className={cn("flex", i + 1 === line && "bg-[var(--warn-soft)]")}
+            className={cn("flex", i + 1 === line && "bg-warn-soft")}
           >
             <span
               aria-hidden="true"
-              className="w-11 shrink-0 py-px pe-2.5 text-end text-[11px] leading-[21px] text-[var(--muted)] tabular-nums select-none"
+              className="w-11 shrink-0 py-px pe-2.5 text-end text-meta leading-normal text-muted tabular-nums select-none"
             >
               {i + 1}
             </span>
@@ -104,10 +102,8 @@ export const TextFile = ({ label, text, line = null }: { label: string; text: st
         ))}
       </div>
       {left > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--rule)] px-3 py-2 text-[13px]">
-          <span className="flex-1 text-[var(--muted)]">
-            {t("gal.linesLeft", { count: left, n: formatNumber(left) })}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 border-t border-rule px-3 py-2 text-meta">
+          <span className="flex-1 text-muted">{t("gal.linesLeft", { count: left, n: formatNumber(left) })}</span>
           <SmallButton onClick={() => setShown((n) => n + 5 * STEP)}>{t("gal.showMore")}</SmallButton>
         </div>
       ) : null}
@@ -123,10 +119,10 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
   const first = useMemo(() => firstPieces(lines.slice(0, shown).map((line) => line?.text ?? "")), [lines, shown])
   return (
     <div role="group" aria-label={label} className={box}>
-      <div dir={dir} className="py-2 text-[13px] leading-relaxed select-text">
+      <div dir={dir} className="py-2 text-meta leading-relaxed select-text">
         {lines.slice(0, shown).map((line, i) =>
           line === null ? (
-            <div key={i} aria-hidden="true" className="ps-9 text-[var(--muted)]">
+            <div key={i} aria-hidden="true" className="ps-9 text-muted">
               …
             </div>
           ) : (
@@ -135,13 +131,13 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
               className={cn(
                 "flex",
                 line.kind === "added" && "bg-[color-mix(in_srgb,var(--ok)_14%,transparent)]",
-                line.kind === "removed" && "bg-[var(--danger-soft)]",
+                line.kind === "removed" && "bg-danger-soft",
               )}
             >
               <span
                 role="img"
                 aria-label={line.kind === "same" ? undefined : t(`gal.line.${line.kind}`)}
-                className="w-9 shrink-0 text-center text-[var(--muted)] select-none"
+                className="w-9 shrink-0 text-center text-muted select-none"
               >
                 {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}
               </span>
@@ -153,7 +149,7 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
         )}
       </div>
       {lines.length > shown ? (
-        <div className="border-t border-[var(--rule)] px-3 py-2">
+        <div className="border-t border-rule px-3 py-2">
           <SmallButton onClick={() => setShown((n) => n + 5 * STEP)}>{t("gal.showMore")}</SmallButton>
         </div>
       ) : null}
@@ -170,18 +166,15 @@ export const FileSection = ({ path, open: first, children }: { path: string; ope
         type="button"
         data-file={path}
         aria-expanded={open}
-        className={cn("flex min-h-9 w-full items-center gap-1.5 rounded-md text-start max-md:min-h-11", focusRing)}
+        className={cn("flex min-h-hit w-full items-center gap-1.5 rounded-control text-start", ringInside)}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon
           name="chevronRight"
           size={14}
-          className={cn(
-            "text-[var(--muted)] transition-transform motion-reduce:transition-none",
-            open ? "rotate-90" : "rtl:-scale-x-100",
-          )}
+          className={cn("text-muted transition-transform", open ? "rotate-90" : "rtl:-scale-x-100")}
         />
-        <span dir="ltr" className="min-w-0 font-mono text-xs break-all text-[var(--ink-2)]">
+        <span dir="ltr" className="min-w-0 font-mono text-meta break-all text-ink-2">
           {path}
         </span>
       </button>

@@ -1,8 +1,8 @@
 // Picking a Bot's character: the ready-made ones, then its color. New Bot and Bot settings › General use it.
+import { ringInside } from "../../../ui/press.ts"
 import { AVATAR_COLORS, BOT_AVATARS, type BotAvatar } from "@nawah/contracts"
 import { t } from "../../../i18n.ts"
 import { cn, useRadios } from "../../../ui/index.ts"
-import { focusRing } from "../settings/parts.tsx"
 import { Character } from "./Character.tsx"
 import { behind } from "./draw.ts"
 
@@ -23,7 +23,7 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
   )
   const color = useRadios([...AVATAR_COLORS], value?.color ?? null, (c) => value && pick({ ...value, color: c }))
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[var(--rule)] p-3">
+    <div className="flex flex-col gap-3 rounded-card border border-rule p-3">
       <div role="radiogroup" aria-label={t("ava.shape")} className="flex flex-wrap gap-1.5">
         {shapes.map((a, i) => (
           <button
@@ -32,15 +32,13 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
             aria-label={a.definition.name}
             data-shape={a.definition.id}
             className={cn(
-              "flex h-12 w-12 items-center justify-center rounded-xl border transition-colors",
-              focusRing,
-              i === at
-                ? "border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
-                : "border-transparent hover:bg-[var(--hover)]",
+              "flex h-12 w-12 items-center justify-center rounded-card border transition-colors",
+              ringInside,
+              i === at ? "border-accent bg-accent-soft ring-1 ring-accent" : "border-transparent",
             )}
           >
             <span
-              className="flex h-10 w-10 items-center justify-center rounded-full"
+              className="flex h-10 w-10 items-center justify-center rounded-pill"
               style={{ background: behind((i === at ? value! : a).color) }}
             >
               <Character avatar={i === at ? value! : a} size={34} state={null} follow={false} />
@@ -56,10 +54,10 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
               {...color(i)}
               aria-label={t(`ava.color.${c}`)}
               data-color={c}
-              className={cn("flex h-9 w-9 items-center justify-center rounded-full max-md:h-11 max-md:w-11", focusRing)}
+              className={cn("flex h-9 w-9 items-center justify-center rounded-pill", ringInside)}
             >
               <span
-                className="h-6 w-6 rounded-full border border-[var(--rule-strong)]"
+                className="h-6 w-6 rounded-pill border border-rule-strong"
                 style={{
                   background: c,
                   boxShadow: c === value.color ? "0 0 0 2px var(--bg), 0 0 0 4px var(--accent)" : undefined,
@@ -69,7 +67,7 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
           ))}
         </div>
       ) : null}
-      <p className="text-[12.5px] text-[var(--muted)]">{t("ava.askIt")}</p>
+      <p className="text-meta text-muted">{t("ava.askIt")}</p>
     </div>
   )
 }

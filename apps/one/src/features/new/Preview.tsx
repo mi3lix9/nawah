@@ -1,5 +1,6 @@
 // Everything a template brings, readable in full before a Bot is made from it. The same rows and pages show the owner
 // what they are about to share.
+import { ringInside } from "../../ui/press.ts"
 import {
   canUseTemplate,
   findingPlace,
@@ -22,7 +23,7 @@ import type { ReactNode, Ref } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, type IconName } from "../../ui/index.ts"
-import { focusRing, Heading, LinkRow, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
+import { Heading, LinkRow, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
 import { InfoRow } from "./parts.tsx"
 import { FileSection, Shown, TextFile } from "./TemplateText.tsx"
 
@@ -91,10 +92,10 @@ const whereWords = (f: TemplateFinding): string | null => {
 export const Tag = ({ tone, children }: { tone: "quiet" | "warn" | "danger"; children: ReactNode }) => (
   <span
     className={cn(
-      "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[11.5px] font-medium",
-      tone === "quiet" && "bg-[var(--surface-2)] text-[var(--ink-2)]",
-      tone === "warn" && "bg-[var(--warn-soft)] text-[var(--ink)]",
-      tone === "danger" && "bg-[var(--danger-soft)] text-[var(--danger)]",
+      "inline-flex shrink-0 items-center gap-1 rounded-pill px-2 py-px text-meta font-medium",
+      tone === "quiet" && "bg-surface-2 text-ink-2",
+      tone === "warn" && "bg-warn-soft text-ink",
+      tone === "danger" && "bg-danger-soft text-danger",
     )}
   >
     {children}
@@ -136,7 +137,7 @@ export const Badges = ({
 
 /** On a phone each link in the credit line is as tall as a finger. */
 const creditLink =
-  "rounded text-[var(--accent)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:inline-flex max-md:min-h-11 max-md:items-center"
+  "rounded text-accent-text underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent max-md:inline-flex max-md:items-center"
 
 const Author = ({ author }: { author: TemplateAuthor }) =>
   author.url ? (
@@ -174,7 +175,7 @@ export const Findings = ({
           <Icon
             name={f.level === "error" ? "ban" : "info"}
             size={17}
-            className={f.level === "error" ? "text-[var(--danger)]" : "text-[var(--warn)]"}
+            className={f.level === "error" ? "text-danger" : "text-warn"}
           />
           <Words title={<span className="font-medium">{ruleWords(f)}</span>} sub={where} />
         </>
@@ -182,13 +183,9 @@ export const Findings = ({
       return (
         <li key={i} data-finding={f.rule}>
           {go && place ? (
-            <button
-              type="button"
-              className={cn(rowClass, focusRing, "transition-colors hover:bg-[var(--hover)]")}
-              onClick={() => go(place)}
-            >
+            <button type="button" className={cn(rowClass, ringInside, "")} onClick={() => go(place)}>
               {words}
-              <span className="shrink-0 text-[13px] text-[var(--accent)]">{t("story.show")}</span>
+              <span className="shrink-0 text-meta text-accent-text">{t("story.show")}</span>
             </button>
           ) : (
             <div className={rowClass}>{words}</div>
@@ -268,7 +265,7 @@ export const PackageRows = ({ pkg, go }: { pkg: BotTemplatePackage; go: (place: 
             icon="send"
             title={t("gal.firstTask")}
             sub={
-              <span dir="auto" className="block whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <span dir="auto" className="block whitespace-pre-wrap wrap-anywhere">
                 {pkg.firstTask.split("\n").map((line, i) => (
                   <span key={i} className="block">
                     <Shown text={line} />
@@ -322,7 +319,7 @@ export const ReadPage = ({
           .filter((key) => pkg[key].trim() !== "")
           .map((key, i) => (
             <section key={key} className={cn("flex flex-col gap-2", i > 0 && "mt-6")}>
-              <h4 className="text-sm font-semibold">{t(TEXT_NAMES[key])}</h4>
+              <h4 className="text-sub font-semibold">{t(TEXT_NAMES[key])}</h4>
               {text(t(TEXT_NAMES[key]), pkg[key], place.file === key)}
             </section>
           )),
@@ -332,7 +329,7 @@ export const ReadPage = ({
         t("gal.skills", { count: pkg.skills.length }),
         pkg.skills.map((skill, i) => (
           <section key={skill.name} aria-label={skill.name} className={cn("flex flex-col gap-3", i > 0 && "mt-7")}>
-            <h4 className="text-sm font-semibold">
+            <h4 className="text-sub font-semibold">
               <span dir="ltr">{skill.name}</span>
             </h4>
             {skill.files.map((file, n) => {
@@ -355,10 +352,10 @@ export const ReadPage = ({
           <Note tone="info">{t("gal.addedPausedMany")}</Note>
           {pkg.automations.map((a, i) => (
             <section key={i} className="mt-5 flex flex-col gap-1.5">
-              <h4 dir="auto" className="text-sm font-semibold">
+              <h4 dir="auto" className="text-sub font-semibold">
                 <Shown text={a.name} />
               </h4>
-              <p className="text-[13px] text-[var(--muted)]">{triggerWords(a.when)}</p>
+              <p className="text-meta text-muted">{triggerWords(a.when)}</p>
               {text(a.name, a.prompt, false)}
             </section>
           ))}
@@ -395,12 +392,10 @@ export const Preview = ({
     <Page
       footer={
         <>
-          <Button variant="primary" className="max-md:h-11 max-md:flex-1" disabled={!usable} onClick={use}>
+          <Button variant="main" disabled={!usable} onClick={use}>
             {t("gal.use")}
           </Button>
-          <Button className="max-md:h-11" onClick={back}>
-            {t("common.back")}
-          </Button>
+          <Button onClick={back}>{t("common.back")}</Button>
         </>
       }
     >
@@ -413,16 +408,12 @@ export const Preview = ({
           photo={pkg.photo ? `data:${pkg.photo.mediaType};base64,${pkg.photo.data}` : null}
         />
         <div className="min-w-0 flex-1">
-          <h3
-            ref={titleRef}
-            tabIndex={-1}
-            className="text-[17px] leading-snug font-semibold outline-none [overflow-wrap:anywhere]"
-          >
+          <h3 ref={titleRef} tabIndex={-1} className="text-title leading-snug font-semibold outline-none wrap-anywhere">
             <span dir="auto">
               <Shown text={pkg.name} />
             </span>
           </h3>
-          <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-[var(--muted)]">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-meta text-muted">
             {pkg.author ? (
               <>
                 <span>
@@ -448,7 +439,7 @@ export const Preview = ({
           </p>
         </div>
       </div>
-      <p dir="auto" className="mb-2.5 text-sm [overflow-wrap:anywhere]">
+      <p dir="auto" className="mb-2.5 text-sub wrap-anywhere">
         <Shown text={pkg.description} />
       </p>
       <div className="mb-3 flex flex-wrap gap-1.5">
@@ -481,7 +472,7 @@ export const Preview = ({
       <Heading>{t("gal.youGet")}</Heading>
       <PackageRows pkg={pkg} go={go} />
       <Heading>{t("gal.notIncluded")}</Heading>
-      <p className="text-[13px] text-[var(--muted)]">{t("gal.notIncludedHint")}</p>
+      <p className="text-meta text-muted">{t("gal.notIncludedHint")}</p>
     </Page>
   )
 }

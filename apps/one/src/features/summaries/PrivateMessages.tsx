@@ -1,6 +1,7 @@
 // A Bot's messages that only I see, in the conversation they are about: Topics at the unread line, and follow-ups with
 // their answers. They aren't messages: no menu, reply, reaction, forward, pin or link, and nobody else knows of them.
 // Every word a Bot wrote is shown as plain text: it comes from other people's messages, so never links or images.
+import { ringInside } from "../../ui/press.ts"
 import {
   askedBot,
   type AskedBot,
@@ -29,8 +30,6 @@ import type { Row } from "../conversation/MessageList.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { jumpToSource } from "./data.ts"
 
-const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-
 /** The dashed card: whose it is, "Only you see this", ✕. */
 const PrivateCard = ({
   id,
@@ -49,14 +48,14 @@ const PrivateCard = ({
   const who = whoOf(directory(store), bot.botId)
   return (
     <li id={id} data-private="" aria-label={label} className="px-3 py-2 md:px-4">
-      <div className="w-full max-w-[42rem] rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-[var(--bg)] ps-3 pe-1.5 pt-1.5 pb-3 text-[var(--ink)]">
+      <div className="w-full max-w-[42rem] rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-bg ps-3 pe-1.5 pt-1.5 pb-3 text-ink">
         <div className="flex items-center gap-2">
           <WhoAvatar who={{ ...who, name: bot.botName, bot: true }} size={28} />
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 leading-tight">
-            <span dir="auto" className="min-w-0 truncate text-sm font-semibold text-[var(--bot)]">
+            <span dir="auto" className="min-w-0 truncate text-sub font-semibold text-bot">
               {bot.botName}
             </span>
-            <span className="flex items-center gap-1 text-xs text-[var(--muted)]">
+            <span className="flex items-center gap-1 text-meta text-muted">
               <Icon name="lock" size={11} />
               {t("sum.onlyYou")}
             </span>
@@ -65,7 +64,7 @@ const PrivateCard = ({
             icon="close"
             size={16}
             label={t("sum.close", { bot: iso(bot.botName) })}
-            className="h-9 w-9 shrink-0 rounded-full max-md:h-11 max-md:w-11"
+            className="h-9 w-9 shrink-0 rounded-pill"
             onClick={onClose}
           />
         </div>
@@ -76,11 +75,11 @@ const PrivateCard = ({
 }
 
 const tone = {
-  need: "bg-[var(--warn-soft)] text-[var(--warn)]",
-  decided: "bg-[var(--accent-soft)] text-[var(--accent)]",
-  coming: "bg-[var(--bot-soft)] text-[var(--bot)]",
+  need: "bg-warn-soft text-warn",
+  decided: "bg-accent-soft text-accent-text",
+  coming: "bg-bot-soft text-bot",
   done: "bg-[color-mix(in_srgb,var(--ok)_14%,var(--bg))] text-[color-mix(in_srgb,var(--ok)_65%,var(--ink))]",
-  plain: "bg-[var(--surface-2)] text-[var(--ink-2)]",
+  plain: "bg-surface-2 text-ink-2",
 } as const
 
 const chipOf = (i: ReadingItem, now: number): readonly [string, keyof typeof tone] => {
@@ -107,29 +106,26 @@ const TopicRow = ({ item, onClick }: { item: ReadingItem; onClick: () => void })
   // "Needs you" takes the chip, so its time joins the line under the title.
   const due = item.mine && item.due !== null ? rowTime(item.due, now) : null
   return (
-    <li className="border-t border-[var(--rule)]">
+    <li className="border-t border-rule">
       <button
         type="button"
         data-topic={item.id}
-        className={cn(
-          "flex min-h-11 w-full items-center gap-3 rounded-md py-2 text-start transition-colors hover:bg-[var(--hover)]",
-          focusRing,
-        )}
+        className={cn("flex min-h-11 w-full items-center gap-3 rounded-control py-2 text-start", ringInside)}
         onClick={onClick}
       >
         {/* As wide as their words, at the page's start: Android puts Latin words at the far end of a full-width line. */}
         <span className="flex min-w-0 flex-1 flex-col items-start">
-          <span dir="auto" className="max-w-full text-sm leading-snug font-medium break-words">
+          <span dir="auto" className="max-w-full text-sub leading-snug font-medium wrap-anywhere">
             {item.title}
           </span>
           {item.text || due ? (
-            <span dir="auto" className="max-w-full text-[13px] leading-snug break-words text-[var(--muted)]">
+            <span dir="auto" className="max-w-full text-meta leading-snug wrap-anywhere text-muted">
               {[item.text, due].filter(Boolean).join(" · ")}
             </span>
           ) : null}
         </span>
         <span
-          className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap", tone[color])}
+          className={cn("shrink-0 rounded-pill px-2.5 py-0.5 text-meta font-semibold whitespace-nowrap", tone[color])}
         >
           {chip}
         </span>
@@ -142,8 +138,8 @@ const Pill = ({ onClick, children }: { onClick: () => void; children: ReactNode 
   <button
     type="button"
     className={cn(
-      "inline-flex min-h-9 max-w-full items-center rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-semibold transition-colors hover:bg-[var(--selected)] max-md:min-h-11",
-      focusRing,
+      "inline-flex min-h-hit max-w-full items-center rounded-pill bg-surface-2 px-3.5 text-meta font-semibold transition-colors hover:bg-selected",
+      ringInside,
     )}
     onClick={onClick}
   >
@@ -184,7 +180,7 @@ const Topics = ({ m, items }: { m: PrivateMessage; items: ReadonlyArray<ReadingI
 
 /** "<Owner> runs this Bot and can see what you ask it." */
 export const OwnerNote = ({ name }: { name: string }) => (
-  <p role="note" className="rounded-xl bg-[var(--surface-2)] px-3 py-2 text-[13px] leading-snug text-[var(--ink-2)]">
+  <p role="note" className="rounded-card bg-surface-2 px-3 py-2 text-meta leading-snug text-ink-2">
     {t("sum.ownerSees", { owner: iso(name) })}
   </p>
 )
@@ -225,24 +221,24 @@ const FollowUp = ({
         <div className="flex justify-end ps-8">
           <p
             dir="auto"
-            className="max-w-full rounded-2xl bg-[var(--bubble-me)] px-3 py-1.5 text-[15px] leading-snug break-words whitespace-pre-wrap text-[var(--bubble-me-ink)]"
+            className="max-w-full rounded-2xl bg-bubble-me px-3 py-1.5 text-sub leading-snug wrap-anywhere whitespace-pre-wrap text-bubble-me-ink"
           >
             {question}
           </p>
         </div>
         <div role="status" className="flex flex-col gap-2">
           {answer !== null ? (
-            <p dir="auto" className="text-[15px] leading-normal break-words whitespace-pre-wrap">
+            <p dir="auto" className="text-sub leading-normal wrap-anywhere whitespace-pre-wrap">
               {answer}
             </p>
           ) : problem !== null ? (
-            <p className="text-sm text-[var(--danger)]">
+            <p className="text-sub text-danger">
               {problem}
               {/* Try again would ask another Bot, or nobody. */}
               {cant ? ` ${askProblemWords(cant, bot.botName)}` : null}
             </p>
           ) : (
-            <p className="flex items-center gap-2 text-sm text-[var(--muted)]">
+            <p className="flex items-center gap-2 text-sub text-muted">
               <span aria-hidden="true" className="typing-dots flex items-center gap-1">
                 <span />
                 <span />

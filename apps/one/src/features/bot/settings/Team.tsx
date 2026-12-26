@@ -48,17 +48,17 @@ export const Team = ({ bot, titleRef }: PageProps) => {
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("bs.team")} lead={t("bs.teamLead")} />
-      <div className="mb-4 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-[var(--surface-2)] p-3.5 text-center text-[13px]">
+      <div className="mb-4 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-card bg-surface-2 p-3.5 text-center text-meta">
         <span className="flex flex-col items-center gap-1">
-          <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--rule-strong)] text-[var(--ink)]">
+          <span className="flex h-[34px] w-[34px] items-center justify-center rounded-pill bg-rule-strong text-ink">
             <Icon name="bot" size={18} />
           </span>
           <span className="font-semibold">{t("bs.otherBot")}</span>
-          <span className="text-xs text-[var(--muted)]">{t("bs.otherBotHint")}</span>
+          <span className="text-meta text-muted">{t("bs.otherBotHint")}</span>
         </span>
-        <span className="flex max-w-32 flex-col items-center text-[var(--accent)]">
+        <span className="flex max-w-32 flex-col items-center text-accent-text">
           <Icon name="chevronRight" size={18} className="rtl:-scale-x-100" />
-          <span dir="ltr" className="max-w-full truncate text-xs">
+          <span dir="ltr" className="max-w-full truncate text-meta">
             @{bot.handle}
           </span>
         </span>
@@ -67,10 +67,10 @@ export const Team = ({ bot, titleRef }: PageProps) => {
           <span dir="auto" className="max-w-full truncate font-semibold">
             {bot.displayName}
           </span>
-          <span className="text-xs text-[var(--muted)]">{t("bs.thisBotHint")}</span>
+          <span className="text-meta text-muted">{t("bs.thisBotHint")}</span>
         </span>
       </div>
-      <h4 className="mb-2 text-sm font-semibold">{t("bs.whoAsks")}</h4>
+      <h4 className="mb-2 text-sub font-semibold">{t("bs.whoAsks")}</h4>
       <RadioRows
         label={t("bs.whoAsks")}
         value={bot.askAccess}
@@ -93,7 +93,7 @@ export const Team = ({ bot, titleRef }: PageProps) => {
         onChange={(e) => role.set(e.currentTarget.value)}
         onBlur={() => void role.commit()}
       />
-      <p className="mt-1 text-[12.5px] text-[var(--muted)]">
+      <p className="mt-1 text-meta text-muted">
         {t("bs.roleHint")}
         {role.value.length > MAX_ROLE_LENGTH * 0.9 ? (
           <span className="tabular-nums"> {t("recipe.chars", { count: role.value.length, max: MAX_ROLE_LENGTH })}</span>

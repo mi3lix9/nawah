@@ -10,8 +10,8 @@ import { PictureCards } from "./settings/parts.tsx"
 const Frame = ({ on, children }: { on: boolean; children?: ReactNode }) => (
   <span
     className={cn(
-      "flex min-w-0 flex-1 flex-col justify-center gap-2 rounded-md border-[1.5px] px-2",
-      on ? "border-[var(--accent)] bg-[var(--bg)]" : "border-dashed border-[var(--rule-strong)]",
+      "flex min-w-0 flex-1 flex-col justify-center gap-2 rounded-control border-[1.5px] px-2",
+      on ? "border-accent bg-bg" : "border-dashed border-rule-strong",
     )}
   >
     {children}
@@ -22,20 +22,20 @@ const Frame = ({ on, children }: { on: boolean; children?: ReactNode }) => (
 const Chat = (
   <Frame on>
     <span className="flex items-center gap-1.5">
-      <span className="h-3 w-3 shrink-0 rounded-full bg-[var(--accent)]" />
-      <span className="h-1.5 w-[55%] rounded-full bg-[var(--rule-strong)]" />
+      <span className="h-3 w-3 shrink-0 rounded-pill bg-accent" />
+      <span className="h-1.5 w-[55%] rounded-pill bg-rule-strong" />
     </span>
-    <span className="ms-auto h-2.5 w-[60%] rounded-full bg-[var(--accent)]" />
+    <span className="ms-auto h-2.5 w-[60%] rounded-pill bg-accent" />
   </Frame>
 )
 
 /** A Group: the Bot over its members. */
 const Group = (
   <Frame on>
-    <span className="mx-auto h-4 w-4 rounded-full bg-[var(--accent)]" />
+    <span className="mx-auto h-4 w-4 rounded-pill bg-accent" />
     <span className="flex justify-center gap-1.5">
       {[0, 1, 2].map((i) => (
-        <span key={i} className="h-3 w-3 rounded-full bg-[var(--rule-strong)]" />
+        <span key={i} className="h-3 w-3 rounded-pill bg-rule-strong" />
       ))}
     </span>
   </Frame>

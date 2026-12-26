@@ -1,5 +1,6 @@
 // Bot settings › People (specs/permissions §C): requests waiting for me, who may use the Bot, the people and Groups I
 // allowed and at what level, who may message it, and what each level may do.
+import { ringInside } from "../../../ui/press.ts"
 import {
   allowedModes,
   botGrantsOf,
@@ -36,7 +37,6 @@ import { RequestCard } from "../access.tsx"
 import { useAskToOpen } from "./modes.tsx"
 import {
   KeptNote,
-  focusRing,
   Heading,
   List,
   More,
@@ -65,7 +65,7 @@ export const People = ({ bot, titleRef }: PageProps) => {
       <PageHead titleRef={titleRef} title={t("bs.people")} lead={t("bs.peopleLead", { name: iso(bot.displayName) })} />
       {requests.length > 0 ? (
         <section aria-label={t("access.requests")} className="mb-5">
-          <h4 className="mb-2 text-sm font-semibold">{t("access.requests")}</h4>
+          <h4 className="mb-2 text-sub font-semibold">{t("access.requests")}</h4>
           <ul className="flex flex-col gap-2">
             {requests.map((r) => (
               <li key={r.id}>
@@ -85,7 +85,7 @@ const Access = ({ bot }: { bot: Bot }) => {
   const { otherPlaces } = kindHas(bot.kind)
   return (
     <>
-      <h4 className="mb-2 text-sm font-semibold">{t("bs.whoUses")}</h4>
+      <h4 className="mb-2 text-sub font-semibold">{t("bs.whoUses")}</h4>
       <RadioRows
         label={t("bs.whoUses")}
         value={bot.useAccess}
@@ -114,10 +114,10 @@ const Access = ({ bot }: { bot: Bot }) => {
           </List>
         </div>
       ) : (
-        <p className="mt-4 px-1 text-[13px] text-[var(--muted)]">{t("bs.noPrivate")}</p>
+        <p className="mt-4 px-1 text-meta text-muted">{t("bs.noPrivate")}</p>
       )}
       <More title={t("access.caps")}>
-        <p className="text-[13px] text-[var(--muted)]">{t("access.capsHint")}</p>
+        <p className="text-meta text-muted">{t("access.capsHint")}</p>
         <LevelCard bot={bot} level="trusted" />
         <LevelCard bot={bot} level="user" />
       </More>
@@ -209,7 +209,7 @@ const Grants = ({ bot }: { bot: Bot }) => {
             }}
           />
         ) : (
-          <Button variant="secondary" className="max-md:h-11" onClick={() => setAdding(true)}>
+          <Button onClick={() => setAdding(true)}>
             <Icon name="plus" size={15} />
             {t("access.add")}
           </Button>
@@ -263,13 +263,13 @@ const AddGrant = ({
           .slice(0, 5)
   const option = (key: string, avatar: ReactNode, name: string, side: string, choose: () => void) => (
     <li key={key}>
-      <button type="button" className={cn(rowClass, focusRing, "hover:bg-[var(--hover)]")} onClick={choose}>
+      <button type="button" className={cn(rowClass, ringInside, "")} onClick={choose}>
         {avatar}
         <span dir="auto" className="min-w-0 flex-1 truncate">
           {name}
         </span>
-        <span className="text-xs text-[var(--muted)]">{side}</span>
-        <Icon name="plus" size={15} className="text-[var(--muted)]" />
+        <span className="text-meta text-muted">{side}</span>
+        <Icon name="plus" size={15} className="text-muted" />
       </button>
     </li>
   )
@@ -277,7 +277,7 @@ const AddGrant = ({
     <div className="flex flex-col gap-2">
       <SearchField label={t("access.search")} value={query} onChange={setQuery} autoFocus />
       {q === "" ? null : shown.length === 0 && groups.length === 0 ? (
-        <p role="status" className="px-1 text-[13px] text-[var(--muted)]">
+        <p role="status" className="px-1 text-meta text-muted">
           {error ?? t(people === null ? "common.loading" : "access.noMatches")}
         </p>
       ) : (
@@ -328,9 +328,9 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
     },
   })
   return (
-    <section aria-label={t(`level.${level}`)} className="overflow-hidden rounded-xl border border-[var(--rule)]">
-      <h5 className="flex items-center gap-2 bg-[var(--surface-2)] px-3.5 py-2 text-sm font-semibold">
-        <Icon name={LEVEL_ICONS[level]} size={15} className="text-[var(--accent)]" />
+    <section aria-label={t(`level.${level}`)} className="overflow-hidden rounded-card border border-rule">
+      <h5 className="flex items-center gap-2 bg-surface-2 px-3.5 py-2 text-sub font-semibold">
+        <Icon name={LEVEL_ICONS[level]} size={15} className="text-accent-text" />
         {t(`level.${level}`)}
       </h5>
       {dialog}
@@ -349,9 +349,9 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
           guard({ bot: { levelCaps } }, () => void set(() => ({ runtimeMode })))
         }}
       />
-      {limit ? <p className="px-3.5 pb-2.5 text-xs text-[var(--muted)]">{limit}</p> : null}
-      <div className="flex flex-col gap-2 border-t border-[var(--rule)] px-3.5 py-2.5">
-        <span className="text-sm font-semibold">{t("access.tools")}</span>
+      {limit ? <p className="px-3.5 pb-2.5 text-meta text-muted">{limit}</p> : null}
+      <div className="flex flex-col gap-2 border-t border-rule px-3.5 py-2.5">
+        <span className="text-sub font-semibold">{t("access.tools")}</span>
         <div role="group" aria-label={t("access.tools")} className="flex flex-wrap gap-1.5">
           {TOOL_GROUPS.map((tool) => {
             const on = cap.tools.includes(tool)
@@ -361,10 +361,8 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
                 type="button"
                 aria-pressed={on}
                 className={cn(
-                  "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11",
-                  on
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold"
-                    : "border-[var(--rule)] text-[var(--ink-2)] hover:bg-[var(--hover)]",
+                  "inline-flex min-h-8 items-center gap-1.5 rounded-pill border px-3 text-meta transition-colors",
+                  on ? "border-accent bg-accent-soft font-semibold" : "border-rule text-ink-2",
                 )}
                 onClick={() =>
                   void set((c) => ({
@@ -379,7 +377,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
           })}
         </div>
       </div>
-      <label className={cn(rowClass, "border-t border-[var(--rule)]")}>
+      <label className={cn(rowClass, "border-t border-rule")}>
         <span className="flex-1 font-semibold">{t("access.turns")}</span>
         <Input
           type="number"
@@ -387,7 +385,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
           max={10000}
           inputMode="numeric"
           dir="ltr"
-          className="w-20 shrink-0 text-end tabular-nums max-md:h-11"
+          className="w-20 shrink-0 text-end tabular-nums"
           value={turns.value}
           onChange={(e) => turns.set(e.currentTarget.value)}
           onBlur={() => void turns.commit()}

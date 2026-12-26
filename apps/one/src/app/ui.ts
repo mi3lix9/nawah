@@ -22,6 +22,7 @@ export type BotSection =
   | "memory"
   | "tasks"
   | "team"
+  | "connections"
   | "activity"
   | "people"
   | "permissions"
@@ -35,8 +36,12 @@ export type BotTaskView =
 
 /** A page of New Bot. `read`: one text of the template in full. */
 export type NewBotPage =
+  | { readonly _tag: "job" }
   | { readonly _tag: "kind" }
+  | { readonly _tag: "name" }
   | { readonly _tag: "make" }
+  /** Connect a computer. */
+  | { readonly _tag: "connect" }
   | { readonly _tag: "gallery" }
   /** Paste a GitHub link, or open a file. */
   | { readonly _tag: "link" }
@@ -123,6 +128,8 @@ export type Sheet =
       readonly groupId: string
       readonly connectionId: string | null
       readonly kind: import("@nawah/contracts").ConnectionKind
+      /** Opened from this Bot's settings: Back goes there. */
+      readonly fromBot?: string
     }
   | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
@@ -463,6 +470,6 @@ export const openSheet = (sheet: Sheet | null) => setUi({ sheet })
 export const openNewBot = (homeGroupId?: string) =>
   setUi({
     newOpen: false,
-    sheet: { _tag: "NewBot", pages: [{ _tag: "kind" }], ...(homeGroupId ? { homeGroupId } : {}) },
+    sheet: { _tag: "NewBot", pages: [{ _tag: "job" }], ...(homeGroupId ? { homeGroupId } : {}) },
   })
 export const setDraft = (key: string, text: string) => setUi((u) => ({ drafts: { ...u.drafts, [key]: text } }))

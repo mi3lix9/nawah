@@ -59,22 +59,20 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
       <section
         aria-label={label}
         data-ask-private=""
-        className="flex flex-col gap-2 rounded-3xl border-[1.5px] border-dashed border-[var(--bot)] bg-[var(--bg)] p-2 focus-within:border-solid"
+        className="flex flex-col gap-2 rounded-3xl border-[1.5px] border-dashed border-bot bg-bg p-2 focus-within:border-solid"
       >
         <div className="flex items-center gap-2 ps-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bot-soft)] text-[var(--bot)]">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill bg-bot-soft text-bot">
             <Icon name="lock" size={15} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug">
-            <span className="truncate font-semibold text-[var(--bot)]">
-              {t("sum.asking", { bot: iso(bot.botName) })}
-            </span>
-            <span className="truncate text-[var(--ink-2)]">{t("sum.askingHint")}</span>
+          <span className="flex min-w-0 flex-1 flex-col text-meta leading-snug">
+            <span className="truncate font-semibold text-bot">{t("sum.asking", { bot: iso(bot.botName) })}</span>
+            <span className="truncate text-ink-2">{t("sum.askingHint")}</span>
           </span>
           <Button
             variant="ghost"
             aria-label={t("sum.stopAsking")}
-            className="h-9 shrink-0 rounded-full px-3 text-[13px] max-md:h-11"
+            className="h-9 shrink-0 rounded-pill px-3 text-meta"
             onClick={stop}
           >
             {t("common.cancel")}
@@ -84,7 +82,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
           <OwnerNote name={bot.ownerName} />
         ) : null}
         {tooLong ? (
-          <p role="alert" className="px-2 text-sm text-[var(--danger)]">
+          <p role="alert" className="px-2 text-sub text-danger">
             {t("compose.tooLong", { length: text.trim().length, max: MAX_ASK_LENGTH })}
           </p>
         ) : null}
@@ -98,7 +96,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
             aria-label={label}
             placeholder={label}
             dir={text === "" ? undefined : "auto"}
-            className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-[15px] leading-6 text-[var(--ink)] outline-none placeholder:text-[var(--muted)] max-md:text-[17px]"
+            className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-sub leading-6 text-ink outline-none placeholder:text-muted"
             onChange={(e) => change((e.target as unknown as { value: string }).value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -118,7 +116,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
             type="button"
             aria-label={t("sum.send", { bot: iso(bot.botName) })}
             disabled={!ready}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--bot)] text-[var(--bg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--bot)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:opacity-40"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-pill bg-bot text-bg outline-none focus-visible:ring-2 focus-visible:ring-bot focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:opacity-40"
             onClick={send}
           >
             <Icon name="send" size={17} />
@@ -142,18 +140,18 @@ export const AskClosed = ({ bot, why }: { bot: AskedBot; why: AskProblem }) => {
       <div
         role="status"
         data-ask-closed=""
-        className="flex items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-[var(--bg)] py-1.5 ps-3.5 pe-1.5 text-[13px] leading-snug"
+        className="flex items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-bg py-1.5 ps-3.5 pe-1.5 text-meta leading-snug"
       >
         <span className="flex min-w-0 flex-1 flex-col">
           <span>{askProblemWords(why, bot.botName)}</span>
           {draft ? (
-            <span dir="auto" className="truncate text-[var(--muted)]">
+            <span dir="auto" className="truncate text-muted">
               {t("sum.notSent", { text: iso(draft) })}
             </span>
           ) : null}
         </span>
         {draft ? (
-          <Button variant="ghost" className="h-9 shrink-0 rounded-full px-3 text-[13px] max-md:h-11" onClick={copy}>
+          <Button variant="ghost" className="h-9 shrink-0 rounded-pill px-3 text-meta" onClick={copy}>
             {t("ctx.copyText")}
           </Button>
         ) : null}
@@ -161,7 +159,7 @@ export const AskClosed = ({ bot, why }: { bot: AskedBot; why: AskProblem }) => {
           icon="close"
           size={16}
           label={t("common.close")}
-          className="h-9 w-9 shrink-0 rounded-full max-md:h-11 max-md:w-11"
+          className="h-9 w-9 shrink-0 rounded-pill"
           onClick={() => session.update(dismissAskClosed)}
         />
       </div>

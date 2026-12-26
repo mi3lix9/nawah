@@ -40,15 +40,15 @@ const GateLevels = ({ label, value, pick }: { label: string; value: GateLevel; p
     <span
       role="radiogroup"
       aria-label={label}
-      className="flex shrink-0 gap-0.5 rounded-[9px] bg-[var(--surface-2)] p-[3px] max-md:w-full"
+      className="flex shrink-0 gap-0.5 rounded-[9px] bg-surface-2 p-[3px] max-md:w-full"
     >
       {LEVELS.map((level, i) => (
         <button
           key={level}
           {...radio(i)}
           className={cn(
-            "inline-flex min-h-7 items-center justify-center rounded-[7px] px-2.5 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11 max-md:flex-1 max-md:px-1",
-            level === value ? "bg-[var(--bg)] font-semibold shadow-xs" : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
+            "inline-flex min-h-7 items-center justify-center rounded-[7px] px-2.5 text-meta whitespace-nowrap transition-colors max-md:px-1",
+            level === value ? "bg-bg font-semibold shadow-xs" : "text-ink-2",
           )}
         >
           {t(`bs.gateLevel.${level}`)}
@@ -79,7 +79,7 @@ const Others = ({
     const patch = (b: Bot) => ({ levelCaps: { ...b.levelCaps, user: { ...b.levelCaps.user, runtimeMode } } })
     guard({ bot: patch(bot) }, () => void save(patch))
   }
-  if (bot.kind === "me") return <p className="px-1 text-[13px] text-[var(--muted)]">{t("bs.othersMe")}</p>
+  if (bot.kind === "me") return <p className="px-1 text-meta text-muted">{t("bs.othersMe")}</p>
   const only = bot.kind === "group"
   const shown = (places ?? []).filter((p) => only || p.mode !== null || p.memberMode !== null)
   return (
@@ -134,7 +134,7 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("bs.permissions")} lead={t("bs.permissionsLead")} />
-      <h4 className="mb-2 text-sm font-semibold">{t("bs.whenMine")}</h4>
+      <h4 className="mb-2 text-sub font-semibold">{t("bs.whenMine")}</h4>
       <RadioRows
         label={t("bs.whenMine")}
         value={runs}
@@ -165,12 +165,12 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
           </li>
         ))}
       </List>
-      <p className="mt-2 flex flex-wrap items-center gap-x-2 px-1 text-[12.5px] text-[var(--muted)]">
+      <p className="mt-2 flex flex-wrap items-center gap-x-2 px-1 text-meta text-muted">
         {t(bot.gatesFollowMode ? "bs.gatesFollow" : "bs.gatesOwn")}
         {bot.gatesFollowMode ? null : (
           <button
             type="button"
-            className="rounded-md py-1 text-[var(--accent)] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11"
+            className="rounded-control py-1 text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => void save({ gatesFollowMode: true })}
           >
             {t("bs.gatesFollowAgain")}
@@ -186,7 +186,7 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
             <li key={r.id} className={rowClass}>
               <Words
                 title={
-                  <code dir="ltr" className="font-mono text-[13px] [overflow-wrap:anywhere]">
+                  <code dir="ltr" className="font-mono text-meta wrap-anywhere">
                     {r.pattern ?? r.tool}
                   </code>
                 }

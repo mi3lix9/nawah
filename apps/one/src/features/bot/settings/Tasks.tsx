@@ -1,6 +1,7 @@
 // Bot settings › Automatic tasks: what the Bot does without being asked. Each task in a sentence with how it went and
 // a switch, ideas to start from, and how much the Bot may do by itself (`Bot.initiative`, as two switches). "New task"
 // opens its starting points; a task opens in ./TaskEditor.tsx.
+import { ringInside } from "../../../ui/press.ts"
 import {
   initiativeSwitches,
   taskBlock,
@@ -18,7 +19,6 @@ import { Button, cn, Icon, type IconName, useToast } from "../../../ui/index.ts"
 import { draftOf, saveAutomation, type useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, useBotPlaces } from "../../agents/parts.tsx"
 import {
-  focusRing,
   Heading,
   List,
   NoRows,
@@ -29,7 +29,6 @@ import {
   RowSwitch,
   SmallButton,
   SwitchRow,
-  Tile,
 } from "./parts.tsx"
 import { trackSave, useSaveBot } from "./save.ts"
 
@@ -54,24 +53,24 @@ const PRESET_ICONS: Record<TaskPreset, IconName> = {
 
 /** Starting points as cards; each opens the editor with its draft. */
 export const PresetCards = ({ botId, presets }: { botId: string; presets: ReadonlyArray<TaskPreset> }) => (
-  <ul className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+  <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 max-md:grid-cols-1">
     {presets.map((preset) => (
       <li key={preset} className="flex">
         <button
           type="button"
           data-preset={preset}
           className={cn(
-            "flex w-full items-start gap-2.5 rounded-xl border border-[var(--rule)] p-3 text-start transition-colors hover:bg-[var(--hover)]",
-            focusRing,
+            "flex min-h-row w-full items-center gap-3 rounded-card bg-surface-2 px-4 py-2 text-start",
+            ringInside,
           )}
           onClick={() =>
             openSheet({ _tag: "BotSettings", botId, tab: "tasks", task: { _tag: "edit", id: null, preset } })
           }
         >
-          <Tile icon={PRESET_ICONS[preset]} />
-          <span className="flex min-w-0 flex-col text-sm">
+          <Icon name={PRESET_ICONS[preset]} size={22} className="text-ink-2" />
+          <span className="flex min-w-0 flex-col text-sub">
             <span className="font-semibold">{t(`bs.preset.${preset}`)}</span>
-            <span className="text-[12.5px] text-[var(--muted)]">{t(`bs.preset.${preset}Hint`)}</span>
+            <span className="text-meta text-muted">{t(`bs.preset.${preset}Hint`)}</span>
           </span>
         </button>
       </li>
@@ -90,7 +89,7 @@ export const TaskPicker = ({ bot, titleRef }: PageProps) => (
 const HowItGoes = ({ a, bot }: { a: Automation; bot: Bot }) => {
   const block = a.enabled ? taskBlock(bot, { kind: a.when._tag, createdBy: a.createdBy }) : null
   // "off" and "paused" stop every task and are said once, over the list.
-  if (block === "full") return <span className="text-[var(--warn)]">{t("bs.taskNeedsFull")}</span>
+  if (block === "full") return <span className="text-warn">{t("bs.taskNeedsFull")}</span>
   const next =
     a.enabled && block === null && a.nextAt !== null ? t("bs.taskNext", { when: taskMoment(a.nextAt) }) : null
   return (
@@ -103,9 +102,7 @@ const HowItGoes = ({ a, bot }: { a: Automation; bot: Bot }) => {
         <span>{t("bs.taskNever")}</span>
       )}
       {next ? ` ${next}` : null}
-      {a.failures > 0 ? (
-        <span className="block text-[var(--danger)]">{t("ag.failures", { count: a.failures })}</span>
-      ) : null}
+      {a.failures > 0 ? <span className="block text-danger">{t("ag.failures", { count: a.failures })}</span> : null}
     </>
   )
 }
@@ -144,11 +141,10 @@ export const Tasks = ({
         lead={t("bs.tasksLead", { name: iso(bot.displayName) })}
         action={
           <Button
-            variant="primary"
-            className="px-3.5 max-md:h-11"
+            variant="main"
             onClick={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "tasks", task: { _tag: "pick" } })}
           >
-            <Icon name="plus" size={15} />
+            <Icon name="plus" size={18} />
             {t("bs.newTask")}
           </Button>
         }
@@ -174,28 +170,23 @@ export const Tasks = ({
             <li key={a.id} className="flex items-center gap-1 pe-2">
               <button
                 type="button"
-                className={cn(
-                  "flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3.5 text-start text-sm transition-colors hover:bg-[var(--hover)]",
-                  focusRing,
-                )}
+                className={cn("flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-4 text-start text-name", ringInside)}
                 onClick={() =>
                   openSheet({ _tag: "BotSettings", botId: bot.id, tab: "tasks", task: { _tag: "edit", id: a.id } })
                 }
               >
-                <Tile icon={TASK_ICONS[a.when._tag]} />
+                <Icon name={TASK_ICONS[a.when._tag]} size={22} className="text-ink-2" />
                 <span className={cn("flex min-w-0 flex-1 flex-col", !(a.enabled && tasks) && "opacity-60")}>
-                  <span className="flex items-center gap-2">
-                    <span dir="auto" className="truncate font-semibold">
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span dir="auto" className="wrap-anywhere">
                       {a.name}
                     </span>
                     {a.createdBy === "bot" ? (
-                      <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 text-xs font-medium text-[var(--accent)]">
-                        {t("ag.byBot", { name: iso(bot.displayName) })}
-                      </span>
+                      <span className="text-meta text-muted">{t("ag.byBot", { name: iso(bot.displayName) })}</span>
                     ) : null}
                   </span>
-                  <span className="text-[12.5px] text-[var(--muted)]">{taskLine(a, names)}</span>
-                  <span className="text-[12.5px] text-[var(--muted)]">
+                  <span className="text-meta text-muted">{taskLine(a, names)}</span>
+                  <span className="text-meta text-muted">
                     <HowItGoes a={a} bot={bot} />
                   </span>
                 </span>

@@ -11,16 +11,16 @@ import { loadConnections } from "./data.ts"
 export const SectionTitle = ({ title, hint, end }: { title: string; hint?: string; end?: ReactNode }) => (
   <div className="flex items-end gap-3">
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {hint ? <p className="text-xs text-[var(--muted)]">{hint}</p> : null}
+      <h3 className="text-sub font-semibold">{title}</h3>
+      {hint ? <p className="text-meta text-muted">{hint}</p> : null}
     </div>
     {end}
   </div>
 )
 
 export const Empty = ({ icon, text, children }: { icon: IconName; text: string; children?: ReactNode }) => (
-  <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-[var(--muted)]">
-    <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-2)]">
+  <div className="flex flex-col items-center gap-2 py-8 text-center text-sub text-muted">
+    <span className="inline-flex h-12 w-12 items-center justify-center rounded-pill bg-surface-2">
       <Icon name={icon} size={22} />
     </span>
     {text}
@@ -45,13 +45,13 @@ export const triggerEmoji = (a: Pick<Automation, "when">) =>
   })[a.when._tag]
 
 export const OUTCOME_CLASS: Record<AutomationOutcome, string> = {
-  queued: "text-[var(--muted)]",
-  running: "text-[var(--accent)]",
-  posted: "text-[var(--ok,#16a34a)]",
-  silent: "text-[var(--muted)]",
-  skipped: "text-[var(--muted)]",
-  missed: "text-[#b45309] dark:text-[#fbbf24]",
-  failed: "text-[var(--danger)]",
+  queued: "text-muted",
+  running: "text-accent-text",
+  posted: "text-ok",
+  silent: "text-muted",
+  skipped: "text-muted",
+  missed: "text-warn",
+  failed: "text-danger",
 }
 
 export const outcomeWords = (o: AutomationOutcome) => t(`ag.outcome.${o}`)
@@ -113,5 +113,4 @@ export const useMyGroups = () => {
   }, [session, key])
 }
 
-export const rowClass =
-  "flex flex-col divide-y divide-[var(--rule)] rounded-xl border border-[var(--rule)] bg-[var(--bg)]"
+export const rowClass = "flex flex-col divide-y divide-[var(--rule)] rounded-card border border-rule bg-bg"

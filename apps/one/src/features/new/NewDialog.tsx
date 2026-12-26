@@ -14,7 +14,7 @@ type Kind = "chat" | "group" | "bot"
 type Open = Exclude<Kind, "bot">
 
 const field =
-  "h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
+  "h-10 w-full rounded-control border border-rule-strong bg-bg px-3 text-sub outline-none focus:border-accent"
 
 /** What I may make on this server. */
 const kindsOf = (store: Store): ReadonlyArray<Kind> => [
@@ -138,7 +138,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
               key={p.person.id}
               type="button"
               aria-label={t("new.removeNamed", { name: shownName(p.person) })}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] py-1 ps-1 pe-2 text-sm"
+              className="inline-flex items-center gap-1.5 rounded-control bg-accent-soft py-1 ps-1 pe-2 text-sub"
               onClick={() => togglePick(p)}
             >
               <Avatar name={p.person.displayName} color={p.person.avatarColor} size={22} />
@@ -155,7 +155,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
         onChange={changeQuery}
       />
       {!typing && people.length > 0 ? (
-        <h3 className="-mb-2 px-2 text-xs font-medium text-[var(--muted)]">{t("recentPeople")}</h3>
+        <h3 className="-mb-2 px-2 text-meta font-medium text-muted">{t("recentPeople")}</h3>
       ) : null}
       {!typing && people.length === 0 ? null : (
         <ul aria-label={typing ? t("new.people") : t("recentPeople")} className="flex flex-col">
@@ -167,8 +167,8 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
                   type="button"
                   aria-pressed={kind === "group" ? on : undefined}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)]",
-                    on && "bg-[var(--selected)]",
+                    "flex w-full items-center gap-3 rounded-control px-2 py-2 text-start",
+                    on && "bg-selected",
                   )}
                   onClick={() => togglePick(p)}
                 >
@@ -182,7 +182,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
                     <span dir="auto" className="font-medium">
                       {shownName(p.person)}
                     </span>
-                    <span dir="ltr" className="ms-2 text-sm text-[var(--muted)]">
+                    <span dir="ltr" className="ms-2 text-sub text-muted">
                       @{p.person.handle}
                     </span>
                   </span>
@@ -192,7 +192,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
             )
           })}
           {query.trim().length >= 2 && results.length === 0 ? (
-            <li className="px-2 py-3 text-sm text-[var(--muted)]">{t("new.noOne")}</li>
+            <li className="px-2 py-3 text-sub text-muted">{t("new.noOne")}</li>
           ) : null}
         </ul>
       )}
@@ -218,11 +218,11 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
   return (
     <div className="flex flex-col gap-4 p-5">
       <header className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{t(TITLES[kind])}</h2>
+        <h2 className="text-title font-semibold">{t(TITLES[kind])}</h2>
         <IconButton label={t("common.close")} icon="close" onClick={close} />
       </header>
       {tabs.length > 1 ? (
-        <div role="tablist" aria-label={t("new.what")} className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
+        <div role="tablist" aria-label={t("new.what")} className="flex gap-1 rounded-control bg-surface-2 p-1">
           {tabs.map((k) => (
             <button
               key={k}
@@ -230,8 +230,8 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
               role="tab"
               aria-selected={kind === k}
               className={cn(
-                "flex-1 rounded-md py-1.5 text-sm",
-                kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
+                "flex-1 rounded-control py-1.5 text-sub",
+                kind === k ? "bg-bg font-semibold shadow-sm" : "text-ink-2",
               )}
               onClick={() => changeKind(k)}
             >
@@ -249,7 +249,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
                   key={sheet._tag}
                   type="button"
                   data-new-channel={sheet._tag}
-                  className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
+                  className="flex h-10 items-center justify-center gap-2 rounded-control border border-rule text-sub font-medium"
                   onClick={() => {
                     close()
                     openSheet(sheet)
@@ -261,12 +261,12 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
               ))}
             </div>
           ) : null}
-          <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
+          <p className="mb-3 text-sub text-muted">{t("new.chatHint")}</p>
           {peoplePicker}
         </div>
       ) : (
         <form role="tabpanel" className="flex flex-col gap-3" onSubmit={submitGroup}>
-          <p className="text-sm text-[var(--muted)]">{t("groupAbout")}</p>
+          <p className="text-sub text-muted">{t("groupAbout")}</p>
           <input
             aria-label={t("new.groupName")}
             placeholder={t("new.groupName")}
@@ -276,7 +276,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
             value={groupName}
             onChange={(e) => setGroupName(e.currentTarget.value)}
           />
-          <label className="flex flex-col gap-1 text-sm font-medium">
+          <label className="flex flex-col gap-1 text-sub font-medium">
             {t("new.firstRoom")}
             <input
               aria-label={t("new.firstRoom")}
@@ -287,9 +287,9 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
               onChange={(e) => setRoomName(roomNameInput(e.currentTarget.value))}
             />
           </label>
-          <p className="text-sm font-medium">{t("peopleOptional")}</p>
+          <p className="text-sub font-medium">{t("peopleOptional")}</p>
           {peoplePicker}
-          <Button variant="primary" type="submit" disabled={groupName.trim() === "" || busy}>
+          <Button variant="main" type="submit" disabled={groupName.trim() === "" || busy}>
             {t("new.createGroup")}
           </Button>
         </form>

@@ -38,29 +38,27 @@ export const TemplatesTab = ({ view }: { view: GroupView }) => {
   })).filter((x) => x.templates.length > 0)
   return (
     <div className="flex flex-col gap-5">
-      <p className="px-1 text-xs text-[var(--muted)]">{t("ag.templatesHint")}</p>
+      <p className="px-1 text-meta text-muted">{t("ag.templatesHint")}</p>
       {areas.map(({ area, templates }) => (
         <section key={area} className="flex flex-col gap-2">
-          <h3 className="px-1 text-[13px] font-semibold tracking-wide text-[var(--muted)] uppercase">
-            {templateAreaName(area)}
-          </h3>
+          <h3 className="px-1 text-meta font-semibold tracking-wide text-muted uppercase">{templateAreaName(area)}</h3>
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {templates.map((tpl) => (
               <li key={tpl.id}>
                 <button
                   type="button"
-                  className="flex w-full items-start gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 text-start shadow-xs transition hover:border-[var(--accent)]"
+                  className="flex w-full items-start gap-3 rounded-card border border-rule bg-bg p-3 text-start shadow-xs transition hover:border-accent"
                   onClick={() => openSheet({ _tag: "ApplyTemplate", groupId: view.group.id, templateId: tpl.id })}
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-lg"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-surface-2 text-title"
                   >
                     {tpl.emoji}
                   </span>
                   <span className="flex min-w-0 flex-col">
-                    <span className="text-sm font-semibold">{templateName(tpl)}</span>
-                    <span className="text-xs text-[var(--muted)]">{templateSub(tpl)}</span>
+                    <span className="text-sub font-semibold">{templateName(tpl)}</span>
+                    <span className="text-meta text-muted">{templateSub(tpl)}</span>
                   </span>
                 </button>
               </li>
@@ -132,17 +130,17 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-2)] text-xl"
+            className="flex h-11 w-11 items-center justify-center rounded-card bg-surface-2 text-xl"
           >
             {tpl.emoji}
           </span>
           <span className="flex min-w-0 flex-col">
-            <span className="text-base font-semibold">{templateName(tpl)}</span>
-            <span className="text-xs text-[var(--muted)]">{templateSub(tpl)}</span>
+            <span className="text-name font-semibold">{templateName(tpl)}</span>
+            <span className="text-meta text-muted">{templateSub(tpl)}</span>
           </span>
         </div>
         {mine.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">{t("ag.needBot")}</p>
+          <p className="text-sub text-muted">{t("ag.needBot")}</p>
         ) : (
           <section className="flex flex-col gap-3">
             <SectionTitle title={t("ag.whoPlays")} />
@@ -172,7 +170,7 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
               {planLines(plan).map((l, i) => (
                 <li
                   key={i}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--rule)] bg-[var(--surface-2)] px-2.5 py-1 text-xs"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-pill border border-rule bg-surface-2 px-2.5 py-1 text-meta"
                 >
                   {l.kind === "bot" ? (
                     <span className="truncate">{`🤖 ${name(l.botId)}: ${t("ag.roleSet")}`}</span>
@@ -184,15 +182,13 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-[var(--muted)]">{t("ag.editableAfter")}</p>
+            <p className="text-meta text-muted">{t("ag.editableAfter")}</p>
           </section>
         ) : null}
       </div>
-      <footer className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-[var(--rule)] bg-[var(--bg)] px-5 py-3 max-md:pb-[max(12px,env(safe-area-inset-bottom))]">
-        <Button variant="secondary" onClick={back}>
-          {t("common.cancel")}
-        </Button>
-        <Button variant="primary" disabled={!ready || busy} onClick={apply}>
+      <footer className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-rule bg-bg px-5 py-3 max-md:pb-[max(12px,env(safe-area-inset-bottom))]">
+        <Button onClick={back}>{t("common.cancel")}</Button>
+        <Button variant="main" disabled={!ready || busy} onClick={apply}>
           {t("ag.addToGroup")}
         </Button>
       </footer>

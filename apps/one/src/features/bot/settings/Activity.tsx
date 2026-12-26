@@ -29,15 +29,15 @@ import { openUrl } from "../../conversation/message/open.ts"
 import { openApproval } from "../../thread/actions.ts"
 import { PersonAvatar } from "../../shell/avatars.tsx"
 import { botById } from "../access.tsx"
-import { Heading, List, NoRows, Page, PageHead, type PageProps, rowClass, SmallButton, Tile, Words } from "./parts.tsx"
+import { Heading, List, NoRows, Page, PageHead, type PageProps, rowClass, SmallButton, Words } from "./parts.tsx"
 import { TASK_ICONS } from "./Tasks.tsx"
 
 const STATE_CLASS = {
-  done: "text-[var(--ok)]",
-  failed: "text-[var(--danger)]",
-  stopped: "text-[var(--muted)]",
-  waiting: "text-[var(--warn)]",
-  running: "text-[var(--accent)]",
+  done: "text-ok",
+  failed: "text-danger",
+  stopped: "text-muted",
+  waiting: "text-warn",
+  running: "text-accent-text",
 } as const
 
 const loadTurns = (session: Session, botId: string, before: number | null) =>
@@ -61,7 +61,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
 
   const icon = (id: string) => {
     const a = tasks.get(id)
-    return <Tile icon={a ? TASK_ICONS[a.when._tag] : "clock"} />
+    return <Icon name={a ? TASK_ICONS[a.when._tag] : "clock"} size={22} className="text-ink-2" />
   }
   const row = (key: string, lead: ReactNode, title: string, sub: ReactNode, end: ReactNode) => (
     <li key={key} className={rowClass}>
@@ -73,7 +73,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
   /** Waiting for me: said in place of how it goes, with the way to the card. */
   const waits = (approval: Approval) => (
     <span className="flex shrink-0 flex-col items-end gap-1">
-      <span className="text-[13px] font-medium text-[var(--warn)]">{t("bs.waitsForYou")}</span>
+      <span className="text-meta font-medium text-warn">{t("bs.waitsForYou")}</span>
       <SmallButton
         onClick={() =>
           void openApproval(session, bot, approval).then(
@@ -100,7 +100,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
       approval ? (
         waits(approval)
       ) : (
-        <span className={cn("shrink-0 text-[13px] font-medium", OUTCOME_CLASS[r.outcome])}>
+        <span className={cn("shrink-0 text-meta font-medium", OUTCOME_CLASS[r.outcome])}>
           {outcomeWords(r.outcome)}
         </span>
       ),
@@ -133,7 +133,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
         waits(approval)
       ) : (
         <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className={cn("text-[13px] font-medium", STATE_CLASS[state])}>
+          <span className={cn("text-meta font-medium", STATE_CLASS[state])}>
             {state === "running" ? t("activity.running") : t(`activity.state.${state}`)}
           </span>
           {a.t3ThreadId ? (
@@ -154,7 +154,15 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
     store,
     bot.id,
     [...(area?.running ?? []), ...held, ...people.filter(going)].map((x) => x.turnId),
-  ).map((a) => row(a.id, <Tile icon="hand" />, approvalWords(a), taskMoment(a.createdAt), waits(a)))
+  ).map((a) =>
+    row(
+      a.id,
+      <Icon name="hand" size={22} className="text-ink-2" />,
+      approvalWords(a),
+      taskMoment(a.createdAt),
+      waits(a),
+    ),
+  )
   const now = [...others, ...[...(area?.running ?? []), ...held].map(runRow), ...people.filter(going).map(turnRow)]
   const past = [
     ...ended.map((r) => ({ at: r.startedAt, show: () => runRow(r) })),
@@ -168,7 +176,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
         <NoRows load={load} empty="" />
       ) : (
         <>
-          <h4 className="mb-2 text-sm font-semibold">{t("bs.now")}</h4>
+          <h4 className="mb-2 text-sub font-semibold">{t("bs.now")}</h4>
           {now.length > 0 ? (
             <List label={t("bs.now")}>{now}</List>
           ) : (
@@ -191,12 +199,12 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
                 {area.teamRuns.map((r) =>
                   row(
                     r.id,
-                    <Tile icon="bot" />,
+                    <Icon name="bot" size={22} className="text-ink-2" />,
                     teamRunBots(r)
                       .map((id) => botById(store, id)?.displayName ?? "?")
                       .join(" → "),
                     t("ag.stepOf", { n: r.steps.length, max: r.maxSteps }),
-                    <span className="shrink-0 text-[13px] text-[var(--ink-2)]">{t(`ag.run.${r.state}`)}</span>,
+                    <span className="shrink-0 text-meta text-ink-2">{t(`ag.run.${r.state}`)}</span>,
                   ),
                 )}
               </List>
@@ -210,8 +218,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
           )}
           {people.length > 0 && !end ? (
             <Button
-              variant="secondary"
-              className="mt-3 self-center max-md:h-11"
+              className="mt-3 self-center"
               onClick={() => {
                 const last = people.at(-1)
                 if (last) turns(last.startedAt).catch((e: Error) => toast(e.message))

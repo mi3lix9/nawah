@@ -59,18 +59,16 @@ export const Segmented = ({
     pick,
   )
   return (
-    <div className="flex flex-col gap-1.5 text-sm font-medium">
+    <div className="flex flex-col gap-1.5 text-sub font-medium">
       <span>{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
+      <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-control bg-surface-2 p-1">
         {options.map((x, i) => (
           <button
             key={x.value}
             {...radio(i)}
             className={cn(
-              "flex min-w-0 flex-1 items-center justify-center rounded-md px-2 py-1.5 text-[13px] transition-colors",
-              value === x.value
-                ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm"
-                : "font-normal text-[var(--ink-2)] hover:bg-[var(--hover)]",
+              "flex min-w-0 flex-1 items-center justify-center rounded-control px-2 py-1.5 text-meta transition-colors",
+              value === x.value ? "bg-surface font-semibold text-ink shadow-sm" : "font-normal text-ink-2",
             )}
           >
             <span className="truncate">{x.label}</span>
