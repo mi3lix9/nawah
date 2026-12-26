@@ -400,7 +400,7 @@ export const SheetHost = () => {
             "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
           // One size, whatever the section holds or loads.
           (bot || own || s?._tag === "EditAutomation") &&
-            "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
+            "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))] md:max-w-none",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "HtmlPage" &&
             "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",

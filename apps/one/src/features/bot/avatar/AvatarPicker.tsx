@@ -23,7 +23,7 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
   )
   const color = useRadios([...AVATAR_COLORS], value?.color ?? null, (c) => value && pick({ ...value, color: c }))
   return (
-    <div className="flex flex-col gap-3 rounded-card border border-rule p-3">
+    <div className="flex flex-col gap-2">
       <div role="radiogroup" aria-label={t("ava.shape")} className="flex flex-wrap gap-1.5">
         {shapes.map((a, i) => (
           <button
@@ -47,17 +47,17 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
         ))}
       </div>
       {value ? (
-        <div role="radiogroup" aria-label={t("ava.color")} className="flex flex-wrap gap-1 max-md:gap-0">
+        <div role="radiogroup" aria-label={t("ava.color")} className="flex flex-wrap">
           {AVATAR_COLORS.map((c, i) => (
             <button
               key={c}
               {...color(i)}
               aria-label={t(`ava.color.${c}`)}
               data-color={c}
-              className={cn("flex h-9 w-9 items-center justify-center rounded-pill", ringInside)}
+              className={cn("flex h-hit w-hit items-center justify-center rounded-pill", ringInside)}
             >
               <span
-                className="h-6 w-6 rounded-pill border border-rule-strong"
+                className="h-7.5 w-7.5 rounded-pill border border-rule-strong"
                 style={{
                   background: c,
                   boxShadow: c === value.color ? "0 0 0 2px var(--bg), 0 0 0 4px var(--accent)" : undefined,

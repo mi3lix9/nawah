@@ -4,10 +4,11 @@ import { type GroupView, taskLine, type TaskNames } from "@nawah/client"
 import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
+import { Icon } from "../../ui/index.ts"
 import { botById } from "../bot/access.tsx"
 import { loadGroupAutomations, useLoad } from "./data.ts"
-import { Empty, rowClass, SectionTitle, triggerEmoji } from "./parts.tsx"
+import { Heading, LinkRow, List, NoRows, rowClass, Words } from "../bot/settings/parts.tsx"
+import { taskIcon } from "./parts.tsx"
 
 export const GroupAutomationsTab = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()
@@ -22,53 +23,50 @@ export const GroupAutomationsTab = ({ view }: { view: GroupView }) => {
     room: (id) => roomOf((r) => r.conversationId === id),
     connection: (id) => store.connections[groupId]?.find((c) => c.id === id)?.name ?? null,
   }
-  useLoad(groupId, loadGroupAutomations)
+  const load = useLoad(groupId, loadGroupAutomations)
   const list = store.groupAutomations[groupId]
   const me = store.me?.person.id
   const bots = [...new Set((list ?? []).map((a) => a.botId as string))]
   return (
-    <section className="flex flex-col gap-3 rounded-card border border-rule bg-bg p-4 shadow-xs">
-      <SectionTitle title={t("ag.automations")} hint={t("ag.groupAutomationsHint")} />
-      {list === undefined ? (
-        <p className="text-sub text-muted">{t("common.loading")}</p>
-      ) : list.length === 0 ? (
-        <Empty icon="clock" text={t("ag.groupEmpty")} />
+    <section aria-label={t("ag.automations")}>
+      <Heading hint={t("ag.groupAutomationsHint")}>{t("ag.automations")}</Heading>
+      {list === undefined || list.length === 0 ? (
+        <NoRows load={list === undefined ? load : null} empty={t("ag.groupEmpty")} />
       ) : (
         bots.map((botId) => {
           const bot = botById(store, botId)
           const mine = bot?.ownerId === me
+          const name = bot?.displayName ?? botId
           return (
-            <div key={botId} className="flex flex-col gap-1.5">
-              <h4 className="px-1 text-meta font-medium text-muted">{bot?.displayName ?? botId}</h4>
-              <ul className={rowClass}>
+            <div key={botId} className="mb-3 flex flex-col gap-1">
+              <h5 dir="auto" className="m-0 px-1 text-meta font-semibold text-muted">
+                {name}
+              </h5>
+              <List label={name}>
                 {list
                   .filter((a) => a.botId === botId)
-                  .map((a) => (
-                    <li key={a.id}>
-                      <button
-                        type="button"
-                        disabled={!mine}
-                        className="flex w-full items-center gap-3 px-3 py-2.5 text-start enabled:"
-                        onClick={() => openSheet({ _tag: "EditAutomation", botId, automationId: a.id, groupId })}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-surface-2"
-                        >
-                          {triggerEmoji(a)}
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span dir="auto" className={cn("truncate text-sub font-medium", !a.enabled && "text-muted")}>
-                            {a.name}
-                            {!a.enabled ? <span className="font-normal">{` · ${t("ag.off")}`}</span> : null}
-                          </span>
-                          <span className="truncate text-meta text-muted">{taskLine(a, names)}</span>
-                        </span>
-                        {mine ? <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" /> : null}
-                      </button>
-                    </li>
-                  ))}
-              </ul>
+                  .map((a) => {
+                    const line = `${taskLine(a, names)}${a.enabled ? "" : ` · ${t("ag.off")}`}`
+                    return (
+                      <li key={a.id}>
+                        {mine ? (
+                          <LinkRow
+                            auto
+                            icon={taskIcon(a)}
+                            title={a.name}
+                            sub={line}
+                            onClick={() => openSheet({ _tag: "EditAutomation", botId, automationId: a.id, groupId })}
+                          />
+                        ) : (
+                          <div className={rowClass}>
+                            <Icon name={taskIcon(a)} size={22} className="text-ink-2" />
+                            <Words auto title={a.name} sub={line} />
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+              </List>
             </div>
           )
         })

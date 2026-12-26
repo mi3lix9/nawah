@@ -280,14 +280,7 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
           )}
         </Page>
       ) : page._tag === "preview" ? (
-        <Preview
-          template={preview}
-          changed={changed === key}
-          go={read}
-          use={() => use(preview)}
-          back={before ? back : () => openSheet(null)}
-          titleRef={titleRef}
-        />
+        <Preview template={preview} changed={changed === key} go={read} use={() => use(preview)} titleRef={titleRef} />
       ) : (
         <ReadPage pkg={preview.package} place={page.place} titleRef={titleRef} />
       )}

@@ -34,7 +34,7 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { onForgetAccount } from "../../../session/account.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, cn, Confirm, Field, Icon, Select, Textarea, useToast } from "../../../ui/index.ts"
+import { Button, cn, Confirm, Field, Icon, Select, useToast } from "../../../ui/index.ts"
 import { deviceZone, draftOf, loadRuns, saveAutomation, useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, outcomeWords, useBotPlaces } from "../../agents/parts.tsx"
 import { SecretLink } from "../../agents/SecretLink.tsx"
@@ -160,6 +160,8 @@ export const TaskEditor = ({
   const [sample, setSample] = useState("")
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  /** Pressed before it was ready: what is missing is said beside it. */
+  const [asked, setAsked] = useState(false)
   const whenRef = useRef<HTMLDivElement | null>(null)
   const timeRef = useRef<HTMLDivElement | null>(null)
   const whatRef = useRef<HTMLTextAreaElement | null>(null)
@@ -175,7 +177,7 @@ export const TaskEditor = ({
   const noRoom = draft.target._tag === "conversation" && draft.target.conversationId === ""
   const d: AutomationDraft = { ...draft, when: w, ...(noRoom && own ? { target: own } : {}) }
   const set = (patch: Partial<AutomationDraft>) => setDraft((x) => ({ ...x, ...patch }))
-  const ready = taskReady(d) && !busy
+  const ready = taskReady(d)
   const isNew = id === null
 
   /** To the field a part of the sentence stands for: its picked choice, or its first control. */
@@ -213,6 +215,11 @@ export const TaskEditor = ({
   /** One press at a time, to its very end. */
   const pressed = (run: () => Promise<unknown>) => {
     if (busy) return
+    if (!ready) {
+      setAsked(true)
+      if (d.prompt.trim() === "") whatRef.current?.focus?.()
+      return
+    }
     setBusy(true)
     void run().finally(() => setBusy(false))
   }
@@ -281,13 +288,13 @@ export const TaskEditor = ({
     <Page
       footer={
         <>
-          <Button disabled={!ready} onClick={() => pressed(tryNow)}>
+          <Button disabled={busy} onClick={() => pressed(tryNow)}>
             {t(isNew ? "bs.try" : "ag.runNow")}
           </Button>
           <Button
             variant="main"
             className="min-w-45"
-            disabled={!ready}
+            disabled={busy}
             onClick={() => pressed(isNew ? start : () => keep(d.enabled).then((a) => a && done()))}
           >
             {isNew ? t(block === "off" || block === "full" ? "bs.allowStart" : "bs.start") : t("common.save")}
@@ -526,16 +533,22 @@ export const TaskEditor = ({
       </Step>
 
       <Step title={t("bs.what")}>
-        <Textarea
-          ref={whatRef}
-          dir="auto"
+        <TextArea
+          field={whatRef}
+          label={t("ag.botDoes")}
+          hideLabel
           rows={3}
-          maxLength={MAX_PROMPT_LENGTH}
-          value={d.prompt}
-          aria-label={t("ag.botDoes")}
+          max={MAX_PROMPT_LENGTH}
           placeholder={t(`bs.whatPlaceholder.${family}`)}
-          onChange={(e) => set({ prompt: e.currentTarget.value })}
+          value={d.prompt}
+          onChange={(prompt) => set({ prompt })}
+          error={asked && d.prompt.trim() === "" ? t("bs.needWhat") : null}
         />
+        {asked && !ready && d.prompt.trim() !== "" ? (
+          <p role="alert" className="m-0 px-1 text-meta font-semibold text-danger">
+            {t("bs.needRest")}
+          </p>
+        ) : null}
       </Step>
 
       {family === "app" ? <div className="mt-4">{sampleField}</div> : null}

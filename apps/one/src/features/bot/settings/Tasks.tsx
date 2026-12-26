@@ -11,13 +11,13 @@ import {
   upsertAutomation,
   withTasksOn,
 } from "@nawah/client"
-import type { Automation, AutomationTrigger, Bot, Initiative } from "@nawah/contracts"
+import type { Automation, Bot, Initiative } from "@nawah/contracts"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Icon, type IconName, useToast } from "../../../ui/index.ts"
 import { draftOf, saveAutomation, type useLoad } from "../../agents/data.ts"
-import { OUTCOME_CLASS, useBotPlaces } from "../../agents/parts.tsx"
+import { OUTCOME_CLASS, useBotPlaces, taskIcon } from "../../agents/parts.tsx"
 import {
   Heading,
   List,
@@ -32,17 +32,7 @@ import {
 } from "./parts.tsx"
 import { trackSave, useSaveBot } from "./save.ts"
 
-export const TASK_ICONS: Record<AutomationTrigger["_tag"], IconName> = {
-  weekly: "sun",
-  interval: "clock",
-  once: "bell",
-  "check-in": "eye",
-  event: "users",
-  webhook: "link",
-  connection: "link",
-}
-
-const PRESET_ICONS: Record<TaskPreset, IconName> = {
+export const PRESET_ICONS: Record<TaskPreset, IconName> = {
   summary: "sun",
   remind: "bell",
   watch: "eye",
@@ -175,8 +165,8 @@ export const Tasks = ({
                   openSheet({ _tag: "BotSettings", botId: bot.id, tab: "tasks", task: { _tag: "edit", id: a.id } })
                 }
               >
-                <Icon name={TASK_ICONS[a.when._tag]} size={22} className="text-ink-2" />
-                <span className={cn("flex min-w-0 flex-1 flex-col", !(a.enabled && tasks) && "opacity-60")}>
+                <Icon name={taskIcon(a)} size={22} className="text-ink-2" />
+                <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex flex-wrap items-center gap-x-2">
                     <span dir="auto" className="wrap-anywhere">
                       {a.name}

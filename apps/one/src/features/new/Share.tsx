@@ -74,7 +74,26 @@ export const backInShare = (s: ShareSheet): Sheet =>
   s.page ? { _tag: "ShareBotTemplate", botId: s.botId } : { _tag: "BotSettings", botId: s.botId, tab: "general" }
 
 /** What stops sharing, in words that say what to do. */
-const Problem = ({ finding, go }: { finding: TemplateFinding; go: (place: TemplatePlace) => void }) => {
+const Problem = ({ finding, go, bot }: { finding: TemplateFinding; go: (place: TemplatePlace) => void; bot: Bot }) => {
+  // It has no instructions: nothing to read there, only somewhere to write them.
+  if (
+    finding.rule === "field" &&
+    finding.field === "instructions" &&
+    bot.soul.trim() === "" &&
+    bot.instructions.trim() === ""
+  )
+    return (
+      <Note
+        action={
+          <SmallButton onClick={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "instructions" })}>
+            {t("share.openInstructions")}
+          </SmallButton>
+        }
+      >
+        <b className="block font-semibold">{t("share.noInstructions", { name: iso(bot.displayName) })}</b>
+        {t("share.noInstructionsDo")}
+      </Note>
+    )
   const place = findingPlace(finding)
   const file =
     place?.part === "recipe" ? t(place.file === "soul" ? "share.part.soul" : "share.part.instructions") : finding.file
@@ -370,6 +389,18 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             </Note>
           </div>
         ) : null}
+        {errors.length > 0 ? (
+          <div
+            ref={anyChanged(moved) ? undefined : stopped}
+            data-share-errors=""
+            aria-live="polite"
+            className="mb-3 flex flex-col gap-2"
+          >
+            {errors.map((f, i) => (
+              <Problem key={i} finding={f} go={read} bot={bot} />
+            ))}
+          </div>
+        ) : null}
         {shared && url ? (
           <section
             aria-label={t("share.now")}
@@ -457,18 +488,6 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
 
         <Heading>{t("share.never")}</Heading>
         <p className="text-meta text-muted">{t("share.neverHint")}</p>
-        {errors.length > 0 ? (
-          <div
-            ref={anyChanged(moved) ? undefined : stopped}
-            data-share-errors=""
-            aria-live="polite"
-            className="mt-3 flex flex-col gap-2"
-          >
-            {errors.map((f, i) => (
-              <Problem key={i} finding={f} go={read} />
-            ))}
-          </div>
-        ) : null}
         {warnings.length > 0 ? (
           <>
             <Heading hint={t("share.warningsHint")}>{t("gal.findings")}</Heading>

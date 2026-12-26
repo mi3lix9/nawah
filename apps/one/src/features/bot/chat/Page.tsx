@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef } from "react"
 import { getUi, setUi, useUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, useToast } from "../../../ui/index.ts"
+import { Button, useToast, KeepLive } from "../../../ui/index.ts"
 import { Composer } from "../../conversation/Composer.tsx"
 import { focusComposer, sendText } from "../../conversation/composer/send.ts"
 import { useTailRows } from "../../conversation/MessageList.tsx"
@@ -29,6 +29,7 @@ const Start = ({ conversationId, bot: b }: { conversationId: string; bot: BotWit
   const { owner } = ownerOf(store, b.bot.id)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <KeepLive />
       <div className="mx-auto flex w-full max-w-column flex-1 flex-col gap-3 p-4">
         <div className="mx-auto flex w-full max-w-110 flex-col items-center gap-1.5 rounded-card bg-bubble px-4 py-6 text-center text-bubble-ink">
           <BotAvatar bot={b.bot} size={64} live />

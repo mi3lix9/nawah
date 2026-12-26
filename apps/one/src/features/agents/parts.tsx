@@ -5,7 +5,7 @@ import { type ReactNode, useEffect } from "react"
 import { reloadGroup } from "../group/data.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Icon, type IconName } from "../../ui/index.ts"
+import type { IconName } from "../../ui/index.ts"
 import { loadConnections } from "./data.ts"
 
 export const SectionTitle = ({ title, hint, end }: { title: string; hint?: string; end?: ReactNode }) => (
@@ -18,36 +18,28 @@ export const SectionTitle = ({ title, hint, end }: { title: string; hint?: strin
   </div>
 )
 
-export const Empty = ({ icon, text, children }: { icon: IconName; text: string; children?: ReactNode }) => (
-  <div className="flex flex-col items-center gap-2 py-8 text-center text-sub text-muted">
-    <span className="inline-flex h-12 w-12 items-center justify-center rounded-pill bg-surface-2">
-      <Icon name={icon} size={22} />
-    </span>
-    {text}
-    {children}
-  </div>
-)
-
 /** The picture of a Connection's kind. */
 export const connectionIcon = (kind: ConnectionKind): IconName =>
   ({ email: "mail", "web-chat": "globe", telegram: "send", webhook: "link" } as const)[kind]
 
-/** The emoji for a trigger kind, in lists. */
-export const triggerEmoji = (a: Pick<Automation, "when">) =>
-  ({
-    once: "🔁",
-    weekly: "⏰",
-    interval: "⏱️",
-    "check-in": "◎",
-    event: "⚡",
-    webhook: "🔗",
-    connection: "⇄",
-  })[a.when._tag]
+/** The picture of what starts a task. */
+export const taskIcon = (a: Pick<Automation, "when">): IconName =>
+  (
+    {
+      once: "bell",
+      weekly: "sun",
+      interval: "clock",
+      "check-in": "eye",
+      event: "users",
+      webhook: "link",
+      connection: "link",
+    } as const
+  )[a.when._tag]
 
 export const OUTCOME_CLASS: Record<AutomationOutcome, string> = {
   queued: "text-muted",
   running: "text-accent-text",
-  posted: "text-ok",
+  posted: "text-ink-2",
   silent: "text-muted",
   skipped: "text-muted",
   missed: "text-warn",

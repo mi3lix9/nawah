@@ -25,7 +25,6 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Select, useToast } from "../../ui/index.ts"
 import { reloadGroup } from "../group/data.ts"
-import { connectionEmoji } from "./ConnectionsTab.tsx"
 import { deviceZone, loadConnections, loadGroupAutomations } from "./data.ts"
 import { SectionTitle } from "./parts.tsx"
 
@@ -41,13 +40,13 @@ export const TemplatesTab = ({ view }: { view: GroupView }) => {
       <p className="px-1 text-meta text-muted">{t("ag.templatesHint")}</p>
       {areas.map(({ area, templates }) => (
         <section key={area} className="flex flex-col gap-2">
-          <h3 className="px-1 text-meta font-semibold tracking-wide text-muted uppercase">{templateAreaName(area)}</h3>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <h3 className="m-0 px-1 text-name font-semibold">{templateAreaName(area)}</h3>
+          <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 max-md:grid-cols-1">
             {templates.map((tpl) => (
               <li key={tpl.id}>
                 <button
                   type="button"
-                  className="flex w-full items-start gap-3 rounded-card border border-rule bg-bg p-3 text-start shadow-xs transition hover:border-accent"
+                  className="flex min-h-row w-full items-center gap-3 rounded-card bg-surface-2 px-4 py-3 text-start"
                   onClick={() => openSheet({ _tag: "ApplyTemplate", groupId: view.group.id, templateId: tpl.id })}
                 >
                   <span
@@ -130,7 +129,7 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-card bg-surface-2 text-xl"
+            className="flex h-11 w-11 items-center justify-center rounded-card bg-surface-2 text-title"
           >
             {tpl.emoji}
           </span>
@@ -166,18 +165,15 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
         {ready ? (
           <section aria-label={t("ag.willAdd")} className="flex flex-col gap-2">
             <SectionTitle title={t("ag.willAdd")} />
-            <ul className="flex flex-wrap gap-1.5">
+            <ul className="m-0 flex list-none flex-col divide-y divide-rule rounded-card bg-surface-2 p-0">
               {planLines(plan).map((l, i) => (
-                <li
-                  key={i}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-pill border border-rule bg-surface-2 px-2.5 py-1 text-meta"
-                >
+                <li key={i} className="flex min-h-13 items-center gap-3 px-4 py-2 text-sub">
                   {l.kind === "bot" ? (
-                    <span className="truncate">{`🤖 ${name(l.botId)}: ${t("ag.roleSet")}`}</span>
+                    <span className="wrap-anywhere">{`${name(l.botId)}: ${t("ag.roleSet")}`}</span>
                   ) : l.kind === "connection" ? (
-                    <span className="truncate">{`${connectionEmoji(l.connection)} ${l.name} → #${room?.name ?? ""}`}</span>
+                    <span className="wrap-anywhere">{`${l.name} · ${t("bs.connectionLands", { room: room?.name ?? "" })}`}</span>
                   ) : (
-                    <span className="truncate">{`⚡ ${triggerWords(l.when)} → ${name(l.botId)}: ${l.name}`}</span>
+                    <span className="wrap-anywhere">{`${l.name} · ${name(l.botId)}, ${triggerWords(l.when)}`}</span>
                   )}
                 </li>
               ))}

@@ -6,7 +6,7 @@ import { type Bot, effectiveGates, type GateLevel, type Gates, type RuntimeMode 
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
-import { cn, useRadios, useToast } from "../../../ui/index.ts"
+import { useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
 import { openPlace } from "./Groups.tsx"
 import { ModeNotes, modeOptions, modeWord, OpenWarning, useAskToOpen } from "./modes.tsx"
@@ -23,6 +23,8 @@ import {
   rowClass,
   SmallButton,
   Words,
+  Hint,
+  TextButton,
 } from "./parts.tsx"
 import { trackSave, useSaveBot } from "./save.ts"
 
@@ -33,30 +35,6 @@ export const loadRules = (session: Session, botId: string) =>
   session
     .call("approvals.rules", { botId: botId as never })
     .then((rules) => session.update((s) => ({ ...s, rules: { ...s.rules, [botId]: rules } })))
-
-const GateLevels = ({ label, value, pick }: { label: string; value: GateLevel; pick: (v: GateLevel) => void }) => {
-  const radio = useRadios(LEVELS, value, pick)
-  return (
-    <span
-      role="radiogroup"
-      aria-label={label}
-      className="flex shrink-0 gap-0.5 rounded-[9px] bg-surface-2 p-[3px] max-md:w-full"
-    >
-      {LEVELS.map((level, i) => (
-        <button
-          key={level}
-          {...radio(i)}
-          className={cn(
-            "inline-flex min-h-7 items-center justify-center rounded-[7px] px-2.5 text-meta whitespace-nowrap transition-colors max-md:px-1",
-            level === value ? "bg-bg font-semibold shadow-xs" : "text-ink-2",
-          )}
-        >
-          {t(`bs.gateLevel.${level}`)}
-        </button>
-      ))}
-    </span>
-  )
-}
 
 const BOTS = "bot"
 
@@ -134,7 +112,7 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("bs.permissions")} lead={t("bs.permissionsLead")} />
-      <h4 className="mb-2 text-sub font-semibold">{t("bs.whenMine")}</h4>
+      <Heading>{t("bs.whenMine")}</Heading>
       <RadioRows
         label={t("bs.whenMine")}
         value={runs}
@@ -153,30 +131,21 @@ export const Permissions = ({ bot, titleRef, places }: PageProps & { places: Ret
       <Heading>{t("bs.gates")}</Heading>
       <List label={t("bs.gates")}>
         {GATES.map((key) => (
-          <li key={key} className={cn(rowClass, "flex-wrap gap-y-2")}>
-            <span className="flex min-w-[150px] flex-1">
-              <Words title={t(`bs.gate.${key}`)} sub={t(`bs.gate.${key}Hint`)} />
-            </span>
-            <GateLevels
-              label={t(`bs.gate.${key}`)}
+          <li key={key}>
+            <PickRow
+              title={t(`bs.gate.${key}`)}
+              sub={t(`bs.gate.${key}Hint`)}
               value={gates[key]}
-              pick={(level) => void save((b) => gatePatch({ ...b, runtimeMode: mode }, key, level))}
+              options={LEVELS.map((level) => ({ value: level, label: t(`bs.gateLevel.${level}`) }))}
+              pick={(level) => void save((b) => gatePatch({ ...b, runtimeMode: mode }, key, level as GateLevel))}
             />
           </li>
         ))}
       </List>
-      <p className="mt-2 flex flex-wrap items-center gap-x-2 px-1 text-meta text-muted">
-        {t(bot.gatesFollowMode ? "bs.gatesFollow" : "bs.gatesOwn")}
-        {bot.gatesFollowMode ? null : (
-          <button
-            type="button"
-            className="rounded-control py-1 text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-            onClick={() => void save({ gatesFollowMode: true })}
-          >
-            {t("bs.gatesFollowAgain")}
-          </button>
-        )}
-      </p>
+      <Hint>{t(bot.gatesFollowMode ? "bs.gatesFollow" : "bs.gatesOwn")}</Hint>
+      {bot.gatesFollowMode ? null : (
+        <TextButton onClick={() => void save({ gatesFollowMode: true })}>{t("bs.gatesFollowAgain")}</TextButton>
+      )}
       <Heading hint={rules && rules.length > 0 ? t("botSettings.alwaysHint") : undefined}>{t("bs.always")}</Heading>
       {rules === undefined || rules.length === 0 ? (
         <NoRows load={rules === undefined ? load : null} empty={t("bs.alwaysEmpty")} />

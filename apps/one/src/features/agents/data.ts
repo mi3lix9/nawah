@@ -2,7 +2,6 @@
 // and live events keep it current after that. Screens call these from an effect when they open.
 import {
   loadNotes as loadNotesOf,
-  type Store,
   upsertAutomation,
   upsertConnection,
   upsertTeamRun,

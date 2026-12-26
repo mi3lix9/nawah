@@ -24,13 +24,12 @@ import { useSession, useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
 import { Button, cn, Icon, useToast } from "../../../ui/index.ts"
 import { loadActivityArea, loadAutomations, useLoad } from "../../agents/data.ts"
-import { OUTCOME_CLASS, outcomeWords } from "../../agents/parts.tsx"
+import { OUTCOME_CLASS, outcomeWords, taskIcon } from "../../agents/parts.tsx"
 import { openUrl } from "../../conversation/message/open.ts"
 import { openApproval } from "../../thread/actions.ts"
 import { PersonAvatar } from "../../shell/avatars.tsx"
 import { botById } from "../access.tsx"
 import { Heading, List, NoRows, Page, PageHead, type PageProps, rowClass, SmallButton, Words } from "./parts.tsx"
-import { TASK_ICONS } from "./Tasks.tsx"
 
 const STATE_CLASS = {
   done: "text-ok",
@@ -61,7 +60,7 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
 
   const icon = (id: string) => {
     const a = tasks.get(id)
-    return <Icon name={a ? TASK_ICONS[a.when._tag] : "clock"} size={22} className="text-ink-2" />
+    return <Icon name={a ? taskIcon(a) : "clock"} size={22} className="text-ink-2" />
   }
   const row = (key: string, lead: ReactNode, title: string, sub: ReactNode, end: ReactNode) => (
     <li key={key} className={rowClass}>

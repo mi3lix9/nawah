@@ -23,6 +23,7 @@ import {
 import type { Message, MessageSticker, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
+import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Icon } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
@@ -214,30 +215,41 @@ export const Reactions = ({
   )
 
 /** The bubble's footer under a divider: "8 replies · title ›" opens the thread. */
-export const Replies = ({ m, mine, act }: { m: Message; mine: boolean; act: MessageActions }) => (
-  <button
-    type="button"
-    className="-mx-3 -mb-1.5 mt-0.5 flex min-w-48 items-center gap-2 rounded-b-xl border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] px-3 py-2 text-sm font-medium hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]"
-    onClick={() => act.openThread(m.id)}
-  >
-    {/* The words in the bubble's ink (readable in dark on any theme), the accent on the icon only. */}
-    <span className={cn("flex", !mine && "text-[var(--accent)]")}>
-      <Icon name="thread" size={16} />
-    </span>
-    {t("replies.count", { count: m.replyCount })}
-    {m.threadTitle && !isPromptTitle(m) ? (
-      <span
-        dir="auto"
-        className={cn("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")}
-      >
-        · {m.threadTitle}
+export const Replies = ({ m, mine, act }: { m: Message; mine: boolean; act: MessageActions }) => {
+  // A Bot in there waits for an OK, or for an answer.
+  const waits = useSessionState().store.botThreads[m.id] === "needs-you"
+  return (
+    <button
+      type="button"
+      className="-mx-3 -mb-1.5 mt-0.5 flex min-w-48 items-center gap-2 rounded-b-xl border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] px-3 py-2 text-sm font-medium hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]"
+      onClick={() => act.openThread(m.id)}
+    >
+      {/* The words in the bubble's ink (readable in dark on any theme), the accent on the icon only. */}
+      <span className={cn("flex", !mine && "text-[var(--accent)]")}>
+        <Icon name="thread" size={16} />
       </span>
-    ) : null}
-    <span className="ms-auto flex rtl:-scale-x-100">
-      <Icon name="chevronRight" size={16} />
-    </span>
-  </button>
-)
+      {waits ? (
+        <span className="flex items-center gap-1.5 text-warn">
+          <Icon name="shield" size={16} />
+          {t("chat.waiting", { count: 1 })}
+        </span>
+      ) : (
+        t("replies.count", { count: m.replyCount })
+      )}
+      {m.threadTitle && !isPromptTitle(m) ? (
+        <span
+          dir="auto"
+          className={cn("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")}
+        >
+          · {m.threadTitle}
+        </span>
+      ) : null}
+      <span className="ms-auto flex rtl:-scale-x-100">
+        <Icon name="chevronRight" size={16} />
+      </span>
+    </button>
+  )
+}
 
 /** A page's title even if the server's excerpt is its HTML; "🐱 Sticker" for a big one. */
 const quoteText = (store: Store, q: ReplyTo) => {

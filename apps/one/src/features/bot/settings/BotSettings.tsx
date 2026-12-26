@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react"
 import { type BotSection, type BotTaskView, openSheet, type Sheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { cn, Icon, type IconName } from "../../../ui/index.ts"
+import { cn, Icon, type IconName, KeepLive } from "../../../ui/index.ts"
 import { loadAutomations, loadGroupNotes, loadModels, loadNotes, useLoad } from "../../agents/data.ts"
 import { loadMePage } from "../../settings/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
@@ -159,6 +159,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
           : "w-56 border-e border-rule px-2 py-3",
       )}
     >
+      <KeepLive />
       <div className="flex shrink-0 items-center gap-3 px-3 pb-2">
         <BotAvatar bot={bot} size={40} />
         <span className="flex min-w-0 flex-col">

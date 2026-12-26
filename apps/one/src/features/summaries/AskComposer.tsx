@@ -18,7 +18,7 @@ import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, IconButton, useToast } from "../../ui/index.ts"
 import { scrollToId } from "../conversation/reveal.ts"
-import { askProblemWords, OwnerNote } from "./PrivateMessages.tsx"
+import { askProblemWords } from "./PrivateMessages.tsx"
 
 export const AskComposer = ({ bot }: { bot: AskedBot }) => {
   const session = useSession()
@@ -59,34 +59,25 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
       <section
         aria-label={label}
         data-ask-private=""
-        className="flex flex-col gap-2 rounded-3xl border-[1.5px] border-dashed border-bot bg-bg p-2 focus-within:border-solid"
+        className="flex flex-col overflow-hidden rounded-card border-2 border-dashed border-bot bg-bg focus-within:border-solid"
       >
-        <div className="flex items-center gap-2 ps-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill bg-bot-soft text-bot">
-            <Icon name="lock" size={15} />
+        <div className="flex items-center gap-3 bg-bot-soft ps-4 pe-1">
+          <Icon name="lock" size={20} className="text-bot" />
+          <span className="flex min-w-0 flex-1 flex-col py-2">
+            <b className="text-sub font-semibold">{t("sum.asking", { bot: iso(bot.botName) })}</b>
+            <span className="text-meta text-ink-2">
+              {t("sum.askingHint")}
+              {seenByOwner(store, bot) ? ` ${t("sum.ownerSees", { owner: iso(bot.ownerName) })}` : null}
+            </span>
           </span>
-          <span className="flex min-w-0 flex-1 flex-col text-meta leading-snug">
-            <span className="truncate font-semibold text-bot">{t("sum.asking", { bot: iso(bot.botName) })}</span>
-            <span className="truncate text-ink-2">{t("sum.askingHint")}</span>
-          </span>
-          <Button
-            variant="ghost"
-            aria-label={t("sum.stopAsking")}
-            className="h-9 shrink-0 rounded-pill px-3 text-meta"
-            onClick={stop}
-          >
-            {t("common.cancel")}
-          </Button>
+          <IconButton icon="close" label={t("sum.stopAsking")} onClick={stop} />
         </div>
-        {session.followUps.first(bot.botId) === null && seenByOwner(store, bot) ? (
-          <OwnerNote name={bot.ownerName} />
-        ) : null}
         {tooLong ? (
-          <p role="alert" className="px-2 text-sub text-danger">
+          <p role="alert" className="m-0 px-4 pt-2 text-sub text-danger">
             {t("compose.tooLong", { length: text.trim().length, max: MAX_ASK_LENGTH })}
           </p>
         ) : null}
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 p-2">
           <textarea
             ref={(el) => {
               field.current = el as unknown as { focus?: () => void } | null
@@ -96,7 +87,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
             aria-label={label}
             placeholder={label}
             dir={text === "" ? undefined : "auto"}
-            className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-sub leading-6 text-ink outline-none placeholder:text-muted"
+            className="field-sizing-content max-h-40 min-h-hit min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-body text-ink outline-none placeholder:text-muted"
             onChange={(e) => change((e.target as unknown as { value: string }).value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
@@ -116,7 +107,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
             type="button"
             aria-label={t("sum.send", { bot: iso(bot.botName) })}
             disabled={!ready}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-pill bg-bot text-bg outline-none focus-visible:ring-2 focus-visible:ring-bot focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:opacity-40"
+            className="inline-flex h-hit w-hit shrink-0 items-center justify-center rounded-pill bg-bot text-bg disabled:opacity-40"
             onClick={send}
           >
             <Icon name="send" size={17} />
@@ -138,30 +129,28 @@ export const AskClosed = ({ bot, why }: { bot: AskedBot; why: AskProblem }) => {
   return (
     <div className="relative shrink-0 px-3 pb-2">
       <div
-        role="status"
+        role="alert"
         data-ask-closed=""
-        className="flex items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-bg py-1.5 ps-3.5 pe-1.5 text-meta leading-snug"
+        className="flex flex-wrap items-center gap-x-3 rounded-card bg-bot-soft ps-4 pe-1 text-ink"
       >
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span>{askProblemWords(why, bot.botName)}</span>
+        <Icon name="info" size={20} className="text-warn" />
+        <span className="flex min-w-40 flex-1 flex-col py-2">
+          <b className="text-sub font-semibold">{askProblemWords(why, bot.botName)}</b>
           {draft ? (
-            <span dir="auto" className="truncate text-muted">
+            <span dir="auto" className="line-clamp-2 text-meta text-ink-2">
               {t("sum.notSent", { text: iso(draft) })}
             </span>
           ) : null}
         </span>
-        {draft ? (
-          <Button variant="ghost" className="h-9 shrink-0 rounded-pill px-3 text-meta" onClick={copy}>
-            {t("ctx.copyText")}
-          </Button>
-        ) : null}
-        <IconButton
-          icon="close"
-          size={16}
-          label={t("common.close")}
-          className="h-9 w-9 shrink-0 rounded-pill"
-          onClick={() => session.update(dismissAskClosed)}
-        />
+        <span className="ms-auto flex items-center">
+          {draft ? (
+            <Button className="bg-transparent px-3" onClick={copy}>
+              <Icon name="copy" size={18} />
+              {t("ctx.copyText")}
+            </Button>
+          ) : null}
+          <IconButton icon="close" label={t("common.close")} onClick={() => session.update(dismissAskClosed)} />
+        </span>
       </div>
     </div>
   )

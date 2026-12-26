@@ -137,7 +137,7 @@ export const Badges = ({
 
 /** On a phone each link in the credit line is as tall as a finger. */
 const creditLink =
-  "rounded text-accent-text underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent max-md:inline-flex max-md:items-center"
+  "inline-flex min-h-hit min-w-hit items-center rounded-control text-accent-text underline-offset-2 hover:underline"
 
 const Author = ({ author }: { author: TemplateAuthor }) =>
   author.url ? (
@@ -373,7 +373,6 @@ export const Preview = ({
   changed,
   go,
   use,
-  back,
   titleRef,
 }: {
   template: TemplatePreview
@@ -381,7 +380,6 @@ export const Preview = ({
   changed: boolean
   go: (place: TemplatePlace) => void
   use: () => void
-  back: () => void
   titleRef: Ref<HTMLHeadingElement>
 }) => {
   const { package: pkg, status, findings } = template
@@ -395,7 +393,6 @@ export const Preview = ({
           <Button variant="main" disabled={!usable} onClick={use}>
             {t("gal.use")}
           </Button>
-          <Button onClick={back}>{t("common.back")}</Button>
         </>
       }
     >

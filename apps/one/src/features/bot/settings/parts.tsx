@@ -1,6 +1,6 @@
 // What the Bot windows are drawn with (its settings, New Bot, templates, sharing): the window's bar, a page that scrolls
 // over its buttons, and lists of rows. The look is the kit's; here a list lies on a window, so its cards are tinted.
-import { type ReactNode, type Ref, useId, useRef, useState } from "react"
+import { type ReactNode, type Ref, useId, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
@@ -14,6 +14,7 @@ import {
   type MenuItem,
   Skeleton,
   useRadios,
+  KeepLive,
 } from "../../../ui/index.ts"
 import { Tick } from "../../../ui/Check.tsx"
 import { press, pressRow, ringInside } from "../../../ui/press.ts"
@@ -33,6 +34,7 @@ export const WindowBar = ({ title, back, end }: { title: string; back: (() => vo
 export const Page = ({ children, footer }: { children: ReactNode; footer?: ReactNode }) => (
   <>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-5 pb-8 *:shrink-0 max-md:p-4 max-md:pb-8">
+      <KeepLive />
       {children}
     </div>
     {footer ? (
@@ -177,14 +179,12 @@ export const PickRow = ({
       items={options.map((o) => (o.danger ? o : { ...o, checked: o.value === value }))}
       onPick={pick}
       trigger={
-        <button
-          type="button"
-          aria-label={`${label}: ${picked ?? current}`}
-          className={cn(rowPress, "flex-wrap gap-y-0")}
-        >
+        <button type="button" className={cn(rowPress, "flex-wrap gap-y-0")}>
           {lead}
           <span className="flex min-w-[45%] flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-x-2 text-body leading-snug wrap-anywhere">
+              {/* Said first, when the title alone doesn't say what is picked here. */}
+              {label === title ? null : <span className="sr-only">{label}: </span>}
               <span dir={auto ? "auto" : undefined}>{title}</span>
               {tag ? <Pill>{tag}</Pill> : null}
             </span>
@@ -331,7 +331,10 @@ export const PictureCards = <V extends string>({
         >
           <span
             aria-hidden="true"
-            className={cn("flex h-21 w-full shrink-0 rounded-control bg-surface-2 p-3", three && "max-md:w-36")}
+            className={cn(
+              "flex h-21 w-full shrink-0 overflow-hidden rounded-control bg-surface-2 p-3",
+              three && "max-md:w-36",
+            )}
           >
             {o.art}
           </span>
@@ -492,6 +495,7 @@ export const TextArea = ({
   max,
   placeholder,
   error,
+  field,
 }: {
   label: string
   hint?: ReactNode
@@ -504,9 +508,10 @@ export const TextArea = ({
   max?: number
   placeholder?: string
   error?: string | null
+  /** The field itself, to put the focus in it. */
+  field?: Ref<HTMLTextAreaElement>
 }) => {
   const id = useId()
-  const ref = useRef<HTMLTextAreaElement>(null)
   const near = max !== undefined && value.length > max * 0.9
   return (
     <div className="flex flex-col gap-1.5">
@@ -519,7 +524,7 @@ export const TextArea = ({
         </p>
       ) : null}
       <textarea
-        ref={ref}
+        {...(field ? { ref: field } : {})}
         id={id}
         rows={rows}
         {...(value === "" ? {} : { dir: "auto" as const })}

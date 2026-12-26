@@ -1,7 +1,7 @@
 // A Bot's messages that only I see, in the conversation they are about: Topics at the unread line, and follow-ups with
 // their answers. They aren't messages: no menu, reply, reaction, forward, pin or link, and nobody else knows of them.
 // Every word a Bot wrote is shown as plain text: it comes from other people's messages, so never links or images.
-import { ringInside } from "../../ui/press.ts"
+import { pressRow, ringInside } from "../../ui/press.ts"
 import {
   askedBot,
   type AskedBot,
@@ -24,9 +24,10 @@ import type { ReactNode } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, IconButton, type IconName, useToast } from "../../ui/index.ts"
 import { UnreadDivider } from "../conversation/message/parts.tsx"
 import type { Row } from "../conversation/MessageList.tsx"
+import { Live } from "../bot/turn/Turn.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { jumpToSource } from "./data.ts"
 
@@ -48,104 +49,85 @@ const PrivateCard = ({
   const who = whoOf(directory(store), bot.botId)
   return (
     <li id={id} data-private="" aria-label={label} className="px-3 py-2 md:px-4">
-      <div className="w-full max-w-[42rem] rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-bg ps-3 pe-1.5 pt-1.5 pb-3 text-ink">
-        <div className="flex items-center gap-2">
-          <WhoAvatar who={{ ...who, name: bot.botName, bot: true }} size={28} />
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 leading-tight">
-            <span dir="auto" className="min-w-0 truncate text-sub font-semibold text-bot">
+      <div className="w-full max-w-160 rounded-bubble border-2 border-dashed border-[color-mix(in_srgb,var(--bot)_45%,transparent)] bg-bubble p-2 pb-3 text-bubble-ink">
+        <div className="flex items-center gap-2 ps-2">
+          <WhoAvatar who={{ ...who, name: bot.botName, bot: true }} size={32} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <b dir="auto" className="truncate text-sub font-semibold">
               {bot.botName}
-            </span>
+            </b>
             <span className="flex items-center gap-1 text-meta text-muted">
-              <Icon name="lock" size={11} />
+              <Icon name="lock" size={14} />
               {t("sum.onlyYou")}
             </span>
           </span>
-          <IconButton
-            icon="close"
-            size={16}
-            label={t("sum.close", { bot: iso(bot.botName) })}
-            className="h-9 w-9 shrink-0 rounded-pill"
-            onClick={onClose}
-          />
+          <IconButton icon="close" label={t("sum.close", { bot: iso(bot.botName) })} onClick={onClose} />
         </div>
-        <div className="pe-1.5">{children}</div>
+        {children}
       </div>
     </li>
   )
 }
 
-const tone = {
-  need: "bg-warn-soft text-warn",
-  decided: "bg-accent-soft text-accent-text",
-  coming: "bg-bot-soft text-bot",
-  done: "bg-[color-mix(in_srgb,var(--ok)_14%,var(--bg))] text-[color-mix(in_srgb,var(--ok)_65%,var(--ink))]",
-  plain: "bg-surface-2 text-ink-2",
-} as const
-
-const chipOf = (i: ReadingItem, now: number): readonly [string, keyof typeof tone] => {
-  if (i.mine) return [t("sum.needsYou"), "need"]
+/** What a topic is: its picture, and a word where the picture isn't enough. */
+const aboutTopic = (i: ReadingItem, now: number): readonly [IconName, string | null] => {
+  if (i.mine) return ["bell", t("sum.needsYou")]
   switch (i.kind) {
     case "needs":
-      return [t("sum.kind.needs"), "need"]
+      return ["bell", t("sum.kind.needs")]
     case "decided":
-      return [t("sum.kind.decided"), "decided"]
+      return ["check", t("sum.kind.decided")]
     case "done":
-      return [t("sum.kind.done"), "done"]
+      return ["checkCheck", t("sum.kind.done")]
     case "coming":
-      return [i.due === null ? t("sum.kind.coming") : rowTime(i.due, now), "coming"]
+      return ["clock", i.due === null ? t("sum.kind.coming") : rowTime(i.due, now)]
     case "promise":
-      return [t("sum.kind.promise"), "coming"]
+      return ["clock", t("sum.kind.promise")]
     case "fyi":
-      return [t("sum.kind.fyi"), "plain"]
+      return ["info", null]
   }
 }
 
 const TopicRow = ({ item, onClick }: { item: ReadingItem; onClick: () => void }) => {
   const now = Date.now()
-  const [chip, color] = chipOf(item, now)
-  // "Needs you" takes the chip, so its time joins the line under the title.
+  const [icon, word] = aboutTopic(item, now)
+  const needs = item.mine || item.kind === "needs"
+  // "Needs you" says the most, so its time joins the line under the title.
   const due = item.mine && item.due !== null ? rowTime(item.due, now) : null
   return (
-    <li className="border-t border-rule">
+    <li>
       <button
         type="button"
         data-topic={item.id}
-        className={cn("flex min-h-11 w-full items-center gap-3 rounded-control py-2 text-start", ringInside)}
+        className={cn(
+          "flex min-h-hit w-full items-start gap-3 rounded-control px-2 py-2.5 text-start",
+          pressRow,
+          ringInside,
+        )}
         onClick={onClick}
       >
+        <Icon name={icon} size={20} className={cn("mt-px", needs ? "text-warn" : "text-ink-2")} />
         {/* As wide as their words, at the page's start: Android puts Latin words at the far end of a full-width line. */}
         <span className="flex min-w-0 flex-1 flex-col items-start">
-          <span dir="auto" className="max-w-full text-sub leading-snug font-medium wrap-anywhere">
-            {item.title}
+          <span className="flex max-w-full flex-wrap items-baseline gap-x-2">
+            <b dir="auto" className="text-name font-semibold wrap-anywhere">
+              {item.title}
+            </b>
+            {word ? (
+              <span className={cn("text-meta", needs ? "font-semibold text-warn" : "text-muted")}>{word}</span>
+            ) : null}
           </span>
           {item.text || due ? (
-            <span dir="auto" className="max-w-full text-meta leading-snug wrap-anywhere text-muted">
+            <span dir="auto" className="max-w-full text-sub wrap-anywhere text-muted">
               {[item.text, due].filter(Boolean).join(" · ")}
             </span>
           ) : null}
         </span>
-        <span
-          className={cn("shrink-0 rounded-pill px-2.5 py-0.5 text-meta font-semibold whitespace-nowrap", tone[color])}
-        >
-          {chip}
-        </span>
+        <Icon name="chevronRight" size={18} className="mt-0.5 text-muted rtl:-scale-x-100" />
       </button>
     </li>
   )
 }
-
-const Pill = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <button
-    type="button"
-    className={cn(
-      "inline-flex min-h-hit max-w-full items-center rounded-pill bg-surface-2 px-3.5 text-meta font-semibold transition-colors hover:bg-selected",
-      ringInside,
-    )}
-    onClick={onClick}
-  >
-    {children}
-  </button>
-)
 
 const Topics = ({ m, items }: { m: PrivateMessage; items: ReadonlyArray<ReadingItem> }) => {
   const session = useSession()
@@ -159,19 +141,23 @@ const Topics = ({ m, items }: { m: PrivateMessage; items: ReadonlyArray<ReadingI
       label={t("sum.topicsLabel", { bot: iso(m.botName) })}
       onClose={() => session.followUps.close(m, toast)}
     >
-      <ul aria-label={t("sum.topics")} className="mt-1 flex flex-col">
+      <ul aria-label={t("sum.topics")} className="m-0 mt-1 flex list-none flex-col p-0">
         {items.map((i) => (
           <TopicRow key={i.id} item={i} onClick={() => void jumpToSource(session, m.conversationId, i, toast)} />
         ))}
       </ul>
-      <div className="mt-1.5 flex flex-wrap gap-2">
+      <div className="mt-1.5 flex flex-wrap gap-2 px-2">
         {/* Only while the Bot that wrote this is the one that would answer. */}
         {askProblem(store, askedBot(m)) === null ? (
-          <Pill onClick={() => session.update((s) => openAskBox(s, askedBot(m)))}>{t("sum.ask")}</Pill>
+          <Button className="flex-auto" onClick={() => session.update((s) => openAskBox(s, askedBot(m)))}>
+            {t("sum.askAbout")}
+          </Button>
         ) : null}
         {/* In a Chat it is my own Bot, whose settings are its own. */}
         {groupId !== null ? (
-          <Pill onClick={() => openSheet({ _tag: "MySummaries", groupId })}>{t("tabs.settings")}</Pill>
+          <Button className="flex-auto" onClick={() => openSheet({ _tag: "MySummaries", groupId })}>
+            {t("sum.settings")}
+          </Button>
         ) : null}
       </div>
     </PrivateCard>
@@ -180,7 +166,7 @@ const Topics = ({ m, items }: { m: PrivateMessage; items: ReadonlyArray<ReadingI
 
 /** "<Owner> runs this Bot and can see what you ask it." */
 export const OwnerNote = ({ name }: { name: string }) => (
-  <p role="note" className="rounded-card bg-surface-2 px-3 py-2 text-meta leading-snug text-ink-2">
+  <p role="note" className="m-0 px-2 text-meta text-muted">
     {t("sum.ownerSees", { owner: iso(name) })}
   </p>
 )
@@ -216,55 +202,61 @@ const FollowUp = ({
   const cant = askProblem(store, bot)
   return (
     <PrivateCard id={id} bot={bot} label={t("sum.askLabel", { bot: iso(bot.botName) })} onClose={onClose}>
-      <div className="mt-1.5 flex flex-col gap-2">
+      <div className="mt-2 flex flex-col gap-2 px-2">
         {first && seenByOwner(store, bot) ? <OwnerNote name={bot.ownerName} /> : null}
-        <div className="flex justify-end ps-8">
-          <p
-            dir="auto"
-            className="max-w-full rounded-2xl bg-bubble-me px-3 py-1.5 text-sub leading-snug wrap-anywhere whitespace-pre-wrap text-bubble-me-ink"
-          >
-            {question}
+        <p
+          dir="auto"
+          className="m-0 rounded-control bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] px-3.5 py-2.5 text-sub wrap-anywhere whitespace-pre-wrap"
+        >
+          {question}
+        </p>
+        {answer !== null ? (
+          <p role="status" dir="auto" className="m-0 px-1 text-body wrap-anywhere whitespace-pre-wrap">
+            {answer}
           </p>
-        </div>
-        <div role="status" className="flex flex-col gap-2">
-          {answer !== null ? (
-            <p dir="auto" className="text-sub leading-normal wrap-anywhere whitespace-pre-wrap">
-              {answer}
-            </p>
-          ) : problem !== null ? (
-            <p className="text-sub text-danger">
-              {problem}
+        ) : problem !== null ? (
+          <div role="alert" className="flex items-start gap-2 px-1">
+            <Icon name="info" size={20} className="mt-px text-warn" />
+            <p className="m-0 flex min-w-0 flex-1 flex-col">
+              <b className="text-name font-semibold">{problem}</b>
               {/* Try again would ask another Bot, or nobody. */}
-              {cant ? ` ${askProblemWords(cant, bot.botName)}` : null}
-            </p>
-          ) : (
-            <p className="flex items-center gap-2 text-sub text-muted">
-              <span aria-hidden="true" className="typing-dots flex items-center gap-1">
-                <span />
-                <span />
-                <span />
+              <span className="text-sub text-muted">
+                {cant ? askProblemWords(cant, bot.botName) : t("sum.failedWhy")}
               </span>
-              {t("sum.waiting", { bot: iso(bot.botName) })}
             </p>
-          )}
-        </div>
-        {answer === null && problem !== null && !cant ? (
-          <div className="flex">
-            <Pill onClick={onRetry}>{t("bs.retry")}</Pill>
           </div>
+        ) : (
+          <p role="status" className="m-0 flex min-h-hit items-center gap-2 ps-1 text-sub text-muted">
+            <Live />
+            <span className="min-w-0 flex-1">{t("sum.waiting", { bot: iso(bot.botName) })}</span>
+            <Button className="bg-transparent px-3 text-accent-text" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+          </p>
+        )}
+        {answer === null && problem !== null && !cant ? (
+          <Button variant="main" wide onClick={onRetry}>
+            {t("bs.retry")}
+          </Button>
         ) : null}
         {answer !== null && sources.length > 0 ? (
-          <ul aria-label={t("sum.sources")} className="flex flex-wrap gap-2">
-            {sources.map((s) => (
-              <li key={s.messageId} className="max-w-full">
-                <Pill onClick={() => void jumpToSource(session, bot.conversationId, s, toast)}>
-                  <span dir="auto" className="truncate">
-                    {s.label}
-                  </span>
-                </Pill>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="m-0 px-1 text-meta text-muted">{t("sum.from")}</p>
+            <ul aria-label={t("sum.sources")} className="m-0 flex list-none flex-wrap gap-2 p-0">
+              {sources.map((s) => (
+                <li key={s.messageId} className="max-w-full">
+                  <Button
+                    className="max-w-full px-4"
+                    onClick={() => void jumpToSource(session, bot.conversationId, s, toast)}
+                  >
+                    <span dir="auto" className="truncate">
+                      {s.label}
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : null}
       </div>
     </PrivateCard>

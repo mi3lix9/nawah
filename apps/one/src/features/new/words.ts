@@ -4,6 +4,9 @@ import type { Translation } from "@nawah/ui/i18n"
 export const newBotEn = {
   // New Bot
   "newBot.title": "New Bot",
+  "share.noInstructions": "{name} has no instructions yet",
+  "share.noInstructionsDo": "Write what it should do, then you can share it.",
+  "share.openInstructions": "Open its instructions",
   "newBot.step": "Step {n} of {total}",
   "newBot.jobTitle": "What should your Bot do?",
   "newBot.jobLead": "Say it in your own words, or start from an idea.",
@@ -345,6 +348,9 @@ export const newBotEn = {
 
 export const newBotAr: Translation<typeof newBotEn> = {
   "newBot.title": "إضافة بوت",
+  "share.noInstructions": "ليس لـ {name} تعليمات بعد",
+  "share.noInstructionsDo": "اكتب ما عليه فعله ثم شاركه.",
+  "share.openInstructions": "افتح تعليماته",
   "newBot.step": "الخطوة {n} من {total}",
   "newBot.jobTitle": "ماذا يفعل بوتك؟",
   "newBot.jobLead": "اكتبها بكلماتك أو ابدأ من فكرة.",

@@ -15,7 +15,7 @@ import type { Message, TeamRun } from "@nawah/contracts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, SkeletonRows, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { botById } from "../bot/access.tsx"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { Live } from "../bot/turn/Turn.tsx"
@@ -130,6 +130,7 @@ export const TeamRunSheet = ({ rootId }: { rootId: string }) => {
         <SkeletonRows rows={3} />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 pt-1">
+          <KeepLive />
           <p className="m-0 text-sub text-muted">
             {`${t("ag.startedBy", { name: iso(starter), time: timeLabel(run.startedAt) })} ${t("team.stops", { count: run.maxSteps })} ${t("ag.runsAt", { name: iso(starter) })}`}
           </p>

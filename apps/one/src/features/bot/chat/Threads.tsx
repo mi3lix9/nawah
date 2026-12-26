@@ -8,7 +8,7 @@ import { useShell } from "../../../app/shellContext.ts"
 import { setUi, useUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { Button, cn, Empty, Icon, IconButton, SearchPill, SkeletonRows } from "../../../ui/index.ts"
+import { Button, cn, Empty, Icon, IconButton, SearchPill, SkeletonRows, KeepLive } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { ThreadContextMenu, ThreadMenuButton } from "../../thread/threads.tsx"
 import { NextRow } from "../../agents/NextRow.tsx"
@@ -56,6 +56,7 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
         <SearchPill label={t("threads.search")} value={query} onChange={(v) => setUi({ botThreadsQuery: v })} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" onScroll={more}>
+        <KeepLive />
         {!loaded ? (
           <SkeletonRows rows={6} />
         ) : rows.length === 0 ? (

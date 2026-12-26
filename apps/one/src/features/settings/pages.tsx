@@ -1,21 +1,17 @@
 // Port of apps/web/src/features/settings/view.ts: Settings › Language, Computers, Bots and Security.
-import { botDot, botStateWords, rowTime, timeLabel } from "@nawah/client"
-import type { BotWithStatus, ConnectorLink, ServerLanguage } from "@nawah/contracts"
+import { rowTime, timeLabel } from "@nawah/client"
+import type { ConnectorLink, ServerLanguage } from "@nawah/contracts"
 import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useEffect, useState } from "react"
-import { conversationHref, navigate } from "../../app/nav.ts"
-import { openNewBot, openSheet } from "../../app/ui.ts"
+import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
 import { hostOf } from "../../session/server.ts"
 import { readPref, writePref } from "../../session/storage.ts"
-import { Avatar, BotBadge, Button, cn, Icon, StatusDot, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, StatusDot, useToast } from "../../ui/index.ts"
 import { loadMePage, useSessions } from "./data.ts"
 import { SettingsGroup, SettingsRow, Tile } from "./parts.tsx"
-import { usePhoto } from "./photo.ts"
-import { homeLine } from "../bot/home.ts"
-import { botPlace } from "../bot/place.ts"
 import { ServerSheet, serverLabel } from "../auth/ServerSheet.tsx"
 import { isT3Desktop } from "./t3.ts"
 
@@ -262,78 +258,6 @@ export const ComputersPage = () => {
         )}
       </SettingsGroup>
     </>
-  )
-}
-
-// ── Bots ────────────────────────────────────────────────────────────────────
-
-const BotRow = ({ b }: { b: BotWithStatus }) => {
-  const session = useSession()
-  const toast = useToast()
-  const { store } = useSessionState()
-  const photo = usePhoto(b.bot)
-  const st = store.botStatus[b.bot.id] ?? b.status
-  return (
-    <SettingsRow
-      lead={<Avatar name={b.bot.displayName} color="#4f46e5" bot size={36} dot={botDot(store, b)} photo={photo} />}
-      label={
-        <span className="flex items-center gap-2">
-          {b.bot.displayName}
-          <BotBadge />
-          <span dir="ltr" className="truncate text-xs font-normal text-[var(--muted)] max-sm:hidden">
-            {`@${b.bot.handle}`}
-          </span>
-        </span>
-      }
-      sub={`${botStateWords(st.state, st.detail)} · ${homeLine(store, b.bot)}`}
-      trailing={
-        <span className="flex shrink-0 gap-1.5">
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void botPlace(session, b.bot).then(
-                (id) => navigate(conversationHref(id)),
-                (e: Error) => toast(e.message),
-              )
-            }
-          >
-            {t("home.chat")}
-          </Button>
-          <Button
-            variant="secondary"
-            aria-label={t("botSettingsOf", { name: b.bot.displayName })}
-            onClick={() => openSheet({ _tag: "BotSettings", botId: b.bot.id })}
-          >
-            {t("me.settings")}
-          </Button>
-        </span>
-      }
-    />
-  )
-}
-
-export const BotsPage = () => {
-  const { store } = useSessionState()
-  return (
-    <SettingsGroup label={t("me.bots")}>
-      {store.bots.length === 0 ? (
-        <li className="px-3.5 py-3 text-sm text-[var(--muted)]">{t("me.noBots")}</li>
-      ) : (
-        store.bots.map((b) => <BotRow key={b.bot.id} b={b} />)
-      )}
-      {store.myServer.canCreateBots ? (
-        <SettingsRow icon="plus" tone="accent" label={t("me.newBot")} onClick={() => openNewBot()} />
-      ) : null}
-      {store.myServer.canCreateBots ? (
-        <SettingsRow
-          icon="search"
-          label={t("gal.gallery")}
-          sub={t("gal.galleryHint")}
-          chevron="always"
-          onClick={() => openSheet({ _tag: "NewBot", pages: [{ _tag: "gallery" }] })}
-        />
-      ) : null}
-    </SettingsGroup>
   )
 }
 
