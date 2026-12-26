@@ -5,7 +5,6 @@ import { Surface } from "./Surface.tsx"
 export const BottomSheet = ({
   open,
   onOpenChange,
-  snapPoints: _,
   className,
   children,
   label,

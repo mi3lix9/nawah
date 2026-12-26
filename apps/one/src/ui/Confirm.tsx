@@ -33,7 +33,7 @@ export function Confirm({
     >
       <div className="flex shrink-0 flex-col gap-2 p-4 text-center">
         <h2 className="m-0 text-title leading-tight font-bold wrap-anywhere">{title}</h2>
-        {text ? <p className="m-0 text-sub wrap-anywhere text-(--ink-2)">{text}</p> : null}
+        {text ? <p className="m-0 text-sub wrap-anywhere text-ink-2">{text}</p> : null}
         <Button
           variant={danger ? "danger" : "main"}
           wide

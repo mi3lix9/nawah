@@ -3,7 +3,7 @@ import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
 
 const box =
-  "w-full min-w-0 rounded-control border bg-(--bubble) px-4 text-body text-(--ink) outline-none placeholder:text-(--muted) placeholder:opacity-100 focus-visible:border-(--accent) focus-visible:ring-1 focus-visible:ring-(--accent) disabled:opacity-50"
+  "w-full min-w-0 rounded-control border bg-bubble px-4 text-body text-ink outline-none placeholder:text-muted placeholder:opacity-100 focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
 
 /** Something to type: its name above, a sentence under it, and what is wrong in that sentence's place. */
 export function Field({
@@ -37,10 +37,10 @@ export function Field({
     "aria-describedby": about,
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),
   }
-  const line = error ? "border-(--danger)" : "border-(--control)"
+  const line = error ? "border-danger" : "border-control"
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="px-1 text-sub font-semibold text-(--ink)">
+      <label htmlFor={id} className="px-1 text-sub font-semibold text-ink">
         {label}
       </label>
       <div className="flex items-center gap-2">
@@ -60,7 +60,7 @@ export function Field({
         <p
           id={about}
           {...(error ? { role: "alert" as const } : {})}
-          className={cn("m-0 px-1 text-meta wrap-anywhere", error ? "text-(--danger)" : "text-(--muted)")}
+          className={cn("m-0 px-1 text-meta wrap-anywhere", error ? "text-danger" : "text-muted")}
         >
           {error || hint}
         </p>

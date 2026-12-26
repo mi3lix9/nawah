@@ -14,7 +14,15 @@ export function Skeleton({ className }: { className?: string }) {
 const WIDTHS = ["w-1/2", "w-2/3", "w-2/5", "w-3/5"]
 
 /** A list on its first load, in its own shape: chat rows (`photo`) or settings rows. `label` says what is loading. */
-export const SkeletonRows = ({ rows = 4, photo = false, label }: { rows?: number; photo?: boolean; label?: string }) => (
+export const SkeletonRows = ({
+  rows = 4,
+  photo = false,
+  label,
+}: {
+  rows?: number
+  photo?: boolean
+  label?: string
+}) => (
   <div role="status" aria-label={label ?? word("loading")} className="flex flex-col">
     {Array.from({ length: rows }, (_, i) => (
       <div key={i} className={cn("flex items-center gap-3 px-3", photo ? "min-h-row" : "min-h-13")}>

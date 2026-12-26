@@ -5,16 +5,16 @@ import { press } from "./press.ts"
 /** `main` one per screen, `plain`, `danger` (solid: it does what can't be undone). The rest are older names. */
 export type ButtonVariant = "main" | "plain" | "danger" | "primary" | "secondary" | "ghost" | "warn"
 
-const main = "bg-(--accent) text-(--accent-ink)"
-const plain = "bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] text-(--ink)"
+const main = "bg-accent text-accent-ink"
+const plain = "bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] text-ink"
 const variants: Record<ButtonVariant, string> = {
   main,
   plain,
-  danger: "bg-(--danger-fill) text-(--on-color)",
+  danger: "bg-danger-fill text-danger-fill-ink",
   primary: main,
   secondary: plain,
-  ghost: "text-(--ink) hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-  warn: "bg-(--warn) text-(--warn-ink)",
+  ghost: "text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
+  warn: "bg-warn text-warn-ink",
 }
 
 /** A variant's color classes. */

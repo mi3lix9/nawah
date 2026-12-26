@@ -28,8 +28,8 @@ export function Chip({
     >
       <span
         className={cn(
-          "flex h-9 items-center gap-1.5 rounded-pill px-3 transition-transform duration-(--spring-snappy-time) ease-(--spring-snappy) group-active:scale-[0.97] group-active:duration-0",
-          on ? "bg-(--ink) text-(--bg)" : "bg-(--field) text-(--ink)",
+          "flex h-9 items-center gap-1.5 rounded-pill px-3 transition-transform duration-snappy ease-snappy group-active:scale-[0.97] group-active:transition-none",
+          on ? "bg-ink text-bg" : "bg-field text-ink",
         )}
       >
         {icon ? <Icon name={icon} size={18} /> : null}

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { IconButton } from "./IconButton.tsx"
-import { Surface } from "./Surface.tsx"
+import { Surface, type SurfaceProps } from "./Surface.tsx"
 import { word } from "./words.ts"
 
 /**
@@ -9,49 +9,21 @@ import { word } from "./words.ts"
  * main button and stays in view. Escape, Back and a press outside call `onCancel`.
  */
 export function Sheet({
-  label,
-  open,
   onCancel,
   title,
   onBack,
   foot,
-  anchor,
-  side,
-  align,
-  full,
-  sizeKey,
-  className,
-  children,
-}: {
-  label: string
-  open: boolean
+  ...surface
+}: Omit<SurfaceProps, "onClose" | "role" | "head" | "onKeyDown"> & {
   onCancel: () => void
   title?: ReactNode
   /** A step before this one: Back in the top row. */
   onBack?: () => void
-  foot?: ReactNode
-  /** The element that opened it, or a press on screen. */
-  anchor?: unknown
-  side?: "top" | "bottom"
-  align?: "start" | "center" | "end"
-  /** With one pane, the whole screen. */
-  full?: boolean
-  /** Names the step it shows: another one can have another size. */
-  sizeKey?: string
-  className?: string
-  children?: ReactNode
 }) {
   return (
     <Surface
-      label={label}
-      open={open}
+      {...surface}
       onClose={onCancel}
-      {...(anchor == null ? {} : { anchor })}
-      {...(side ? { side } : {})}
-      {...(align ? { align } : {})}
-      {...(full ? { full } : {})}
-      {...(sizeKey ? { sizeKey } : {})}
-      {...(className ? { className } : {})}
       head={
         title == null ? null : (
           <div className="flex shrink-0 items-center gap-1 p-2">
@@ -62,8 +34,6 @@ export function Sheet({
         )
       }
       foot={foot == null ? null : <div className="flex flex-col gap-2 p-3">{foot}</div>}
-    >
-      {children}
-    </Surface>
+    />
   )
 }

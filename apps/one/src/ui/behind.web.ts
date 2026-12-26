@@ -25,7 +25,8 @@ const sync = () => {
 /** `opener` gets the focus back; Safari doesn't focus a clicked button, so what had the focus can't say it. */
 export const enter = (box: unknown, opener?: unknown) => {
   if (!(box instanceof HTMLElement)) return () => {}
-  const had = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = document.activeElement
+  const had = active instanceof HTMLElement && active !== document.body ? active : null
   const inside = had !== null && box.contains(had)
   const back = opener instanceof HTMLElement ? opener : inside ? null : had
   open.push(box)

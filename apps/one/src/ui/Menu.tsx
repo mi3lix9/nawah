@@ -6,7 +6,7 @@ import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { menuKey } from "./menuKeys.ts"
-import { useTwoPanes } from "./panes.ts"
+import { useTwoPanes } from "./useTwoPanes.ts"
 import { pressRow, ringInside } from "./press.ts"
 import { Surface } from "./Surface.tsx"
 import { word } from "./words.ts"
@@ -31,9 +31,9 @@ export interface MenuItem {
 }
 
 /** The look of a floating surface, for the few places that draw their own. */
-export const frosted = "border border-(--rule) bg-(--bg) shadow-(--shadow)"
+export const frosted = "border border-rule bg-bg shadow-(--shadow)"
 export const menuPopupClass = cn(
-  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-control p-1 text-sub text-(--ink) outline-none",
+  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-control p-1 text-sub text-ink outline-none",
   frosted,
 )
 
@@ -48,6 +48,7 @@ export function MenuSurface({
   onPick,
   onClose,
   byKey = false,
+  still,
   above,
   header,
 }: {
@@ -61,6 +62,8 @@ export function MenuSurface({
   onClose: () => void
   /** Opened from the keyboard: the first (or the picked) item has the focus. */
   byKey?: boolean
+  /** While true a press picks nothing. */
+  still?: () => boolean
   /** Over the items: the reactions of a message. */
   above?: ReactNode
   /** Between those and the items. */
@@ -69,7 +72,12 @@ export function MenuSurface({
   const wide = useTwoPanes()
   const [sub, setSub] = useState<string | null>(null)
   /** Opened from the keyboard, the focus lands here; else on the menu itself, with no ring to explain. */
-  const first = byKey ? Math.max(0, items.findIndex((i) => i.checked)) : -1
+  const first = byKey
+    ? Math.max(
+        0,
+        items.findIndex((i) => i.checked),
+      )
+    : -1
   const parent = items.find((i) => i.value === sub && i.children) ?? null
   const list = parent?.children ?? items
   const refs = useRef<Array<HTMLButtonElement | null>>([])
@@ -91,6 +99,7 @@ export function MenuSurface({
     setTimeout(() => focus(at))
   }
   const run = (i: MenuItem) => {
+    if (still?.()) return
     if (i.children) return into(i)
     onClose()
     if (i.href === undefined) onPick(i.value)
@@ -104,10 +113,10 @@ export function MenuSurface({
       label={label}
       role={above == null && header == null ? "menu" : "dialog"}
       anchor={anchor}
-      {...(side ? { side } : {})}
-      {...(align ? { align } : {})}
+      side={side}
+      align={align}
       sizeKey={`${sub ?? ""}:${list.length}:${above == null}`}
-      className={wide && above == null && header == null ? "w-75" : ""}
+      className={wide && above == null && header == null ? "w-75" : undefined}
       onKeyDown={(e) => {
         const t = (e as unknown as { target: { tagName?: string } }).target
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return
@@ -122,7 +131,7 @@ export function MenuSurface({
         else run(list[move.index]!)
       }}
     >
-      <div className={cn("flex shrink-0 flex-col p-2", !wide && "pt-0")}>
+      <div className="flex shrink-0 flex-col p-2">
         {above == null ? null : (
           // Screens drew their reactions floating over the card: in here they are its first row.
           <div className="flex shrink-0 flex-col [&>*]:static! [&>*]:mb-1!">{above}</div>
@@ -145,7 +154,7 @@ export function MenuSurface({
                   role="menuitem"
                   onClick={out}
                 >
-                  <Icon name="back" size={20} className="text-(--ink-2)" />
+                  <Icon name="back" size={20} className="text-ink-2" />
                   <span className="min-w-0 flex-1 wrap-anywhere">{parent.label}</span>
                 </button>
                 <Rule />
@@ -157,7 +166,7 @@ export function MenuSurface({
                 <div
                   key={`${i.value}-heading`}
                   role="presentation"
-                  className="px-3 pt-3 pb-1 text-meta font-semibold text-(--muted)"
+                  className="px-3 pt-3 pb-1 text-meta font-semibold text-muted"
                 >
                   {i.heading}
                 </div>
@@ -173,20 +182,18 @@ export function MenuSurface({
                 {...(i.checked === undefined ? {} : { "aria-checked": i.checked })}
                 {...(i.children ? { "aria-haspopup": "menu" as const } : {})}
                 {...(i.shortcut && wide ? { "aria-keyshortcuts": i.shortcut } : {})}
-                className={cn(itemClass(wide), i.danger && "text-(--danger)")}
+                className={cn(itemClass(wide), i.danger && "text-danger")}
                 onClick={() => run(i)}
               >
-                {i.icon ? (
-                  <Icon name={i.icon} size={22} className={i.danger ? "text-(--danger)" : "text-(--ink-2)"} />
-                ) : null}
+                {i.icon ? <Icon name={i.icon} size={22} className={i.danger ? "text-danger" : "text-ink-2"} /> : null}
                 <span className="min-w-0 flex-1 wrap-anywhere">{i.label}</span>
-                {i.checked ? <Icon name="check" size={20} className="text-(--accent-text)" /> : null}
+                {i.checked ? <Icon name="check" size={20} className="text-accent-text" /> : null}
                 {i.shortcut && wide ? (
-                  <span aria-hidden="true" className="shrink-0 text-tiny text-(--muted)">
+                  <span aria-hidden="true" className="shrink-0 text-tiny text-muted">
                     {i.shortcut}
                   </span>
                 ) : null}
-                {i.children ? <Icon name="chevronRight" size={18} className="text-(--muted)" /> : null}
+                {i.children ? <Icon name="chevronRight" size={18} className="text-muted rtl:-scale-x-100" /> : null}
               </button>,
             ])}
           </div>
@@ -196,11 +203,11 @@ export function MenuSurface({
   )
 }
 
-const Rule = () => <div role="separator" className="mx-3 my-1 h-px shrink-0 bg-(--rule)" />
+const Rule = () => <div role="separator" className="mx-3 my-1 h-px shrink-0 bg-glass-border" />
 
 const itemClass = (wide: boolean) =>
   cn(
-    "flex w-full shrink-0 items-center gap-3 rounded-control px-3 py-1.5 text-start text-body text-(--ink)",
+    "flex w-full shrink-0 items-center gap-3 rounded-control px-3 py-1.5 text-start text-body text-ink",
     wide ? "min-h-hit" : "min-h-12.5",
     pressRow,
     ringInside,

@@ -29,7 +29,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
         {shown.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto flex min-h-12 w-fit max-w-110 items-center gap-1 rounded-card bg-(--ink) ps-4 pe-1 text-sub text-(--bg) shadow-(--shadow)"
+            className="pointer-events-auto flex min-h-12 w-fit max-w-110 items-center gap-1 rounded-card bg-ink ps-4 pe-1 text-sub text-bg shadow-(--shadow)"
             onPointerEnter={() => toasts.pause(true)}
             onPointerLeave={() => toasts.pause(false)}
             onFocus={() => toasts.pause(true)}
@@ -40,7 +40,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className={cn(
-                  "min-h-hit shrink-0 rounded-pill px-3 font-bold underline underline-offset-3 focus-visible:-outline-offset-4 focus-visible:outline-(--bg)",
+                  "min-h-hit shrink-0 rounded-pill px-3 font-bold underline underline-offset-3 focus-visible:-outline-offset-4 focus-visible:outline-bg",
                   press,
                 )}
                 onClick={() => {
@@ -56,7 +56,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
               type="button"
               aria-label={word("close")}
               className={cn(
-                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill focus-visible:-outline-offset-4 focus-visible:outline-(--bg)",
+                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill focus-visible:-outline-offset-4 focus-visible:outline-bg",
                 press,
               )}
               onClick={() => toasts.close(t.id)}

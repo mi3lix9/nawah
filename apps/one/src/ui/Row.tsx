@@ -47,27 +47,32 @@ export function Row(p: RowProps) {
   const { label, sub, value, icon, lead, tag, tone = "plain", current, disabled, flat, end, error, onRetry } = p
   const toggles = p.on !== undefined || p.check !== undefined
   const presses = toggles || p.onClick !== undefined || p.href !== undefined
-  const color = tone === "danger" ? "text-(--danger)" : tone === "accent" ? "text-(--accent-text)" : "text-(--ink)"
+  const color = tone === "danger" ? "text-danger" : tone === "accent" ? "text-accent-text" : "text-ink"
   const inner = (
     <>
-      {lead ??
-        (icon ? <Icon name={icon} size={22} className={tone === "plain" ? "text-(--ink-2)" : undefined} /> : null)}
+      {lead ?? (icon ? <Icon name={icon} size={22} className={tone === "plain" ? "text-ink-2" : undefined} /> : null)}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("text-body leading-snug wrap-anywhere", tone === "accent" && "font-semibold")}>
           {label}
           {tag ? <span className="ms-2 inline-flex align-middle">{tag}</span> : null}
         </span>
-        {sub ? <span className="text-meta leading-snug wrap-anywhere text-(--muted)">{sub}</span> : null}
+        {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{sub}</span> : null}
       </span>
       {value === undefined || value === "" ? null : (
-        <span className="line-clamp-2 max-w-[45%] shrink-0 text-sub leading-snug wrap-anywhere text-(--muted)">
+        <span
+          className={cn(
+            "line-clamp-2 max-w-[45%] shrink-0 text-sub leading-snug wrap-anywhere text-muted",
+            // Android measures end-aligned text too narrow and cuts it.
+            process.env.ONE_PLATFORM !== "android" && "text-end",
+          )}
+        >
           {value}
         </span>
       )}
       {p.on === undefined ? null : <SwitchMark on={p.on} />}
       {p.check === undefined ? null : <Tick on={p.check} />}
       {presses && !toggles && !flat && tone === "plain" ? (
-        <Icon name="chevronRight" size={18} className="text-(--muted)" />
+        <Icon name="chevronRight" size={18} className="text-muted rtl:-scale-x-100" />
       ) : null}
     </>
   )
@@ -75,7 +80,7 @@ export function Row(p: RowProps) {
     "flex min-h-13 w-full min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start",
     color,
     disabled && "opacity-55",
-    current && "bg-(--selected)",
+    current && "bg-selected",
     presses && !disabled && pressRow,
     ringInside,
   )
@@ -115,7 +120,7 @@ export function Row(p: RowProps) {
         </div>
       )}
       {error ? (
-        <div role="alert" className="flex items-center gap-2 px-3 pb-2 text-sub text-(--danger)">
+        <div role="alert" className="flex items-center gap-2 px-3 pb-2 text-sub text-danger">
           <span className="min-w-0 flex-1 wrap-anywhere">{error}</span>
           {onRetry ? <Button onClick={onRetry}>{word("tryAgain")}</Button> : null}
         </div>
@@ -140,7 +145,7 @@ export function RowGroup({
     <div
       {...(role || label ? { role: role ?? "group" } : {})}
       {...(label ? { "aria-label": label } : {})}
-      className={cn("flex flex-col divide-y divide-(--rule) overflow-hidden rounded-card bg-(--bubble)", className)}
+      className={cn("flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble", className)}
     >
       {children}
     </div>

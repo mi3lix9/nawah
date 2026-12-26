@@ -2,7 +2,7 @@ import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { ringInside } from "./press.ts"
 
-const slide = "transition-[transform,background-color] duration-(--spring-snappy-time) ease-(--spring-snappy)"
+const slide = "transition-[transform,background-color] duration-snappy ease-snappy"
 
 /** The drawing alone: a row that is a switch shows it, and is the control itself. */
 export function SwitchMark({ on, tone = "ok" }: { on: boolean; tone?: "ok" | "danger" }) {
@@ -12,12 +12,12 @@ export function SwitchMark({ on, tone = "ok" }: { on: boolean; tone?: "ok" | "da
       className={cn(
         "flex h-7.5 w-12.5 shrink-0 items-center rounded-pill p-0.75",
         slide,
-        on ? (tone === "danger" ? "bg-(--dnd)" : "bg-(--ok)") : "bg-(--control)",
+        on ? (tone === "danger" ? "bg-dnd" : "bg-ok") : "bg-control",
       )}
     >
       <span
         className={cn(
-          "block h-6 w-6 rounded-pill bg-(--on-color)",
+          "block h-6 w-6 rounded-pill bg-on-color",
           slide,
           on ? "translate-x-5 rtl:-translate-x-5" : "translate-x-0",
         )}

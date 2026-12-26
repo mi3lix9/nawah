@@ -113,7 +113,7 @@ function Overlays() {
       <ContextMenu label={tr("Message", "الرسالة")} items={messageItems()} onPick={setLast}>
         <button
           type="button"
-          className="w-full rounded-bubble bg-(--bubble) px-4 py-3 text-start text-body text-(--bubble-ink)"
+          className="w-full rounded-bubble bg-bubble px-4 py-3 text-start text-body text-bubble-ink"
         >
           {tr(
             "Right click me, press me long, or press the Menu key.",
@@ -121,7 +121,7 @@ function Overlays() {
           )}
         </button>
       </ContextMenu>
-      <p className="m-0 px-1 text-meta text-(--muted)" data-last={last}>
+      <p className="m-0 px-1 text-meta text-muted" data-last={last}>
         {tr("Last pick", "آخر اختيار")}: {last}
       </p>
 
@@ -278,7 +278,13 @@ function Settings() {
             value={tr("Classic · System", "كلاسيكي · النظام")}
             onClick={nothing}
           />
-          <Row icon="globe" label={tr("Language", "اللغة")} value={tr("English", "العربية")} current onClick={nothing} />
+          <Row
+            icon="globe"
+            label={tr("Language", "اللغة")}
+            value={tr("English", "العربية")}
+            current
+            onClick={nothing}
+          />
           <Row
             icon="folder"
             label={tr("A long name that needs more than one line to be read", "اسم طويل يحتاج أكثر من سطر ليُقرأ كاملًا")}
@@ -376,7 +382,7 @@ function Fields() {
             { value: "rooms", label: tr("Rooms", "الغرف"), icon: "hash" },
           ]}
         />
-        <p role="tabpanel" className="m-0 px-3 text-sub text-(--muted)">
+        <p role="tabpanel" className="m-0 px-3 text-sub text-muted">
           {tab === "members" ? tr("6 Members", "٦ أعضاء") : tr("4 Rooms", "٤ غرف")}
         </p>
       </div>
@@ -461,7 +467,7 @@ function Marks() {
         below={
           <div className="flex min-h-hit items-center gap-2 px-4 text-meta">
             <Icon name="pin" size={16} />
-            <b className="text-(--accent-text)">{tr("Pinned", "مثبّتة")}</b>
+            <b className="text-accent-text">{tr("Pinned", "مثبّتة")}</b>
             <span className="min-w-0 flex-1 truncate">{tr("The demo is on Sunday", "العرض يوم الأحد")}</span>
           </div>
         }
@@ -482,10 +488,10 @@ export function KitPage() {
   }
   return (
     <div
-      className="h-dvh overflow-y-auto text-body text-(--ink)"
+      className="h-dvh overflow-y-auto text-body text-ink"
       style={{ background: "var(--wallpaper, var(--surface-2))" }}
     >
-      <main className="mx-auto flex max-w-column flex-col gap-6 bg-(--pane) px-3 pb-24">
+      <main className="mx-auto flex max-w-column flex-col gap-6 bg-pane px-3 pb-24">
         <PageHeader
           title="Kit"
           end={

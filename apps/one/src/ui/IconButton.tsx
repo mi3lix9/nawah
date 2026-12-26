@@ -18,7 +18,7 @@ export function IconButton({
       aria-label={label}
       {...(process.env.ONE_PLATFORM === "web" ? { title: label } : {})}
       className={cn(
-        "inline-flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-(--ink-2) hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] disabled:opacity-50",
+        "inline-flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-ink-2 hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] disabled:opacity-50",
         press,
         className,
       )}

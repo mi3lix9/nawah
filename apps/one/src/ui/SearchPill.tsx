@@ -26,7 +26,7 @@ export function SearchPill({
   return (
     <label
       className={cn(
-        "flex h-hit min-w-0 items-center gap-2 rounded-pill bg-(--field) ps-3 text-(--muted) focus-within:ring-2 focus-within:ring-(--accent)",
+        "flex h-hit min-w-0 items-center gap-2 rounded-pill bg-field ps-3 text-muted focus-within:ring-2 focus-within:ring-accent",
         className,
       )}
     >
@@ -38,7 +38,7 @@ export function SearchPill({
         placeholder={placeholder}
         // Empty, dir=auto is LTR: follow the page until something is typed.
         dir={value === "" ? undefined : "auto"}
-        className="h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-name text-(--ink) outline-none placeholder:text-(--muted) placeholder:opacity-100"
+        className="h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-name text-ink outline-none placeholder:text-muted placeholder:opacity-100"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         {...input}

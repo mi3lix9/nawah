@@ -10,7 +10,7 @@ export function Tick({ on, round = false }: { on: boolean; round?: boolean }) {
       className={cn(
         "flex h-6.5 w-6.5 shrink-0 items-center justify-center border-2",
         round ? "rounded-pill" : "rounded-tight",
-        on ? "border-(--accent) bg-(--accent) text-(--accent-ink)" : "border-(--control)",
+        on ? "border-accent bg-accent text-accent-ink" : "border-control",
       )}
     >
       {on ? <Icon name="check" size={17} /> : null}
@@ -36,7 +36,7 @@ export function Check({
       role="checkbox"
       aria-checked={checked}
       disabled={disabled === true}
-      className="inline-flex min-h-hit items-center gap-3 rounded-control text-start text-sub text-(--ink) disabled:opacity-50"
+      className="inline-flex min-h-hit items-center gap-3 rounded-control text-start text-sub text-ink disabled:opacity-50"
       onClick={() => {
         haptic("select")
         onToggle(!checked)

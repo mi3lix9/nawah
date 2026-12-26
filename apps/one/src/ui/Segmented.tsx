@@ -40,7 +40,7 @@ export function Segmented<V extends string>({
     <div
       role={tabs ? "tablist" : "radiogroup"}
       aria-label={label}
-      className={cn("flex min-w-0 overflow-x-auto rounded-pill bg-(--field) p-1", className)}
+      className={cn("flex min-w-0 overflow-x-auto rounded-pill bg-field p-1", className)}
     >
       {options.map((o, i) => {
         const on = o.value === value
@@ -51,15 +51,15 @@ export function Segmented<V extends string>({
             {...keys}
             {...(tabs ? { role: "tab" as const, "aria-selected": on } : { role: "radio" as const, "aria-checked": on })}
             className={cn(
-              "flex min-h-hit flex-1 items-center justify-center gap-2 rounded-pill px-3 text-center text-sub whitespace-nowrap text-(--ink)",
+              "flex min-h-hit flex-1 items-center justify-center gap-2 rounded-pill px-3 text-center text-sub whitespace-nowrap text-ink",
               press,
               // The line is what tells the picked one apart in dark, where the two greys are close.
-              on ? "bg-(--bg) font-semibold ring-1 ring-(--control) ring-inset" : "font-medium",
+              on ? "bg-bg font-semibold ring-1 ring-control ring-inset" : "font-medium",
             )}
           >
             {o.icon ? <Icon name={o.icon} size={18} /> : null}
             {o.label}
-            {o.count === undefined ? null : <span className="text-meta font-semibold text-(--muted)">{o.count}</span>}
+            {o.count === undefined ? null : <span className="text-meta font-semibold text-muted">{o.count}</span>}
           </button>
         )
       })}

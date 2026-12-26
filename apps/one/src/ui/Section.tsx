@@ -6,12 +6,12 @@ export function Section({ title, hint, children }: { title?: string; hint?: Reac
   return (
     <section {...(title ? { "aria-labelledby": id } : {})} className="flex flex-col gap-2 py-2">
       {title ? (
-        <h2 id={id} className="m-0 px-3 pt-2 text-meta font-semibold text-(--muted)">
+        <h2 id={id} className="m-0 px-3 pt-2 text-meta font-semibold text-muted">
           {title}
         </h2>
       ) : null}
       {children}
-      {hint ? <p className="m-0 px-3 text-meta wrap-anywhere text-(--muted)">{hint}</p> : null}
+      {hint ? <p className="m-0 px-3 text-meta wrap-anywhere text-muted">{hint}</p> : null}
     </section>
   )
 }

@@ -27,7 +27,7 @@ export function Select({
   const current = options.find((o) => o.value === value)?.label ?? ""
   return (
     <div className="flex flex-col gap-1.5">
-      <span aria-hidden="true" className="px-1 text-sub font-semibold text-(--ink)">
+      <span aria-hidden="true" className="px-1 text-sub font-semibold text-ink">
         {label}
       </span>
       <button
@@ -37,7 +37,7 @@ export function Select({
         aria-haspopup="menu"
         aria-expanded={open !== false}
         className={cn(
-          "flex min-h-12 w-full items-center justify-between gap-2 rounded-control border border-(--control) bg-(--bubble) px-4 text-start text-body text-(--ink)",
+          "flex min-h-12 w-full items-center justify-between gap-2 rounded-control border border-control bg-bubble px-4 text-start text-body text-ink",
           press,
         )}
         onClick={(e) => setOpen((e as unknown as { detail: number }).detail === 0 ? "key" : "press")}
@@ -48,7 +48,7 @@ export function Select({
         }}
       >
         <span className="min-w-0 flex-1 truncate">{current}</span>
-        <Icon name="chevronDown" size={18} className="text-(--muted)" />
+        <Icon name="chevronDown" size={18} className="text-muted" />
       </button>
       <MenuSurface
         label={label}

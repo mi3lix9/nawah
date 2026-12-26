@@ -41,12 +41,12 @@ export function Choice<V extends string>({
         <button
           key={o.value}
           {...radio(i)}
-          className={cn("flex min-h-13 w-full items-center gap-3 px-3 py-2 text-start text-(--ink)", pressRow, ringInside)}
+          className={cn("flex min-h-13 w-full items-center gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
         >
-          {o.lead ?? (o.icon ? <Icon name={o.icon} size={22} className="text-(--ink-2)" /> : null)}
+          {o.lead ?? (o.icon ? <Icon name={o.icon} size={22} className="text-ink-2" /> : null)}
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-body leading-snug wrap-anywhere">{o.label}</span>
-            {o.sub ? <span className="text-meta leading-snug wrap-anywhere text-(--muted)">{o.sub}</span> : null}
+            {o.sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{o.sub}</span> : null}
           </span>
           <Tick on={o.value === value} round />
         </button>

@@ -22,24 +22,19 @@ export interface PhotoProps {
   alt?: string
 }
 
+/** The app's fonts have a one-color drawing of some emoji; a photo wants the colored one. */
+const COLOR_EMOJI =
+  process.env.ONE_PLATFORM === "web"
+    ? { fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif' }
+    : {}
+
 /** Who or what it is. The name is beside it nearly everywhere, so it is silent for a screen reader unless `alt` is set. */
-export function Photo({
-  name,
-  color,
-  kind = "person",
-  size,
-  src,
-  emoji,
-  face,
-  ring,
-  presence,
-  alt,
-}: PhotoProps) {
+export function Photo({ name, color, kind = "person", size, src, emoji, face, ring, presence, alt }: PhotoProps) {
   const px = size ?? 48
   const box = size ?? "var(--photo)"
   const line = ring === "new" ? "var(--accent)" : ring === "seen" ? "var(--control)" : ring
   const named = [alt, presence ? dotLabel(presence) : null].filter(Boolean).join(", ")
-  const dot = Math.max(10, Math.round(px * 0.27))
+  const dot = Math.min(18, Math.max(9, Math.round(px * 0.22)))
   return (
     <span
       className="relative inline-flex shrink-0"
@@ -48,7 +43,7 @@ export function Photo({
     >
       <span
         className={cn(
-          "flex h-full w-full items-center justify-center overflow-hidden font-semibold text-(--on-color) select-none",
+          "flex h-full w-full items-center justify-center overflow-hidden font-semibold text-on-color select-none",
           px >= 72 ? "text-page" : px >= 44 ? "text-name" : px >= 32 ? "text-meta" : "text-tiny",
         )}
         style={{
@@ -62,7 +57,7 @@ export function Photo({
         ) : src ? (
           <img src={src} alt="" className="h-full w-full object-cover" />
         ) : emoji ? (
-          <span style={{ fontSize: Math.round(px * 0.5) }}>{emoji}</span>
+          <span style={{ fontSize: Math.round(px * 0.56), ...COLOR_EMOJI }}>{emoji}</span>
         ) : kind === "bot" ? (
           <Icon name="bot" size={Math.round(px * 0.5)} />
         ) : (
@@ -71,7 +66,7 @@ export function Photo({
       </span>
       {presence ? (
         <span
-          className="absolute -end-0.5 -bottom-0.5 rounded-pill border-2 border-(--bg)"
+          className="absolute -end-0.5 -bottom-0.5 rounded-pill border-2 border-bg"
           style={{ width: dot + 4, height: dot + 4, background: dotColor[presence] }}
         />
       ) : null}

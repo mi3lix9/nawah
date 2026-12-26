@@ -36,7 +36,11 @@ export const place = (
   at: Anchor,
   size: { readonly w: number; readonly h: number },
   win: { readonly w: number; readonly h: number },
-  o: { readonly rtl: boolean; readonly side?: "top" | "bottom"; readonly align?: "start" | "center" | "end" },
+  o: {
+    readonly rtl: boolean
+    readonly side?: "top" | "bottom" | undefined
+    readonly align?: "start" | "center" | "end" | undefined
+  },
 ): Placed => {
   const under = win.h - (at.y + at.h) - GAP - GUTTER
   const over = at.y - GAP - GUTTER

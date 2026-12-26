@@ -39,12 +39,12 @@ export function Capsule({
           </h1>
           {tag}
         </span>
-        {sub ? <span className="truncate text-meta leading-tight text-(--ink-2)">{sub}</span> : null}
+        {sub ? <span className="truncate text-meta leading-tight text-ink-2">{sub}</span> : null}
       </span>
       {openLabel ? <span className="sr-only">, {openLabel}</span> : null}
     </>
   )
-  const look = "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-(--ink)"
+  const look = "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-ink"
   return (
     <header data-glass="" className={cn("glass relative overflow-hidden rounded-card", className)}>
       <GlassFill radius={22} />
@@ -59,7 +59,7 @@ export function Capsule({
         )}
         {end}
       </div>
-      {below ? <div className="relative border-t border-(--glass-border)">{below}</div> : null}
+      {below ? <div className="relative border-t border-glass-border">{below}</div> : null}
     </header>
   )
 }

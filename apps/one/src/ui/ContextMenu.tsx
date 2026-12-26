@@ -42,9 +42,24 @@ export function ContextMenu({
     setOwn(true)
     onOpenChange?.(true)
   }
+  /** The finger that opened it is still down: letting go picks nothing from the menu that is now under it. */
+  const held = useRef(false)
   const gesture = useGesture(
-    // A mouse has its right button.
-    Gestures.longPress({ onStart: (e) => e.source === "touch" && show(box) }),
+    Gestures.longPress({
+      cancelsTouchesInView: true,
+      // A mouse has its right button.
+      onStart: (e) => {
+        if (e.source !== "touch") return
+        held.current = true
+        show(box)
+      },
+      onFinalize: () => {
+        // The browser's click comes after the finger is up.
+        setTimeout(() => {
+          held.current = false
+        }, 60)
+      },
+    }),
   )
   return (
     <>
@@ -74,7 +89,9 @@ export function ContextMenu({
         items={items}
         onPick={onPick}
         open={shown}
+        still={() => held.current}
         onClose={() => {
+          if (held.current) return
           setOwn(false)
           onOpenChange?.(false)
         }}
