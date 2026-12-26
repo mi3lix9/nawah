@@ -33,7 +33,7 @@ building it: the rules, the layout, the names of the tokens and components, and 
 
 It returns `{ width, height, size, panes: 1 | 2 | 3, listWidth, sideWidth, fold: null | "book" | "tabletop", foldAt }`.
 
-- Three panes: **List** (tabs at its bottom), **Conversation**, **Side** (Thread, details, Members). List 304 (medium, short), 330
+- Three panes: **List** (tabs at its bottom), **Conversation**, **Side** (Thread, details, Members). List 304 (medium), 360 (short), 330
   (expanded), 350 (large, resizable 280–420), 340 (xlarge, plus Rooms 270). Side 360 (short 320).
 - The conversation never drops under 400: first the side pane takes the list's place; under 840 it covers the conversation.
 - With one pane, opening slides the next pane over the last; Back, the system's Back and a drag from the start edge undo it.
@@ -54,7 +54,7 @@ the theme's: a photo's initials, a switch's knob) and `--scrim` (dims the app be
 | Group | Names |
 |---|---|
 | Space | `--space-1` 4 · `-2` 8 · `-3` 12 · `-4` 16 · `-5` 20 · `-6` 24 · `-8` 32 · `-10` 40 |
-| Size | `--hit` 44 · `--row` 72 (66 with two panes, 60 short) · `--photo` 52 (46, 44) · `--bar` 56 (48 short) · `--column` 760 |
+| Size | `--hit` 44 · `--row` 72 (66 with two panes, 52 short) · `--photo` 52 (46, 40) · `--bar` 56 (48 short) · `--column` 760 |
 | Type | `--type-page` 26 · `--type-title` 20 · `--type-name` 16 · `--type-body` 16.5 (15.5 with two panes) · `--type-sub` 15 · `--type-meta` 13 · `--type-tiny` 12 |
 | Radius | `--round-pill` 999 · `--round-card` 22 · `--round-sheet` 28 · `--round-bubble` 20 · `--round-control` 14 · `--round-tight` 7 |
 | Motion | `--spring-snappy`, `--spring-snappy-time`, `--spring-smooth`, `--spring-smooth-time`, `--fade-time` 120 ms |

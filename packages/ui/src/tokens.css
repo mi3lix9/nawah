@@ -146,8 +146,8 @@
 }
 :root[data-size="short"],
 [data-wallpaper][data-size="short"] {
-  --row: 60px;
-  --photo: 44px;
+  --row: 52px;
+  --photo: 40px;
   --bar: 48px;
 }
 

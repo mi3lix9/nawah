@@ -17,8 +17,8 @@ export type Panes = 1 | 2 | 3
 
 /** `--row`, `--photo`, `--bar` and `--type-body` for a layout: what tokens.css sets from `data-size` and `data-panes`. */
 export const layoutTokens = (at: LayoutSize, panes: Panes) => ({
-  row: at === "short" ? 60 : panes > 1 ? 66 : 72,
-  photo: at === "short" ? 44 : panes > 1 ? 46 : 52,
+  row: at === "short" ? 52 : panes > 1 ? 66 : 72,
+  photo: at === "short" ? 40 : panes > 1 ? 46 : 52,
   bar: at === "short" ? 48 : 56,
   body: panes > 1 ? 15.5 : 16.5,
 })
