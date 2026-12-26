@@ -2,7 +2,8 @@ import type { JSX } from "one/jsx"
 import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
 
-const box =
+/** The box of a text field, for one whose name is said elsewhere. */
+export const inputBox =
   "w-full min-w-0 rounded-control border bg-bubble px-4 text-body text-ink outline-none placeholder:text-muted placeholder:opacity-100 focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
 
 /** Something to type: its name above, a sentence under it, and what is wrong in that sentence's place. */
@@ -49,10 +50,10 @@ export function Field({
             {...(input as JSX.IntrinsicElements["textarea"])}
             {...shared}
             rows={rows}
-            className={cn(box, line, "resize-none py-3")}
+            className={cn(inputBox, line, "resize-none py-3")}
           />
         ) : (
-          <input {...input} {...shared} className={cn(box, line, "h-12")} />
+          <input {...input} {...shared} className={cn(inputBox, line, "h-12")} />
         )}
         {end}
       </div>

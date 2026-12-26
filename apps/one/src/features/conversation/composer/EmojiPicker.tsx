@@ -11,12 +11,13 @@ import {
   searchEmojiSet,
   type SetEmoji,
   tonedEmoji,
+  toneLabel,
 } from "@nawah/client"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { readPref, writePref } from "../../../session/storage.ts"
-import { cn, Icon, SearchField, Tooltip } from "../../../ui/index.ts"
+import { cn, Icon, Menu, press, SearchPill, Tooltip } from "../../../ui/index.ts"
 import { drawable } from "./drawable" // no extension: the platform file wins
 import { emojiFont } from "./emojiFont.ts"
 import { EmojiGrid } from "./EmojiGrid"
@@ -41,6 +42,10 @@ const HOLD_MS = 400
 const DRIFT = 8
 
 const TONES = "emoji.tones"
+/** The tone of every hand and face without one of its own. */
+const TONE = "emoji.tone"
+const EVERY = ["", "1", "2", "3", "4", "5"]
+const HAND: Pick<SetEmoji, "char" | "toned"> = { char: "👋", toned: "👋*" }
 
 interface Measured {
   getBoundingClientRect: () => { left: number; top: number; width: number; height: number }
@@ -83,7 +88,7 @@ const CellButton = memo(function CellButton({
       aria-label={cell.name}
       aria-haspopup={toned ? "menu" : undefined}
       tabIndex={tabbable ? 0 : -1}
-      className="flex h-full w-full touch-manipulation select-none items-center justify-center rounded-lg text-2xl [-webkit-touch-callout:none] hover:bg-[var(--hover)]"
+      className="flex h-full w-full touch-manipulation select-none items-center justify-center rounded-control text-page [-webkit-touch-callout:none] hover:bg-field focus-visible:-outline-offset-2"
       style={emojiFont}
       onMouseDown={keepFocus}
       onPointerDown={(e) => on.hold(cell, e.currentTarget, e.clientX, e.clientY)}
@@ -110,6 +115,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
   const [set, setSet] = useState<EmojiSet | null>(null)
   const [query, setQuery] = useState("")
   const [tones, setTones] = useState<EmojiTones>(() => parseTones(readPref(TONES)))
+  const [tone, setTone] = useState(() => readPref(TONE) ?? "")
   const [columns, setColumns] = useState(8)
   const [current, setCurrent] = useState<SectionId | null>(null)
   const [cursor, setCursor] = useState({ index: 0, focus: 0 })
@@ -132,7 +138,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
   const searching = query.trim() !== ""
   const sections = useMemo((): ReadonlyArray<Section> => {
     if (!set) return []
-    const cell = (e: SetEmoji): Cell => ({ char: tonedEmoji(e, tones[e.char]), name: e.name, entry: e })
+    const cell = (e: SetEmoji): Cell => ({ char: tonedEmoji(e, tones[e.char] ?? tone), name: e.name, entry: e })
     if (searching) {
       const found = searchEmojiSet(set, query)
       return found.length === 0 ? [] : [{ id: "search", label: t("emoji.search"), cells: found.map(cell) }]
@@ -149,7 +155,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
         cells: (set.find((x) => x.id === s.id)?.emojis ?? []).map(cell),
       })).filter((s) => s.cells.length > 0),
     ]
-  }, [set, searching, query, tones, first])
+  }, [set, searching, query, tones, tone, first])
   const rows = useMemo(() => gridRows(sections, columns), [sections, columns])
 
   const search = (q: string) => {
@@ -234,11 +240,9 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
 
   const renderRow = (r: GridRow) =>
     r.kind === "header" ? (
-      <p className="flex h-[30px] items-center bg-[var(--bg)] px-3 text-xs font-medium text-[var(--muted)]">
-        {r.section.label}
-      </p>
+      <p className="m-0 flex h-7.5 items-center bg-bg px-3 text-meta font-semibold text-muted">{r.section.label}</p>
     ) : (
-      <div role="presentation" className="flex h-10 px-2">
+      <div role="presentation" className="flex h-11.5 px-1.5">
         {r.cells.map((cell, i) => (
           <div key={i} role="gridcell" className="h-full p-px" style={{ width: `${100 / columns}%` }}>
             <CellButton
@@ -262,23 +266,24 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
           aria-label={label}
           aria-current={here ? "true" : undefined}
           className={cn(
-            "flex h-8 min-w-0 flex-1 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
-            here && "bg-[var(--selected)]",
+            "flex h-hit min-w-hit flex-1 items-center justify-center rounded-control text-title text-ink-2 hover:bg-field focus-visible:-outline-offset-2",
+            here && "bg-selected",
           )}
           style={emojiFont}
           onMouseDown={keepFocus}
           onClick={() => goTo(id)}
         >
-          {icon ?? <Icon name="clock" size={16} />}
+          {icon ?? <Icon name="clock" size={20} />}
         </button>
       </Tooltip>
     )
   }
 
   return (
-    <div ref={root} className="relative flex h-80 min-h-0 flex-1 flex-col bg-[var(--bg)]">
-      <div className="shrink-0 p-2 pb-1">
-        <SearchField
+    <div ref={root} className="relative flex h-80 min-h-0 flex-1 flex-col bg-bg">
+      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1">
+        <SearchPill
+          className="flex-1"
           label={t("emoji.search")}
           value={query}
           onChange={search}
@@ -291,6 +296,33 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
             }
           }}
         />
+        <Menu
+          label={t("write.tone")}
+          align="end"
+          items={EVERY.map((x) => ({
+            value: `tone${x}`,
+            label: `${tonedEmoji(HAND as SetEmoji, x)}  ${toneLabel(x)}`,
+            checked: x === tone,
+          }))}
+          onPick={(v) => {
+            const next = v.slice(4)
+            setTone(next)
+            writePref(TONE, next || null)
+          }}
+          trigger={
+            <button
+              type="button"
+              aria-label={`${t("write.tone")}: ${toneLabel(tone)}`}
+              className={cn(
+                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-page hover:bg-field",
+                press,
+              )}
+              style={emojiFont}
+            >
+              {tonedEmoji(HAND as SetEmoji, tone)}
+            </button>
+          }
+        />
       </div>
       <div
         className="flex min-h-0 flex-1 flex-col"
@@ -302,7 +334,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
         }}
       >
         {set && rows.length === 0 ? (
-          <p role="status" className="flex-1 py-8 text-center text-sm text-[var(--muted)]">
+          <p role="status" className="m-0 flex-1 px-4 py-8 text-center text-sub text-muted">
             {t("emoji.none")}
           </p>
         ) : (
@@ -324,7 +356,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
       <div
         role="group"
         aria-label={t("emojiCategories")}
-        className="flex shrink-0 gap-0.5 border-t border-[var(--rule)] px-2 py-1"
+        className="flex shrink-0 gap-0.5 overflow-x-auto border-t border-glass-border px-1.5 py-1 [scrollbar-width:none]"
       >
         {first.length > 0 ? barButton("recent", t("emoji.recent"), null) : null}
         {EMOJI_SECTIONS.map((s) => barButton(s.id, s.label(), s.icon))}
@@ -332,16 +364,17 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
       {open ? (
         <ToneMenu
           emoji={open.entry}
-          tone={tones[open.entry.char] ?? ""}
+          tone={(tones[open.entry.char] ?? tone).replace("0", "")}
           at={open.at}
           focus={open.focus}
           onClose={closeTones}
-          onPick={(tone) => {
-            const next = rememberTone(tones, open.entry.char, tone)
+          onPick={(picked) => {
+            // "0": none, though every other hand has one.
+            const next = rememberTone(tones, open.entry.char, picked === "" && tone !== "" ? "0" : picked)
             setTones(next)
             writePref(TONES, JSON.stringify(next))
             closeTones()
-            onPick(tonedEmoji(open.entry, tone))
+            onPick(tonedEmoji(open.entry, picked))
           }}
         />
       ) : null}

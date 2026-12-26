@@ -3,10 +3,9 @@
 import { approvalClosed, deletedGone, pendingSummary, sameDay, sameId, type Store } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
-import { type Pending, useUi } from "../../app/ui.ts"
-import { useSession, useSessionState } from "../../session/provider.tsx"
-import { useToast } from "../../ui/index.ts"
-import { pendingIn, retrySend, sentAs } from "./composer/send.ts"
+import { useUi } from "../../app/ui.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { pendingIn, sentAs } from "./composer/send.ts"
 import { DayLine, UnreadLine } from "./message/lines.tsx"
 import { PendingMessage } from "./message/PendingMessage.tsx"
 import { TypingLine } from "./message/TypingLine.tsx"
@@ -52,9 +51,7 @@ export const messageRows = (
     const m = shown[i]
     const before = shown[i - 1] ?? (i === 0 ? o.after : undefined)
     if (!m || !before) return true
-    return (
-      !sameDay(before.createdAt, m.createdAt) || o.unread?.messageId === m.id || (o.above?.has(m.id) ?? false)
-    )
+    return !sameDay(before.createdAt, m.createdAt) || o.unread?.messageId === m.id || (o.above?.has(m.id) ?? false)
   }
   return shown.flatMap((m, i) => {
     const before = shown[i - 1] ?? (i === 0 ? o.after : undefined)
@@ -92,12 +89,6 @@ export const messageRows = (
   })
 }
 
-const PendingRow = ({ p }: { p: Pending }) => {
-  const session = useSession()
-  const toast = useToast()
-  return <PendingMessage p={p} summary={pendingSummary(p)} onRetry={() => retrySend(session, p.clientId, toast)} />
-}
-
 /** The rows under the messages: my sends on their way, then who is typing. */
 export const useTailRows = (conversationId: string, threadRootId: string | null): Array<Row> => {
   const { store } = useSessionState()
@@ -106,7 +97,7 @@ export const useTailRows = (conversationId: string, threadRootId: string | null)
   return [
     ...pendingIn(pending, conversationId, threadRootId).map((p) => ({
       key: `pending-${p.clientId}`,
-      node: <PendingRow p={p} />,
+      node: <PendingMessage p={p} summary={pendingSummary(p)} />,
     })),
     ...(store.typing[where] ? [{ key: "typing", node: <TypingLine where={where} /> }] : []),
   ]

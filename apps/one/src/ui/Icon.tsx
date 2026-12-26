@@ -86,6 +86,13 @@ const local = {
     "M16 13h.01",
     "M10 16s.8 1 2 1c1.3 0 2-1 2-1",
   ],
+  keyboard: [
+    "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
+    "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8",
+  ],
+  zoomIn: [circle(11, 11, 8), "m21 21-4.3-4.3", "M11 8v6", "M8 11h6"],
+  zoomOut: [circle(11, 11, 8), "m21 21-4.3-4.3", "M8 11h6"],
+  volumeOff: ["M11 5 6 9H2v6h4l5 4z", "m22 9-6 6", "m16 9 6 6"],
   locate: [circle(12, 12, 3), "M12 2v3", "M12 19v3", "M2 12h3", "M19 12h3", circle(12, 12, 7)],
 } as const
 const LOCAL_FILLED = new Set<string>(["play", "pause", "bookmarkOn"])

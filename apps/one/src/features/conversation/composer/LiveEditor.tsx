@@ -1,7 +1,9 @@
-// The native composer's editor (the web's is LiveEditor.web.tsx): a textarea holding the Markdown source, with the
-// same undo history, plain-text paste, shortcuts and mention keys. Enter is a new line (phone keyboards);
-// ⌘/Ctrl+Enter or the send button sends. Not styled as you type: a textarea draws one style.
+// The composer's editor on Android and iOS (the web's is LiveEditor.web.tsx): a textarea holding the Markdown source, with
+// the same undo history, plain-text paste, shortcuts and list keys. Not colored as you type: a textarea has one color.
+// Its height is its text's: the same text stands behind it, unseen, and One's textarea has no height of its own.
 import { useEffect, useRef } from "react"
+import { cn } from "../../../ui/index.ts"
+import { useHeight } from "../useHeight.ts"
 import { type EditorProps, formatForKey } from "./editing.ts"
 import { empty, type History, paste, record, redo, type Snap, undo } from "./history.ts"
 
@@ -25,6 +27,7 @@ export function LiveEditor(p: EditorProps) {
     return { text, start: f?.selectionStart ?? text.length, end: f?.selectionEnd ?? text.length }
   }
   const put = (sel: { start: number; end: number }) =>
+    p.quiet ||
     // A frame later: the field echoes the new text first and would move the caret back.
     requestAnimationFrame(() => {
       ref.current?.focus()
@@ -58,81 +61,104 @@ export function LiveEditor(p: EditorProps) {
     put({ start: p.text.length, end: p.text.length })
   }, [p.focus])
 
+  // The long message window opens ready to type.
+  useEffect(() => {
+    if (p.multiline) put(p.sel ?? { start: p.text.length, end: p.text.length })
+  }, [])
+
   const select = () => {
     const f = ref.current
     if (!f) return
-    s.current.prev = { text: s.current.prev.text, start: f.selectionStart ?? 0, end: f.selectionEnd ?? 0 }
-    p.onSelect(f.selectionStart ?? 0, f.selectionEnd ?? 0, 0, 0)
+    const sel = { start: f.selectionStart ?? 0, end: f.selectionEnd ?? 0 }
+    s.current.prev = { text: s.current.prev.text, ...sel }
+    p.onSelect(sel)
   }
 
+  const [whole, wholeRef] = useHeight(0)
+  const [shown, shownRef] = useHeight(0)
+  const tall = shown > 0 && whole > shown + 4
+  useEffect(() => p.onTall?.(tall), [tall])
+
   return (
-    <textarea
-      ref={(el) => {
-        ref.current = el as unknown as Field | null
-      }}
-      value={p.text}
-      rows={p.multiline ? 12 : Math.min(8, p.text.split("\n").length)}
-      aria-label={p.placeholder}
-      placeholder={p.placeholder}
-      aria-controls={p.listId ?? undefined}
-      aria-expanded={p.listId ? "true" : "false"}
-      dir={p.text === "" ? undefined : "auto"}
-      className={`${p.className} resize-none bg-transparent text-[var(--ink)] placeholder:text-[var(--muted)]`}
-      onChange={(e) => {
-        const text = (e.target as unknown as Field).value
-        const c = s.current
-        c.history = record(c.history, c.prev, Date.now(), true)
-        c.mine = text
-        c.prev = snap(text)
-        p.onInput(text)
-      }}
-      onSelect={select}
-      onPaste={(e) => {
-        const text = e.clipboardData?.getData("text/plain") ?? ""
-        if (!text) return
-        e.preventDefault()
-        const c = s.current
-        c.history = record(c.history, c.prev, Date.now(), false)
-        show(paste(snap(p.text), text))
-      }}
-      onKeyDown={(e) => {
-        const mod = e.metaKey || e.ctrlKey
-        const k = e.key.toLowerCase()
-        if (e.key === "Escape") {
-          if (p.onEscape()) e.preventDefault()
-          return
-        }
-        if (mod && (k === "z" || (k === "y" && !e.shiftKey))) {
+    <div ref={shownRef} className={cn(p.className, "relative overflow-hidden p-0")}>
+      <div
+        ref={wholeRef}
+        aria-hidden="true"
+        dir={p.text === "" ? undefined : "auto"}
+        className="pointer-events-none px-1.5 py-2.5 whitespace-pre-wrap wrap-anywhere opacity-0"
+      >
+        {/* A last empty line has a height too. */}
+        {`${p.text}\u200b`}
+      </div>
+      <textarea
+        ref={(el) => {
+          ref.current = el as unknown as Field | null
+        }}
+        value={p.text}
+        aria-label={p.label}
+        placeholder={p.placeholder}
+        dir={p.text === "" ? undefined : "auto"}
+        className="absolute inset-0 h-full w-full resize-none bg-transparent px-1.5 py-2.5 text-ink placeholder:text-muted"
+        onFocus={p.onFocus}
+        onChange={(e) => {
+          const text = (e.target as unknown as Field).value
+          const c = s.current
+          c.history = record(c.history, c.prev, Date.now(), true)
+          c.mine = text
+          c.prev = snap(text)
+          p.onInput(text)
+        }}
+        onSelect={select}
+        onPaste={(e) => {
+          const text = e.clipboardData?.getData("text/plain") ?? ""
+          if (!text) return
           e.preventDefault()
           const c = s.current
-          const step = k === "z" && !e.shiftKey ? undo(c.history, snap(p.text)) : redo(c.history, snap(p.text))
-          if (step) {
-            c.history = step.history
-            show(step.snap)
+          c.history = record(c.history, c.prev, Date.now(), false)
+          show(paste(snap(p.text), text))
+        }}
+        onKeyDown={(e) => {
+          const mod = e.metaKey || e.ctrlKey
+          const k = e.key.toLowerCase()
+          if (e.key === "Escape") {
+            if (p.onEscape()) e.preventDefault()
+            return
           }
-          return
-        }
-        const format = mod ? formatForKey(e.key, e.shiftKey) : null
-        if (format) {
-          e.preventDefault()
-          select()
-          return p.onFormat(format)
-        }
-        const enter = e.key === "Enter"
-        if (p.picking && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab" || (enter && !e.shiftKey))) {
-          e.preventDefault()
-          return p.onKey(e.key)
-        }
-        // Telegram desktop (a hardware keyboard): Up in an empty composer edits my last message.
-        if (e.key === "ArrowUp" && !mod && !e.shiftKey && !e.altKey && !p.multiline && p.text === "") {
-          e.preventDefault()
-          return p.onKey(e.key)
-        }
-        if (enter && mod) {
-          e.preventDefault()
-          p.onSubmit()
-        }
-      }}
-    />
+          if (mod && (k === "z" || (k === "y" && !e.shiftKey))) {
+            e.preventDefault()
+            const c = s.current
+            const step = k === "z" && !e.shiftKey ? undo(c.history, snap(p.text)) : redo(c.history, snap(p.text))
+            if (step) {
+              c.history = step.history
+              show(step.snap)
+            }
+            return
+          }
+          const format = mod ? formatForKey(e.key, e.shiftKey) : null
+          if (format) {
+            e.preventDefault()
+            select()
+            return p.onFormat(format)
+          }
+          const enter = e.key === "Enter"
+          if (
+            p.picking &&
+            (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab" || (enter && !e.shiftKey))
+          ) {
+            e.preventDefault()
+            return p.onKey(e.key)
+          }
+          // Telegram desktop (a hardware keyboard): Up in an empty composer edits my last message.
+          if (e.key === "ArrowUp" && !mod && !e.shiftKey && !e.altKey && !p.multiline && p.text === "") {
+            e.preventDefault()
+            return p.onKey(e.key)
+          }
+          if (enter && (mod || (p.enterSends && !e.shiftKey))) {
+            e.preventDefault()
+            p.onSubmit()
+          }
+        }}
+      />
+    </div>
   )
 }

@@ -37,8 +37,11 @@ const fromImage = (a: ImageAsset): Picked => {
   }
 }
 
-/** The system photo picker (a file dialog on the web): photos and videos, up to an album. */
-export const pickGallery = async (limit = MAX_ALBUM): Promise<Array<Picked>> => {
+/** More than one message holds: the rest goes in the next one. */
+const MORE = MAX_ALBUM * 5
+
+/** The system photo picker (a file dialog on the web): photos and videos. */
+export const pickGallery = async (limit = MORE): Promise<Array<Picked>> => {
   const r = await One.ImagePicker.launchLibrary({ mediaTypes: ["images", "videos"], selectionLimit: limit })
   return r.canceled ? [] : albumOnly(r.assets.map(fromImage))
 }
@@ -49,17 +52,17 @@ const albumOnly = (picks: Array<Picked>) => {
   return picks
 }
 
-/** A new photo from the camera; null when cancelled or the camera isn't allowed. */
-export const takePhoto = async (): Promise<Picked | null> => {
+/** A new photo from the camera; null when cancelled, "off" when the camera isn't allowed. */
+export const takePhoto = async (): Promise<Picked | null | "off"> => {
   const perm = await One.ImagePicker.requestCameraPermissions()
-  if (!perm.granted) return null
+  if (!perm.granted) return "off"
   const r = await One.ImagePicker.launchCamera({ quality: 0.9 })
   const a = r.canceled ? undefined : r.assets[0]
   return a ? fromImage(a) : null
 }
 
-/** The system file picker; `audio` offers sound files only. Up to an album, which is what one message holds. */
-export const pickFiles = async (kind: "file" | "audio", limit = MAX_ALBUM): Promise<Array<Picked>> => {
+/** The system file picker; `audio` offers sound files only. */
+export const pickFiles = async (kind: "file" | "audio", limit = MORE): Promise<Array<Picked>> => {
   const r = await One.DocumentPicker.getDocument({ type: kind === "audio" ? "audio/*" : "*/*", multiple: true })
   if (r.canceled) return []
   return r.assets.slice(0, limit).map((a) => {
@@ -94,12 +97,21 @@ export interface Recent {
   readonly durationMs: number
 }
 
+/** Whether the photo library may be read: "ask" when the person hasn't said yet. The web has none. */
+export const libraryAccess = (): "yes" | "ask" | "no" => {
+  if (process.env.ONE_PLATFORM === "web") return "no"
+  const status = One.PhotoLibrary.getReadPermissionStatus()
+  return status === "authorized" || status === "limited" ? "yes" : status === "notDetermined" ? "ask" : "no"
+}
+export const askForLibrary = async () => {
+  const status = await One.PhotoLibrary.requestReadPermission()
+  return status === "authorized" || status === "limited"
+}
+
 /** The newest photos and videos (Android's MediaStore); null where there is no library or no access (the web). */
 export const recentMedia = async (limit = 60): Promise<Array<Recent> | null> => {
-  if (process.env.ONE_PLATFORM === "web") return null
+  if (libraryAccess() !== "yes") return null
   try {
-    const status = await One.PhotoLibrary.requestReadPermission()
-    if (status !== "authorized" && status !== "limited") return null
     const page = await One.PhotoLibrary.listAssets(0, limit)
     return page.assets
       .filter((a) => a.mediaType === "image" || a.mediaType === "video")
@@ -145,14 +157,16 @@ export const exportRecent = async (r: Recent): Promise<Picked> => {
 export const startRecording = async () => {
   const perm = await One.Audio.requestRecordingPermission()
   if (perm !== "granted") return false
+  // A sticker's sound may still hold the one player.
+  await One.Audio.stop().catch(() => {})
   await One.Audio.startRecording()
   return true
 }
 
-/** Ends the recording as a voice message with its waveform; null when cancelled or too short to send. */
+/** Ends the recording as a voice message with its waveform; null when cancelled. */
 export const stopRecording = async (send: boolean): Promise<Picked | null> => {
   const r = await One.Audio.stopRecording()
-  if (!send || r.durationMs < 700) return null
+  if (!send) return null
   const blob = await (await fetch(r.uri)).blob()
   const type = blob.type || "audio/mp4"
   return {

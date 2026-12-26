@@ -115,6 +115,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { spansOf } from "../stickers.ts"
+import { FakeNet } from "./net.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
@@ -271,6 +272,7 @@ export class FakeDb {
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
+  readonly net: FakeNet = new FakeNet()
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */

@@ -1,6 +1,6 @@
 // Making a sticker (from a message's photo, GIF or video, or a picked file), or changing one of mine: a square crop, up
-// to 3 s of a video, the emoji it matches, its name, a sound, and how small it gets in text. An animated picture is
-// never cropped, since that would stop it.
+// to 3 s of a video, its name, the emoji it goes with, and a sound. An animated picture is never cropped, since that
+// would stop it.
 import {
   emojiFrom,
   formatDuration,
@@ -15,11 +15,11 @@ import { MAX_STICKER_TAGS, type Sticker } from "@nawah/contracts"
 import { One } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { openSheet, type Sheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, Input, Popover, Switch, useToast } from "../../ui/index.ts"
-import { pickFiles, startRecording, stopRecording } from "../conversation/attach/pick.ts"
+import { Button, Field, Icon, IconButton, press, Row, RowGroup, Sheet, useToast } from "../../ui/index.ts"
+import { pickFiles, pickGallery, startRecording, stopRecording } from "../conversation/attach/pick.ts"
 import { voiceRecorder } from "../conversation/attach/recorder.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
@@ -28,31 +28,37 @@ import { useStickerActions } from "./actions.ts"
 import { ClipPreview } from "./ClipPreview"
 import { canEditVideo, inspect, prepare, prepareSound } from "./convert"
 import { clipMs, type Crop, type Inspected, type Sound } from "./convertShared.ts"
-import { PackPicker } from "./PackPicker.tsx"
-import { MAX_CLIP_MS, type StickerSource } from "./source.ts"
-import { INLINE_SIZE, StickerPicture } from "./Sticker.tsx"
+import { usePackPicker } from "./PackPicker.tsx"
+import { MAX_CLIP_MS, pickedSource, type StickerSource } from "./source.ts"
+import { StickerPicture } from "./Sticker.tsx"
+import { close, type Of } from "./StickerSheets.tsx"
 
-type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 const STAGE = 224
 const mic = voiceRecorder({ start: startRecording, stop: stopRecording })
 
-/** Where the editor goes when it is done or left: the pack it was opened from, else nowhere. */
+/** Where the editor goes when it is done: the pack it was opened from, else nowhere. */
 const leave = (s: Of<"StickerEditor">) =>
   openSheet(s.packId ? { _tag: "EditStickerPack", packId: s.packId, groupId: s.groupId } : null)
 
-export const StickerEditorSheet = ({ s }: { s: Of<"StickerEditor"> }) => {
+export const StickerEditor = ({ s, open }: { s: Of<"StickerEditor">; open: boolean }) => {
   const [at, setAt] = useState(0)
-  const next = () => (at + 1 < s.sources.length ? setAt(at + 1) : leave(s))
-  const source = s.sources[at] ?? null
+  /** Another photo in the place of the one it opened with. */
+  const [other, setOther] = useState<StickerSource | null>(null)
+  const source = other ?? s.sources[at] ?? null
   return (
-    <>
-      {s.sources.length > 1 ? (
-        <p className="px-5 pt-4 text-[13px] text-[var(--muted)] tabular-nums">
-          {t("stickers.fileOf", { n: at + 1, total: s.sources.length })}
-        </p>
-      ) : null}
-      <Editor key={source?.key ?? s.sticker?.id} s={s} source={source} next={next} />
-    </>
+    <Editor
+      key={source?.key ?? s.sticker?.id}
+      s={s}
+      open={open}
+      source={source}
+      at={at}
+      onOther={setOther}
+      next={() => {
+        setOther(null)
+        if (at + 1 < s.sources.length) setAt(at + 1)
+        else leave(s)
+      }}
+    />
   )
 }
 
@@ -77,12 +83,14 @@ const useInspected = (source: StickerSource | null): Inspected | { readonly prob
   return got
 }
 
-const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
-    <h4 className="text-[13px] font-medium text-[var(--muted)]">{label}</h4>
+const Part = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+  <div role="group" aria-label={label} className="flex flex-col gap-1.5 px-4">
+    <span aria-hidden="true" className="px-1 text-sub font-semibold">
+      {label}
+    </span>
     {children}
-    {hint ? <p className="text-xs text-[var(--muted)]">{hint}</p> : null}
-  </section>
+    {hint ? <p className="m-0 px-1 text-meta text-muted">{hint}</p> : null}
+  </div>
 )
 
 /** Drags the picture under a square window; the slider zooms. */
@@ -121,7 +129,7 @@ const CropStage = ({
       ref={drag}
       role="img"
       aria-label={t("stickers.crop")}
-      className="sticker-checks relative cursor-grab overflow-hidden rounded-2xl active:cursor-grabbing"
+      className="sticker-checks relative cursor-grab overflow-hidden rounded-card active:cursor-grabbing"
       // Physical left/top inside: the picture doesn't mirror in Arabic.
       style={{ width: STAGE, height: STAGE, touchAction: "none", direction: "ltr" }}
     >
@@ -139,57 +147,33 @@ const CropStage = ({
   )
 }
 
-const TagsField = ({ tags, set }: { tags: ReadonlyArray<string>; set: (tags: ReadonlyArray<string>) => void }) => {
-  const [open, setOpen] = useState(false)
-  const recent = useUi((u) => u.recentEmoji)
-  return (
-    <Field label={t("stickers.tags")} hint={t("stickers.tagsHint")}>
-      <div className="flex flex-wrap items-center gap-2">
-        {tags.map((tag) => (
-          <button
-            key={tag}
-            type="button"
-            aria-label={t("stickers.removeTag", { emoji: tag })}
-            className="flex h-10 items-center gap-1.5 rounded-lg bg-[var(--surface-2)] ps-2.5 pe-2 text-xl hover:bg-[var(--hover)]"
-            onClick={() => set(tags.filter((x) => x !== tag))}
-          >
-            {tag}
-            <Icon name="close" size={13} className="text-[var(--muted)]" />
-          </button>
-        ))}
-        {tags.length < MAX_STICKER_TAGS ? (
-          <Popover
-            label={t("chooseEmoji")}
-            open={open}
-            onOpenChange={setOpen}
-            align="start"
-            className="h-80 w-[min(100vw-24px,340px)] overflow-hidden p-0"
-            trigger={
-              <button
-                type="button"
-                aria-label={t("stickers.addTag")}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-[var(--rule-strong)] text-[var(--muted)] hover:bg-[var(--hover)]"
-              >
-                <Icon name="plus" size={16} />
-              </button>
-            }
-          >
-            <div className="flex h-full flex-col">
-              <EmojiPicker
-                recent={recent}
-                onPick={(emoji) => {
-                  if (!tags.includes(emoji)) set([...tags, emoji])
-                  setUi((u) => ({ recentEmoji: pushRecent(u.recentEmoji, emoji).slice(0, RECENT_MAX) }))
-                  setOpen(false)
-                }}
-              />
-            </div>
-          </Popover>
-        ) : null}
-      </div>
-    </Field>
-  )
-}
+const Tags = ({
+  tags,
+  set,
+  onAdd,
+}: {
+  tags: ReadonlyArray<string>
+  set: (tags: ReadonlyArray<string>) => void
+  onAdd: () => void
+}) => (
+  <Part label={t("stick.goesWith")}>
+    <div className="flex flex-wrap items-center gap-2">
+      {tags.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          aria-label={t("stickers.removeTag", { emoji: tag })}
+          className={`flex h-hit items-center gap-2 rounded-pill bg-field px-4 text-title ${press}`}
+          onClick={() => set(tags.filter((x) => x !== tag))}
+        >
+          {tag}
+          <Icon name="close" size={16} className="text-muted" />
+        </button>
+      ))}
+      {tags.length < MAX_STICKER_TAGS ? <IconButton label={t("stickers.addTag")} icon="plus" onClick={onAdd} /> : null}
+    </div>
+  </Part>
+)
 
 /** The sound: the one it has, a new one (recorded or a file), or none. */
 type SoundState =
@@ -247,14 +231,14 @@ const SoundField = ({
   useEffect(() => () => stop(false), [])
   const url = sound._tag === "new" ? (sound.cut?.uri ?? sound.uri) : sound._tag === "kept" ? keptUrl : null
   return (
-    <Field label={t("stickers.sound")} hint={t("stickers.soundHint")}>
+    <Part label={t("stick.soundTitle")} hint={t("stick.soundText")}>
       {sound._tag === "none" ? (
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => (since === null ? record() : stop(true))}>
             {since === null ? (
-              <Icon name="mic" size={16} />
+              <Icon name="mic" size={20} />
             ) : (
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--danger)]" />
+              <span className="h-2.5 w-2.5 animate-pulse rounded-pill bg-danger-fill" />
             )}
             {since === null ? t("stickers.record") : `${t("stickers.stop")} · ${formatDuration(now)}`}
           </Button>
@@ -268,33 +252,46 @@ const SoundField = ({
               )
             }
           >
-            <Icon name="music" size={16} />
-            {t("stickers.upload")}
+            <Icon name="file" size={20} />
+            {t("stick.file")}
           </Button>
         </div>
       ) : (
-        <div className="flex h-11 items-center gap-2 rounded-lg border border-[var(--rule)] ps-1.5 pe-1.5">
+        <div className="flex min-h-13 items-center gap-2 rounded-control bg-field px-1">
           <IconButton
             label={t("media.play")}
             icon="play"
-            size={16}
             disabled={!url}
             onClick={() => url && void One.Audio.play(url).catch(() => {})}
           />
-          <span className="flex-1 text-sm tabular-nums">{formatDuration(Math.max(1000, sound.ms))}</span>
-          <IconButton label={t("stickers.removeSound")} icon="trash" size={16} onClick={() => set({ _tag: "none" })} />
+          <span className="flex-1 tabular-nums">{formatDuration(Math.max(1000, sound.ms))}</span>
+          <IconButton label={t("stickers.removeSound")} icon="trash" onClick={() => set({ _tag: "none" })} />
         </div>
       )}
       {sound._tag === "new" && sound.cut ? (
-        <p role="status" className="text-xs text-[var(--ink-2)]">
+        <p role="status" className="m-0 px-1 text-meta text-ink-2">
           {t("stickers.soundCut")}
         </p>
       ) : null}
-    </Field>
+    </Part>
   )
 }
 
-const Editor = ({ s, source, next }: { s: Of<"StickerEditor">; source: StickerSource | null; next: () => void }) => {
+const Editor = ({
+  s,
+  open,
+  source,
+  at,
+  onOther,
+  next,
+}: {
+  s: Of<"StickerEditor">
+  open: boolean
+  source: StickerSource | null
+  at: number
+  onOther: (source: StickerSource) => void
+  next: () => void
+}) => {
   const act = useStickerActions()
   const toast = useToast()
   const { store } = useSessionState()
@@ -313,7 +310,8 @@ const Editor = ({ s, source, next }: { s: Of<"StickerEditor">; source: StickerSo
   const [zoom, setZoom] = useState(1)
   const [centre, setCentre] = useState<{ x: number; y: number } | null>(null)
   const [start, setStart] = useState(0)
-  const [picking, setPicking] = useState(false)
+  const [step, setStep] = useState<"sticker" | "emoji" | "pack">("sticker")
+  const recent = useUi((u) => u.recentEmoji)
   const [busy, setBusy] = useState(false)
   const pack = s.packId ? packOf(stickerLibrary(store), s.packId) : undefined
 
@@ -357,26 +355,46 @@ const Editor = ({ s, source, next }: { s: Of<"StickerEditor">; source: StickerSo
       .finally(() => setBusy(false))
   }
 
-  if (picking)
+  const picker = usePackPicker({ adding: null, busy, onAdd: save })
+  if (step === "pack")
     return (
-      <div className="flex flex-col gap-3 p-5">
-        <div className="flex items-center gap-2">
-          <IconButton label={t("common.back")} icon="back" disabled={busy} onClick={() => setPicking(false)} />
-          <h3 className="text-base font-semibold">{t("stickers.addTo")}</h3>
-        </div>
-        <PackPicker adding={null} busy={busy} onAdd={save} />
-      </div>
+      <Sheet
+        label={t("stick.which")}
+        title={t("stick.which")}
+        open={open}
+        onCancel={close}
+        onBack={() => setStep("sticker")}
+        sizeKey="pack"
+        foot={picker.foot}
+      >
+        {picker.body}
+      </Sheet>
     )
-
-  /** The picture as it will be, at any size: the crop's window, scaled. */
-  const small = (size: number) => {
-    if (old)
-      return (
-        <span className="inline-block align-[-6px]">
-          <StickerPicture sticker={old} size={size} />
-        </span>
-      )
-    if (!f) return <span style={{ width: size, height: size }} />
+  if (step === "emoji")
+    return (
+      <Sheet
+        label={t("chooseEmoji")}
+        title={t("chooseEmoji")}
+        open={open}
+        onCancel={close}
+        onBack={() => setStep("sticker")}
+        sizeKey="emoji"
+      >
+        <div className="flex flex-col" style={{ height: "min(430px, 60vh)" }}>
+          <EmojiPicker
+            recent={recent}
+            onPick={(emoji) => {
+              if (!tags.includes(emoji)) setTags([...tags, emoji])
+              setUi((u) => ({ recentEmoji: pushRecent(u.recentEmoji, emoji).slice(0, RECENT_MAX) }))
+              setStep("sticker")
+            }}
+          />
+        </div>
+      </Sheet>
+    )
+  /** The whole picture, inside the stage. */
+  const whole = (f: Inspected) => {
+    const size = STAGE
     if (f.kind === "lottie")
       return (
         <span className="relative inline-block align-[-6px]" style={{ width: size, height: size }}>
@@ -405,111 +423,134 @@ const Editor = ({ s, source, next }: { s: Of<"StickerEditor">; source: StickerSo
     )
   }
 
+  const many = s.sources.length > 1
+  const last = at + 1 >= s.sources.length
+  const title = t(old ? "stick.edit" : many ? "stick.newMany" : "stick.new")
+  const another = () =>
+    void pickGallery(1).then(
+      (files) => files[0] && onOther(pickedSource(files[0])),
+      (e: Error) => toast(e.message || t("common.error")),
+    )
+  const go = () => {
+    if (!ready) return
+    if (old || s.packId) save(s.packId ? [s.packId] : [])
+    else setStep("pack")
+  }
   return (
-    <form
-      data-sticker-editor=""
-      className="flex flex-col gap-5 p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!ready) return
-        if (old || s.packId) save(s.packId ? [s.packId] : [])
-        else setPicking(true)
-      }}
+    <Sheet
+      label={title}
+      title={title}
+      open={open}
+      onCancel={close}
+      sizeKey={f || old || problem ? "sticker" : "loading"}
+      {...(s.packId ? { onBack: () => leave(s) } : {})}
+      foot={
+        <div className="flex gap-2">
+          {many ? (
+            <Button className="min-h-12.5" disabled={busy} onClick={next}>
+              {t("stick.skip")}
+            </Button>
+          ) : null}
+          <Button variant="main" className="min-h-12.5 flex-1" busy={busy} disabled={!ready} onClick={go}>
+            {busy
+              ? t("stickers.working")
+              : old || s.packId
+                ? t(many && !last ? "stick.saveNext" : "stick.saveIt")
+                : t("stick.next")}
+          </Button>
+        </div>
+      }
     >
-      <div className="flex flex-col items-center gap-3">
-        {old ? (
-          <StickerPicture sticker={old} size={STAGE} loop />
-        ) : problem ? (
-          <p role="alert" className="py-10 text-center text-sm text-[var(--danger)]">
-            {problem}
+      <div data-sticker-editor="" className="flex flex-col gap-4 pb-3">
+        {many ? (
+          <p role="status" className="m-0 px-4 text-sub text-muted tabular-nums">
+            {t("stickers.fileOf", { n: at + 1, total: s.sources.length })}
           </p>
-        ) : !f ? (
-          <div
-            role="status"
-            aria-label={t("common.loading")}
-            className="rounded-2xl bg-[var(--surface-2)]"
-            style={{ width: STAGE, height: STAGE }}
-          />
-        ) : croppable && square ? (
-          <CropStage f={f} zoom={zoom} center={center} setCenter={setCentre} start={start} />
-        ) : f.kind === "lottie" ? (
-          <ClipPreview uri={f.uri} lottie start={0} ms={0} style={{ width: STAGE, height: STAGE }} />
-        ) : (
-          <span className="sticker-checks overflow-hidden rounded-2xl">{small(STAGE)}</span>
-        )}
-        {croppable ? (
-          <div className="flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px]">
-            <span className="flex items-center gap-2">
-              <Switch label={t("stickers.square")} checked={square} onCheckedChange={setSquare} />
-              {t("stickers.square")}
-            </span>
-            {square ? (
-              <span className="flex items-center gap-2">
-                <Icon name="search" size={14} className="text-[var(--muted)]" />
-                <RangeInput label={t("stickers.zoom")} value={(zoom - 1) * 50} onChange={(v) => setZoom(1 + v / 50)} />
-              </span>
-            ) : null}
-          </div>
-        ) : f?.kind === "animated" ? (
-          <p className="text-center text-xs text-[var(--muted)]">{t("stickers.gifWhole")}</p>
-        ) : f?.kind === "video" ? (
-          <p className="text-center text-xs text-[var(--muted)]">{t("stickers.videoWhole")}</p>
         ) : null}
-        {spare > 0 ? (
-          <span className="flex w-full items-center justify-center gap-2 text-[13px]">
-            {t("stickers.trim")}
+        <div className="flex justify-center">
+          {old ? (
+            <StickerPicture sticker={old} size={STAGE} loop />
+          ) : problem ? (
+            <p role="alert" className="m-0 px-6 py-10 text-center text-danger">
+              {problem}
+            </p>
+          ) : !f ? (
+            <div
+              role="status"
+              aria-label={t("common.loading")}
+              className="rounded-card bg-field"
+              style={{ width: STAGE, height: STAGE }}
+            />
+          ) : croppable && square ? (
+            <CropStage f={f} zoom={zoom} center={center} setCenter={setCentre} start={start} />
+          ) : f.kind === "lottie" ? (
+            <ClipPreview uri={f.uri} lottie start={0} ms={0} style={{ width: STAGE, height: STAGE }} />
+          ) : (
+            <span className="sticker-checks overflow-hidden rounded-card">{whole(f)}</span>
+          )}
+        </div>
+        {spare > 0 && f ? (
+          <Part
+            label={t("stick.which3")}
+            hint={t("stick.startsAt", { at: formatDuration(start), length: formatDuration(f.ms) })}
+          >
             <RangeInput
-              label={t("stickers.trim")}
+              label={t("stick.which3")}
               value={(start / spare) * 100}
               onChange={(v) => setStart(Math.round((v / 100) * spare))}
             />
-            <span dir="ltr" className="text-[var(--muted)] tabular-nums">
-              {(start / 1000).toFixed(1)}–{((start + MAX_CLIP_MS) / 1000).toFixed(1)} s
-            </span>
-          </span>
+          </Part>
+        ) : null}
+        {croppable && square ? (
+          <div className="flex min-h-hit items-center gap-3 px-4">
+            <Icon name="zoomIn" size={20} className="text-ink-2" />
+            <RangeInput label={t("stickers.zoom")} value={(zoom - 1) * 50} onChange={(v) => setZoom(1 + v / 50)} />
+          </div>
+        ) : null}
+        {old ? null : (
+          <div className="px-2">
+            <RowGroup className="bg-field">
+              {croppable ? (
+                <Row
+                  label={t("stick.square")}
+                  sub={t(square ? "stick.squareOn" : "stick.squareOff")}
+                  on={square}
+                  onToggle={setSquare}
+                />
+              ) : f?.kind === "animated" || f?.kind === "video" ? (
+                <Row label={t(f.kind === "video" ? "stickers.videoWhole" : "stickers.gifWhole")} />
+              ) : null}
+              <Row icon="image" label={t("stick.another")} onClick={another} />
+            </RowGroup>
+          </div>
+        )}
+        <div className="px-4">
+          <Field
+            label={t("stickers.name")}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            hint={t("stickers.nameHint", { name: `\u2066:${name}:\u2069` })}
+            error={taken ? t("stickers.nameTaken") : null}
+            value={name}
+            onChange={(v) => setName(stickerNameInput(v))}
+          />
+        </div>
+        <Tags tags={tags} set={setTags} onAdd={() => setStep("emoji")} />
+        <SoundField sound={sound} set={setSound} keptUrl={keptUrl} />
+        {old ? (
+          <div className="px-2">
+            <RowGroup className="bg-field">
+              <Row
+                icon="trash"
+                tone="danger"
+                label={t("stick.remove")}
+                onClick={() => void act.remove(old.id).then(() => leave(s))}
+              />
+            </RowGroup>
+          </div>
         ) : null}
       </div>
-
-      <Field
-        label={t("stickers.name")}
-        {...(taken ? { hint: t("stickers.nameTaken") } : { hint: t("stickers.nameHint", { name: `:${name}:` }) })}
-      >
-        <Input
-          aria-label={t("stickers.name")}
-          dir="ltr"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          className="h-10"
-          aria-invalid={name.length < 2}
-          value={name}
-          onChange={(e) => setName(stickerNameInput(e.currentTarget.value))}
-        />
-      </Field>
-      <TagsField tags={tags} set={setTags} />
-      <SoundField sound={sound} set={setSound} keptUrl={keptUrl} />
-      <Field label={t("stickers.inTextTitle")}>
-        <p
-          data-in-text=""
-          className={cn("self-start rounded-xl bg-[var(--surface-2)] px-3 py-1.5 text-[15px] leading-relaxed")}
-        >
-          {t("stickers.sampleBefore")} {small(INLINE_SIZE)} {t("stickers.sampleAfter")}
-        </p>
-      </Field>
-
-      <div className="flex justify-end gap-2">
-        {source && s.sources.length > 1 ? (
-          <Button variant="ghost" className="me-auto" disabled={busy} onClick={next}>
-            {t("stickers.skip")}
-          </Button>
-        ) : null}
-        <Button variant="ghost" disabled={busy} onClick={() => leave(s)}>
-          {t("common.cancel")}
-        </Button>
-        <Button type="submit" variant="primary" disabled={!ready}>
-          {busy ? t("stickers.working") : old || s.packId ? t("common.save") : t("stickers.choosePack")}
-        </Button>
-      </div>
-    </form>
+    </Sheet>
   )
 }

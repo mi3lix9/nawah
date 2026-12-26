@@ -1,18 +1,18 @@
-// My message on its way: in its place at once, with a clock, or with what went wrong and a way to send it again.
+// My message on its way: in its place at once, with a clock; what went wrong and what to do is under it (./Unsent.tsx).
 import { bigStickerOf, messageText, splitStickers } from "@nawah/client"
 import type { MessageSticker } from "@nawah/contracts"
 import type { Pending } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { cn, Icon, press } from "../../../ui/index.ts"
-import type { Picked } from "../attach/picked.ts"
+import { cn } from "../../../ui/index.ts"
+import { threadKey } from "../composer/send.ts"
+import { useLanding } from "../composer/useLanding.ts"
 import { BIG_SIZE, INLINE_SIZE, StickerPicture } from "../../stickers/Sticker.tsx"
 import { useMessageActions } from "./actions.ts"
 import { bubbleClass } from "./bubble.ts"
 import { findMessage } from "./find.ts"
 import { Meta } from "./Meta.tsx"
 import { Quote } from "./Quote.tsx"
-import { useArrival } from "./useArrival.ts"
+import { UnsentBar, UnsentFiles } from "./Unsent.tsx"
 
 const StickerText = ({ body, stickers }: { body: string; stickers: ReadonlyArray<MessageSticker> }) => (
   <>
@@ -28,71 +28,27 @@ const StickerText = ({ body, stickers }: { body: string; stickers: ReadonlyArray
   </>
 )
 
-/** The picked files as small tiles (photos) or names, and how far they are. */
-const Files = ({
-  files,
-  progress,
-  failed,
-}: {
-  files: ReadonlyArray<Picked>
-  progress: number
-  failed: boolean
-}) => (
-  <div className="flex flex-col gap-1.5 py-1">
-    <div className="flex max-w-65 flex-wrap gap-1">
-      {files.map((f) =>
-        f.kind === "image" ? (
-          <img key={f.key} src={f.uri} alt="" className="h-16 w-16 rounded-tight object-cover" />
-        ) : (
-          <span key={f.key} className="flex max-w-full items-center gap-1.5 text-sub">
-            <Icon
-              name={f.kind === "video" ? "play" : f.kind === "voice" ? "mic" : f.kind === "audio" ? "music" : "file"}
-              size={16}
-            />
-            <span dir="auto" className="truncate">
-              {f.kind === "voice" ? t("voice.label") : f.name}
-            </span>
-          </span>
-        ),
-      )}
-    </div>
-    {failed ? null : (
-      <div
-        role="progressbar"
-        aria-label={t("media.uploading", { percent: Math.round(progress * 100) })}
-        aria-valuenow={Math.round(progress * 100)}
-        className="relative h-1 w-full overflow-hidden rounded-pill"
-      >
-        <div className="absolute inset-0 bg-current opacity-20" />
-        <div className="relative h-full bg-current" style={{ width: `${Math.max(4, progress * 100)}%` }} />
-      </div>
-    )}
-  </div>
-)
-
 export const PendingMessage = ({
   p,
   summary,
-  onRetry,
 }: {
   p: Pending
   /** A poll, list, location or contact, in one line. */
   summary: string | null | undefined
-  onRetry: () => void
 }) => {
   const { store } = useSessionState()
   const act = useMessageActions()
-  const arrival = useArrival(`pending-${p.clientId}`, null)
+  const arrival = useLanding(`pending-${p.clientId}`, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
   const stickers = p.stickers ?? []
-  const big =
-    p.files?.length || summary ? null : bigStickerOf({ body: p.body, stickers, content: null, story: null })
+  const big = p.files?.length || summary ? null : bigStickerOf({ body: p.body, stickers, content: null, story: null })
   const q = p.replyToId ? findMessage(store, p.replyToId) : undefined
   return (
     <div data-side="me" className="mx-auto flex w-full max-w-column flex-col items-end px-3 pt-2">
       <div
         data-bubble=""
         className={cn(big ? "flex flex-col items-end gap-1" : bubbleClass(true, true, true), "max-w-[min(88%,600px)]")}
-        motion={arrival}
+        ref={arrival.ref}
+        motion={arrival.motion}
         style={{ transformOrigin: "100% 100%" }}
       >
         {q ? (
@@ -110,9 +66,7 @@ export const PendingMessage = ({
             act={act}
           />
         ) : null}
-        {p.files && p.files.length > 0 ? (
-          <Files files={p.files} progress={p.progress ?? 0} failed={p.failed} />
-        ) : null}
+        <UnsentFiles p={p} />
         {summary ? <span className="font-medium">{summary}</span> : null}
         {big ? (
           <StickerPicture sticker={big} size={BIG_SIZE} loop />
@@ -127,21 +81,7 @@ export const PendingMessage = ({
           </span>
         )}
       </div>
-      {p.failed ? (
-        <button
-          type="button"
-          role="alert"
-          className={cn(
-            "talk-pill mt-1 inline-flex min-h-hit items-center gap-2 rounded-pill px-3 text-sub font-semibold text-danger",
-            press,
-          )}
-          onClick={onRetry}
-        >
-          <Icon name="info" size={18} />
-          {t("message.notSent")}
-          <span className="underline underline-offset-3">{t("message.retry")}</span>
-        </button>
-      ) : null}
+      <UnsentBar p={p} />
     </div>
   )
 }

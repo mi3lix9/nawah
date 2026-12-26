@@ -1,120 +1,451 @@
-// The full-screen album viewer: swipe (or the arrows) between items, pinch or wheel to zoom an image, a video plays.
-import type { Media } from "@nawah/contracts"
+// Photos and videos of a message, over the whole window. A photo flies out of its bubble and back; swipe or the arrows go
+// to the next, a pull down closes, two fingers, a double tap or the button zoom. Who sent it, when, its words, and what
+// can be done with it are always there to read.
+import { dayLabel, directory, sameId, timeLabel, whoOf } from "@nawah/client"
+import type { Media, Message } from "@nawah/contracts"
+import { dirOf, locale } from "@nawah/ui/i18n"
+import { useWindowSize } from "one"
 import { Gestures, useGesture } from "one/gestures"
-import { useValue } from "one/values"
-import { useState } from "react"
+import * as UI from "one/ui"
+import { useDerive, useValue } from "one/values"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayout } from "../../../app/layout.ts"
+import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
-import { smooth, spring } from "../../../motion/index.ts"
-import { Icon, IconButton, Layer, useDismiss } from "../../../ui/index.ts"
+import { type Box, boxOf, flight, reducedMotion, smooth, snappy, spring } from "../../../motion/index.ts"
+import { useSessionState } from "../../../session/provider.tsx"
+import { cn, Icon, IconButton, type IconName, Layer, press, useToast } from "../../../ui/index.ts"
+import { enter } from "../../../ui/behind"
+import { pushDismiss } from "../../../ui/dismiss.ts"
+import type { MessageActions } from "./actions.ts"
 import { openUrl } from "./open"
-import { useMediaUrl } from "./useMediaUrl.ts"
-import { VideoPlayer } from "./Video"
+import { canShare, shareMedia } from "./share"
+import { useMedia, useMediaUrl } from "./useMediaUrl.ts"
+import { VideoStage, VideoThumb } from "./Video"
 
-const Item = ({ m }: { m: Media }) => {
-  const url = useMediaUrl(m.id)
-  const scale = useValue(1)
-  // Pinch (two fingers, or ctrl + wheel) zooms; letting go below 1× springs back.
-  const ref = useGesture(
-    Gestures.pinch({
-      wheel: true,
-      outputs: { scale },
-      onEnd: () => {
-        if (scale.get() < 1) void spring(scale, 1, smooth)
-      },
-    }),
-  )
+const web = process.env.ONE_PLATFORM === "web"
+const ZOOM = 2.5
+const MOST = 5
+const soft = "hover:bg-stage-ctl"
+
+/** One picture of the row, drawn whole; its neighbours too, so a swipe shows what comes. */
+const Slide = ({ m, playing }: { m: Media; playing: boolean }) => {
+  const { url, failed, retry } = useMedia(m.id)
+  const [broken, setBroken] = useState(false)
+  if (failed || broken)
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 text-center">
+        <span>{t("see.didntLoad")}</span>
+        <button
+          type="button"
+          className={cn("min-h-hit rounded-pill bg-stage-ctl px-5 text-sub font-semibold", press)}
+          onClick={() => {
+            setBroken(false)
+            retry()
+          }}
+        >
+          {t("unsent.retry")}
+        </button>
+      </div>
+    )
   if (!url) return null
-  return m.kind === "video" ? (
-    <VideoPlayer url={url} />
+  if (m.kind !== "video")
+    return (
+      <img
+        src={url}
+        alt={m.name}
+        // Else the browser drags the picture itself.
+        {...(web ? { draggable: false } : {})}
+        className="max-h-full max-w-full object-contain select-none"
+        onError={() => setBroken(true)}
+      />
+    )
+  return playing ? (
+    <VideoStage url={url} name={m.name} />
   ) : (
-    <img
-      ref={ref}
-      src={url}
-      alt={m.name}
-      motion={{ scale }}
-      className="max-h-full max-w-full object-contain"
-      style={{ touchAction: "none" }}
-    />
+    <div className="aspect-video max-h-full w-full">
+      <VideoThumb url={url} />
+    </div>
   )
 }
+
+const Thumb = ({ m }: { m: Media }) => {
+  const url = useMediaUrl(m.id)
+  return m.kind === "video" ? (
+    <VideoThumb url={url} />
+  ) : url ? (
+    <img src={url} alt="" className="h-full w-full object-cover" />
+  ) : null
+}
+
+/** `flat`: beside its word, where there is no height for a word under it. */
+const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; flat: boolean; onClick: () => void }) => (
+  <button
+    type="button"
+    className={cn(
+      "flex items-center justify-center rounded-control text-tiny font-medium",
+      flat ? "min-h-hit gap-2 px-3" : "min-h-13 max-w-23 min-w-0 flex-1 flex-col gap-1",
+      soft,
+      press,
+    )}
+    onClick={onClick}
+  >
+    <Icon name={icon} size={22} />
+    {label}
+  </button>
+)
 
 export const Viewer = ({
+  message: m,
   items,
   start,
+  from,
+  act,
   onClose,
 }: {
+  message: Message
   items: ReadonlyArray<Media>
   start: number
+  /** Where the item at an index stands in the bubble, to fly out of and back into; null when it is off the screen. */
+  from: (index: number) => Box | null
+  act: MessageActions
   onClose: () => void
 }) => {
+  const { store } = useSessionState()
+  const toast = useToast()
+  const { size } = useLayout()
+  const win = useWindowSize()
+  const rtl = dirOf(locale()) === "rtl"
   const [at, setAt] = useState(start)
-  const go = (d: number) => setAt((i) => Math.min(items.length - 1, Math.max(0, i + d)))
-  // A horizontal swipe of 60 px moves one item (left: next, as in a photo app).
-  const swipe = useGesture(
-    Gestures.pan({
-      onEnd: (e) => {
-        if (Math.abs(e.translation.x) > 60 && Math.abs(e.translation.x) > Math.abs(e.translation.y))
-          go(e.translation.x < 0 ? 1 : -1)
-        else if (e.translation.y > 120) onClose()
-      },
-    }),
-  )
-  useDismiss(onClose)
-  const m = items[at]
-  if (!m) return null
+  const [zoomed, setZoomed] = useState(false)
+  const item = items[at]!
+  const url = useMediaUrl(item.id)
+  const mine = sameId(m.authorId, store.me?.person.id)
+  const box = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const closing = useRef(false)
+
+  /** The row of pictures, dragged sideways; the open one, pulled down; how far it has flown; the dark behind it. */
+  const row = useValue(0)
+  const pull = useValue(0)
+  const fly = { x: useValue(0), y: useValue(0), sx: useValue(1), sy: useValue(1) }
+  const dark = useValue(0)
+  const zoom = useValue(1)
+  const pan = { x: useValue(0), y: useValue(0) }
+  const y = useDerive(() => fly.y.get() + pull.get() + pan.y.get(), [])
+  const x = useDerive(() => fly.x.get() + pan.x.get(), [])
+  const sx = useDerive(() => fly.sx.get() * zoom.get(), [])
+  const sy = useDerive(() => fly.sy.get() * zoom.get(), [])
+  const shade = useDerive(() => dark.get() * Math.max(0.3, 1 - Math.abs(pull.get()) / 500), [])
+
+  /** Where the open picture is drawn: its own shape inside the stage. */
+  const landed = (i: number): Box | null => {
+    const el = stage.current
+    const media = items[i]
+    if (!el || !media) return null
+    const s = boxOf(el)
+    const ratio = media.width && media.height ? media.width / media.height : s.width / s.height
+    const width = Math.min(s.width, s.height * ratio)
+    const height = width / ratio
+    return { x: s.x + (s.width - width) / 2, y: s.y + (s.height - height) / 2, width, height }
+  }
+  const flyTo = (to: { x: number; y: number; scaleX: number; scaleY: number }) =>
+    Promise.all([
+      spring(fly.x, to.x, smooth),
+      spring(fly.y, to.y, smooth),
+      spring(fly.sx, to.scaleX, smooth),
+      spring(fly.sy, to.scaleY, smooth),
+    ])
+  /** Between the bubble's box and the stage's, around the middle: the slide scales from its center. */
+  const away = (i: number) => {
+    const out = from(i)
+    const over = landed(i)
+    if (!out || !over || reducedMotion()) return null
+    const f = flight(out, over)
+    return {
+      x: out.x + out.width / 2 - (over.x + over.width / 2),
+      y: out.y + out.height / 2 - (over.y + over.height / 2),
+      scaleX: f.scaleX,
+      scaleY: f.scaleY,
+    }
+  }
+  useLayoutEffect(() => {
+    const f = away(start)
+    if (f) {
+      fly.x.set(f.x)
+      fly.y.set(f.y)
+      fly.sx.set(f.scaleX)
+      fly.sy.set(f.scaleY)
+    }
+    void spring(dark, 1, smooth)
+    void flyTo({ x: 0, y: 0, scaleX: 1, scaleY: 1 })
+  }, [])
+  const close = (then?: () => void) => {
+    if (closing.current) return
+    closing.current = true
+    const f = items[at]!.kind === "video" ? null : away(at)
+    const done = () => {
+      onClose()
+      then?.()
+    }
+    void spring(dark, 0, smooth)
+    if (!f) return void spring(pull, win.height * (pull.get() < 0 ? -1 : 1), smooth).then(done)
+    void spring(pull, 0, smooth)
+    void spring(zoom, 1, smooth)
+    void spring(pan.x, 0, smooth)
+    void spring(pan.y, 0, smooth)
+    void flyTo(f).then(done)
+  }
+  const live = useRef(close)
+  live.current = close
+  useLayoutEffect(() => enter(box.current), [])
+  useEffect(() => pushDismiss(() => live.current()), [])
+
+  const rest = () => {
+    void spring(zoom, 1, snappy)
+    void spring(pan.x, 0, snappy)
+    void spring(pan.y, 0, snappy)
+    setZoomed(false)
+  }
+  const toggleZoom = () => {
+    if (zoomed) return rest()
+    void spring(zoom, ZOOM, snappy)
+    setZoomed(true)
+  }
+
+  // Next is toward the end of the line: left in English, right in Arabic.
+  const side = rtl ? 1 : -1
+  const go = (d: 1 | -1, velocity = 0) => {
+    const to = at + d
+    if (!items[to]) return void spring(row, 0, snappy, velocity)
+    if (zoomed) rest()
+    // The neighbour is already drawn beside it: the row goes there, then it is the open one, at the same place.
+    void spring(row, side * d * win.width, snappy, velocity).then((ok) => {
+      if (!ok) return
+      row.set(0)
+      setAt(to)
+    })
+  }
+
+  const held = useRef({ x: 0, y: 0, axis: null as "x" | "y" | null })
+  const drag = Gestures.pan({
+    onStart: () => {
+      for (const v of [row, pull, pan.x, pan.y]) v.stopAnimation()
+      held.current = zoomed
+        ? { x: pan.x.get(), y: pan.y.get(), axis: null }
+        : { x: row.get(), y: pull.get(), axis: null }
+    },
+    onChange: (e) => {
+      const h = held.current
+      if (zoomed) {
+        const most = (v: number, room: number) => Math.max(-room, Math.min(room, v))
+        pan.x.set(most(h.x + e.translation.x, (win.width * (zoom.get() - 1)) / 2))
+        pan.y.set(most(h.y + e.translation.y, (win.height * (zoom.get() - 1)) / 2))
+        return
+      }
+      h.axis ??= Math.abs(e.translation.x) > Math.abs(e.translation.y) ? "x" : "y"
+      if (h.axis === "y") return pull.set(h.y + e.translation.y)
+      const to = h.x + e.translation.x
+      // Past the first and the last it gives, and comes back.
+      row.set(items[at + (to * side > 0 ? 1 : -1)] ? to : to / 3)
+    },
+    onFinalize: (e) => {
+      if (zoomed || held.current.axis === null) return
+      if (held.current.axis === "y") {
+        if (Math.abs(pull.get()) > 110 || Math.abs(e.velocity.y) > 900) return live.current()
+        return void spring(pull, 0, snappy, e.velocity.y)
+      }
+      const far = Math.abs(row.get()) > win.width / 4 || Math.abs(e.velocity.x) > 500
+      const d = row.get() * side > 0 ? 1 : -1
+      if (far) go(d, e.velocity.x)
+      else void spring(row, 0, snappy, e.velocity.x)
+    },
+  })
+  const pinched = useRef(1)
+  const pinch = Gestures.pinch({
+    wheel: true,
+    onStart: () => {
+      zoom.stopAnimation()
+      pinched.current = zoom.get()
+    },
+    onChange: (e) => {
+      zoom.set(Math.max(0.6, Math.min(MOST, pinched.current * e.scale)))
+    },
+    onEnd: () => {
+      if (zoom.get() <= 1.05) rest()
+      else setZoomed(true)
+    },
+  })
+  const twice = Gestures.tap({ taps: 2, onEnd: (_, ok) => ok && toggleZoom() })
+  const video = item.kind === "video"
+  // A video has a slider and buttons of its own under the finger.
+  const touch = useGesture(video ? drag : Gestures.simultaneous(drag, pinch, twice))
+
+  const by = whoOf(directory(store), m.authorId)
+  const fail = (e: Error) => toast(e.message || t("common.error"))
+  const several = items.length > 1
   return (
     <Layer>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("media.viewer")}
-        className="fixed inset-0 z-50 flex flex-col bg-black text-white"
-      >
-        <div className="flex items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
-          <IconButton label={t("attach.close")} icon="close" className="h-11 w-11 text-white" onClick={onClose} />
-          <span className="flex-1 text-sm tabular-nums">
-            {at + 1} / {items.length}
-          </span>
-          {m.kind === "video" ? null : <Download m={m} />}
-        </div>
-        <div ref={swipe} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-          <Item key={m.id} m={m} />
-          {at > 0 ? (
-            <button
-              type="button"
-              aria-label={t("media.prev")}
-              className="absolute start-2 flex h-11 w-11 items-center justify-center rounded-full bg-white/10"
-              onClick={() => go(-1)}
-            >
-              <Icon name="chevronLeft" size={22} className="rtl:-scale-x-100" />
-            </button>
-          ) : null}
-          {at < items.length - 1 ? (
-            <button
-              type="button"
-              aria-label={t("media.next")}
-              className="absolute end-2 flex h-11 w-11 items-center justify-center rounded-full bg-white/10"
-              onClick={() => go(1)}
-            >
-              <Icon name="chevronRight" size={22} className="rtl:-scale-x-100" />
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </Layer>
-  )
-}
+      <div aria-hidden="true" data-over="" className="fixed inset-0 bg-stage" motion={{ opacity: shade }} />
+      <UI.Focus.Scope contain restore={!web} className="contents">
+        <div
+          ref={box}
+          role="dialog"
+          aria-modal
+          aria-label={t("see.photos")}
+          tabIndex={-1}
+          data-surface="viewer"
+          className="fixed inset-0 flex flex-col text-stage-ink outline-none"
+          style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
+          onKeyDown={(e) => {
+            // The slider of a video has the arrows for itself.
+            if ((e.target as { tagName?: string }).tagName === "INPUT") return
+            if (e.key === "ArrowRight") go(rtl ? -1 : 1)
+            else if (e.key === "ArrowLeft") go(rtl ? 1 : -1)
+            else return
+            e.preventDefault()
+          }}
+        >
+          <div className="z-10 flex min-h-13 shrink-0 items-center gap-1 px-2" motion={{ opacity: dark }}>
+            <IconButton
+              label={t("attach.close")}
+              icon="close"
+              className={cn("text-stage-ink", soft)}
+              onClick={() => close()}
+            />
+            <span className="flex min-w-0 flex-1 flex-col leading-snug">
+              <b dir="auto" className="truncate font-semibold">
+                {by.name}
+              </b>
+              <span className="text-meta opacity-75">
+                {dayLabel(m.createdAt, Date.now())} · {timeLabel(m.createdAt)}
+              </span>
+            </span>
+            {several ? (
+              <span role="status" dir="ltr" className="px-2 tabular-nums">
+                {at + 1} / {items.length}
+              </span>
+            ) : null}
+            {video ? null : (
+              <IconButton
+                label={t(zoomed ? "see.zoomOut" : "see.zoomIn")}
+                icon={zoomed ? "zoomOut" : "zoomIn"}
+                className={cn("text-stage-ink", soft)}
+                onClick={toggleZoom}
+              />
+            )}
+          </div>
 
-/** Saves the file: the browser downloads it, a phone hands it to the app that opens it. */
-export const Download = ({ m, className }: { m: Media; className?: string }) => {
-  const url = useMediaUrl(m.id)
-  return (
-    <IconButton
-      label={t("media.download")}
-      icon="download"
-      className={className ?? "h-11 w-11 text-white"}
-      disabled={!url}
-      onClick={() => url && void openUrl(url, m.name)}
-    />
+          <div ref={stage} className="relative min-h-0 flex-1">
+            <div ref={touch} className="absolute inset-0 touch-none">
+              {[at - 1, at, at + 1].map((i) =>
+                items[i] ? (
+                  <div
+                    key={items[i].id}
+                    aria-hidden={i !== at}
+                    inert={i !== at}
+                    className="absolute inset-0"
+                    style={{ left: (i - at) * -side * win.width, right: (at - i) * -side * win.width }}
+                    motion={{ translateX: row }}
+                  >
+                    <div
+                      className="flex h-full w-full items-center justify-center"
+                      {...(i === at ? { motion: { translateX: x, translateY: y, scaleX: sx, scaleY: sy } } : {})}
+                    >
+                      <Slide m={items[i]} playing={i === at} />
+                    </div>
+                  </div>
+                ) : null,
+              )}
+            </div>
+            {([-1, 1] as const).map((d) =>
+              items[at + d] ? (
+                <button
+                  key={d}
+                  type="button"
+                  aria-label={t(d === 1 ? "see.next" : "see.prev")}
+                  className={cn(
+                    "absolute top-[calc(50%-26px)] flex h-13 w-13 items-center justify-center rounded-pill bg-[color-mix(in_srgb,var(--stage)_55%,transparent)] ring-1 ring-stage-ctl",
+                    d === 1 ? "end-2.5" : "start-2.5",
+                    press,
+                  )}
+                  onClick={() => go(d)}
+                >
+                  <Icon name={d === 1 ? "chevronRight" : "chevronLeft"} size={24} className="rtl:-scale-x-100" />
+                </button>
+              ) : null,
+            )}
+          </div>
+
+          <div className="z-10 flex shrink-0 flex-col pb-2" motion={{ opacity: dark }}>
+            {m.body !== "" && size !== "short" ? (
+              <p dir="auto" className="m-0 max-h-24 overflow-y-auto px-5 pt-2 pb-1 text-center wrap-anywhere">
+                {m.body}
+              </p>
+            ) : null}
+            {several && size !== "short" ? (
+              <div className="flex justify-center gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none]">
+                {items.map((x, i) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    aria-label={t(x.kind === "video" ? "see.video" : "see.photo", { n: i + 1, total: items.length })}
+                    aria-current={i === at}
+                    className={cn(
+                      "h-hit w-hit shrink-0 overflow-hidden rounded-tight focus-visible:-outline-offset-2",
+                      i === at ? "ring-2 ring-stage-ink" : "opacity-55",
+                    )}
+                    onClick={() => {
+                      if (zoomed) rest()
+                      setAt(i)
+                    }}
+                  >
+                    <Thumb m={x} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex justify-center gap-1 px-2 pt-1">
+              <Act
+                flat={size === "short"}
+                icon="reply"
+                label={t("body.reply")}
+                onClick={() => close(() => act.reply(m, m.threadRootId !== null))}
+              />
+              <Act
+                flat={size === "short"}
+                icon="forward"
+                label={t("see.forward")}
+                onClick={() => close(() => act.forward([m.id]))}
+              />
+              {canShare && url ? (
+                <Act
+                  flat={size === "short"}
+                  icon="share"
+                  label={t("see.share")}
+                  onClick={() => void shareMedia(url, item.name, item.contentType).catch(fail)}
+                />
+              ) : null}
+              {url ? (
+                <Act
+                  flat={size === "short"}
+                  icon="download"
+                  label={t("see.download")}
+                  onClick={() => void openUrl(url, item.name)}
+                />
+              ) : null}
+              {mine ? (
+                <Act
+                  flat={size === "short"}
+                  icon="trash"
+                  label={t("talk.delete")}
+                  onClick={() => close(() => openSheet({ _tag: "DeleteMessages", ids: [m.id] }))}
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </UI.Focus.Scope>
+    </Layer>
   )
 }

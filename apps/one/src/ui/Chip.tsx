@@ -2,7 +2,7 @@ import { Badge } from "./Badge.tsx"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 
-/** A filter or a Folder: on or off. 36 to look at, 44 to press. */
+/** A filter or a Folder: on or off; without `on`, a small button that does something. 36 to look at, 44 to press. */
 export function Chip({
   label,
   on,
@@ -12,7 +12,7 @@ export function Chip({
   countLabel,
 }: {
   label: string
-  on: boolean
+  on?: boolean
   onClick: () => void
   icon?: IconName
   count?: number

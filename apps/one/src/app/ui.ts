@@ -349,6 +349,10 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId: string | null
   readonly failed: boolean
+  /** No connection: it goes by itself when there is one (`composer/Outbox.tsx`). */
+  readonly waiting?: boolean
+  /** Why it failed, in the reader's words. */
+  readonly why?: string
   /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
   readonly content?: NewContent | null
   /** Files to upload first (shown on the pending bubble), then sent as one media message. */
@@ -444,7 +448,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
 const initial = state
 
 const listeners = new Set<() => void>()
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+export const subscribeUi = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 export const getUi = () => state
 
@@ -468,7 +472,7 @@ onForgetAccount(() => {
 })
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
-export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))
+export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribeUi, () => select(state))
 
 export const openSheet = (sheet: Sheet | null) => setUi({ sheet })
 /** New Bot from its first question; `homeGroupId`: for that Group. */

@@ -1,70 +1,54 @@
-// Port of the composer in apps/web/src/features/conversation/view.ts (+ its App handlers): the glass pill with the
-// live Markdown editor, the mention picker, the emoji panel, the format menu, the expanded editor, reply and
-// New-thread strips, "Also send to room", typing and sending. The editor itself is ./composer/LiveEditor
-// (contenteditable on the web, a textarea on native).
-import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
+// The composer of every conversation: a glass pill with the text, what it replies to and a link's preview, a round button
+// that sends or records, and over them the list of a word being typed, what is wrong, or the emoji panel.
 import {
   applyFormat,
-  channelOfConversation,
-  emojiSuggestions,
-  contactIds,
-  applyMention,
-  applySkill,
-  botWho,
   canIn,
-  groupMentionCandidates,
-  roleHex,
+  channelOfConversation,
+  charsLeft,
   directory,
+  emojiSuggestions,
   type Format,
   insertAt,
-  mentionCandidates,
-  mentionQuery,
-  messageText,
-  roomLinkCandidates,
-  type SkillCandidate,
-  skillCandidates,
-  skillQuery,
-  overLimit,
-  pushRecent,
-  type Store,
-  tClient,
-  tooLongWords,
-  type Who,
-  whoOf,
   lastEditable,
+  messageText,
+  overLimit,
   pickName,
+  pushRecent,
   resolveStickers,
-  stickerCandidates,
-  stickerLibrary,
-  stickerQuery,
-  stickerTokens,
   roomOfConversation,
+  splitLong,
+  stickerLibrary,
+  type Store,
+  stickerTokens,
+  tClient,
+  whoOf,
 } from "@nawah/client"
-import { type BotSkill, type BotWithStatus, findMentionTokens, type LinkPreview, type Sticker } from "@nawah/contracts"
+import { MAX_BODY, type Sticker } from "@nawah/contracts"
+import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
+import { haptic } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useDismiss, useToast } from "../../ui/index.ts"
+import { Button, Check, cn, Icon, IconButton, press, Sheet, useDismiss } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
-import { WhoAvatar } from "../shell/avatars.tsx"
+import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
-import { StickerButton, StickerPicture } from "../stickers/Sticker.tsx"
-import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
-import type { Sel } from "./composer/editing.ts"
+import { StickerButton } from "../stickers/Sticker.tsx"
+import { PermissionSheet } from "./attach/PermissionSheet.tsx"
+import { useAdding } from "./attach/useAdding.tsx"
+import { RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
+import type { Mark, Sel } from "./composer/editing.ts"
+import { launch } from "./composer/flight.ts"
+import { LinkRow } from "./composer/LinkRow.tsx"
 import { LiveEditor } from "./composer/LiveEditor"
-import { Attach } from "./attach/Attach.tsx"
-import { RoleDot, roleInk } from "../group/roles/parts.tsx"
-import { useRoles } from "../group/roles/useRoles.ts"
-import { type Recording, RecordingStrip, VoiceButton } from "./attach/Voice.tsx"
-import { findMessage } from "./message/find.ts"
-import { useMediaUrl } from "./message/useMediaUrl.ts"
+import { keepFocus, Note, NothingCalled, OfferList, PillRow, Rise } from "./composer/Over.tsx"
 import {
-  dismissLink,
-  draftLink,
-  editKey,
   draftTarget,
+  editKey,
+  focusComposer,
   mountedComposers,
   sendContent,
   sendSticker,
@@ -73,163 +57,69 @@ import {
   submitDraft,
   threadKey,
 } from "./composer/send.ts"
+import { touchKeyboard } from "./composer/touch"
+import { guestIn, type Offer, useOffers } from "./composer/useOffers.tsx"
+import { FormatBar, WriteSheet } from "./composer/WriteSheet.tsx"
+import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
+import { findMessage } from "./message/find.ts"
 
 export interface ComposerProps {
   readonly conversationId: string
-  /** A thread's root id when composing a reply in a thread; null for the conversation's main flow. */
+  /** A Thread's root id when composing a reply in a Thread; null for the conversation's main flow. */
   readonly threadRootId: string | null
-  /** Overrides the placeholder (a threads-mode Bot chat's open thread). */
+  /** Overrides the placeholder (a threads-mode Bot chat's open Thread). */
   readonly placeholder?: string
 }
 
-type FormatTool = {
-  readonly format: Format
-  readonly label: Parameters<typeof t>[0]
-  readonly icon: IconName
-  readonly keys?: string
-}
-const INLINE_TOOLS: ReadonlyArray<FormatTool> = [
-  { format: "bold", label: "format.bold", icon: "bold", keys: "⌘B" },
-  { format: "italic", label: "format.italic", icon: "italic", keys: "⌘I" },
-  { format: "strike", label: "strike", icon: "strike", keys: "⌘⇧X" },
-  { format: "code", label: "format.code", icon: "code", keys: "⌘E" },
-  { format: "link", label: "format.link", icon: "link", keys: "⌘K" },
-]
-const BLOCK_TOOLS: ReadonlyArray<FormatTool> = [
-  { format: "bullet", label: "bullets", icon: "bullets" },
-  { format: "numbered", label: "numbers", icon: "numbers" },
-  { format: "quote", label: "format.quote", icon: "quote" },
-  { format: "codeblock", label: "format.codeblock", icon: "codeBlock" },
-]
-
-// Keep the editor's selection: these buttons mustn't take focus.
-const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
-type SelAt = Sel & { readonly x: number; readonly y: number }
+const NO_PICKS = {}
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
-/** The room a conversation is, with its Group's id; undefined for a Chat. */
-const roomOf = (store: Store, conversationId: string) => {
-  for (const view of Object.values(store.groups)) {
-    const room = view.rooms.find((r) => r.room.conversationId === conversationId)
-    if (room) return { groupId: view.group.id as string, room: room.room }
-  }
-  return undefined
-}
-
-const NO_PICKS = {}
-const web = process.env.ONE_PLATFORM === "web"
-
-/** Members of the conversation, as mention rows. */
-const mentionMembers = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string) => {
-  const members = store.conversations[conversationId]?.members
-  return members
-    ? [...members.people.map((p) => whoOf(dir, p.person.id)), ...members.bots.map((b) => whoOf(dir, b.bot.id))]
-    : []
-}
-
-/** The placeholder and the "Also send to …" label, as the web's conversation, thread and Bot views give them. */
+/** Its name for a screen reader, what stands in it while it is empty, and the "Also send to …" of a Thread's. */
 const labels = (store: Store, conversationId: string, threadRootId: string | null) => {
   const view = store.conversations[conversationId]
   const c = view?.conversation
   if (threadRootId) {
-    const root = findMessage(store, threadRootId)
+    const placeholder =
+      findMessage(store, threadRootId)?.kind === "bot-reply" ? t("body.taskPlaceholder") : t("body.replyPlaceholder")
+    // A forum's flow is its Posts, a Room I can't write in takes no copy, and a channel's comments stay on their Post.
+    const alone =
+      channelOfConversation(store, conversationId) !== null ||
+      c?.kind === "bot-chat" ||
+      (c?.kind === "room" &&
+        (roomOfConversation(store, conversationId)?.kind === "forum" || !canIn(store, conversationId, "SendMessages")))
     return {
-      placeholder: root?.kind === "bot-reply" ? t("body.taskPlaceholder") : t("body.replyPlaceholder"),
-      // A forum's flow is its Posts, and a room I can't post in (Announcements) takes no copy either. A channel's
-      // comments stay on their post.
-      alsoSend:
-        channelOfConversation(store, conversationId) !== null
-          ? null
-          : c?.kind === "room"
-            ? roomOfConversation(store, conversationId)?.kind === "forum" ||
-              !canIn(store, conversationId, "SendMessages")
-              ? null
-              : t("also.room")
-            : c?.kind === "bot-chat"
-              ? null
-              : t("also.chat"),
+      label: placeholder,
+      placeholder,
+      alsoSend: alone ? null : t(c?.kind === "room" ? "also.room" : "also.chat"),
     }
   }
   const bot = c?.kind === "bot-chat" ? view!.members.bots[0] : undefined
-  const room =
-    c?.kind === "room" && c.groupId
-      ? store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === c.id)?.room
-      : undefined
+  const room = c?.kind === "room" ? roomOfConversation(store, conversationId) : undefined
   const other = view?.members.people.find((p) => p.person.id !== store.me?.person.id)
   return {
-    placeholder: bot
+    label: bot
       ? t("placeholder.bot", { name: bot.bot.displayName })
       : room
         ? t("placeholder.room", { room: room.name })
-        : // The first name: the whole one wraps the one-line pill on a phone ("Message Hussein").
-          t("placeholder.person", { name: other?.person.displayName.split(" ")[0] ?? "" }).trim(),
+        : t("placeholder.person", { name: other?.person.displayName ?? "" }).trim(),
+    placeholder: t("write.here"),
     alsoSend: null,
   }
 }
 
-const Strip = (p: {
-  label: string
-  icon: IconName
-  title: string
-  sub: string | null
-  close: string
-  onClose: () => void
-  starting?: boolean
-}) => (
-  <div
-    role="status"
-    aria-label={p.label}
-    data-starting-thread={p.starting ? "" : undefined}
-    data-glass=""
-    // A card of the composer's own glass, rising into place over it (Telegram's reply panel).
-    className="glass enter-rise relative mb-2 flex items-center gap-3 rounded-[20px] py-2 ps-2 pe-1.5"
-  >
-    <GlassFill radius={20} strong />
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-      <Icon name={p.icon} size={17} />
-    </span>
-    <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug max-md:text-[14.5px] max-md:leading-5">
-      <span className="truncate font-semibold text-[var(--accent)]">{p.title}</span>
-      {p.sub !== null ? (
-        <span dir="auto" className="truncate text-[var(--ink-2)]">
-          {p.sub}
-        </span>
-      ) : null}
-    </div>
-    <IconButton
-      label={p.close}
-      icon="close"
-      size={16}
-      className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
-      onClick={p.onClose}
-    />
-  </div>
-)
-
-/** Above the composer: what it replies to (✕ cancels), or that its next message starts a thread. */
-const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir: ReadonlyMap<string, Who> }) => {
+/** At the top of the pill: what is being changed, what it replies to, that it starts a Thread, a link's preview. */
+const Rows = ({ draftKey, store }: { draftKey: string; store: Store }) => {
   const replyId = useUi((u) => u.replyingTo[draftKey])
   const starting = useUi((u) => u.startingThread === draftKey)
-  const editing = useUi((u) => (u.editing && editKey(u.editing.messageId) === draftKey ? u.editing.messageId : null))
+  const editing = useUi((u) => u.editing !== null && editKey(u.editing.messageId) === draftKey)
+  if (editing) return <PillRow icon="edit" title={t("talk.editing")} />
   const q = replyId ? findMessage(store, replyId) : undefined
-  const was = editing ? findMessage(store, editing) : undefined
-  if (editing !== null)
-    return (
-      <Strip
-        label={t("talk.editing")}
-        icon="edit"
-        title={t("talk.editing")}
-        sub={was ? oneLine(messageText(was)) : null}
-        close={t("talk.cancelEdit")}
-        onClose={cancelEdit}
-      />
-    )
+  const by = q ? whoOf(directory(store), q.authorId) : null
   return (
     <>
       {starting ? (
-        <Strip
-          starting
-          label={t("threads.starting")}
+        <PillRow
+          data-starting-thread=""
           icon="thread"
           title={t("threads.starting")}
           sub={t("threads.startingSub")}
@@ -237,217 +127,81 @@ const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir:
           onClose={() => setUi({ startingThread: null })}
         />
       ) : null}
-      <VisibilityStrip draftKey={draftKey} store={store} />
-      <LinkStrip draftKey={draftKey} />
       {replyId ? (
-        <Strip
-          label={t("body.reply")}
+        <PillRow
           icon="reply"
-          title={q ? t("composer.replyingTo", { name: whoOf(dir, q.authorId).name }) : t("replyingToMessage")}
+          title={
+            by
+              ? t("write.replyTo", { name: by.id === store.me?.person.id ? t("talk.you") : by.name })
+              : t("replyingToMessage")
+          }
           sub={q ? oneLine(q.deletedAt === null ? messageText(q) : "") || tClient("message.deleted") : null}
           close={t("composer.cancelReply")}
           onClose={() => setReplyTo(draftKey, null)}
         />
       ) : null}
+      <LinkRow draftKey={draftKey} />
     </>
   )
 }
 
-/** Previews the composer fetched, by link: retyping or another draft with the same link shows it at once. */
-const previewCache = new Map<string, LinkPreview | null>()
-
-/** `links.preview` for the draft's link, 500 ms after it stops changing; null on nothing to show or a failure. */
-const useLinkPreview = (url: string | null): { readonly url: string; readonly preview?: LinkPreview } | null => {
-  const session = useSession()
-  const [, setLoaded] = useState(0)
-  useEffect(() => {
-    if (url === null || previewCache.has(url)) return
-    let live = true
-    const timer = setTimeout(() => {
-      session
-        .call("links.preview", { url })
-        .then(
-          (p) => previewCache.set(url, p),
-          () => previewCache.set(url, null),
-        )
-        .finally(() => live && setLoaded((n) => n + 1))
-    }, 500)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [session, url])
-  if (url === null) return null
-  if (!previewCache.has(url)) return { url }
-  const preview = previewCache.get(url)
-  return preview ? { url, preview } : null
-}
-
-/** Above the composer: the preview of the draft's first link (Telegram, WhatsApp); × sends the link without it. */
-const LinkStrip = ({ draftKey }: { draftKey: string }) => {
-  const draft = useUi((u) => u.drafts[draftKey] ?? "")
-  const dismissed = useUi((u) => u.linkDismissed[draftKey])
-  const choice = draftLink(draft, dismissed)
-  const found = useLinkPreview(choice ? choice.url : null)
-  const thumb = useMediaUrl(found?.preview?.image?.id ?? null)
-  if (!found) return null
-  const p = found.preview
-  return (
-    <div
-      role="status"
-      aria-label={t("link.preview")}
-      data-link-strip=""
-      data-glass=""
-      className="glass enter-rise relative mb-2 flex items-center gap-3 rounded-[20px] py-2 ps-2 pe-1.5"
-    >
-      <GlassFill radius={20} strong />
-      {p?.image ? (
-        <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[10px] bg-[var(--hover)]">
-          {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : null}
-        </span>
-      ) : (
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-          <Icon name="link" size={17} />
-        </span>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug max-md:text-[14.5px] max-md:leading-5">
-        {p ? (
-          <>
-            <span dir="auto" className="truncate font-semibold text-[var(--accent)]">
-              {p.title ?? p.siteName}
-            </span>
-            <span dir="auto" className="truncate text-[var(--ink-2)]">
-              {p.title ? (p.description ?? p.siteName) : (p.description ?? found.url)}
-            </span>
-          </>
-        ) : (
-          <span className="truncate text-[var(--muted)]">{t("link.loading")}</span>
-        )}
-      </div>
-      <IconButton
-        label={t("link.removePreview")}
-        icon="close"
-        size={16}
-        className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
-        onClick={() => dismissLink(draftKey, found.url)}
-      />
-    </div>
-  )
-}
-
-/** "Also send to room": a shadcn checkbox row along the composer pill's bottom. */
-const AlsoSend = ({ label }: { label: string }) => {
-  const checked = useUi((u) => u.alsoSendToRoom)
-  return (
-    <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[var(--ink-2)] select-none">
-      <span className="relative flex h-4 w-4 shrink-0">
-        <input
-          type="checkbox"
-          className="peer h-4 w-4 cursor-pointer appearance-none rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] shadow-xs transition-colors checked:border-[var(--accent)] checked:bg-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-          checked={checked}
-          onChange={() => setUi((u) => ({ alsoSendToRoom: !u.alsoSendToRoom }))}
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden items-center justify-center text-[var(--accent-ink)] peer-checked:flex"
-        >
-          <Icon name="check" size={12} />
-        </span>
-      </span>
-      {label}
-    </label>
-  )
-}
-
-/** The guest Bots the server offers for this @query here (`bots.guests`), debounced; failures leave members only. */
-const useGuests = (conversationId: string | null, query: string | null) => {
-  const session = useSession()
-  const [found, setFound] = useState<{ key: string; bots: ReadonlyArray<BotWithStatus> } | null>(null)
-  const key = `${conversationId}\n${query}`
-  useEffect(() => {
-    if (conversationId === null || query === null) return
-    let live = true
-    const timer = setTimeout(() => {
-      session
-        .call("bots.guests", { conversationId: conversationId as never, query, limit: 5 })
-        .then((bots) => live && setFound({ key, bots }))
-        .catch(() => {})
-    }, 150)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [session, conversationId, query, key])
-  return found?.key === key ? found.bots.map(botWho) : []
-}
-
-/**
- * The Bots whose skills `$` lists: the Bot of a Bot Chat; elsewhere the Bots the draft @mentions, else the Bots in
- * the conversation. At most 3.
- */
-const skillBots = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string, draft: string) => {
-  const bots = store.conversations[conversationId]?.members.bots.map((b) => whoOf(dir, b.bot.id)) ?? []
-  const byHandle = new Map([...dir.values()].filter((w) => w.bot).map((w) => [w.handle, w]))
-  const named = findMentionTokens(draft).flatMap((tok) => byHandle.get(tok.handle) ?? [])
-  return [...new Map((named.length > 0 ? named : bots).map((w) => [w.id, w])).values()].slice(0, 3)
-}
-
-/** Skills by Bot, kept 2 minutes: a person types `$` often, and asking means a round trip to the Bot's computer. */
-const skillCache = new Map<string, { readonly at: number; readonly skills: ReadonlyArray<BotSkill> }>()
-const SKILLS_TTL = 2 * 60_000
-
-/** The skills of `bots` while a `$` query is open (null: closed), from the cache or `bots.skills`. */
-const useSkills = (bots: ReadonlyArray<Who>, open: boolean): ReadonlyArray<SkillCandidate> => {
-  const session = useSession()
-  const [, setLoaded] = useState(0)
-  const ids = bots.map((b) => b.id).join(",")
-  useEffect(() => {
-    if (!open) return
-    let live = true
-    for (const id of ids ? ids.split(",") : []) {
-      const hit = skillCache.get(id)
-      if (hit && Date.now() - hit.at < SKILLS_TTL) continue
-      session
-        .call("bots.skills", { botId: id as never })
-        .then((skills) => {
-          skillCache.set(id, { at: Date.now(), skills })
-          if (live) setLoaded((n) => n + 1)
-        })
-        .catch(() => {})
-    }
-    return () => {
-      live = false
-    }
-  }, [session, ids, open])
-  if (!open) return []
-  return bots.flatMap((b) =>
-    (skillCache.get(b.id)?.skills ?? []).map((sk) => ({ botId: b.id, botName: b.name, ...sk })),
-  )
-}
-
-/**
- * The phone app's panel: under the composer, in the keyboard's place, as wide as the screen. Not over the messages as
- * on the web, whose panel is placed and sized by percentages Android doesn't resolve. Back closes it.
- */
-const DockedPanel = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
+/** With one pane the emoji panel stands under the composer, in the keyboard's place. Back closes it. */
+const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
+  const { height } = useLayout()
   useDismiss(onClose)
   useEffect(() => void One.Keyboard.dismiss(), [])
   return (
-    <div
-      role="dialog"
-      aria-label={t("emoji")}
-      className="mt-2 flex flex-col overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)]"
-      style={{ height: 340 }}
-    >
-      {children}
-    </div>
+    <Rise by={48}>
+      <div
+        role="dialog"
+        aria-label={t("write.panel")}
+        className="relative mt-2 flex flex-col overflow-hidden rounded-card bg-bg shadow-(--glass-shadow)"
+        style={{ height: Math.max(200, Math.min(330, height * 0.44)) }}
+      >
+        {children}
+      </div>
+    </Rise>
   )
 }
 
+/** In place of the composer, where I may not write. */
+const Locked = ({ store, conversationId, thread }: { store: Store; conversationId: string; thread: boolean }) => (
+  <div className="shrink-0 p-2">
+    <p
+      role="status"
+      data-glass=""
+      className="glass relative m-0 flex min-h-13 items-center justify-center gap-2 rounded-card px-4 py-2 text-center text-sub text-ink-2"
+    >
+      <GlassFill radius={22} strong />
+      <Icon name="lock" size={18} />
+      {t(
+        thread
+          ? "perm.cantReply"
+          : roomOfConversation(store, conversationId)?.kind === "announcements"
+            ? "announce.locked"
+            : "perm.cantSend",
+      )}
+    </p>
+  </div>
+)
+
 export const Composer = (p: ComposerProps) => {
+  const { store } = useSessionState()
+  // Without the Room's right to write here, a line in place of the composer (SPEC permissions §A).
+  const replies = p.threadRootId ? (findMessage(store, p.threadRootId)?.replyCount ?? 0) : 0
+  const flag = p.threadRootId ? (replies > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"
+  return canIn(store, p.conversationId, flag) ? (
+    <Writing {...p} />
+  ) : (
+    <Locked store={store} conversationId={p.conversationId} thread={p.threadRootId !== null} />
+  )
+}
+
+const Writing = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
+  const single = useMobile()
+  const { size } = useLayout()
   const placeKey = p.threadRootId ? threadKey(p.threadRootId) : p.conversationId
   // A message being changed takes this composer; what was being written here waits under its own key.
   const editing = useUi((u) => (u.editing?.key === placeKey ? u.editing.messageId : null))
@@ -455,569 +209,380 @@ export const Composer = (p: ComposerProps) => {
   const { saveEdit } = useMessageActions()
   const draft = useUi((u) => u.drafts[draftKey] ?? "")
   const full = useUi((u) => u.fullEditor === draftKey)
-  const recent = useUi((u) => u.recentEmoji)
   const picks = useUi((u) => u.stickerPicks[draftKey]) ?? NO_PICKS
   const suggest = useUi((u) => u.suggestStickers)
+  const alsoOn = useUi((u) => u.alsoSendToRoom)
   const focus = useUi((u) => (u.composerFocus?.key === draftKey ? u.composerFocus.n : 0))
-  // The selection: reported by the editor, or set by a format / emoji for the editor to put back. An edit drops it.
+  // The selection: reported by the editor, or set by a format or an emoji for the editor to put back. An edit drops it.
   // Kept in a ref too: the draft's store update can render before this state lands, and must carry the caret.
-  const [, setSelState] = useState<SelAt | null>(null)
-  const selRef = useRef<SelAt | null>(null)
-  const pickSel = (v: SelAt | null) => {
+  const [, setSelState] = useState<Sel | null>(null)
+  const selRef = useRef<Sel | null>(null)
+  const pickSel = (v: Sel | null) => {
     selRef.current = v
     setSelState(v)
   }
   const sel = selRef.current
-  const [mentionIndex, setMentionIndex] = useState(0)
-  const [emojiOpen, setEmojiOpen] = useState(false)
-  const [recording, setRecording] = useState<Recording>(null)
+  const [index, setIndex] = useState(0)
+  /** Where the word starts whose list Escape closed. */
+  const [closed, setClosed] = useState<number | null>(null)
+  const [panel, setPanel] = useState(false)
+  const [tall, setTall] = useState(false)
+  const [hint, setHint] = useState<"short" | "failed" | null>(null)
+  const [micOff, setMicOff] = useState(false)
+  const pill = useRef<HTMLDivElement>(null)
+  const smile = useRef<HTMLButtonElement>(null)
   const dir = useMemo(() => directory(store), [store])
   const target = draftTarget(store, draftKey)
-  const q = mentionQuery(draft)
-  const guests = useGuests(q && target ? target.conversationId : null, q?.query ?? null)
-  const candidates =
-    q && target
-      ? mentionCandidates(
-          mentionMembers(store, dir, target.conversationId),
-          q.query,
-          store.me?.person.id ?? null,
-          guests,
-          contactIds(store),
-        )
-      : []
-  // @everyone, @room and roles, in a room where I may use them (above people and Bots).
-  const roomRow = target ? roomOf(store, target.conversationId) : undefined
-  const groupCands =
-    q && roomRow ? groupMentionCandidates(store, roomRow.groupId, roomRow.room.id, q.query).slice(0, 6) : []
-  useRoles(roomRow?.groupId)
-  // Other Rooms of the Group, linked as `@<room name>` (after roles, before people).
-  const roomCands =
-    q && roomRow
-      ? roomLinkCandidates(store.groups[roomRow.groupId]?.rooms.map((r) => r.room) ?? [], q.query, roomRow.room.id)
-      : []
-  // `$skill`: the skills of the Bots here (never at the same time as a mention: both read the draft's end).
-  const sq = q ? null : skillQuery(draft)
-  const skills = skillCandidates(
-    useSkills(target && sq ? skillBots(store, dir, target.conversationId, draft) : [], sq !== null),
-    sq?.query ?? "",
-  )
-  // `:na`: my stickers by name. An emoji at the end: the stickers tagged with it, in a strip over the composer.
   const lib = stickerLibrary(store)
-  const stq = q || sq ? null : stickerQuery(draft)
-  const stickers = stq ? stickerCandidates(lib, stq.query) : []
-  const suggesting = suggest && !stq && draft !== ""
-  // It reads my whole library, and the composer renders on every live event.
-  const byEmoji = useMemo(() => (suggesting ? emojiSuggestions(draft, lib) : null), [suggesting, draft, lib])
+
+  const typed = useOffers(store, dir, target?.conversationId ?? null, draft)
+  const offers = typed && typed.start !== closed ? typed : null
+  const list = offers?.list ?? []
+  const at = Math.min(index, Math.max(0, list.length - 1))
+  const listId = `offers-${placeKey.replace(/[^a-z0-9]/gi, "")}`
   // What is sent, and so measured: the draft with its `:name:`s resolved.
   const body = useMemo(() => resolveStickers(draft, picks, lib).body, [draft, picks, lib])
-  const total = groupCands.length + roomCands.length + candidates.length + skills.length + stickers.length
-  const pickAt = (i: number) => {
-    if (i < groupCands.length) return pickMention(groupCands[i]!.name)
-    i -= groupCands.length
-    if (i < roomCands.length) return pickMention(roomCands[i]!.name)
-    i -= roomCands.length
-    if (i < candidates.length) return pickMention(candidates[i]!.handle)
-    i -= candidates.length
-    if (sq && skills[i]) return change(applySkill(draft, sq.start, skills[i]!.name))
-    i -= skills.length
-    if (stq && stickers[i]) insertSticker(stickers[i]!, stq.start, " ")
-  }
-  const index = Math.min(mentionIndex, Math.max(0, total - 1))
-  const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
-  const { placeholder, alsoSend: also } = labels(store, p.conversationId, p.threadRootId)
-  const alsoSend = editing === null ? also : null
+  const empty = body === ""
+  const long = overLimit(body)
+  const left = charsLeft(body)
+  const parts = useMemo(() => (long ? splitLong(draft).length : 1), [long, draft])
+  // An emoji at the end: the stickers tagged with it. It reads my whole library, and this draws on every live event.
+  const suggesting = suggest && typed === null && draft !== ""
+  const fits = useMemo(() => (suggesting ? emojiSuggestions(draft, lib) : null), [suggesting, draft, lib])
+  const guest = editing === null && target ? guestIn(store, target.conversationId, draft) : undefined
+  const { label, placeholder, alsoSend } = labels(store, p.conversationId, p.threadRootId)
 
   useEffect(() => {
     mountedComposers.add(draftKey)
     return () => void mountedComposers.delete(draftKey)
   }, [draftKey])
-  // Another draft (a room switch) starts with nothing picked.
+  // Another draft (another chat) starts with nothing picked.
   useEffect(() => {
     pickSel(null)
-    setEmojiOpen(false)
+    setPanel(false)
+    setHint(null)
+    setClosed(null)
   }, [draftKey])
+  useEffect(() => {
+    if (typed === null && closed !== null) setClosed(null)
+  }, [typed === null])
+  useEffect(() => {
+    if (hint === null) return
+    const timer = setTimeout(() => setHint(null), 6000)
+    return () => clearTimeout(timer)
+  }, [hint])
 
-  const change = (value: string, next: typeof sel = null) => {
+  const change = (value: string, next: Sel | null = null) => {
     pickSel(next)
-    setMentionIndex(0)
+    setIndex(0)
+    if (hint) setHint(null)
     setDraft(draftKey, value)
     if (target && value !== "" && editing === null) sendTyping(session, target)
   }
-  const pickMention = (handle: string) => q && change(applyMention(draft, q.start, handle))
   const format = (f: Format) => {
-    const at = sel ?? { start: draft.length, end: draft.length, x: 0, y: 0 }
-    const r = applyFormat(draft, at, f)
-    change(r.text, { ...at, ...r.sel })
+    const r = applyFormat(draft, sel ?? { start: draft.length, end: draft.length }, f)
+    change(r.text, r.sel)
+  }
+  const insert = (text: string, from: Sel | null) => {
+    const r = insertAt(draft, from, text)
+    change(r.text, r.sel)
   }
   const pickEmoji = (char: string) => {
-    const r = insertAt(draft, sel, char)
-    change(r.text, { x: sel?.x ?? 0, y: sel?.y ?? 0, ...r.sel })
-    const recentEmoji = pushRecent(recent, char)
-    setUi({ recentEmoji })
+    insert(char, sel)
+    setUi((u) => ({ recentEmoji: pushRecent(u.recentEmoji, char) }))
   }
   /** Puts a sticker's `:name:` in the draft: at the caret, or over what was typed from `start` on. */
   const insertSticker = (sticker: Sticker, start: number | null = null, after = "") => {
     const name = pickName(sticker, picks)
     setUi((u) => ({ stickerPicks: { ...u.stickerPicks, [draftKey]: { ...picks, [name]: sticker } } }))
-    const at = start === null ? sel : { start, end: draft.length }
-    const r = insertAt(draft, at, `:${name}:${after}`)
-    change(r.text, { x: sel?.x ?? 0, y: sel?.y ?? 0, ...r.sel })
+    insert(`:${name}:${after}`, start === null ? sel : { start, end: draft.length })
   }
-  const sendBig = (sticker: Sticker) => {
-    if (sendSticker(session, draftKey, sticker, toast)) setEmojiOpen(false)
+  const pick = (o: Offer | undefined) => {
+    if (!o) return
+    if ("text" in o.pick) change(o.pick.text)
+    else insertSticker(o.pick.sticker, o.pick.start, " ")
   }
-  /** From the panel: big when there is nothing written, else into the text. */
-  const pickSticker = (sticker: Sticker) => (draft.trim() === "" && editing === null ? sendBig(sticker) : insertSticker(sticker))
-  /** From the strip: big in place of a lone emoji, else in the emoji's place. */
-  const pickSuggested = (sticker: Sticker, start: number) => {
+  const sendBig = (sticker: Sticker) => sendSticker(session, placeKey, sticker)
+  /** In place of a lone emoji it goes big, else it takes the emoji's place. */
+  const useFit = (sticker: Sticker, start: number) => {
     if (editing !== null || draft.slice(0, start).trim() !== "") return insertSticker(sticker, start, " ")
     change("")
     sendBig(sticker)
   }
-  const submit = () => {
-    if (editing !== null) return saveEdit()
-    if (submitDraft(session, draftKey, toast)) pickSel(null)
+  const submit = (split = false) => {
+    if (editing !== null) return long ? undefined : saveEdit()
+    launch(placeKey, pill.current)
+    if (!submitDraft(session, draftKey, split)) return
+    haptic("select")
+    pickSel(null)
   }
   const escape = () => {
-    if (emojiOpen) setEmojiOpen(false)
-    else if (full) setUi({ fullEditor: null })
+    if (offers && (list.length > 0 || offers.nothing)) setClosed(offers.start)
+    else if (panel) setPanel(false)
     else if (editing !== null) cancelEdit()
     else if (getUi().startingThread === draftKey) setUi({ startingThread: null })
     else if (getUi().replyingTo[draftKey]) setReplyTo(draftKey, null)
     else return false
     return true
   }
+  const closeFull = () => {
+    setUi({ fullEditor: null })
+    focusComposer(draftKey)
+  }
+  const closePanel = () => {
+    setPanel(false)
+    focusComposer(draftKey)
+  }
 
-  const emoji = (
-    <IconButton
-      label={t("emoji")}
-      icon="smile"
-      size={18}
-      className="h-9 w-9 shrink-0"
-      aria-expanded={emojiOpen ? "true" : "false"}
-      aria-haspopup="dialog"
-      onMouseDown={keepFocus}
-      onClick={() => setEmojiOpen(!emojiOpen)}
-    />
-  )
-  const disabled = body === "" || overLimit(body)
-  const send = (
-    <Tooltip label={editing !== null ? t("common.save") : full ? t("sendCmdEnter") : t("sendEnter")}>
-      <button
-        type="button"
-        aria-label={t(editing === null ? "composer.send" : "common.save")}
-        disabled={disabled}
-        onMouseDown={keepFocus}
-        onClick={submit}
-        className={
-          full
-            ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40"
-            : // Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send.
-              "glass glass-send inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition-colors"
-        }
-      >
-        <Icon name={editing === null ? "send" : "check"} size={editing === null ? 17 : 20} />
-      </button>
-    </Tooltip>
-  )
-  const attach = editing === null ? <Attach draftKey={draftKey} drop={p.threadRootId === null} /> : null
-  // An empty composer's circle is the mic (hold to record), as in Telegram.
-  const mic =
-    draft.trim() === "" && !full && editing === null ? (
-      <VoiceButton
-        onState={setRecording}
-        onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "", toast)}
-      />
-    ) : null
-  const expand = (
-    <IconButton
-      label={full ? t("collapseEditor") : t("expandEditor")}
-      icon={full ? "collapse" : "expand"}
-      size={16}
-      className="h-9 w-9 shrink-0"
-      onClick={() => setUi({ fullEditor: full ? null : draftKey })}
-    />
-  )
-  const tool = (x: FormatTool) => (
-    <Tooltip key={x.format} label={x.keys ? `${t(x.label)} (${x.keys})` : t(x.label)}>
-      <button
-        type="button"
-        aria-label={t(x.label)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]"
-        onMouseDown={keepFocus}
-        onClick={() => format(x.format)}
-      >
-        <Icon name={x.icon} size={16} />
-      </button>
-    </Tooltip>
-  )
-  const editor = (
+  const voice = useVoice({
+    voice: (v) => void sendContent(session, placeKey, { files: [v] }, ""),
+    short: () => setHint("short"),
+    off: (denied) => (denied ? setMicOff(true) : setHint("failed")),
+  })
+  const adding = useAdding({
+    draftKey: placeKey,
+    pane: pill,
+    drop: editing === null,
+    onLong: () => setUi({ fullEditor: draftKey }),
+  })
+
+  const marks = (text: string): ReadonlyArray<Mark> => [
+    ...stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const })),
+    ...(overLimit(text) ? [{ from: MAX_BODY, to: text.length, kind: "over" as const }] : []),
+  ]
+  const editor = (inFull: boolean) => (
     <LiveEditor
+      key={inFull ? "full" : "line"}
       draftKey={draftKey}
       text={draft}
-      sel={sel && { start: sel.start, end: sel.end }}
-      picking={total > 0}
-      multiline={full}
+      sel={sel}
+      picking={!inFull && list.length > 0}
+      multiline={inFull}
+      enterSends={!inFull && !touchKeyboard()}
+      label={p.placeholder ?? label}
       placeholder={p.placeholder ?? placeholder}
-      listId={total > 0 ? listId : null}
+      listId={!inFull && list.length > 0 ? listId : null}
+      activeId={!inFull && list.length > 0 ? `${listId}-${at}` : null}
       focus={focus}
+      quiet={inFull ? false : panel || full}
       className={cn(
-        "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap max-md:text-[17px] max-md:leading-[26px] outline-none focus-visible:outline-none",
-        full ? "min-h-[40vh] max-h-[65vh] px-1" : "max-h-48 min-h-9",
+        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-6 wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
+        inFull ? "min-h-60 flex-auto" : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
+        !inFull && tall && "md-editor-more",
       )}
-      stickersIn={(text) =>
-        stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const }))
-      }
+      marks={marks}
       onInput={(text) => change(text)}
-      onSelect={(start, end, x, y) => pickSel({ start, end, x, y })}
+      onSelect={pickSel}
+      onFocus={() => single && setPanel(false)}
+      {...(inFull ? {} : { onTall: setTall })}
       onFormat={format}
       onKey={(key) => {
-        if (key === "ArrowUp" && total === 0 && draft === "" && target) {
-          const last = lastEditable(store, target.conversationId, target.threadRootId)
-          if (last && editing === null) startEdit(last, placeKey)
+        if (list.length === 0) {
+          const last =
+            key === "ArrowUp" && target ? lastEditable(store, target.conversationId, target.threadRootId) : null
+          if (last && draft === "" && editing === null) startEdit(last, placeKey)
           return
         }
-        if (total === 0) return
-        if (key === "ArrowDown") return setMentionIndex((index + 1) % total)
-        if (key === "ArrowUp") return setMentionIndex((index - 1 + total) % total)
-        pickAt(index)
+        if (key === "ArrowDown") return setIndex((at + 1) % list.length)
+        if (key === "ArrowUp") return setIndex((at - 1 + list.length) % list.length)
+        pick(list[at])
       }}
-      onSubmit={submit}
-      onEscape={escape}
+      onSubmit={() => submit()}
+      onEscape={inFull ? () => (closeFull(), true) : escape}
     />
   )
-  const menu =
-    sel && sel.start < sel.end && !full ? (
-      <div
-        role="toolbar"
-        aria-label={t("format.bar")}
-        className="absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-[var(--shadow)]"
-        style={{ left: Math.max(90, sel.x), top: sel.y - 6 }}
-      >
-        {INLINE_TOOLS.map(tool)}
-      </div>
+
+  const emojiPanel = (
+    <EmojiPanel
+      onEmoji={pickEmoji}
+      // One tap sends it, whatever is written: the text stays. In a message being changed it can only go in the text.
+      onSticker={(x) => (editing === null ? sendBig(x) : insertSticker(x))}
+      {...(editing === null ? { onInText: (x: Sticker) => insertSticker(x) } : {})}
+    />
+  )
+  const smileButton = (
+    <IconButton
+      ref={smile}
+      label={t(panel && single ? "write.keyboard" : "write.panel")}
+      icon={panel && single ? "keyboard" : "smile"}
+      aria-expanded={panel}
+      aria-haspopup="dialog"
+      onMouseDown={keepFocus}
+      onClick={() => (panel ? closePanel() : setPanel(true))}
+    />
+  )
+  const tooLong = long ? (
+    <Note
+      icon="info"
+      tone="bad"
+      title={t("write.tooLong", { count: -left! })}
+      text={editing === null ? t("write.tooLongText", { parts: formatNumber(parts) }) : t("write.cutNote")}
+    >
+      {editing === null ? (
+        <Button className="px-4" onMouseDown={keepFocus} onClick={() => (submit(true), setUi({ fullEditor: null }))}>
+          {parts === 2 ? t("write.sendTwo") : t("write.sendParts", { parts: formatNumber(parts) })}
+        </Button>
+      ) : null}
+    </Note>
+  ) : null
+  const count =
+    left !== null && !long ? (
+      <span role="status" aria-label={t("write.left", { count: formatNumber(left) })} className="text-tiny text-muted">
+        {formatNumber(left)}
+      </span>
     ) : null
-  // A click anywhere else closes the panel; the composer sits above this so its own clicks still land.
-  const outside = emojiOpen && web ? <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} /> : null
-  const panel = (
-    <EmojiPanel onEmoji={pickEmoji} onSticker={pickSticker} hold={{ big: sendBig, inText: (x) => insertSticker(x) }} />
-  )
-  const docked = emojiOpen && !web ? <DockedPanel onClose={() => setEmojiOpen(false)}>{panel}</DockedPanel> : null
-  const form = (
-    <div className={cn(full ? "relative flex flex-col gap-2" : "relative flex items-end gap-2", emojiOpen && "z-20")}>
-      {full ? (
-        <>
-          <div
-            role="toolbar"
-            aria-label={t("formatting")}
-            className="flex flex-wrap items-center gap-0.5 border-b border-[var(--rule)] pb-2"
-          >
-            {INLINE_TOOLS.map(tool)}
-            <span className="mx-1 h-5 w-px bg-[var(--rule)]" />
-            {BLOCK_TOOLS.map(tool)}
-            <span className="mx-1 h-5 w-px bg-[var(--rule)]" />
-            {emoji}
-            {attach}
-            <span className="flex-1" />
-            {expand}
-          </div>
-          {editor}
-          <div className="flex items-center justify-end gap-2">
-            {alsoSend ? (
-              <div className="me-auto">
-                <AlsoSend label={alsoSend} />
-              </div>
-            ) : null}
-            {/* A keyboard shortcut: phones have no ⌘. */}
-            {process.env.ONE_PLATFORM === "web" ? (
-              <span className="text-xs text-[var(--muted)]">{t("cmdEnterToSend")}</span>
-            ) : null}
-            {send}
-          </div>
-        </>
-      ) : (
-        <>
-          {/* A floating glass pill: emoji, the text, attach, expand; the send (or mic) circle sits beside it. */}
-          {recording ? <RecordingStrip r={recording} /> : null}
-          <div
-            data-glass=""
-            className={cn(
-              "glass relative flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5",
-              // A focus ring is a keyboard cue; on a phone the caret is enough.
-              process.env.ONE_PLATFORM === "web" && "focus-within:outline-2 focus-within:outline-[var(--accent)]",
-              recording && "hidden",
-            )}
-          >
-            <GlassFill radius={24} strong />
-            <div className="flex min-w-0 items-end gap-1">
-              {emoji}
-              {editor}
-              {attach}
-              {expand}
-            </div>
-            {alsoSend ? (
-              <div className="mx-2 mb-0.5 border-t border-[var(--rule)] pt-1.5">
-                <AlsoSend label={alsoSend} />
-              </div>
-            ) : null}
-          </div>
-          {mic ?? send}
-        </>
-      )}
-      {menu}
-      {emojiOpen && web ? (
-        <div
-          role="dialog"
-          aria-label={t("emoji")}
-          className={cn(
-            "absolute start-0 z-30 flex h-96 w-[min(100%,360px)] flex-col overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
-            full ? "top-12" : "bottom-full mb-2",
-          )}
-        >
-          {panel}
-        </div>
-      ) : null}
-    </div>
-  )
-  const tooLong = tooLongWords(body)
-  // Without the room's right to write here, a line in place of the composer (SPEC permissions §A).
-  const rootReplies = p.threadRootId ? (findMessage(store, p.threadRootId)?.replyCount ?? 0) : 0
-  const writeFlag = p.threadRootId ? (rootReplies > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"
-  if (!canIn(store, p.conversationId, writeFlag))
-    return (
-      <div className="shrink-0 px-3 pb-3">
-        <p
-          role="status"
-          data-glass=""
-          className="glass relative flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]"
-        >
-          <GlassFill radius={24} strong />
-          <Icon name="lock" size={15} />
-          {t(
-            p.threadRootId
-              ? "perm.cantReply"
-              : roomOfConversation(store, p.conversationId)?.kind === "announcements"
-                ? "announce.locked"
-                : "perm.cantSend",
-          )}
-        </p>
-      </div>
-    )
-  return (
-    <div className="relative shrink-0 px-3 pb-3">
-      {total > 0 ? (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={t(
-            stickers.length > 0 ? "stickers.tab" : skills.length > 0 ? "composer.skills" : "composer.mention",
-          )}
-          className="absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
-        >
-          {groupCands.map((g, i) => (
-            <li key={`g:${g.kind}:${g.name}`}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={i === index ? "true" : "false"}
-                className={cn(
-                  "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
-                  i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                )}
-                onMouseDown={keepFocus}
-                onClick={() => pickAt(i)}
-              >
-                <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
-                  {g.role ? <RoleDot role={g.role} /> : <Icon name={g.kind === "room" ? "hash" : "users"} size={14} />}
-                </span>
-                <span
-                  dir="auto"
-                  className="font-medium"
-                  style={g.role && roleHex(g.role.color) ? { color: roleInk(g.role) } : undefined}
-                >
-                  @{g.name}
-                </span>
-                <span className="ms-auto truncate text-xs text-[var(--muted)]">
-                  {t(
-                    g.kind === "role"
-                      ? "perm.mention.role"
-                      : g.kind === "room"
-                        ? "perm.mention.room"
-                        : "perm.mention.everyone",
-                  )}
-                </span>
-              </button>
-            </li>
-          ))}
-          {roomCands.map((r, j) => {
-            const i = j + groupCands.length
-            return (
-              <li key={`r:${r.id}`}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === index ? "true" : "false"}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
-                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                  )}
-                  onMouseDown={keepFocus}
-                  onClick={() => pickAt(i)}
-                >
-                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
-                    {r.icon ?? <Icon name="hash" size={14} />}
-                  </span>
-                  <span dir="auto" className="font-medium">
-                    @{r.name}
-                  </span>
-                  <span className="ms-auto truncate text-xs text-[var(--muted)]">{t("composer.roomLink")}</span>
-                </button>
-              </li>
-            )
-          })}
-          {candidates.map((w, j) => {
-            const i = j + groupCands.length + roomCands.length
-            return (
-              <li key={w.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === index ? "true" : "false"}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
-                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                  )}
-                  onMouseDown={keepFocus}
-                  onClick={() => pickAt(i)}
-                >
-                  <WhoAvatar who={w} size={26} />
-                  <span dir="auto" className="font-medium">
-                    {w.name}
-                  </span>
-                  {w.bot ? <BotBadge /> : null}
-                  <span dir="ltr" className="text-[var(--muted)]">
-                    @{w.handle}
-                  </span>
-                  {w.guest ? <span className="ms-auto text-xs text-[var(--muted)]">{t("composer.guest")}</span> : null}
-                </button>
-              </li>
-            )
-          })}
-          {skills.map((sk, j) => {
-            const i = j + groupCands.length + roomCands.length + candidates.length
-            return (
-              <li key={`s:${sk.name}`}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === index ? "true" : "false"}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
-                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                  )}
-                  onMouseDown={keepFocus}
-                  onClick={() => pickAt(i)}
-                >
-                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
-                    <Icon name="wrench" size={14} />
-                  </span>
-                  <span dir="ltr" className="shrink-0 font-medium">
-                    ${sk.name}
-                  </span>
-                  {sk.description ? (
-                    <span dir="auto" className="min-w-0 truncate text-[var(--muted)]">
-                      {sk.description}
-                    </span>
-                  ) : null}
-                  <span dir="auto" className="ms-auto shrink-0 text-xs text-[var(--muted)]">
-                    {sk.botName}
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-          {stickers.map((x, j) => {
-            const i = j + groupCands.length + roomCands.length + candidates.length + skills.length
-            return (
-              <li key={x.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === index ? "true" : "false"}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 px-3 py-1.5 text-start text-sm",
-                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                  )}
-                  onMouseDown={keepFocus}
-                  onClick={() => pickAt(i)}
-                >
-                  <StickerPicture sticker={x} size={30} />
-                  <span dir="ltr" className="min-w-0 truncate font-medium">
-                    :{x.name}:
-                  </span>
-                  <span className="ms-auto shrink-0">{x.tags.join(" ")}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
-      {byEmoji && total === 0 && !emojiOpen && !full ? (
+
+  const over =
+    tooLong ??
+    (sel && sel.start < sel.end && !panel ? (
+      <Rise className="mb-2">
+        <FormatBar onFormat={format} className="shadow-(--glass-shadow)" />
+      </Rise>
+    ) : offers && list.length > 0 ? (
+      <OfferList id={listId} offers={offers} index={at} onPick={(i) => pick(list[i])} />
+    ) : offers?.nothing ? (
+      <NothingCalled what={offers.nothing} />
+    ) : fits && fits.stickers.length > 0 && !panel ? (
+      <Rise className="mb-2 w-fit max-w-full">
         <div
           role="group"
-          aria-label={t("stickers.suggested")}
+          aria-label={t("write.fits", { emoji: draft.slice(fits.start).trim() })}
           data-sticker-suggestions=""
-          data-glass=""
-          className="glass enter-rise relative mb-2 flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-[20px] p-1.5 [scrollbar-width:none]"
+          className="flex flex-col rounded-card bg-bg p-1.5 shadow-(--glass-shadow)"
         >
-          <GlassFill radius={20} strong />
-          {byEmoji.stickers.map((x) => (
-            <StickerButton
-              key={x.id}
-              sticker={x}
-              size={52}
-              keepFocus
-              className="relative h-[60px] w-[60px] shrink-0"
-              onClick={() => pickSuggested(x, byEmoji.start)}
-            />
-          ))}
-        </div>
-      ) : null}
-      {full ? null : <Strips draftKey={draftKey} store={store} dir={dir} />}
-      {tooLong ? (
-        <p role="alert" className="px-1 text-sm text-[var(--danger)]">
-          {tooLong}
-        </p>
-      ) : null}
-      {full ? (
-        // The full editor: a large panel over the page; the draft is the same one.
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
-          {/* A click outside the panel collapses it back into the composer; the draft stays. */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setUi({ fullEditor: null })}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("writeMessage")}
-            className="relative flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
-          >
-            {/* In the dialog, so the overlay doesn't hide which message this replies to. */}
-            {outside}
-            <Strips draftKey={draftKey} store={store} dir={dir} />
-            {form}
-            {docked}
+          <span aria-hidden="true" className="px-2.5 pt-1 text-meta font-semibold text-muted">
+            {t("write.fits", { emoji: draft.slice(fits.start).trim() })}
+          </span>
+          <div className="flex overflow-x-auto [scrollbar-width:none]">
+            {fits.stickers.map((x) => (
+              <StickerButton
+                key={x.id}
+                sticker={x}
+                size={52}
+                keepFocus
+                label={t("write.useSticker", { name: x.name })}
+                className="h-16 w-16 shrink-0"
+                onClick={() => useFit(x, fits.start)}
+              />
+            ))}
           </div>
         </div>
-      ) : (
-        <>
-          {outside}
-          {form}
-          {docked}
-        </>
-      )}
+      </Rise>
+    ) : guest ? (
+      <Note icon="bot" title={t("write.isGuest", { name: guest.name })} text={t("write.guestText")} />
+    ) : hint ? (
+      <Note icon="mic" title={t(hint === "short" ? "rec.short" : "rec.failed")} text={t("rec.shortText")} />
+    ) : null)
+
+  const rec = voice.rec
+  const go =
+    editing !== null ? null : empty && !rec ? (
+      <VoiceButton voice={voice} />
+    ) : rec?.mode === "hold" ? (
+      <VoiceButton voice={voice} />
+    ) : (
+      <button
+        type="button"
+        aria-label={t("composer.send")}
+        {...(process.env.ONE_PLATFORM === "web" ? { title: t("composer.send") } : {})}
+        disabled={long && !rec}
+        onMouseDown={keepFocus}
+        onClick={() => (rec ? voice.send() : submit())}
+        className={cn(
+          "flex h-13 w-13 shrink-0 items-center justify-center rounded-pill bg-accent text-accent-ink disabled:bg-field disabled:text-muted",
+          press,
+        )}
+      >
+        <Icon name="send" size={22} />
+      </button>
+    )
+
+  return (
+    <div data-composer={placeKey} className="relative shrink-0 p-2">
+      {over}
+      {editing === null ? <VisibilityStrip draftKey={draftKey} store={store} /> : null}
+      {alsoSend && editing === null ? (
+        <div data-glass="" className="glass relative mb-2 w-fit rounded-pill ps-3 pe-4 font-medium">
+          <GlassFill radius={22} strong />
+          <Check label={alsoSend} checked={alsoOn} onToggle={(on) => setUi({ alsoSendToRoom: on })} />
+        </div>
+      ) : null}
+      <div className="flex items-end gap-2">
+        <div
+          ref={pill}
+          data-glass=""
+          className="write-pill glass relative flex min-h-13 min-w-0 flex-1 flex-col overflow-hidden rounded-sheet"
+        >
+          <GlassFill radius={26} strong />
+          {rec ? (
+            <RecordingPill voice={voice} rec={rec} />
+          ) : (
+            <>
+              <Rows draftKey={draftKey} store={store} />
+              {/* The text and its buttons, on one line until the text needs more. */}
+              <div className="relative flex min-w-0 items-end p-1">
+                {editing !== null ? <span className="w-2.5 shrink-0" /> : adding.button}
+                {editor(false)}
+                {tall ? (
+                  <span
+                    className={cn(
+                      "flex shrink-0 items-center justify-between self-stretch",
+                      size !== "short" && "flex-col",
+                    )}
+                  >
+                    <IconButton
+                      label={t("write.bigger")}
+                      icon="expand"
+                      size={20}
+                      onMouseDown={keepFocus}
+                      onClick={() => setUi({ fullEditor: draftKey })}
+                    />
+                    {count}
+                    {smileButton}
+                  </span>
+                ) : (
+                  smileButton
+                )}
+              </div>
+            </>
+          )}
+          {editing !== null ? (
+            <div className="relative flex justify-end gap-2 px-1.5 pb-1.5">
+              <Button onClick={cancelEdit}>{t("common.cancel")}</Button>
+              <Button variant="main" disabled={empty || long} onClick={() => submit()}>
+                {t("common.save")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        {go}
+      </div>
+      {panel && single ? <Dock onClose={closePanel}>{emojiPanel}</Dock> : null}
+      <Sheet
+        label={t("write.panel")}
+        open={panel && !single}
+        onCancel={closePanel}
+        anchor={smile}
+        side="top"
+        align="end"
+      >
+        <div className="flex flex-col" style={{ height: "min(430px, 66vh)" }}>
+          {emojiPanel}
+        </div>
+      </Sheet>
+      <WriteSheet
+        open={full}
+        onClose={closeFull}
+        onFormat={format}
+        onSubmit={() => (submit(), editing === null && setUi({ fullEditor: null }))}
+        save={editing !== null}
+        disabled={empty || long}
+        note={full ? (tooLong ?? (count ? <div className="text-center">{count}</div> : null)) : null}
+      >
+        {full ? editor(true) : null}
+      </WriteSheet>
+      {adding.node}
+      <PermissionSheet what="mic" open={micOff} onClose={() => setMicOff(false)} />
     </div>
   )
 }

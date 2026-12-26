@@ -1,18 +1,16 @@
 // Settings › Stickers & emoji: my packs and the ones I added (drag to reorder), Saved stickers and the suggestions
 // switch. A Group's settings show the same rows for its own packs.
 import { isAddedPack, moveItem, stickerLibrary } from "@nawah/client"
-import { MAX_PACKS, PACK_NAME_MAX, type StickerPack } from "@nawah/contracts"
-import { useState } from "react"
+import { MAX_PACKS, type StickerPack } from "@nawah/contracts"
 import { openSheet, type Sheet, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, Icon, IconButton, Input, Switch } from "../../ui/index.ts"
+import { Icon, IconButton, Switch } from "../../ui/index.ts"
 import { DragRow } from "../folders/parts.tsx"
 import { Chevron, SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { useStickerActions } from "./actions.ts"
 import { countWords, PackIcon } from "./PackPicker.tsx"
 
-type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 const ROW = 60
 
 const openPack = (p: StickerPack, groupId: string | null) =>
@@ -157,40 +155,5 @@ export const GroupStickersTab = ({ groupId }: { groupId: string }) => {
         onClick={() => openSheet({ _tag: "NewStickerPack", groupId })}
       />
     </SettingsGroup>
-  )
-}
-
-/** New pack: only its name; the pack's page then takes files. */
-export const NewStickerPackSheet = ({ s }: { s: Of<"NewStickerPack"> }) => {
-  const act = useStickerActions()
-  const [name, setName] = useState("")
-  const [busy, setBusy] = useState(false)
-  return (
-    <form
-      className="flex flex-col gap-4 p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (name.trim() === "" || busy) return
-        setBusy(true)
-        void act.createPack(name, s.groupId).then((p) => {
-          setBusy(false)
-          if (p) openSheet({ _tag: "EditStickerPack", packId: p.id, groupId: s.groupId })
-        })
-      }}
-    >
-      <Input
-        aria-label={t("stickers.packName")}
-        placeholder={t("stickers.packName")}
-        maxLength={PACK_NAME_MAX}
-        dir={name === "" ? undefined : "auto"}
-        autoFocus
-        className="h-11 text-[15px]"
-        value={name}
-        onChange={(e) => setName(e.currentTarget.value)}
-      />
-      <Button type="submit" variant="primary" className="h-10" disabled={name.trim() === "" || busy}>
-        {t("stickers.create")}
-      </Button>
-    </form>
   )
 }

@@ -1,16 +1,18 @@
-// Port of the draft/send logic in apps/web/src/features/conversation/update.ts and the Send, SendTyping and
-// SearchGuests commands (apps/web/src/app/commands.ts): optimistic pending rows, idempotent retries (same clientId),
-// typing with a cool-down per place, replies, and the thread a send opens.
+// Sending from a composer: the message stands in the conversation at once, waits there without a connection, and can be
+// sent again (the same clientId, so the server never has it twice) or taken back. Also drafts, replies and "typing".
 import {
   applyLive,
   bigSticker,
+  draftOfMessage,
   mentionsBot,
   libraryStickers,
   overLimit,
+  pickName,
   refitStickers,
   resolveStickers,
   sameId,
   spansOf,
+  splitLong,
   type StickerBody,
   stickerLibrary,
   type Store,
@@ -90,6 +92,20 @@ export const mentionInDraft = (key: string, handle: string) => {
   focusComposer(key)
 }
 
+/** Puts a sticker's `:name:` at the end of the draft under `key`, ready to go on writing. */
+export const stickerInDraft = (key: string, sticker: Sticker) => {
+  setUi((u) => {
+    const picks = u.stickerPicks[key] ?? {}
+    const name = pickName(sticker, picks)
+    const d = u.drafts[key] ?? ""
+    return {
+      stickerPicks: { ...u.stickerPicks, [key]: { ...picks, [name]: sticker } },
+      drafts: { ...u.drafts, [key]: `${d}${d === "" || /\s$/.test(d) ? "" : " "}:${name}: ` },
+    }
+  })
+  focusComposer(key)
+}
+
 export const pendingIn = (
   pending: Readonly<Record<string, Pending>>,
   conversationId: string,
@@ -129,6 +145,8 @@ const mediaOf = async (session: Session, p: Pending): Promise<NewContent | null>
   const ids: Array<MediaId> = []
   const asFiles = mixesKinds(files) // an album can't mix kinds: a photo dropped with a PDF goes up as a file too
   for (const [i, f] of files.entries()) {
+    if (!getUi().pending[p.clientId]) throw new Error("taken back")
+    if (f.uri === "") throw new Error(t("unsent.fileGone"))
     const blob = await (await fetch(f.uri)).blob()
     const media = await session.upload(
       typedBlob(blob, f.type),
@@ -168,13 +186,7 @@ export const reloadStickers = async (
 }
 
 /** `refitted`: this is the second try, with the stickers' new emoji. */
-const post = (
-  session: Session,
-  p: Pending,
-  draftKey: string,
-  toast: (text: string) => void,
-  refitted = false,
-): Promise<void> => {
+const post = (session: Session, p: Pending, draftKey: string, refitted = false): Promise<void> => {
   // What went up already, so a second try sends it instead of uploading every file again.
   let uploaded: NewContent | null = null
   return mediaOf(session, p)
@@ -204,14 +216,31 @@ const post = (
           const next = { ...p, ...refitStickers({ body: p.body, stickers: p.stickers }, fresh) }
           if (next.body !== p.body) {
             setPending(p.clientId, () => ({ body: next.body, stickers: next.stickers }))
-            return post(session, { ...next, content: uploaded, files: [] }, draftKey, toast, true)
+            return post(session, { ...next, content: uploaded, files: [] }, draftKey, true)
           }
         }
-        if (!getUi().pending[p.clientId]) return // its sender signed out
-        setPending(p.clientId, () => ({ failed: true }))
-        toast(moved ? t("stickers.moved") : e.message)
+        const offline = (e as { _tag?: string })._tag === "Offline" || session.getState().connection === "offline"
+        setPending(p.clientId, () =>
+          offline
+            ? { waiting: true }
+            : { failed: true, why: moved ? t("stickers.moved") : e.message || t("common.error") },
+        )
       },
     )
+}
+
+/** Clients whose send is under way: a second try beside it would upload every file twice. */
+const underWay = new Set<string>()
+const start = async (session: Session, p: Pending, draftKey: string) => {
+  if (underWay.has(p.clientId)) return
+  // Nothing to ask of a server that isn't there; the Outbox sends it.
+  if (session.getState().connection === "offline") return setPending(p.clientId, () => ({ waiting: true }))
+  underWay.add(p.clientId)
+  try {
+    await post(session, p, draftKey)
+  } finally {
+    underWay.delete(p.clientId)
+  }
 }
 
 /** The server confirmed a send. The message may already be here from the live stream. */
@@ -254,12 +283,17 @@ export const dismissLink = (key: string, url: string) =>
 export const resolveDraft = (store: Store, key: string, draft: string): StickerBody =>
   resolveStickers(draft, getUi().stickerPicks[key] ?? {}, stickerLibrary(store))
 
-/** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
-export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
+/** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. `split`: one too
+ *  long goes as the few messages that carry it. */
+export const submitDraft = (session: Session, key: string, split = false) => {
   const store = session.getState().store
-  const what = resolveDraft(store, key, getUi().drafts[key] ?? "")
-  if (!sendBody(session, key, what, toast)) return false
-  what.stickers.forEach((s) => usedSticker(s.sticker.id))
+  const draft = getUi().drafts[key] ?? ""
+  const parts = (split ? splitLong(draft) : [draft]).map((x) => resolveDraft(store, key, x))
+  if (!parts.every((x) => x.body !== "" && !overLimit(x.body))) return false
+  for (const what of parts) {
+    if (!sendBody(session, key, what)) return false
+    what.stickers.forEach((s) => usedSticker(s.sticker.id))
+  }
   const { [key]: _, ...stickerPicks } = getUi().stickerPicks
   const { [key]: _gone, ...linkDismissed } = getUi().linkDismissed
   setUi((u) => ({ drafts: { ...u.drafts, [key]: "" }, stickerPicks, linkDismissed, fullEditor: null }))
@@ -267,13 +301,13 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
 }
 
 /** Sends one sticker big from the composer under `key`; its draft stays. */
-export const sendSticker = (session: Session, key: string, sticker: Sticker, toast: (text: string) => void) => {
+export const sendSticker = (session: Session, key: string, sticker: Sticker) => {
   usedSticker(sticker.id)
-  return sendBody(session, key, bigSticker(sticker), toast)
+  return sendBody(session, key, bigSticker(sticker))
 }
 
 /** A text message from the composer under `key`, with the reply, topic and note it was set to. */
-const sendBody = (session: Session, key: string, what: StickerBody, toast: (text: string) => void) => {
+const sendBody = (session: Session, key: string, what: StickerBody) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
   const { body, stickers } = what
@@ -298,7 +332,7 @@ const sendBody = (session: Session, key: string, what: StickerBody, toast: (text
     pending: { ...u.pending, [p.clientId]: p },
     sentCounts: counted(u.sentCounts, p),
   }))
-  void post(session, p, key, toast)
+  void start(session, p, key)
   return true
 }
 
@@ -311,7 +345,6 @@ export const sendContent = (
   key: string,
   what: { readonly content?: NewContent; readonly files?: ReadonlyArray<Picked> },
   caption: string,
-  toast: (text: string) => void,
 ) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
@@ -332,16 +365,48 @@ export const sendContent = (
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
   setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p }, sentCounts: counted(u.sentCounts, p) }))
-  void post(session, p, key, toast)
+  void start(session, p, key)
   return true
 }
 
-/** Resends a failed message with the same clientId, so the server returns the first one if it did get it. */
-export const retrySend = (session: Session, clientId: string, toast: (text: string) => void) => {
+const placeKey = (p: Pending) => (p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
+
+/** Sends a message again with the same clientId, so the server returns the first one if it did get it. */
+export const retrySend = (session: Session, clientId: string, _toast?: (text: string) => void): Promise<void> => {
+  const p = getUi().pending[clientId]
+  if (!p || underWay.has(clientId)) return Promise.resolve()
+  const { why: _, ...again } = { ...p, failed: false, waiting: false }
+  setUi((u) => ({ pending: { ...u.pending, [clientId]: again } }))
+  return start(session, again, placeKey(p))
+}
+
+/** Takes a message that isn't sent out of the conversation; what it gives back puts it there again. */
+export const discardSend = (clientId: string) => {
+  const p = getUi().pending[clientId]
+  const drop = () =>
+    setUi((u) => {
+      const { [clientId]: _, ...pending } = u.pending
+      return { pending }
+    })
+  drop()
+  return () => {
+    if (p) setUi((u) => ({ pending: { ...u.pending, [clientId]: { ...p, failed: true, waiting: false } } }))
+  }
+}
+
+/** Puts the words of a message that isn't sent back in its composer, after what is written there. */
+export const editSend = (clientId: string) => {
   const p = getUi().pending[clientId]
   if (!p) return
-  setUi((u) => ({ pending: { ...u.pending, [clientId]: { ...p, failed: false } } }))
-  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId, toast)
+  const key = placeKey(p)
+  const { text, picks } = draftOfMessage({ body: p.body, stickers: p.stickers ?? [] })
+  discardSend(clientId)
+  setUi((u) => ({
+    drafts: { ...u.drafts, [key]: [u.drafts[key]?.trimEnd(), text].filter(Boolean).join("\n") },
+    stickerPicks: { ...u.stickerPicks, [key]: { ...u.stickerPicks[key], ...picks } },
+    ...(p.replyToId ? { replyingTo: { ...u.replyingTo, [key]: p.replyToId } } : {}),
+  }))
+  focusComposer(key)
 }
 
 // Typing in a thread shows in that thread, not in the room; each place has its own 3 s cool-down.

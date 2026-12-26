@@ -20,9 +20,38 @@ import {
   guardSummaries,
   NawahClient,
   type NawahClientShape,
+  Offline,
   type SummarySignal,
+  type UploadProgress,
 } from "../NawahClient.ts"
+import { tClient } from "../messages.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
+import type { FakeNet } from "./net.ts"
+
+const gone = () => new Offline({ message: tClient("fail.offline") })
+
+/** `call` as it goes over the fake's connection. */
+const overNet =
+  (net: FakeNet, call: Call): Call =>
+  (tag, payload) =>
+    Effect.suspend((): ReturnType<Call> => {
+      const { offline, slow, refuse } = net.state
+      if (offline) return Effect.fail(gone())
+      if (tag !== "messages.send") return call(tag, payload) as never
+      if (refuse !== null) return Effect.fail(new Invalid({ message: refuse }))
+      return (slow > 0 ? Effect.andThen(Effect.sleep(slow), call(tag, payload)) : call(tag, payload)) as never
+    }) as never
+
+/** The time a file takes, in ten steps; the connection can go in the middle. */
+const slowly = (net: FakeNet, onProgress: UploadProgress | undefined) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 10; i++) {
+      if (net.state.offline) return yield* Effect.fail(gone())
+      if (net.state.slow === 0) return
+      yield* Effect.sleep(net.state.slow / 10)
+      onProgress?.((i + 1) / 10)
+    }
+  })
 
 const toApiError = (e: unknown) => {
   if (e instanceof FakeError) {
@@ -525,9 +554,10 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: guardSummaries(summariesOn, client as unknown as Call),
+        call: overNet(db.net, guardSummaries(summariesOn, client as unknown as Call)),
         upload: (file, meta, onProgress) =>
-          Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
+          slowly(db.net, onProgress).pipe(
+            Effect.andThen(Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError })),
             Effect.flatMap((url) =>
               run((): Media => db.addMedia(meta, file.type || "application/octet-stream", file.size, url)),
             ),
@@ -544,6 +574,16 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.map((event) => ({ _tag: "Event", event }) as const),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
+            Stream.merge(
+              Stream.callback<{ readonly _tag: "Connected" } | { readonly _tag: "Disconnected" }>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    db.net.listen((s) => Queue.offerUnsafe(queue, { _tag: s.offline ? "Disconnected" : "Connected" })),
+                  ),
+                  (stop) => Effect.sync(stop),
+                ),
+              ),
             ),
             Stream.orDie,
           ),
