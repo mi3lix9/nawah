@@ -27,6 +27,7 @@
   "src/features/conversation/message/Album.tsx": [1, "An album reaches 9 into its bubble's padding"],
   "src/features/conversation/message/Markdown.tsx": [1, "A 1px optical nudge"],
   "src/features/conversation/message/Meta.tsx": [1, "3 between the time and its ticks"],
+  "src/features/conversation/message/PendingMessage.tsx": [1, "Bubble geometry, the same as in MessageRow.tsx"],
   "src/features/conversation/message/Quote.tsx": [
     6,
     "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"

@@ -51,7 +51,7 @@ export const UnreadLine = ({ count }: { count: number }) => (
 export const NewConversationLine = () => (
   <Line className="py-3">
     <span data-divider="new-conversation">
-      <Pill>{t("botChat.newConversation")}</Pill>
+      <Pill>{t("botChat.startedFresh")}</Pill>
     </span>
   </Line>
 )

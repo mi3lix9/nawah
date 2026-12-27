@@ -70,8 +70,9 @@ test("turned around in flight it keeps its speed, and the first promise says it 
   withReduced(false, async () => {
     const x = Values.value(0)
     const first = spring(x, 300, smooth)
-    await wait(60)
-    const speed = x.velocity()
+    // Caught while it is fast, not after a wait: on a busy machine a timer comes when it has all but landed.
+    let speed = 0
+    for (const end = performance.now() + 200; speed <= 500 && performance.now() < end;) speed = x.velocity()
     if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
     const at = x.get()
     const second = spring(x, 0, smooth)
