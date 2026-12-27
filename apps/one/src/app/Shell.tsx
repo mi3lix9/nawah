@@ -8,13 +8,10 @@ import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, u
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
-import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
-import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
 import { chatWith } from "../features/profile/chat.ts"
-import { SheetHost } from "../features/group/SheetHost.tsx"
 import { PushAgent } from "../features/settings/push.ts"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
@@ -31,6 +28,7 @@ import { fadeMs } from "@nawah/ui/tokens"
 import { useSessionState } from "../session/provider.tsx"
 import { cn } from "../ui/index.ts"
 import { bindBack, bindHistory } from "./bindBack"
+import { later, loadTheRest } from "./later.tsx"
 import { MAX_LIST, MIN_LIST, MIN_SIDE, useLayout } from "./layout.ts"
 import { useGroupLoad } from "./loads.ts"
 import {
@@ -57,6 +55,19 @@ import { getUi, setUi, useUi } from "./ui.ts"
 import { usePaneMotion } from "./usePaneMotion.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
+
+const ChannelSide = later(() => import("../features/channels/ChannelSide.tsx").then((m) => m.ChannelSide))
+const SharedMediaPage = later(() => import("../features/media/SharedMediaPage.tsx").then((m) => m.SharedMediaPage))
+const AllSheets = later(() => import("../features/group/SheetHost.tsx").then((m) => m.SheetHost))
+/** From the first sheet on, it stays: they leave with a movement of their own. */
+const SheetHost = () => {
+  const asked = useUi((u) => u.sheet !== null || u.newOpen)
+  const [some, setSome] = useState(asked)
+  if (asked && !some) setSome(true)
+  return some ? <AllSheets /> : null
+}
+/** The first screen stands and what it asked for has come. */
+const QUIET = 2500
 
 /** With one pane, a page that opens with a slide. On the web the browser plays the slide by itself (./glide.web.ts), so the page
  *  is drawn as soon as that has begun; when it only fades, once it is there. Natively both run on the one thread: it is
@@ -178,6 +189,11 @@ export const Shell = () => {
   )
   const { boxes, top, strip, closed, canDock, displaced } = placed
   const narrow = placed.mainWidth < NARROW
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadTheRest(), QUIET)
+    return () => clearTimeout(timer)
+  }, [])
 
   // ── where we are ──
   const drawn = useRef(false)

@@ -29,6 +29,33 @@ const listWidth = (app: App) =>
   app.read<number>("return Number(document.querySelector('[aria-label=\"Resize the chat list\"]')?.ariaValueNow)")
 
 test(
+  "the first screen comes with what it needs, and the other pages after it",
+  async () => {
+    const app = await open("/", 390, 844)
+    const scripts = () =>
+      app.read<{ files: number; kb: number }>(
+        'const all = performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js")); return { files: all.length, kb: Math.round(all.reduce((sum, r) => sum + r.decodedBodySize, 0) / 1024) }',
+      )
+    await until("the chats", () =>
+      app.read<boolean>('return pane("list").querySelectorAll("[role=listitem] a").length > 3'),
+    )
+    const first = await scripts()
+    // 2,800 as this is written, with the simulated server in it; all of the app is 3,500.
+    expect(first.kb).toBeLessThan(3000)
+    // A page that isn't here yet opens all the same.
+    await app.tap("Settings")
+    await until("Settings", () => app.read<boolean>('return pane("list").textContent.includes("Privacy")'))
+    await until("the rest", async () => (await scripts()).kb > first.kb + 400)
+    // A Bot's character is drawn once there is time for it.
+    await app.tap("Chats")
+    await until("the character", () =>
+      app.read<boolean>('return pane("list").querySelector(\'img[src^="data:image/svg"]\') !== null'),
+    )
+  },
+  LONG,
+)
+
+test(
   "a resize while a chat slides in leaves it usable",
   async () => {
     const app = await open("/", 390, 844)

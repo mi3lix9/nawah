@@ -2,6 +2,7 @@
 import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { backToChats, closeSide } from "../../app/nav.ts"
+import { later } from "../../app/later.tsx"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -10,7 +11,6 @@ import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { FirstBar } from "../onboarding/FirstBar.tsx"
-import { PostsList } from "../forum/Forum.tsx"
 import { GroupStart, newGroupOf } from "../group/GroupStart.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { privateRows } from "../summaries/PrivateMessages.tsx"
@@ -27,6 +27,8 @@ import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
 import { Talk, TalkSpace } from "./Talk.tsx"
 import { BackPill } from "./topbar.tsx"
+
+const PostsList = later(() => import("../forum/Forum.tsx").then((m) => m.PostsList))
 
 /** In place of the composer, in a chat with someone I blocked. */
 const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (

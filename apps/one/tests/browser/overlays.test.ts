@@ -23,6 +23,20 @@ const middle = (app: App, name: string) =>
     ),
   )
 
+/** Right-clicks a message until its menu is there: while the chat still arrives a message isn't yet where it will be, and a
+ *  press before it listens is lost. `spot`: where in its box `b` to press. */
+const menuOfMessage = (app: App, spot: string) =>
+  until("the menu", async () => {
+    const at = await app.read<{ x: number; y: number } | null>(
+      `const e = [...document.querySelectorAll("[data-pane=main] [data-bubble]")].findLast((e) => seen(e) && box(e).y > 100 && box(e).y + box(e).h < 700); if (!e) return null; const b = box(e); return ${spot}`,
+    )
+    if (!at) return false
+    for (const type of ["mousePressed", "mouseReleased"])
+      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    for (const end = Date.now() + 2000; Date.now() < end && (await surfaces(app)) === 0;) await sleep(40)
+    return (await surfaces(app)) > 0
+  })
+
 test(
   "a long press opens the menu, letting go picks nothing, and it closes",
   async () => {
@@ -100,14 +114,8 @@ test(
   async () => {
     const app = await open("/", 1440, 900)
     await app.tap("Product team, Group")
-    const at = await until("a message", () =>
-      app.read<{ x: number; y: number } | null>(
-        'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y < 700); return e ? { x: box(e).x + 20, y: box(e).y + 20 } : null',
-      ),
-    )
     await sleep(SHEET)
-    for (const type of ["mousePressed", "mouseReleased"])
-      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    await menuOfMessage(app, "{ x: b.x + 20, y: b.y + 20 }")
     await app.pick("More")
     await app.pick("Forward")
     await sleep(SHEET)
@@ -146,18 +154,7 @@ test(
     const app = await open("/", 390, 844)
     await app.tap("Hussein Al-Hakim")
     await sleep(SHEET)
-    const at = await until("a message", () =>
-      app.read<{ x: number; y: number } | null>(
-        'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y + box(e).h < 700); return e ? { x: box(e).x + 20, y: box(e).y + box(e).h - 12 } : null',
-      ),
-    )
-    // A press before the message listens is lost: then it is pressed again.
-    await until("the menu", async () => {
-      for (const type of ["mousePressed", "mouseReleased"])
-        await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
-      for (const end = Date.now() + 2000; Date.now() < end && (await surfaces(app)) === 0;) await sleep(40)
-      return (await surfaces(app)) > 0
-    })
+    await menuOfMessage(app, "{ x: b.x + 20, y: b.y + b.h - 12 }")
     await sleep(SHEET)
     expect(await app.read<number>('return document.querySelectorAll("[data-lifted]").length')).toBe(1)
     const first = await app.read<string>(`

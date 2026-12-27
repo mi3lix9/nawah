@@ -88,14 +88,15 @@ const sendTwoLines = async (app: App) => {
   await app.read('pane("main").querySelector("[data-editor]").focus()')
   await type(app, "Two lines of words that go up from the composer")
   await sleep(600)
-  return inChat<Array<{ y: number; h: number; o: number }>>(
+  return inChat<Array<{ y: number; h: number; o: number; t: number }>>(
     app,
     `const above = [...main.querySelectorAll("[data-bubble]")].at(-1)
     const seenOf = (e) => { let o = 1; for (let x = e; x && x !== main; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o }
     const at = () => {
       const mine = [...main.querySelectorAll("[data-bubble]")].findLast((e) => e.textContent.includes("from the composer"))
-      return { y: Math.round(above.getBoundingClientRect().y), h: mine ? Math.round(mine.getBoundingClientRect().height) : 0, o: mine ? seenOf(mine) : 0 }
+      return { y: Math.round(above.getBoundingClientRect().y), h: mine ? Math.round(mine.getBoundingClientRect().height) : 0, o: mine ? seenOf(mine) : 0, t: performance.now() - began }
     }
+    const began = performance.now()
     const frames = [at()]
     const end = performance.now() + 900
     named("Send").click()
@@ -112,9 +113,10 @@ test(
     const app = await open("/", 390, 844)
     const frames = await sendTwoLines(app)
     const ys = frames.map((f) => f.y)
-    // Up, and never down on the way (2: the spring's own overshoot).
+    // Up, and never down on the way, but for a few pixels: two frames of a spring don't fall on whole ones. (The composer
+    // gives back 24.)
     expect(ys.at(-1)!).toBeLessThan(ys[0]!)
-    expect(Math.max(...ys)).toBeLessThanOrEqual(ys[0]! + 2)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(ys[0]! + 5)
     expect([...new Set(frames.map((f) => f.h).filter((h) => h > 0))]).toHaveLength(1)
   },
   LONG,
@@ -132,9 +134,10 @@ test(
     const places = frames.map((f) => f.y).filter((y, i, all) => y !== all[i - 1])
     expect(places.length).toBeLessThanOrEqual(4)
     expect(Math.min(...places.slice(1))).toBeGreaterThanOrEqual(Math.min(places.at(-1)!, places[0]!) - 30)
-    // It comes from nothing, and never goes back; a busy machine may draw few of the steps.
-    const faded = frames.map((f) => f.o).filter((o) => o > 0)
-    expect(faded[0]!).toBeLessThan(0.9)
+    // It comes from nothing, and never goes back. (A busy machine may draw its first frame when the fade is over.)
+    const shown = frames.filter((f) => f.o > 0)
+    const faded = shown.map((f) => f.o)
+    if (shown[0]!.t < 100) expect(faded[0]!).toBeLessThan(0.9)
     expect(faded.every((o, i) => i === 0 || o >= faded[i - 1]! - 0.01)).toBe(true)
   },
   LONG,
@@ -194,8 +197,14 @@ test(
     await menuOf(app, "From the keyboard")
     await app.key("Backspace")
     await app.tap("Delete for everyone")
-    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") === undefined'), true)
-    await app.tap("Undo")
+    // It is there for six seconds, and on a busy machine a careful tap takes longer: pressed as soon as it shows, and only
+    // after the message has gone.
+    await until("Undo", () =>
+      inChat<boolean>(
+        app,
+        'const undo = named("Undo"); if (!undo || msgWith("From the keyboard")) return false; undo.click(); return true',
+      ),
+    )
     await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'), true)
   },
   LONG,

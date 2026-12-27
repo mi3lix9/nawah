@@ -50,7 +50,7 @@ import {
 import { ModeNotes } from "../bot/settings/modes.tsx"
 import { loadMePage } from "../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../settings/photo.ts"
-import { BOT_COLOR, lookOf } from "../shell/avatars.tsx"
+import { BOT_COLOR, useLook } from "../shell/avatars.tsx"
 import { LinkBox, useConnectLink } from "../settings/connect.tsx"
 import { runSetting } from "./BotFields.tsx"
 import { Gallery, LinkPage, useGallery } from "./Gallery.tsx"
@@ -253,7 +253,7 @@ const Look = ({
           bot
           size={76}
           photo={photo ? `data:image/jpeg;base64,${photo}` : templatePhoto}
-          {...lookOf(form.avatar, "follow")}
+          {...useLook(form.avatar, "follow")}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <span className="text-sm font-semibold">{t("ava.title")}</span>
