@@ -1,15 +1,7 @@
 // The tabs at the bottom of the list, on every platform: Chats, Feed (once I subscribe to a channel, per Settings ›
 // Feed), Contacts, Settings; a company server: Home, People, Settings. My photo is the Settings tab, with the account
 // menu on a right click or a long press.
-import {
-  channelMuted,
-  chatsChannelRows,
-  feedTabShown,
-  feedUnread,
-  homeUnread,
-  presenceOf,
-  type Store,
-} from "@nawah/client"
+import { feedTabShown, feedUnread, presenceOf, type Store } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import {
@@ -32,6 +24,7 @@ import { useMuteClock } from "./clock.ts"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
 import { Said } from "./Said.tsx"
+import { chatsBadge } from "./requests.ts"
 import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
@@ -152,10 +145,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
           label={homeTab(store).label}
           active={tab === "chats"}
           icon={<Icon name={homeTab(store).icon} size={22} />}
-          badge={
-            homeUnread(store, now) +
-            chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
-          }
+          badge={chatsBadge(store, now)}
         />
         {feedTabShown(store) ? (
           <TabLink

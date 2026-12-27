@@ -18,7 +18,7 @@ import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
-import { levelOf, muteOf, withLevel, withMute } from "./levels.ts"
+import { levelOf, muteOf, stillMuted, withLevel, withMute } from "./levels.ts"
 import { absoluteHref } from "./platform.ts"
 
 const ALL = 2_147_483_647
@@ -54,26 +54,34 @@ export const useRowActions = () => {
     // One after another: each answer is the whole order.
     for (const r of rows) await folders.pin(folderId, homeRowRef(r), on)
   }
-  /** Mutes a chat, a Group or a Room, here at once; a failure puts it back. */
-  const mute = (chat: ChatRef, choice: MuteFor | null) => {
-    const before = store()
-    session.update((s) => withMute(s, chat, choice === null ? null : muteUntil(choice, Date.now())))
-    return session
-      .call("chats.mute", { chat, until: choice === null ? null : muteUntil(choice, Date.now()) })
-      .then(() => true)
-      .catch((e: Error) => {
-        session.update((s) => withMute(s, chat, muteOf(before, chat)))
+  /** Mutes a chat, a Group or a Room until then (null: not any more), here at once; a failure puts it back. */
+  const muteTo = (chat: ChatRef, until: number | null) => {
+    const before = muteOf(store(), chat)
+    session.update((s) => withMute(s, chat, until))
+    return session.call("chats.mute", { chat, until }).then(
+      () => true,
+      (e: Error) => {
+        session.update((s) => withMute(s, chat, before))
         fail(e)
         return false
+      },
+    )
+  }
+  /** Mutes these and says so; Undo gives each back the mute it had. */
+  const muteAll = (chats: ReadonlyArray<ChatRef>, choice: MuteFor | null) => {
+    const now = Date.now()
+    const had = chats.map((chat) => ({ chat, until: stillMuted(muteOf(store(), chat), now) }))
+    void Promise.all(chats.map((c) => muteTo(c, choice === null ? null : muteUntil(choice, now)))).then((ok) => {
+      const done = had.filter((_, i) => ok[i])
+      if (choice === null || done.length === 0) return
+      toast(t("list.muted", { count: done.length }), {
+        label: t("list.undo"),
+        onClick: () => done.forEach(({ chat, until }) => void muteTo(chat, until)),
       })
+    })
   }
   return {
-    muteOne: (chat: ChatRef, choice: MuteFor | null) => {
-      void mute(chat, choice).then((ok) => {
-        if (ok && choice !== null)
-          toast(t("list.muted", { count: 1 }), { label: t("mute.unmute"), onClick: () => void mute(chat, null) })
-      })
-    },
+    muteOne: (chat: ChatRef, choice: MuteFor | null) => muteAll([chat], choice),
     level: (chat: ChatRef, level: NotifyLevel | null) => {
       const before = levelOf(store(), chat)
       session.update((s) => withLevel(s, chat, level))
@@ -88,14 +96,8 @@ export const useRowActions = () => {
       void pin(change, folderId, on)
     },
     mute: (rows: ReadonlyArray<HomeRow>, choice: MuteFor | null) => {
-      const now = Date.now()
-      const change = rows.filter((r) => choice !== null || rowMuted(r, now))
-      for (const r of change) void mute(homeRowRef(r), choice)
-      if (choice !== null && change.length > 0)
-        toast(t("list.muted", { count: change.length }), {
-          label: t("mute.unmute"),
-          onClick: () => change.forEach((r) => void mute(homeRowRef(r), null)),
-        })
+      const change = rows.filter((r) => choice !== null || rowMuted(r, Date.now())).map(homeRowRef)
+      if (change.length > 0) muteAll(change, choice)
     },
     copyLink: (href: string) =>
       void One.Clipboard.setString(absoluteHref(href)).then((ok) => toast(ok ? t("common.copied") : t("copyFailed"))),

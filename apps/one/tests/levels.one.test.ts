@@ -12,8 +12,15 @@ import {
 import { FakeDb, layerFake } from "@nawah/client/fake"
 import { Effect, ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
-import { withLevel, withMute } from "../src/features/shell/levels.ts"
-import { acceptedHere, asksMe, requestsOf, withoutChat } from "../src/features/shell/requests.ts"
+import { stillMuted, withLevel, withMute } from "../src/features/shell/levels.ts"
+import {
+  acceptedHere,
+  asksMe,
+  chatsBadge,
+  requestsOf,
+  withoutChat,
+  withoutRequests,
+} from "../src/features/shell/requests.ts"
 
 const load = async (db: FakeDb): Promise<Store> => {
   const rt = ManagedRuntime.make(layerFake(db))
@@ -69,4 +76,20 @@ test("who asks to chat waits apart from my chats, until I accept or delete", asy
     ),
   ).toBe(false)
   expect(requestsOf(withoutChat(s, id)).length).toBe(0)
+})
+
+test("who asks to chat counts on the Chats tab until I answer, also once I have read it", async () => {
+  const db = new FakeDb()
+  const before = chatsBadge(await load(db), now)
+  const asked = db.receiveRequest("p_mahdi", "Hi!")
+  expect(chatsBadge(await load(db), now)).toBe(before + 1)
+  db.markRead(asked.id, 2_147_483_647)
+  const read = await load(db)
+  expect(chatsBadge(read, now)).toBe(before + 1)
+  expect(chatsBadge(withoutChat(read, asked.id), now)).toBe(before)
+  expect(withoutRequests(read).home.length).toBe(read.home.length - 1)
+})
+
+test("a mute that has run out isn't one to go back to", () => {
+  expect([stillMuted(null, 10), stillMuted(5, 10), stillMuted(20, 10)]).toEqual([null, null, 20])
 })

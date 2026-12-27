@@ -2,12 +2,18 @@
 // which chats show. A Folder's own menu is on a right click or a long press; the same is in Edit Folders.
 import { folderUnread, type Store } from "@nawah/client"
 import type { Folder } from "@nawah/contracts"
-import { type ReactNode, useState } from "react"
+import { Gestures, useGesture } from "one/gestures"
+import { type ReactNode, useEffect, useRef, useState } from "react"
+import { dir } from "../../app/appearance.ts"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { Chip, cn, Confirm, ContextMenu, IconButton } from "../../ui/index.ts"
+import { byMouse, haptic, reducedMotion, useRefs } from "../../motion/index.ts"
 import { useFolderActions } from "./actions.ts"
+import { folderStep } from "./step.ts"
+
+const UNREAD = "unread"
 
 /** A tab of the Feed's own row. */
 export const tabClass = (active: boolean) =>
@@ -32,6 +38,35 @@ export const FolderTabs = ({
   before?: ReactNode
 }) => {
   const act = useFolderActions()
+  const row = useRef<HTMLDivElement | null>(null)
+  // All chats, Unread, then each Folder: the order they stand in.
+  const stops = [null, UNREAD, ...store.folders.folders.map((f) => f.id as string)]
+  const at = unread ? 1 : Math.max(0, stops.indexOf(folderId))
+  const go = (to: number) => {
+    const next = stops[to]
+    if (next === undefined) return
+    haptic("select")
+    setUi(next === UNREAD ? { listKind: "unread", folderId: null } : { folderId: next, listKind: "all" })
+  }
+  const swipe = useGesture(
+    Gestures.pan({
+      activeOffsetX: [-16, 16],
+      failOffsetY: [-12, 12],
+      onEnd: (e, done) => {
+        if (!done || byMouse()) return
+        const step = folderStep(e.translation.x * (dir === "rtl" ? -1 : 1), e.velocity.x * (dir === "rtl" ? -1 : 1))
+        if (step !== 0) go(at + step)
+      },
+    }),
+  )
+  const both = useRefs(row, swipe)
+  // The open one is always in view: the row moves with it.
+  useEffect(() => {
+    const chip = row.current?.querySelector?.('[aria-pressed="true"]') as {
+      scrollIntoView?: (o: object) => void
+    } | null
+    chip?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" })
+  }, [at])
   const [deleting, setDeleting] = useState<Folder | null>(null)
   const pick = (f: Folder, v: string) => {
     switch (v) {
@@ -54,10 +89,12 @@ export const FolderTabs = ({
   return (
     <div className="flex items-center pe-2">
       <div
+        ref={both}
         role="group"
         aria-label={t("folders.bar")}
         className="no-scrollbar fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 py-1 short:py-0"
-        style={{ scrollbarWidth: "none" }}
+        // A finger changes the Folder; a wheel or a trackpad scrolls the row.
+        style={{ scrollbarWidth: "none", touchAction: "pan-y" }}
       >
         {before}
         <Chip

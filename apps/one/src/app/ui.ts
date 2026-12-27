@@ -7,7 +7,7 @@ import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/con
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
-import { onForgetAccount } from "../session/account.ts"
+import { onForgetAccount, onForgetPerson } from "../session/account.ts"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
@@ -445,8 +445,9 @@ export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => {
 onForgetAccount(() => {
   const { joined } = state // set by the sign-in or sign-up that is under way
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
-  setUi({ ...initial, ...device, lastSearches: [], joined })
+  setUi({ ...initial, ...device, joined })
 })
+onForgetPerson(() => setUi({ lastSearches: [] }))
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))

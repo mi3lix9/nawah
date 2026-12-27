@@ -56,3 +56,7 @@ export const levelOf = (store: Store, chat: ChatRef): NotifyLevel | null =>
   rowOf(store, chat)?.level ?? roomOf(store, chat)?.level ?? null
 export const muteOf = (store: Store, chat: ChatRef): number | null =>
   rowOf(store, chat)?.mutedUntil ?? roomOf(store, chat)?.mutedUntil ?? null
+
+/** A mute that has run out is none: Undo must not ask for a time in the past. */
+export const stillMuted = (until: number | null, now: number): number | null =>
+  until !== null && until > now ? until : null

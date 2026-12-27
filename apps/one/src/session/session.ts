@@ -46,6 +46,7 @@ import {
   preloadTargets,
   type Store,
   withLoaded,
+  loadContacts,
   applyGroupGet,
   setRoles,
   fileTooBig,
@@ -83,6 +84,10 @@ export interface Session {
   /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
   readonly mediaUrl: (id: MediaId) => Promise<string>
   readonly setOpenConversation: (conversationId: string | null) => void
+  /** The Group whose Rooms or Room are on screen. */
+  readonly setOpenGroup: (groupId: string | null) => void
+  /** Nothing in the store is only from the last visit any more. */
+  readonly confirmed: () => boolean
   /** Asks for the chat list again, after it failed. */
   readonly reload: () => void
   /** Settles once the server first said whether it has Bot summaries (or couldn't be asked). */
@@ -100,6 +105,16 @@ const TYPING_MS = 4000
 export const PAGE = 50
 type Mark = { readonly conversationId: string; readonly seq: number }
 
+/** Everything in a store that a server answer brings as one thing. */
+const partsOf = (s: Store): WeakSet<object> => {
+  const parts = new WeakSet<object>()
+  for (const g of Object.values(s.groups)) for (const x of [g, g.group, ...g.rooms]) parts.add(x)
+  for (const c of Object.values(s.conversations)) for (const x of [c, c.conversation]) parts.add(x)
+  for (const page of Object.values(s.messages)) for (const x of [page, ...page]) parts.add(x)
+  for (const p of s.contacts) parts.add(p)
+  return parts
+}
+
 export const makeSession = (o: {
   readonly accountId: string
   /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
@@ -115,7 +130,7 @@ export const makeSession = (o: {
   /** What this device keeps (`storage.ts`). */
   readonly prefs: {
     readonly read: (key: string) => string | null
-    readonly write: (key: string, value: string | null) => void
+    readonly write: (key: string, value: string | null) => unknown
   }
 }): Session => {
   const runtime = o.runtime
@@ -125,8 +140,10 @@ export const makeSession = (o: {
     connection: "connecting",
     chats: o.seed ? "ready" : "loading",
   }
-  /** Conversations whose messages are from the last visit: more may have come since, so they never join a new page. */
-  let old = new Set(Object.keys(o.seed?.messages ?? {}))
+  /** What the last visit left and the server hasn't confirmed. Its parts, by identity: a live event changes one here and
+   *  there, and what is around it is still from last time. */
+  let unconfirmed: WeakSet<object> | null = o.seed ? partsOf(o.seed) : null
+  let openGroupId: string | null = null
   let openConversationId: string | null = null
   let disposed = false
   let disposing: Promise<void> | null = null
@@ -234,40 +251,62 @@ export const makeSession = (o: {
     })
   }
 
-  /** Drops the pages of the last visit. The open one stays on screen until the new page takes its place. */
-  const dropOld = () => {
-    if (old.size === 0) return
-    const open = openConversationId !== null && old.has(openConversationId) ? openConversationId : null
-    const gone = old
-    old = new Set()
-    update((s) => ({
-      ...s,
-      messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => id === open || !gone.has(id))),
-    }))
-    if (open !== null)
-      Promise.all([
-        call("conversations.get", { conversationId: open as never }),
-        call("messages.list", { conversationId: open as never, beforeSeq: null, limit: PAGE }),
-      ]).then(
-        ([view, page]) =>
-          update((s) => withLoaded({ ...s, messages: { ...s.messages, [open]: [] } }, open, view, page)),
-        () => {},
-      )
+  /** null when it is gone, or not for me; any other failure stays one. */
+  const orGone = <A>(p: Promise<A>): Promise<A | null> =>
+    p.catch((e: { _tag?: string }) => {
+      if (e._tag === "NotFound" || e._tag === "Forbidden") return null
+      throw e
+    })
+
+  /**
+   * The first answer after a start with the last visit's chats: nothing of it stays that the server didn't confirm.
+   * What is on screen is asked for before the rest goes, so it doesn't blink; if it is gone, it goes too.
+   */
+  const confirmed = async (from: WeakSet<object>): Promise<(s: Store) => Store> => {
+    const [chat, groupId] = [openConversationId, openGroupId]
+    const [view, page, group] = await Promise.all([
+      chat === null ? null : orGone(call("conversations.get", { conversationId: chat as never })),
+      chat === null
+        ? null
+        : orGone(call("messages.list", { conversationId: chat as never, beforeSeq: null, limit: PAGE })),
+      groupId === null ? null : orGone(call("groups.get", { groupId: groupId as never })),
+    ])
+    const fresh = <A extends object>(all: Readonly<Record<string, A>>, parts: (a: A) => ReadonlyArray<object>) =>
+      Object.fromEntries(Object.entries(all).filter(([, a]) => ![a, ...parts(a)].some((x) => from.has(x))))
+    return (s) => {
+      const clean: Store = {
+        ...s,
+        groups: { ...fresh(s.groups, (g) => [g.group, ...g.rooms]), ...(group ? { [group.group.id]: group } : {}) },
+        conversations: fresh(s.conversations, (c) => [c.conversation]),
+        messages: fresh(s.messages, (m) => m),
+        contacts: s.contacts.filter((p) => !from.has(p)),
+      }
+      return chat !== null && view && page
+        ? withLoaded({ ...clean, messages: { ...clean.messages, [chat]: [] } }, chat, view, page)
+        : clean
+    }
   }
 
   /** The chat list from the server. A failed load leaves the last one; the next reconnect tries again. */
-  const load = () => {
+  const load = async () => {
     const heard = stickerChanges
     if (state.chats === "failed") set({ ...state, chats: "loading" })
-    return run((c) => bootstrap(c.call)).then(
-      (r) => {
-        dropOld()
-        set({ ...state, store: applyBootstrap(state.store, r), chats: "ready" })
-        afterBootstrap()
-        if (heard !== stickerChanges) refreshStickers()
-      },
-      () => set({ ...state, chats: state.chats === "ready" ? "ready" : "failed" }),
-    )
+    try {
+      const r = await run((c) => bootstrap(c.call))
+      const hadContacts = unconfirmed !== null && state.store.contacts.length > 0
+      const clean = unconfirmed ? await confirmed(unconfirmed) : (s: Store) => s
+      unconfirmed = null
+      set({ ...state, store: applyBootstrap(clean(state.store), r), chats: "ready" })
+      afterBootstrap()
+      if (hadContacts)
+        call("contacts.list", { query: "", offset: 0, limit: 100 }).then(
+          (page) => update((s) => loadContacts(s, page, true)),
+          () => {},
+        )
+      if (heard !== stickerChanges) refreshStickers()
+    } catch {
+      set({ ...state, chats: state.chats === "ready" ? "ready" : "failed" })
+    }
   }
 
   const afterBootstrap = () => {
@@ -393,6 +432,8 @@ export const makeSession = (o: {
     },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
+    setOpenGroup: (id) => void (openGroupId = id),
+    confirmed: () => unconfirmed === null,
     reload: () => void load(),
     summariesKnown,
     followUps,

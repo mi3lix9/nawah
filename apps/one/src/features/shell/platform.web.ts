@@ -12,7 +12,7 @@ export const useFindShortcut = (open: () => void) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")
       const key = e.key.toLowerCase()
       const asks = (e.metaKey || e.ctrlKey) && !e.shiftKey ? key === "k" : key === "/" && !typing
-      if (!asks || document.querySelector('[aria-modal="true"]')?.checkVisibility()) return
+      if (!asks || document.querySelector("[data-surface], dialog[open]") !== null) return
       e.preventDefault()
       open()
     }

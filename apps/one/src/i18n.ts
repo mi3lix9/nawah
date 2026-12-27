@@ -1568,6 +1568,7 @@ export const webEn = {
   "sum.runs": "{owner} runs it",
   // The chat list, search and the Inbox (features/shell)
   "list.search": "Search",
+  "list.undo": "Undo",
   "list.draft": "Draft:",
   "list.unreadCount": { one: "{count} unread", other: "{count} unread" },
   "list.reopen": "Open the chat list",
@@ -3407,6 +3408,7 @@ export const webAr: Translation<typeof webEn> = {
   "sum.reads": "{bot} يقرأ هذه المجموعة للملخصات",
   "sum.runs": "يعمل عند {owner}",
   "list.search": "بحث",
+  "list.undo": "تراجع",
   "list.draft": "مسودة:",
   "list.unreadCount": {
     zero: "غير المقروء: {count}",
