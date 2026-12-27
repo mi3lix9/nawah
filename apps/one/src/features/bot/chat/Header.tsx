@@ -1,5 +1,5 @@
 // A Bot chat's header: Back, the Bot and what it does now (a tap opens its settings, or its profile), Stop when
-// the message box can't have it (./Stop.tsx), and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
+// the message box can't have it (./Stop.tsx), and a line under it: the open Thread (a tap lists them all) and New Thread (in one chat, New Thread alone).
 import { botStateFor, botStateWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"

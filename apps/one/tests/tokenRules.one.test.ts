@@ -87,3 +87,21 @@ test("a count may only go down", () => {
   // --update never raises a number or adds a file.
   expect(lowered({ "src/a.tsx": 9, "src/new.tsx": 5 }, allowed)).toEqual({ "src/a.tsx": 3 })
 })
+
+test("spacing off the scale, shadcn's text sizes and radii", () => {
+  expect(found('<i className="gap-0.5 py-1.5 px-2.5 mt-3.5 p-0 -mb-2 pt-10 ps-5" />')).toEqual([])
+  expect(found('<i className="max-md:px-3.25 -mt-5.5 py-px gap-7 space-y-12" />')).toEqual([
+    "1 px-3.25",
+    "1 -mt-5.5",
+    "1 py-px",
+    "1 gap-7",
+    "1 space-y-12",
+  ])
+  expect(found('<i className="text-xs md:text-sm rounded-md rounded-t-lg rounded-xl" />')).toEqual([
+    "1 text-xs",
+    "1 text-sm",
+    "1 rounded-md",
+    "1 rounded-t-lg",
+    "1 rounded-xl",
+  ])
+})

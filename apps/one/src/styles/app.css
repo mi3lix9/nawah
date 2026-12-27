@@ -11,24 +11,13 @@
     Inter, "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
     "Geeza Pro", Tahoma, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  /* shadcn radii from --radius (@nawah/ui tokens.css): rounded-sm 6, md 8, lg 10, xl 14. */
+  /* shadcn's small radius from --radius (@nawah/ui tokens.css): rounded-sm 6. */
   --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
 }
 
 html,
 body {
   height: 100%;
-}
-
-/* Phone type scale: one step up from the desktop's, as Telegram and WhatsApp read on a phone held at arm's length.
-   Tailwind's text-xs / text-sm / text-base read these, so every row, sheet and settings page follows. */
-:where([data-panes="1"]) {
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-base: 1.0625rem;
 }
 
 /* The app is one window: only its panes scroll. The shell root (old web: #app) clips with `overflow-clip`: panes may
@@ -283,13 +272,8 @@ button:not(:disabled) {
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------
-   Brief and quiet: short ease-out, small distances, content fades rather than travels, nothing
+   Brief and quiet: small distances, content fades rather than travels, nothing
    overshoots. Reduce Motion turns it off. */
-:root {
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --dur-1: 120ms;
-  --dur-2: 200ms;
-}
 
 /* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
 @keyframes enter-rise {
@@ -305,14 +289,14 @@ button:not(:disabled) {
   }
 }
 .enter-rise {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 dialog[open],
 [role="dialog"] {
-  animation: enter-pop var(--dur-2) var(--ease-out) both;
+  animation: enter-pop var(--spring-snappy-time) var(--spring-snappy) both;
 }
 .fixed[role="status"][aria-live] {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

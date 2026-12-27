@@ -1,8 +1,21 @@
 // The design tokens as numbers and hex, for the places CSS can't reach: native options, canvas, springs. tokens.css is
 // the same list for everything else, and tokens.test.ts keeps the two in step. Contract: specs/ui/SPEC.md §3 and §4.
 
-/** Pixels, by the number in the CSS name: `space[3]` is `--space-3` and Tailwind's `p-3`. */
-export const space = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40 } as const
+/** Pixels, by Tailwind's step: `space[3]` is `--space-3` and `p-3`, `space["1.5"]` is `--space-1_5` and `p-1.5`. */
+export const space = {
+  "0.5": 2,
+  1: 4,
+  "1.5": 6,
+  2: 8,
+  "2.5": 10,
+  3: 12,
+  "3.5": 14,
+  4: 16,
+  5: 20,
+  6: 24,
+  8: 32,
+  10: 40,
+} as const
 
 export const size = { hit: 44, column: 760 } as const
 
@@ -97,3 +110,41 @@ export const palette = {
   },
 } as const
 export type PaletteColor = keyof (typeof palette)["light"]
+
+/** The dark block of tokens.css, for native, which sets it inline on the root <div>: pushed stack screens don't see a
+ *  `[data-theme="dark"]` stylesheet rule, but they inherit inline custom properties. tokens.test.ts keeps them equal. */
+export const darkVars: Readonly<Record<`--${string}`, string>> = {
+  "--bg": "#0a0a0a",
+  "--surface": "#171717",
+  "--surface-2": "#262626",
+  "--hover": "#262626",
+  "--selected": "#2e2e30",
+  "--ink": "#fafafa",
+  "--ink-2": "#d4d4d8",
+  "--muted": "#a1a1aa",
+  "--rule": "#27272a",
+  "--rule-strong": "#3f3f46",
+  "--accent": "#64b5ef",
+  "--accent-ink": "#0c161d",
+  "--accent-soft": "#1b2931",
+  "--accent-text": "#64b5ef",
+  "--mention": "#64b5ef",
+  "--warn": "#f59e0b",
+  "--warn-ink": "#1a1206",
+  "--warn-soft": "#2d2412",
+  "--danger": "#f98080",
+  "--danger-soft": "#331b1b",
+  "--control": "#6f6f75",
+  "--bubble": "#1c2733",
+  "--pane": "color-mix(in srgb, #0e1621 var(--pane-mix, 80%), transparent)",
+  "--bot": "#a5b4fc",
+  "--bot-soft": "#232448",
+  "--bubble-me": "#2b5278",
+  "--bubble-me-ink": "#ffffff",
+  "--shadow": "0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5)",
+  "--glass-mix": "66%",
+  // :root computes --glass-bg from the light --bg; this computes it again from the dark one.
+  "--glass-bg": "color-mix(in srgb, var(--bg) var(--glass-mix), transparent)",
+  "--glass-border": "color-mix(in srgb, var(--ink) 10%, transparent)",
+  "--glass-shadow": "0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5)",
+}

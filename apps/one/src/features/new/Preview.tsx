@@ -23,6 +23,7 @@ import type { ReactNode, Ref } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, type IconName } from "../../ui/index.ts"
+import { BOT_COLOR } from "../shell/avatars.tsx"
 import { Heading, LinkRow, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
 import { InfoRow } from "./parts.tsx"
 import { FileSection, Shown, TextFile } from "./TemplateText.tsx"
@@ -399,7 +400,7 @@ export const Preview = ({
       <div className="mb-3 flex items-center gap-3">
         <Avatar
           name={pkg.name}
-          color="#4f46e5"
+          color={BOT_COLOR}
           bot
           size={52}
           photo={pkg.photo ? `data:${pkg.photo.mediaType};base64,${pkg.photo.data}` : null}

@@ -4,6 +4,7 @@
 import type { Who } from "@nawah/client"
 import type { Bot, BotAvatar as Look, Channel, Group, Person } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
+import { palette } from "@nawah/ui/tokens"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
 import { Character } from "../bot/avatar/Character" // no extension: the platform file wins
@@ -85,7 +86,7 @@ export const PersonAvatar = ({
   <Avatar name={person.displayName} color={person.avatarColor} photo={usePhoto(person)} {...o} />
 )
 
-export const BOT_COLOR = "#4f46e5"
+export const BOT_COLOR = palette.light.bot
 
 const STATES: Partial<Record<NonNullable<AvatarProps["dot"]>, CharacterState>> = {
   idle: "idle",
@@ -146,7 +147,7 @@ export const ChannelAvatar = ({
       <span
         aria-hidden="true"
         data-channel-badge=""
-        className="absolute -end-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg)] text-[11px] leading-none shadow-xs ring-1 ring-[var(--rule)]"
+        className="absolute -end-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg)] text-tiny leading-none shadow-xs ring-1 ring-[var(--rule)]"
       >
         📢
       </span>

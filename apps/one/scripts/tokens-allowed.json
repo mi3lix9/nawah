@@ -1,17 +1,92 @@
 {
-  "src/app/darkTokens.ts": 27,
-  "src/app/shell.css": 1,
-  "src/features/bot/avatar/draw.ts": 3,
-  "src/features/conversation/composer/drawable.web.ts": 2,
-  "src/features/group/square.web.ts": 1,
-  "src/features/new/Preview.tsx": 1,
-  "src/features/new/TemplateCard.tsx": 1,
-  "src/features/settings/parts.tsx": 11,
-  "src/features/shell/avatars.tsx": 2,
-  "src/styles/app.css": 11,
-  "src/styles/browser.web.css": 4,
-  "src/styles/native.css": 16,
-  "src/ui/Card.tsx": 1,
-  "src/ui/Input.tsx": 2,
-  "src/ui/Tooltip.tsx": 1
+  "src/features/agents/ThreadBars.tsx": [
+    2,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/bot/avatar/draw.ts": [3, "The avatar generator's inks, chosen by the avatar's own color"],
+  "src/features/bot/settings/parts.tsx": [1, "A 1px optical nudge"],
+  "src/features/bot/turn/Turn.tsx": [1, "A 1px optical nudge"],
+  "src/features/bot/turn/Waiting.tsx": [1, "A 1px optical nudge"],
+  "src/features/contacts/ContactsList.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/conversation/MembersPanel.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/conversation/MessageRow.tsx": [
+    8,
+    "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"
+  ],
+  "src/features/conversation/attach/photos.tsx": [1, "3 between photos in the grid"],
+  "src/features/conversation/composer/drawable.web.ts": [
+    2,
+    "Canvas probe: draws in two colors to tell an emoji from a missing glyph"
+  ],
+  "src/features/conversation/message/Album.tsx": [1, "An album reaches 9 into its bubble's padding"],
+  "src/features/conversation/message/Markdown.tsx": [1, "A 1px optical nudge"],
+  "src/features/conversation/message/Meta.tsx": [1, "3 between the time and its ticks"],
+  "src/features/conversation/message/Quote.tsx": [
+    6,
+    "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"
+  ],
+  "src/features/conversation/message/Reactions.tsx": [1, "5 between a reaction and its count"],
+  "src/features/conversation/message/Sender.tsx": [1, "A 1px optical nudge"],
+  "src/features/conversation/message/TypingLine.tsx": [
+    2,
+    "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"
+  ],
+  "src/features/conversation/message/bubble.ts": [
+    2,
+    "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"
+  ],
+  "src/features/conversation/message/lines.tsx": [
+    1,
+    "Bubble geometry after Telegram (13 sides, 3/5/7 between lines): a step would move the text"
+  ],
+  "src/features/conversation/message/useSwipe.tsx": [1, "Centers the 36 swipe mark on the row"],
+  "src/features/conversation/select.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/group/RoleTag.tsx": [1, "A 1px optical nudge"],
+  "src/features/group/settings/RoomPage.tsx": [1, "28 above the page's last, separate action"],
+  "src/features/group/square.web.ts": [1, "Canvas fill under a photo saved as JPEG"],
+  "src/features/new/Preview.tsx": [2, "A 1px optical nudge, and 28 above a new part of the page"],
+  "src/features/new/TemplateText.tsx": [3, "1px optical nudges, and 36 that lines up under a file's icon"],
+  "src/features/shell/RoomsSidebar.tsx": [
+    2,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/shell/rowLook.ts": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/stories/StoryComposer.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/stories/StoryViewer.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/stories/parts.tsx": [
+    1,
+    "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"
+  ],
+  "src/features/summaries/PrivateMessages.tsx": [2, "A 1px optical nudge"],
+  "src/styles/app.css": [
+    8,
+    "Typing and caret loops' own timings, the CSS mask's #000, and Reduce Motion's 1ms (as good as none)"
+  ],
+  "src/styles/browser.web.css": [4, "#000 in CSS masks: only its alpha counts"],
+  "src/styles/native.css": [2, "The two springs as cubic curves: native has no linear()"],
+  "src/ui/BotTag.tsx": [1, "A 1px optical nudge"],
+  "src/ui/Card.tsx": [1, "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"],
+  "src/ui/Field.tsx": [1, "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"],
+  "src/ui/Input.tsx": [2, "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"],
+  "src/ui/Switch.tsx": [1, "3 around the knob, so it sits in its track"],
+  "src/ui/Tooltip.tsx": [1, "Lines up beside a fixed-size mark (row indent or overlap), not a space between things"],
+  "src/ui/kit/KitPage.tsx": [1, "The gallery page's bottom room"]
 }
