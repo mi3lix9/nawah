@@ -6,10 +6,14 @@ export const useOnScreen = (id: string | null, _here: boolean): boolean => {
   useEffect(() => {
     if (id === null) return setOn(false)
     let seen: Element | null = null
-    const watch = new IntersectionObserver((all) => setOn(all.at(-1)!.isIntersecting), {
-      rootMargin: "-90px 0px -110px 0px",
-      threshold: 0.4,
-    })
+    // Enough of it, or, when it is taller than a low window, enough of the window.
+    const watch = new IntersectionObserver(
+      (all) => {
+        const { intersectionRatio, intersectionRect, rootBounds } = all.at(-1)!
+        setOn(intersectionRatio >= 0.4 || intersectionRect.height >= (rootBounds?.height ?? Infinity) * 0.4)
+      },
+      { rootMargin: "-90px 0px -110px 0px", threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5] },
+    )
     // The card arrives, and is drawn again, with the messages around it.
     const look = () => {
       const el = document.getElementById(id)

@@ -268,7 +268,7 @@ export const botAr: Translation<typeof botEn> = {
   "chat.allThreads": "كل السلاسل",
   "chat.worksIn": "يعمل في «{thread}»",
   "chat.waitsIn": "ينتظرك في «{thread}»",
-  "chat.stopIn": "أوقف {name} في «{thread}»",
+  "chat.stopIn": "إيقاف {name} في «{thread}»",
   "chat.none": "لا سلاسل بعد",
   "chat.noneSub": "اكتب إلى {bot} لتبدأ أول سلسلة هنا.",
   "chat.waiting": {

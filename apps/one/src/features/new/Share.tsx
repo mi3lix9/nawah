@@ -417,6 +417,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             <code
               dir="ltr"
               data-share-url=""
+              // A narrow window scrolls it: with the arrow keys too.
+              tabIndex={0}
               className={cn(
                 "rounded-control bg-bg px-2.5 py-2 text-start font-mono text-meta select-text",
                 // The apps don't draw what a text scrolls to.

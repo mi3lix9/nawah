@@ -126,7 +126,11 @@ export const TeamRunSheet = ({ rootId }: { rootId: string }) => {
       {!run ? (
         <SkeletonRows rows={3} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 pt-1">
+        <div
+          // A stopped run has no button in here to scroll it by.
+          tabIndex={0}
+          className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 pt-1", ringInside)}
+        >
           <KeepLive />
           <p className="m-0 text-sub text-muted">
             {`${t("ag.startedBy", { name: iso(starter), time: timeLabel(run.startedAt) })} ${t("team.stops", { count: run.maxSteps })} ${t("ag.runsAt", { name: iso(starter) })}`}

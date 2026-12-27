@@ -160,6 +160,38 @@ test(
 )
 
 test(
+  "in a low window the card I answer isn't covered by the line that leads to it",
+  async () => {
+    const app = await chat(844, 390)
+    await say(app, "ask me something")
+    await shows(app, "Which checks should I run after?")
+    await sleep(700)
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("1 Approval waiting")'), false)
+    await app.tap("New Thread")
+    await shows(app, "1 Approval waiting")
+  },
+  LONG,
+)
+
+test(
+  "on a phone Escape goes back a page in a Bot window, then closes it",
+  async () => {
+    const app = await open("/settings/bots", 390, 844)
+    await app.tap("Atlas")
+    await app.tap("Automatic tasks")
+    await app.tap("Morning briefing")
+    const pages = ["Automatic tasks", "Bot settings"]
+    for (const title of pages) {
+      await app.key("Escape")
+      await comes(() => app.read<string>('return document.querySelector("[role=dialog] h2")?.innerText ?? ""'), title)
+    }
+    await app.key("Escape")
+    await comes(() => app.read<boolean>('return document.querySelector("[role=dialog]") === null'), true)
+  },
+  LONG,
+)
+
+test(
   "a Bot's Thread and its start screen say that the connection is gone",
   async () => {
     const app = await open("/", 390, 844)
