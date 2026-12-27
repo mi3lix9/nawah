@@ -914,3 +914,11 @@ test("1440: the strip of a closed list has a search button, which opens the sear
   await app.tap("Search")
   await comes(() => app.read<string>("return document.activeElement.ariaLabel ?? document.activeElement.placeholder"), "Search")
 }, 90_000)
+
+test("1920: Folder tabs that don't all fit have an arrow at the edge, which brings the others", async () => {
+  const app = await open("/", 1920, 1080)
+  const arrow = 'document.querySelector(\'[aria-label=Folders]\')?.parentElement.querySelector("button[aria-hidden=true]")'
+  await until("the arrow", () => app.read<boolean>(`return !!${arrow}`))
+  await app.read(`${arrow}.click()`)
+  await comes(() => app.read<boolean>('return document.querySelector("[aria-label=Folders]").scrollLeft > 0'), true)
+}, 90_000)

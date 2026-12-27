@@ -8,7 +8,7 @@ import { dir } from "../../app/appearance.ts"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { Chip, cn, Confirm, ContextMenu, IconButton } from "../../ui/index.ts"
+import { Chip, cn, Confirm, ContextMenu, IconButton, ScrollRow } from "../../ui/index.ts"
 import { byMouse, haptic, reducedMotion, useRefs } from "../../motion/index.ts"
 import { useFolderActions } from "./actions.ts"
 import { folderStep } from "./step.ts"
@@ -88,13 +88,13 @@ export const FolderTabs = ({
   }
   return (
     <div className="flex items-center pe-2">
-      <div
+      <ScrollRow
         ref={both}
         role="group"
         aria-label={t("folders.bar")}
-        className="no-scrollbar fade-end flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 py-1 short:py-0"
-        // A finger changes the Folder; a wheel or a trackpad scrolls the row.
-        style={{ scrollbarWidth: "none", touchAction: "pan-y" }}
+        className="no-scrollbar fade-end items-center gap-1 overflow-y-hidden px-3 py-1 short:py-0"
+        // A finger changes the Folder; a wheel, a trackpad or the arrow scrolls the row.
+        style={{ touchAction: "pan-y" }}
       >
         {before}
         <Chip
@@ -132,7 +132,7 @@ export const FolderTabs = ({
             />
           </ContextMenu>
         ))}
-      </div>
+      </ScrollRow>
       <IconButton label={t("list.editFolders")} icon="folder" onClick={() => void navigate(settingsHref("folders"))} />
       <Confirm
         open={deleting !== null}

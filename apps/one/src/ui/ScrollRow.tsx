@@ -1,22 +1,30 @@
+import type { JSX } from "one/jsx"
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react"
-import { reducedMotion } from "../motion/index.ts"
+import { reducedMotion, useRefs } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+const noRef = () => {}
 
 /** Things side by side that may be more than fit: a finger swipes them, a mouse has an arrow at the edge there is more. */
 export const ScrollRow = ({
   className,
   children,
+  ref,
+  style,
   ...a11y
 }: {
   className?: string
   children: ReactNode
+  /** The scrolling row itself, for a gesture or a look into it. */
+  ref?: Parameters<typeof useRefs>[0]
+  style?: JSX.IntrinsicElements["div"]["style"]
   role?: "group" | "list"
   "aria-label"?: string
 }) => {
   const row = useRef<HTMLDivElement>(null)
+  const both = useRefs(row, ref ?? noRef)
   const [more, setMore] = useState({ left: false, right: false })
   const read = () => {
     const el = row.current
@@ -58,7 +66,13 @@ export const ScrollRow = ({
     ) : null
   return (
     <div className="relative min-w-0 flex-1">
-      <div ref={row} {...a11y} className={cn("flex overflow-x-auto [scrollbar-width:none]", className)} onScroll={read}>
+      <div
+        ref={both}
+        {...a11y}
+        className={cn("flex overflow-x-auto [scrollbar-width:none]", className)}
+        style={style}
+        onScroll={read}
+      >
         {children}
       </div>
       {arrow("left")}
