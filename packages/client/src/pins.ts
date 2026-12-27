@@ -107,5 +107,5 @@ export const refreshPinned = (store: Store, message: Message): Store => {
 export const nextPinIndex = (count: number, current: number): number => (count === 0 ? 0 : (current + 1) % count)
 
 /** The i18n key of an Inbox item's verb: a pin notification (kind "mention" with `pin`) reads "pinned a message". */
-export const inboxVerbKey = (item: Pick<InboxItem, "kind" | "pin">): string =>
+export const inboxVerbKey = (item: Pick<InboxItem, "kind" | "pin">): "inbox.pin" | `inbox.${InboxItem["kind"]}` =>
   item.pin ? "inbox.pin" : `inbox.${item.kind}`

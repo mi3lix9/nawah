@@ -98,6 +98,8 @@ export type AppRoute =
   | { readonly _tag: "BotTemplate"; readonly templateId: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
+  /** What waits for me: Approvals, mentions, replies. Under the Chats tab. */
+  | { readonly _tag: "Inbox" }
   /** Somebody's profile, from the Contacts tab. */
   | { readonly _tag: "Person"; readonly personId: string }
   /** My stories that ended, and those on my profile. */
@@ -127,6 +129,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
+  if (a === "inbox" && p.length === 1) return { _tag: "Inbox" }
   if (a === "contacts" && b && p.length === 2) return { _tag: "Person", personId: b }
   if (a === "stories" && p.length === 1) return { _tag: "PastStories" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
@@ -192,6 +195,7 @@ export const groupSettingsHref = (groupId: string, page?: GroupPage, id?: string
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
 export const contactsHref = "/contacts"
+export const inboxHref = "/inbox"
 export const personHref = (personId: string) => `/contacts/${seg(personId)}`
 export const pastStoriesHref = "/stories"
 export const feedHref = "/feed"

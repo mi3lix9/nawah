@@ -1,4 +1,8 @@
 import { afterAll, expect, test } from "bun:test"
+import { applyBootstrap, bootstrap, type Call, emptyStore, NawahClient, type Store } from "@nawah/client"
+import { FakeDb, layerFake } from "@nawah/client/fake"
+import { Effect, ManagedRuntime } from "effect"
+import { saveStore } from "../../src/session/saved.ts"
 import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
 
 afterAll(stop)
@@ -9,8 +13,7 @@ const openRoom = async (app: App) => {
   await app.tap("Nawah Team, Group")
   await sleep(SLIDE)
   if (!(await app.has("Hide the chat list"))) {
-    // The icon is part of the row's text, and hidden from a screen reader.
-    await app.tap("💬general")
+    await app.tap("general")
     await sleep(SLIDE)
   }
   await until("the messages", () =>
@@ -178,7 +181,7 @@ test(
   "a tap on the open tab goes to the top of its list, and adds nothing to the history",
   async () => {
     const app = await open("/", 844, 390)
-    const scrolled = 'const n = pane("list").querySelector("nav[aria-label=Chats]");'
+    const scrolled = 'const n = pane("list").querySelector("nav[aria-label=Chats] > div");'
     await app.read(`${scrolled} n.scrollTop = 300`)
     expect(await app.read<number>(`${scrolled} return n.scrollTop`)).toBeGreaterThan(200)
     const entries = await app.read<number>("return history.length")
@@ -208,6 +211,497 @@ test(
         ),
       8,
     )
+  },
+  LONG,
+)
+
+/** What is typed in a chat's message box. */
+const draft = (app: App) =>
+  app.read<string>('return pane("main").querySelector("[contenteditable], textarea")?.textContent ?? ""')
+const type = (app: App, text: string) => app.view.type(text)
+const says = (app: App, words: string) =>
+  app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(words)})`)
+const focused = (app: App) => app.read<string>('return document.activeElement?.getAttribute("aria-label") ?? ""')
+
+test(
+  "search opens over a chat and closes back to it, with its unsent text",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[contenteditable], textarea").focus()')
+    await type(app, "half a thought")
+    await comes(() => draft(app), "half a thought")
+    const path = await app.path()
+    await app.read("document.activeElement.blur()")
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await type(app, "release")
+    await until("a Room", () => app.has("releases"))
+    // The first Escape clears the words, the next leaves the field, the last closes the search.
+    for (let i = 0; i < 3; i++) await app.key("Escape")
+    await sleep(SLIDE)
+    await comes(() => app.path(), path)
+    await comes(() => draft(app), "half a thought")
+    await comes(() => reachable(app), true)
+  },
+  LONG,
+)
+
+test(
+  "what is found opens in one press, and its words are kept for next time",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.read(
+      'dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }))',
+    )
+    await comes(() => focused(app), "Search")
+    await type(app, "Omar")
+    await app.tap("Omar Haddad")
+    await sleep(SLIDE)
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+    await comes(() => app.has("Close search"), false)
+    await app.key("/")
+    await comes(() => app.has("Omar"), true)
+  },
+  LONG,
+)
+
+test(
+  "the arrow on a closed list's strip opens the list and keeps the open chat",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    const path = await app.path()
+    await app.tap("Hide the chat list")
+    await sleep(SLIDE)
+    await comes(async () => (await app.box("list")).w, 60)
+    await app.tap("Open the chat list")
+    await sleep(SLIDE)
+    await comes(async () => (await app.box("list")).w, 350)
+    await comes(() => app.path(), path)
+  },
+  LONG,
+)
+
+test(
+  "chats are selected and read together, and Escape ends the selection",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Filter chats")
+    await app.tap("Select chats")
+    await app.tap("Hussein Al-Hakim")
+    await until("the count", () => app.read<boolean>('return document.body.innerText.includes("1 selected")'))
+    await app.tap("Read")
+    await comes(() => app.has("Hussein Al-Hakim, Unread"), false)
+    await comes(() => app.has("Hussein Al-Hakim"), true)
+    await app.tap("Filter chats")
+    await app.tap("Select chats")
+    await until("the selection", () => app.has("Cancel"))
+    // The menu it was chosen from takes the first Escape while it is still on its way out.
+    await sleep(SLIDE)
+    await app.key("Escape")
+    await comes(() => app.has("Filter chats"), true)
+  },
+  LONG,
+)
+
+test(
+  "of 1,200 chats only those near the screen are drawn, at the top and far down",
+  async () => {
+    const app = await open("/?chats=many", 390, 844)
+    const rows = () => app.read<number>('return pane("list").querySelectorAll("nav a.side-row").length')
+    await until("the chats", async () => (await rows()) > 5)
+    expect(await rows()).toBeLessThan(40)
+    await app.read('pane("list").querySelector("nav[aria-label=Chats] > div").scrollTop = 40000')
+    await until("a chat far down", () => app.read<boolean>('return /Person [3-9]\\d\\d/.test(pane("list").innerText)'))
+    expect(await rows()).toBeLessThan(40)
+    await app.tap("Back to top")
+    await until("the top", () => app.has("Mama, Pinned"))
+  },
+  LONG,
+)
+
+test(
+  "a mention in the Inbox opens where it was said, and is read then",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("2 things need you")
+    await sleep(SLIDE)
+    await comes(() => app.path(), "/inbox")
+    await app.tap("Hussein Al-Hakim mentioned you")
+    await sleep(SLIDE)
+    await comes(async () => /^\/(c|g)\//.test(await app.path()), true)
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await comes(() => app.has("2 things need you"), false)
+  },
+  LONG,
+)
+
+test(
+  "one pane: Back from a Bot chat shows the list, not an empty screen",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Atlas, Bot")
+    await sleep(SLIDE)
+    // The list is under the chat: out of reach, for the keyboard and a screen reader too.
+    await comes(() => app.has("Mama, Pinned"), false)
+    await app.tap("Back")
+    await sleep(SLIDE)
+    for (const name of ["Mama, Pinned", "Contacts"]) await comes(() => app.has(name), true)
+    await comes(() => app.has("Back"), false)
+  },
+  LONG,
+)
+
+test(
+  "a phone on its side has the list and the chat, and more than one row",
+  async () => {
+    const app = await open("/", 844, 390)
+    await app.tap("Atlas, Bot")
+    await sleep(SLIDE)
+    for (const name of ["Mama, Pinned", "Hussein Al-Hakim, Unread", "Contacts"]) await comes(() => app.has(name), true)
+    // Beside its list a chat needs no Back; its first button hides the list.
+    await comes(
+      () => app.read<boolean>('return document.querySelector("[aria-label=Back]")?.checkVisibility() ?? false'),
+      false,
+    )
+    await app.tap("Hide the chat list")
+    await sleep(SLIDE)
+    // The photos stay, to open another chat; the tabs come back with the list.
+    await comes(() => app.has("Mama, Pinned"), true)
+    await comes(() => app.has("Contacts"), false)
+    await app.tap("Show the chat list")
+    await sleep(SLIDE)
+    await comes(() => app.has("Contacts"), true)
+  },
+  LONG,
+)
+
+const touch = (app: App, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+  app.view.cdp("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] })
+const middleOf = (app: App, name: string) =>
+  until(name, () =>
+    app.read<{ x: number; y: number } | null>(
+      `const e = named(${JSON.stringify(name)}); if (!e) return null; const r = box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }`,
+    ),
+  )
+/** A finger that rests half a second first is a long press: where a busy machine makes it one, it swipes again. */
+const swipe = async (app: App, name: string, by: number) => {
+  for (let turn = 0; turn < 4; turn++) {
+    const at = await middleOf(app, name)
+    await touch(app, "touchStart", at.x, at.y)
+    for (let i = 1; i <= 8; i++) await touch(app, "touchMove", at.x + (by * i) / 8, at.y)
+    await touch(app, "touchEnd")
+    await sleep(500)
+    if (!(await app.read<boolean>('return document.querySelector("[data-surface]") !== null'))) return
+    await app.key("Escape")
+    await sleep(SLIDE)
+  }
+}
+
+test(
+  "a swipe on a chat acts on it and opens nothing: toward the end reads it, toward the start uncovers Pin and Mute",
+  async () => {
+    const app = await open("/", 390, 844)
+    await swipe(app, "Hussein Al-Hakim, Unread", 130)
+    await comes(() => app.has("Hussein Al-Hakim, Unread"), false)
+    await swipe(app, "Hussein Al-Hakim", -150)
+    await app.tap("Pin")
+    await comes(() => app.has("Hussein Al-Hakim, Pinned"), true)
+    await comes(() => app.path(), "/?fake=1")
+  },
+  LONG,
+)
+
+test(
+  "a long press on a chat opens its menu, and the chat stays closed",
+  async () => {
+    const app = await open("/", 390, 844)
+    const at = await middleOf(app, "Hussein Al-Hakim")
+    await touch(app, "touchStart", at.x, at.y)
+    // The finger is still down.
+    await comes(() => app.has("Copy link"), true)
+    await touch(app, "touchEnd")
+    await sleep(SLIDE)
+    await comes(() => app.path(), "/?fake=1")
+  },
+  LONG,
+)
+
+test(
+  "the list's width can be set without dragging",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.read("document.querySelector('[aria-label=\"Resize the chat list\"]').focus()")
+    await app.key("Enter")
+    await app.tap("Wide")
+    await comes(async () => (await app.box("list")).w, 420)
+    await app.key("Escape")
+    await sleep(SLIDE)
+    // The keyboard is back on the gap; a drag doesn't open the choice.
+    await comes(() => focused(app), "Resize the chat list")
+    await app.drag([432, 300], -30)
+    await sleep(SLIDE)
+    await comes(() => app.has("Wide"), false)
+    await comes(async () => (await app.box("list")).w, 390)
+  },
+  LONG,
+)
+
+test(
+  "search finds a message of a chat that was never opened, and opens it there",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await type(app, "kabsa")
+    await until("the message", () => app.read<boolean>('return pane("list").querySelector("mark") !== null'))
+    await app.read('pane("list").querySelector("mark").closest("button").click()')
+    await sleep(SLIDE)
+    await comes(async () => /^\/(c|g|ch|feed)\//.test(await app.path()), true)
+  },
+  LONG,
+)
+
+test(
+  "a stranger's request waits in its own card, and accepting it makes it a chat",
+  async () => {
+    const app = await open("/?asks", 390, 844)
+    await until("the card", () => app.has("1 person wants to chat"))
+    await comes(() => app.has("Mahdi"), false)
+    await app.tap("1 person wants to chat")
+    await app.tap("Accept")
+    await sleep(SLIDE)
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await comes(() => app.has("Mahdi"), true)
+    await comes(() => app.has("1 person wants to chat"), false)
+  },
+  LONG,
+)
+
+test(
+  "a deleted request asks first, and is gone",
+  async () => {
+    const app = await open("/?asks", 1440, 900)
+    await app.tap("1 person wants to chat")
+    await app.tap("Delete")
+    await until("the question", () => app.read<boolean>('return document.body.innerText.includes("Delete this chat?")'))
+    await sleep(400)
+    await app.read(
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Delete").click()',
+    )
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("Nobody is waiting")'), true)
+  },
+  LONG,
+)
+
+test(
+  "a Group on Nothing stops counting on the tab, and keeps its unread, quietly",
+  async () => {
+    const app = await open("/", 1440, 900)
+    const count = () => app.read<number>('return Number(/([0-9]+) unread/.exec(said(named("Chats")))?.[1] ?? 0)')
+    await until("the count", count)
+    /** The button shows once the keyboard is on it; Enter opens its menu. */
+    const openMenu = async (of: string) => {
+      await until(`the menu of ${of}`, () =>
+        app.read<boolean>(
+          `const b = document.querySelector('[aria-label="Menu of ${of}"]'); b?.focus(); return document.activeElement === b && b !== null`,
+        ),
+      )
+      await app.key("Enter")
+      await sleep(400)
+    }
+    const before = await count()
+    await openMenu("Book Club")
+    await app.tap("Tell me about")
+    await sleep(300)
+    await app.tap("Nothing")
+    await comes(count, before - 1)
+    await comes(() => app.has("Book Club, Group, Muted"), true)
+  },
+  LONG,
+)
+
+test(
+  "my invite link is one press into New Chat",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("New Chat, Group or Bot")
+    await app.tap("Invite someone")
+    await until("the link", () => app.read<boolean>('return document.body.innerText.includes("/u/")'))
+  },
+  LONG,
+)
+
+test(
+  "a chat with unsent text says so in the list, until it is sent or gone",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[contenteditable], textarea").focus()')
+    await type(app, "half a thought")
+    await comes(() => draft(app), "half a thought")
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await comes(async () => (await says(app, "Draft:")) && (await says(app, "half a thought")), true)
+  },
+  LONG,
+)
+
+test(
+  "a Group I never opened can be left from its menu, and it asks first",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await until("the chats", () => app.has("Book Club"))
+    await app.read("document.querySelector('[aria-label=\"Menu of Book Club\"]').click()")
+    await app.tap("Leave Group")
+    await until("the question", () => app.read<boolean>('return document.body.innerText.includes("Leave Book Club?")'))
+    await sleep(400)
+    await app.read('document.querySelector("[role=alertdialog] button").click()')
+    await comes(() => app.has("Book Club"), false)
+  },
+  LONG,
+)
+
+/** What a device keeps of someone who was signed in to `server`. */
+const signedInBefore = (store: Store) => (server: string) => {
+  const kept: Record<string, string> = { "nawah.session": "a token" }
+  saveStore(
+    {
+      read: () => null,
+      write: (k, v) => {
+        if (v !== null) kept[`nawah.${k}`] = v
+        return true
+      },
+    },
+    { kind: "real", url: server, name: null },
+    store,
+  )
+  return kept
+}
+
+test(
+  "started without its server, a signed-in person sees their chats, and that they are offline",
+  async () => {
+    const db = new FakeDb()
+    // The demo's "qa" is shorter than a handle may be; a server has none like it.
+    db.bots.set("b_qa", { ...db.bots.get("b_qa")!, handle: "qa_bot" })
+    const rt = ManagedRuntime.make(layerFake(db))
+    const store = (await rt.runPromise(
+      Effect.flatMap(NawahClient, (c) => bootstrap(c.call as Call)).pipe(
+        Effect.map((r) => applyBootstrap(emptyStore, r)),
+      ) as never,
+    )) as Store
+    await rt.dispose()
+    const app = await open("/", 390, 844, signedInBefore(store))
+    for (const name of ["Mama, Pinned", "Hussein Al-Hakim, Unread", "Nawah Team"])
+      await comes(() => app.has(name), true)
+    await until("the word that I'm offline", () => says(app, "You're offline"))
+    expect(await says(app, "Get started")).toBe(false)
+    // Search still finds what is here.
+    await app.key("/")
+    await type(app, "omar")
+    await comes(() => app.has("Omar Haddad"), true)
+  },
+  LONG,
+)
+
+test(
+  "started without its server and without saved chats, it says so, and never that nobody is signed in",
+  async () => {
+    const app = await open("/", 390, 844, () => ({ "nawah.session": "a token" }))
+    await until("why", () => says(app, "Can't reach the server"))
+    expect(await says(app, "Get started")).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "a company server: search finds Rooms and people, Select chats selects, and the Inbox is one press away",
+  async () => {
+    const app = await open("/?workspace", 390, 844)
+    await app.tap("2 things need you")
+    await sleep(SLIDE)
+    await comes(() => app.path(), "/inbox")
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await type(app, "gener")
+    await comes(() => app.read<boolean>('return !!pane("list").querySelector("section[aria-label=Rooms] mark")'), true)
+    // Its one Group is no kind to choose.
+    await comes(() => app.has("Groups"), false)
+    await app.tap("Close search")
+    await app.tap("Filter chats")
+    await app.tap("Select chats")
+    await app.tap("Hussein Al-Hakim")
+    await comes(() => app.has("1 selected"), true)
+    // No pins on a company's list.
+    await comes(() => app.has("Pin"), false)
+    await app.tap("Cancel")
+    await comes(() => app.has("Filter chats"), true)
+  },
+  LONG,
+)
+
+test(
+  "a swipe over the Folder tabs goes to the next one and back",
+  async () => {
+    const app = await open("/", 390, 844)
+    const on = () => app.read<string>('return said([...document.querySelectorAll("[aria-pressed=true]")].find(seen))')
+    await until("the tabs", async () => (await on()) !== "")
+    const first = await on()
+    await swipe(app, "Unread", -90)
+    await until("Unread", async () => (await on()).startsWith("Unread"))
+    await swipe(app, "Unread", 90)
+    await comes(on, first)
+  },
+  LONG,
+)
+
+test(
+  "each chat says which one of how many it is, also far down where only some are drawn",
+  async () => {
+    const app = await open("/?chats=many", 390, 844)
+    const places = () =>
+      app.read<string>(
+        'const all = [...pane("list").querySelectorAll("[aria-posinset]")]; return all.length === 0 ? "" : all[0].ariaPosInSet + "/" + all[0].ariaSetSize',
+      )
+    await until("the list", async () => (await places()).startsWith("1/12"))
+    const size = (await places()).split("/")[1]
+    await app.read('pane("list").querySelector("nav[aria-label=Chats] > div").scrollTop = 40000')
+    await until("a place far down", async () => Number((await places()).split("/")[0]) > 300)
+    expect((await places()).split("/")[1]).toBe(size!)
+  },
+  LONG,
+)
+
+test(
+  "⌘K stays shut under a sheet, and closing the search gives the keyboard back",
+  async () => {
+    const app = await open("/", 1440, 900)
+    const find = () =>
+      app.read(
+        'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }))',
+      )
+    await app.tap("New Chat, Group or Bot")
+    await sleep(SLIDE)
+    await find()
+    await sleep(300)
+    expect(await app.has("Close search")).toBe(false)
+    await app.key("Escape")
+    await sleep(SLIDE)
+    await app.read("document.querySelector('[aria-label=\"Resize the chat list\"]').focus()")
+    await find()
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    await comes(() => focused(app), "Resize the chat list")
   },
   LONG,
 )
