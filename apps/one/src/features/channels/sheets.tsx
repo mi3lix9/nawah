@@ -829,6 +829,7 @@ export const DeletePost = ({ open, onClose, messageId }: Open & { messageId: str
       title={t("post.deleteTitle")}
       text={t("post.deleteText")}
       action={t("post.delete")}
+      icon="trash"
       onConfirm={() => {
         // Its comments stand beside it.
         if (openRoot === messageId) openThread(null)

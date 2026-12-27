@@ -120,6 +120,7 @@ export const ConfirmBlock = ({ open, onClose, s }: Open<"ConfirmBlock">) => {
       title={t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: iso(s.name) })}
       text={t(s.block ? "blocked.blockBody" : "blocked.unblockBody", { name: iso(s.name) })}
       action={t(s.block ? "blocked.block" : "blocked.unblock")}
+      {...(s.block ? { icon: "ban" as const } : {})}
       danger={s.block}
       onConfirm={() =>
         void (s.block ? block(session, [s.personId]) : unblock(session, s.personId)).then(

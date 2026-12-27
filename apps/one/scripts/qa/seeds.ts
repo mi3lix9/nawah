@@ -163,4 +163,11 @@ export const SEEDS: Readonly<Record<string, string>> = {
   pickblock: `[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent === "Block").click()`,
   confirmblock: `[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent.startsWith("Block")).click()`,
   ended: `${REFUSE} for (const k of ["homeRows", "myServer", "botsList"]) db[k] = () => refuse("Unauthenticated", "Your session ended"); db.trouble.setOnline(false); setTimeout(() => db.trouble.setOnline(true), 300)`,
+  tags: `${ROOM("general")} ${SAY} say("p_hussein", "The notes are ready #release"); say("p_zahraa", "New icons #design #release"); say("p_hassan", "Who can look? #help")`,
+  readonly: `const l = db.roleBook.rolesOf("g_team"); l[0] = { ...l[0], permissions: ["ViewRoom"] }; db.emitGroup("g_team")`,
+  toolong: `document.execCommand("insertText", false, "The valley is two hours away, and Hassan brings the food. ".repeat(143))`,
+  picktext: `const e = document.querySelector("[data-composer] [data-editor]"); e.focus(); getSelection().selectAllChildren(e)`,
+  grouppicture: `${ROOM("family")} ${SAY} ${DRAWN} say("p_mama", "Look who came to visit", media(pic("#f3b57a", "#c9682f"))); say(me, "So big already!")`,
+  banned: `db.roleBook.ban("g_team", "p_omar", "Ads"); db.emitGroup("g_team")`,
+  listdown: `document.querySelector("[data-pane=list] nav[aria-label] > div").scrollTo(0, 500)`,
 }

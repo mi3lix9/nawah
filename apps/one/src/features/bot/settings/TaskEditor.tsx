@@ -710,6 +710,7 @@ export const TaskEditor = ({
         title={t("bs.deleteTaskAsk", { name: iso(saved?.name ?? "") })}
         text={t("bs.deleteTaskSure")}
         action={t("bs.deleteTask")}
+        icon="trash"
         onConfirm={() => void remove()}
       />
     </Page>

@@ -443,6 +443,7 @@ export const EditFolderSheet = ({
           title={t("folders.deleteName", { name: existing.name })}
           text={t("folders.deleteBody")}
           action={t("folders.delete")}
+          icon="trash"
           onConfirm={() => void act.remove(existing.id).then(onClose)}
         />
       ) : null}

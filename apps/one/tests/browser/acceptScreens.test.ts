@@ -126,3 +126,50 @@ test(
   },
   LONG,
 )
+
+test(
+  "the chats pinned in All chats are put in order, and one more is pinned",
+  async () => {
+    const app = await open("/settings/folders", 390, 844)
+    const pins = () => app.read<string>("return JSON.stringify(nawahFake.folders.pinned.map((p) => p.id))")
+    const first = await until("the fake", pins)
+    await app.tap("All chats")
+    await shows(app, "Pinned in All chats")
+    await app.tap("Pin a chat")
+    await app.tap("Product team")
+    await until("a second pin", async () => JSON.parse(await pins()).length === JSON.parse(first).length + 1)
+    await app.tap("Done")
+    const two = JSON.parse(await pins())
+    await app.tap("Move Product team up")
+    await comes(pins, JSON.stringify([...two.slice(0, -2), two.at(-1), two.at(-2)]))
+  },
+  LONG,
+)
+
+test(
+  "a Room I can't open says so on the chat's glass, with ways on",
+  async () => {
+    const app = await open("/g/g_team/r/r_nope", 390, 844)
+    await shows(app, "You can't open this Room")
+    await app.tap("Go to general")
+    await until("the Room", async () => /\/r\/(?!r_nope)/.test(await app.path()))
+  },
+  LONG,
+)
+
+test(
+  "what starts a task is picked from a menu, and where it posts from a list",
+  async () => {
+    const app = await open("/settings/bots", 390, 844)
+    await app.tap("Atlas")
+    await app.tap("Automatic tasks")
+    await app.tap("Remind me")
+    await sleep(500)
+    await app.tap("It starts")
+    await app.pick("From a Group")
+    await shows(app, "Where does it post?")
+    await app.tap("Nowhere, just do it")
+    await comes(() => app.read<string>('return named("Nowhere, just do it").getAttribute("aria-checked")'), "true")
+  },
+  LONG,
+)

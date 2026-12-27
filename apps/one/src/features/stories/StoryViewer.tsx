@@ -674,6 +674,7 @@ const Playing = ({
         title={t("sto.deleteTitle")}
         text={t("sto.deleteText")}
         action={t("story.delete")}
+        icon="trash"
         onConfirm={() =>
           void actions.remove(story).then(() => {
             toast(t("story.deleted"))

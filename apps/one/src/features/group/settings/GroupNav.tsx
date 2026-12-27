@@ -184,6 +184,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         title={t("gs.deleteGroupTitle", { name: iso(view.group.name) })}
         text={capped ? t("gs.deleteGroupTextAll") : t("gs.deleteGroupText", { count: people })}
         action={t("gs.deleteGroup")}
+        icon="trash"
         onConfirm={() => void remove(groupId)}
       />
       <Confirm
@@ -192,6 +193,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         title={t("gs.leaveTitle")}
         text={t("gs.leaveText")}
         action={t("gs.leave")}
+        icon="logout"
         onConfirm={() =>
           session.call("groups.leave", { groupId: view.group.id }).then(goHome, (e: Error) => toast(e.message))
         }

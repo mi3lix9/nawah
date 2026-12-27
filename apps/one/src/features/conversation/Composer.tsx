@@ -24,6 +24,7 @@ import {
   tClient,
   whoOf,
 } from "@nawah/client"
+import { openGroupSettings } from "../../app/nav.ts"
 import { type GroupId, MAX_BODY, type RoomWithUnread, type Sticker } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
@@ -189,6 +190,16 @@ const MuteButton = ({ groupId, room }: { groupId: GroupId; room: RoomWithUnread 
   )
 }
 
+/** Who could let me write: the Group's Members, its owner and admins first. */
+const WhoCan = ({ conversationId }: { conversationId: string }) => {
+  const at = groupOfConversation(useSessionState().store, conversationId)
+  return at ? (
+    <Button className="shrink-0" onClick={() => openGroupSettings(at.view.group.id, "members")}>
+      {t("write.whoCan")}
+    </Button>
+  ) : null
+}
+
 /** In place of the composer, where I may not write. */
 const Locked = ({ store, conversationId, thread }: { store: Store; conversationId: string; thread: boolean }) => (
   <div className="shrink-0 p-2">
@@ -210,6 +221,9 @@ const Locked = ({ store, conversationId, thread }: { store: Store; conversationI
       </p>
       {thread || roomOfConversation(store, conversationId)?.kind !== "announcements" ? null : (
         <RoomMute conversationId={conversationId} />
+      )}
+      {thread || roomOfConversation(store, conversationId)?.kind === "announcements" ? null : (
+        <WhoCan conversationId={conversationId} />
       )}
     </div>
   </div>

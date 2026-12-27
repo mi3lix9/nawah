@@ -140,6 +140,7 @@ export const FolderTabs = ({
         title={t("folders.deleteName", { name: deleting?.name ?? "" })}
         text={t("folders.deleteBody")}
         action={t("folders.delete")}
+        icon="trash"
         onConfirm={() => deleting && void act.remove(deleting.id)}
       />
     </div>

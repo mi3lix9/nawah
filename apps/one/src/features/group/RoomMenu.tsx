@@ -88,6 +88,7 @@ export const useRoomMenu = (view: GroupView, r: RoomWithUnread, active: boolean)
           title={t("gs.deleteRoomTitle", { name: room.name })}
           text={t("gs.deleteRoomText")}
           action={t("gs.deleteRoom")}
+          icon="trash"
           onConfirm={() => {
             if (active) void replace(groupHref(view.group.id))
             void act.deleteRoom(room.id)

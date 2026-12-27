@@ -329,6 +329,7 @@ export const General = ({
         title={t("bs.deleteAsk", { name: iso(bot.displayName) })}
         text={t("bs.deleteSure")}
         action={t("botSettings.delete")}
+        icon="trash"
         onConfirm={() => void remove()}
       />
     </Page>

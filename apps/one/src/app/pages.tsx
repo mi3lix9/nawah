@@ -59,7 +59,10 @@ export const pageOf = (
   store: Store,
   o: { readonly single: boolean; readonly conversationId: string | null; readonly missing: boolean },
 ): Page | null => {
-  if (o.missing) return "groupId" in route ? pane("missing", <GroupGone />) : card("missing", <NotFoundPane />)
+  if (o.missing)
+    return "groupId" in route
+      ? { key: "missing", kind: "chat", node: <GroupGone /> }
+      : card("missing", <NotFoundPane />)
   if (o.conversationId !== null)
     return {
       key: `c:${o.conversationId}`,

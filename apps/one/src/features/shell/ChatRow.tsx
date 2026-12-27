@@ -340,6 +340,7 @@ export const ChatRow = memo(function ChatRow({
           title={t("list.leaveName", { name: title })}
           text={t("list.leaveText")}
           action={t("group.leave")}
+          icon="logout"
           onConfirm={() => act.leave(id)}
         />
       ) : null}

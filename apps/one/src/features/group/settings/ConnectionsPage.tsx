@@ -293,6 +293,7 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
         title={t("gs.connRemoveTitle")}
         text={t("gs.connRemoveText")}
         action={t("gs.remove")}
+        icon="minus"
         onConfirm={() => void remove()}
       />
     </Page>

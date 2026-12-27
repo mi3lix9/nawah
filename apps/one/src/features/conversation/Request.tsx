@@ -110,6 +110,7 @@ export const DeleteRequest = ({
       title={t("talk.requestDelete")}
       text={t("talk.requestDeleteText", { name })}
       action={t("talk.delete")}
+      icon="trash"
       onConfirm={() => {
         // First: the chat goes with its request.
         backToChats()
