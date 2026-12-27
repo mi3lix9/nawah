@@ -351,3 +351,20 @@ test(
   },
   LONG,
 )
+
+test(
+  "each wallpaper's tile shows its own colors, by day and by night",
+  async () => {
+    for (const scheme of ["Light", "Dark"]) {
+      const app = await open("/settings/theme", 1440, 900)
+      await app.tap(scheme)
+      await sleep(400)
+      const looks = await app.read<ReadonlyArray<string>>(
+        'return [...document.querySelectorAll("[role=radiogroup][aria-label=Wallpaper] [role=radio]")].map((e) => [e, ...e.querySelectorAll("*")].map((x) => x.style.background).find((x) => x.includes("gradient")) ?? "").filter(Boolean)',
+      )
+      expect(looks.length).toBeGreaterThan(10)
+      expect(new Set(looks).size).toBe(looks.length)
+    }
+  },
+  LONG,
+)
