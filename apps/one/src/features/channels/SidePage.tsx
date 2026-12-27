@@ -5,6 +5,19 @@ import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { IconButton, KeepLive } from "../../ui/index.ts"
 
+/** `deep`: it opened from another page of this pane. */
+export const SideHead = ({ title, deep = false }: { title: string; deep?: boolean }) => {
+  const { single } = useShell()
+  const close = <IconButton label={t("common.close")} icon="close" className="text-ink" onClick={closeSide} />
+  return (
+    <header className="flex min-h-15 shrink-0 items-center gap-1 px-2">
+      {single || deep ? <IconButton label={t("common.back")} icon="back" className="text-ink" onClick={back} /> : close}
+      <h1 className="m-0 min-w-0 flex-1 px-1 text-title leading-tight font-bold wrap-anywhere">{title}</h1>
+      {!single && deep ? close : null}
+    </header>
+  )
+}
+
 export const SidePage = ({
   title,
   deep = false,
@@ -12,26 +25,14 @@ export const SidePage = ({
   children,
 }: {
   title: string
-  /** It opened from another page of this pane. */
   deep?: boolean
   /** Its main button; it stays in view. */
   foot?: ReactNode
   children: ReactNode
 }) => {
-  const { single } = useShell()
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex min-h-15 shrink-0 items-center gap-1 px-2">
-        {single || deep ? (
-          <IconButton label={t("common.back")} icon="back" className="text-ink" onClick={back} />
-        ) : (
-          <IconButton label={t("common.close")} icon="close" className="text-ink" onClick={closeSide} />
-        )}
-        <h1 className="m-0 min-w-0 flex-1 px-1 text-title leading-tight font-bold wrap-anywhere">{title}</h1>
-        {single || !deep ? null : (
-          <IconButton label={t("common.close")} icon="close" className="text-ink" onClick={closeSide} />
-        )}
-      </header>
+      <SideHead title={title} deep={deep} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
         <div className="mx-auto flex w-full max-w-column flex-col gap-2 px-3 pb-6">{children}</div>

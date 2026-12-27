@@ -1,23 +1,13 @@
 // A whole black screen over the app: a photo, a Story, making one. The focus goes in, stays, and comes back.
 import { useValue, Values } from "one/values"
 import * as UI from "one/ui"
-import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef } from "react"
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
-import { IconButton, Layer, useDismiss } from "../../ui/index.ts"
+import { cn, IconButton, Layer, useDismiss } from "../../ui/index.ts"
 import { enter, focused } from "../../ui/behind"
 import { word } from "../../ui/words.ts"
 
-export const Stage = ({
-  label,
-  onClose,
-  children,
-  ref,
-}: {
-  label: string
-  onClose: () => void
-  children: ReactNode
-  ref?: Ref<HTMLDivElement>
-}) => {
+export const Stage = ({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) => {
   const box = useRef<HTMLDivElement | null>(null)
   const had = useRef<unknown>(undefined)
   if (had.current === undefined) had.current = focused()
@@ -29,11 +19,7 @@ export const Stage = ({
     <Layer>
       <UI.Focus.Scope contain restore={process.env.ONE_PLATFORM !== "web"} className="contents">
         <div
-          ref={(el: HTMLDivElement | null) => {
-            box.current = el
-            if (typeof ref === "function") ref(el)
-            else if (ref) (ref as { current: HTMLDivElement | null }).current = el
-          }}
+          ref={(el: HTMLDivElement | null) => void (box.current = el)}
           role="dialog"
           aria-modal
           aria-label={label}
@@ -50,9 +36,12 @@ export const Stage = ({
   )
 }
 
+/** Under words over a picture, whatever is on it. */
+export const SHADE = "from-[color-mix(in_srgb,var(--stage)_73%,transparent)] to-transparent"
+
 /** Its title and Close, over the picture. */
 export const StageBar = ({ title, onClose }: { title: string; onClose: () => void }) => (
-  <div className="absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b from-[color-mix(in_srgb,var(--stage)_73%,transparent)] to-transparent p-2 pb-8">
+  <div className={cn("absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b p-2 pb-8", SHADE)}>
     <b dir="auto" className="min-w-0 flex-1 truncate ps-2 text-name font-semibold">
       {title}
     </b>

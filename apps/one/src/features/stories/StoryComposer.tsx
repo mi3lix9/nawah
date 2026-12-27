@@ -11,7 +11,6 @@ import {
   Choice,
   cn,
   Icon,
-  type IconName,
   Row,
   RowGroup,
   Section,
@@ -22,7 +21,7 @@ import {
 } from "../../ui/index.ts"
 import { Stage, StageBar } from "../profile/Stage.tsx"
 import { storyActions } from "./data.ts"
-import { FIELD, StoryCard, StoryFrame } from "./frame.tsx"
+import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
 import { GroupPicker, PeoplePicker } from "./pickers.tsx"
 import { StoryVideo } from "./StoryVideo"
 import { type Draft, postStory } from "./unsent.ts"
@@ -52,13 +51,6 @@ const audienceOf = (w: Who): StoryAudience => {
     case "groups":
       return { _tag: "groups", groupIds: w.groups as never }
   }
-}
-
-const icons: Readonly<Record<Tag, IconName>> = {
-  contacts: "contacts",
-  closeFriends: "heart",
-  selected: "userCheck",
-  groups: "users",
 }
 
 export const StoryComposer = () => {
@@ -146,7 +138,7 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
               className="flex min-h-hit items-center gap-3 rounded-pill px-4 text-start text-sub"
               onClick={() => setAsking(true)}
             >
-              <Icon name={groupId ? "users" : icons[who.tag]} size={20} />
+              <Icon name={groupId ? "users" : AUDIENCE_ICON[who.tag]} size={20} />
               <span className="min-w-0 flex-1 wrap-anywhere">
                 {groupId ? t("sto.everyMember") : t(`story.audience.${who.tag}`)} ·{" "}
                 {t("sto.hours", { count: who.hours })}
@@ -314,31 +306,31 @@ const WhoSheet = ({
                       value: "contacts",
                       label: t("story.audience.contacts"),
                       sub: t("story.contactsAll"),
-                      icon: icons.contacts,
+                      icon: AUDIENCE_ICON.contacts,
                     },
                     {
                       value: "closeFriends",
                       label: t("story.audience.closeFriends"),
                       sub: t("story.people", { count: closeFriends.length }),
-                      icon: icons.closeFriends,
+                      icon: AUDIENCE_ICON.closeFriends,
                     },
                     {
                       value: "selected",
                       label: t("sto.selected"),
                       sub: names(value.selected) || t("sto.choosePeople"),
-                      icon: icons.selected,
+                      icon: AUDIENCE_ICON.selected,
                     },
                     {
                       value: "groups",
                       label: t("story.audience.groups"),
                       sub: groupNames.join(t("sto.comma")) || t("sto.chooseGroups"),
-                      icon: icons.groups,
+                      icon: AUDIENCE_ICON.groups,
                     },
                   ]}
                 />
                 <RowGroup>
                   <Row
-                    icon={value.tag === "contacts" ? "ban" : icons[value.tag]}
+                    icon={value.tag === "contacts" ? "ban" : AUDIENCE_ICON[value.tag]}
                     label={list.title}
                     value={list.ids.length ? String(list.ids.length) : t("sto.noOne")}
                     onClick={() => setPicking(true)}

@@ -26,6 +26,7 @@ import { Post } from "./PostCard.tsx"
 import { PostList, type PostListHandle, type PostRow } from "./PostList.tsx"
 import { useSlice } from "./slice.ts"
 import { Stand } from "./Stand.tsx"
+import { Unread } from "./Unread.tsx"
 import { Waiting } from "./Waiting.tsx"
 
 const NONE: ReadonlyArray<Message> = []
@@ -73,9 +74,7 @@ const From = ({ channel, posts }: { channel: Channel; posts: ReadonlyArray<Messa
       <span dir="auto" className="min-w-0 truncate text-name font-semibold">
         {channel.name}
       </span>
-      {fresh ? (
-        <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
-      ) : null}
+      {fresh ? <Unread /> : null}
       <Icon name="chevronRight" size={18} className="ms-auto text-muted rtl:-scale-x-100" />
     </button>
   )

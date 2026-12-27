@@ -21,6 +21,9 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
   const [topics, setTopics] = useState<Topics>(channel.topics)
   const latest = useRef(topics)
   latest.current = topics
+  /** As the server has them. */
+  const kept = useRef(channel.topics)
+  kept.current = channel.topics
   const [emojiOf, setEmojiOf] = useState<string | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const offline = connection === "offline"
@@ -28,7 +31,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
 
   const save = (next: Topics) => {
     setTopics(next)
-    if (badTopics(next).size > 0 || JSON.stringify(next) === JSON.stringify(channel.topics)) return
+    if (badTopics(next).size > 0 || JSON.stringify(next) === JSON.stringify(kept.current)) return
     act
       .setTopics(
         channel.id,
@@ -43,7 +46,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
     setTopics(latest.current.filter((x) => x.id !== topic.id))
     toasts.hold(t("ch.topicDeleted"), t("con.undo"), {
       commit: () => save(latest.current.filter((x) => x.id !== topic.id)),
-      undo: () => setTopics([...latest.current.slice(0, at), topic, ...latest.current.slice(at)]),
+      undo: () => save([...latest.current.slice(0, at), topic, ...latest.current.slice(at)]),
     })
   }
   return (

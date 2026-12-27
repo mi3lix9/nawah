@@ -1,8 +1,9 @@
 // The screen a Story is seen and made on: the picture, nine by sixteen, and what can be done with it under it (beside it on a
 // phone on its side).
-import type { ReactNode, Ref } from "react"
+import type { StoryAudience } from "@nawah/contracts"
+import type { ReactNode } from "react"
 import { useLayout } from "../../app/layout.ts"
-import { cn } from "../../ui/index.ts"
+import { cn, type IconName } from "../../ui/index.ts"
 
 /** What the bar and the panel take of the height. */
 const REST = 140
@@ -28,25 +29,17 @@ export const StoryFrame = ({ children, panel }: { children: ReactNode; panel: Re
 }
 
 /** The picture itself, with its corners. */
-export const StoryCard = ({
-  children,
-  className,
-  ref,
-}: {
-  children: ReactNode
-  className?: string
-  ref?: Ref<HTMLDivElement>
-}) => (
-  <div
-    ref={ref}
-    className={cn("relative h-full w-full overflow-hidden rounded-card bg-stage-ctl select-none", className)}
-  >
-    {children}
-  </div>
+export const StoryCard = ({ children }: { children: ReactNode }) => (
+  <div className="relative h-full w-full overflow-hidden rounded-card bg-stage-ctl select-none">{children}</div>
 )
 
-/** Under words over a picture, whatever is on it. */
-export const SHADE = "from-[color-mix(in_srgb,var(--stage)_73%,transparent)] to-transparent"
+/** Who may see it. */
+export const AUDIENCE_ICON: Readonly<Record<StoryAudience["_tag"], IconName>> = {
+  contacts: "contacts",
+  closeFriends: "star",
+  selected: "userCheck",
+  groups: "users",
+}
 /** A field and a soft button on black. */
 export const FIELD =
   "bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink placeholder:text-stage-ink placeholder:opacity-75"

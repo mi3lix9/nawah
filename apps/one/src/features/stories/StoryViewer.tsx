@@ -1,7 +1,7 @@
 // Watching Stories, one after another. Its buttons do everything; a finger may also tap the sides, hold to pause, drag down to
 // close and sideways to the next person; the keyboard has the arrows and Space (./keys.web.ts).
 import { findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/client"
-import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, type StoryAudience, storyOwnerKey } from "@nawah/contracts"
+import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, storyOwnerKey } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { Gestures, useGesture } from "one/gestures"
 import { useValue, type Value, Values } from "one/values"
@@ -29,9 +29,9 @@ import {
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
-import { onStage, Stage } from "../profile/Stage.tsx"
+import { onStage, SHADE, Stage } from "../profile/Stage.tsx"
 import { manages, openComposer, ownerView, storyActions, storyAgo, useNow } from "./data.ts"
-import { FIELD, SHADE, StoryCard, StoryFrame } from "./frame.tsx"
+import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
 import { bindStoryKeys } from "./keys"
 import { OwnerAvatar, StoryPicture } from "./parts.tsx"
 import { type At, step, tapped, thrown, toOwner } from "./play.ts"
@@ -50,13 +50,6 @@ const lengthOf = (s: Story) =>
   s.content._tag === "media" && s.content.media.kind === "video"
     ? Math.min(MAX_STORY_VIDEO_MS, s.content.media.durationMs ?? 15_000)
     : STORY_PHOTO_MS
-
-const audienceIcon: Readonly<Record<StoryAudience["_tag"], IconName>> = {
-  contacts: "contacts",
-  closeFriends: "star",
-  selected: "userCheck",
-  groups: "users",
-}
 
 /** Waits until `value` gets as far as `to`; false when a finger caught it on the way. */
 const passes = (value: Value<number>, to: number) =>
@@ -595,7 +588,7 @@ const Playing = ({
                           aria-label={t(`story.audience.${story.audience._tag}`)}
                           className="flex shrink-0"
                         >
-                          <Icon name={audienceIcon[story.audience._tag]} size={14} />
+                          <Icon name={AUDIENCE_ICON[story.audience._tag]} size={14} />
                         </span>
                       ) : null}
                     </span>

@@ -31,6 +31,7 @@ import { openSheet } from "../../app/ui.ts"
 import { compact, useChannelActions } from "./data.ts"
 import { PostMenuButton, PostPress } from "./PostMenu.tsx"
 import { useSlice } from "./slice.ts"
+import { Unread } from "./Unread.tsx"
 
 type Act = ReturnType<typeof useMessageActions>
 
@@ -198,13 +199,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
                 <span className="truncate">
                   {comments ? t("channel.comments", { count: m.replyCount }) : t("feed.comment")}
                 </span>
-                {fresh ? (
-                  <span
-                    role="img"
-                    aria-label={t("common.unread")}
-                    className="h-2 w-2 shrink-0 rounded-pill bg-accent"
-                  />
-                ) : null}
+                {fresh ? <Unread /> : null}
               </button>
             ) : (
               <span className="flex-1" />

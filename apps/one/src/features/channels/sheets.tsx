@@ -57,6 +57,7 @@ import {
   refused,
 } from "./form.tsx"
 import { PreviewCard } from "./PreviewCard.tsx"
+import { Lead } from "./SidePage.tsx"
 
 export interface Open {
   readonly open: boolean
@@ -65,13 +66,8 @@ export interface Open {
 type Of<T extends Asked["_tag"]> = Extract<Asked, { _tag: T }>
 const WIDE = "md:max-w-110"
 
-/** The ground of cards in a sheet. */
-const card = "bg-field"
 const Pad = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-col gap-2 px-3 pb-3 [--bubble:var(--field)]">{children}</div>
-)
-const Lead = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 px-3 pb-1 text-sub wrap-anywhere text-ink-2">{children}</p>
 )
 
 // ---- make, find, mine ------------------------------------------------------------------------------------
@@ -714,7 +710,7 @@ export const SearchChannel = ({ open, onClose, channelId }: Open & { channelId: 
         ) : found.length === 0 ? (
           <Empty icon="search" title={t("ch.searchNone")} />
         ) : (
-          <RowGroup className={card}>
+          <RowGroup className="bg-field">
             {(found as ReadonlyArray<Message>).map((m) => (
               <Row
                 key={m.id}

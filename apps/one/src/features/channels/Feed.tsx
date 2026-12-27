@@ -32,6 +32,7 @@ import { useChannelActions } from "./data.ts"
 import { type FeedItem, useFeeds, usePickFeed } from "./feeds.ts"
 import { ListButton } from "./ListButton.tsx"
 import { OpenFeed } from "./Stream.tsx"
+import { Unread } from "./Unread.tsx"
 
 const isFolder = (f: FeedItem) => f.id !== null && f.id !== SAVED_FEED
 const newFolder = () => openSheet({ _tag: "EditFolder", folderId: null, preset: emptyDraft(), pick: "include" })
@@ -177,10 +178,6 @@ export const FeedList = () => {
   )
 }
 
-const Dot = () => (
-  <span role="img" aria-label={t("common.unread")} className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
-)
-
 /** One line of the list: a feed, or what to do about Channels. `rail`: only its icon. */
 const Line = ({
   icon,
@@ -221,7 +218,7 @@ const Line = ({
         <span dir="auto" className="min-w-0 flex-1 truncate">
           {label}
         </span>
-        {fresh ? <Dot /> : null}
+        {fresh ? <Unread /> : null}
       </>
     )}
   </button>
