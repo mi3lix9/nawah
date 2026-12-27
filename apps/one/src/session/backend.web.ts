@@ -2,6 +2,8 @@
 // of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
 // `&fresh` (an account made a moment ago), `&down` (no answer).
+// `&friends`: a few Contacts. `&nochannels`: I'm in none.
+// `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -50,13 +52,17 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           needsSetup: query.has("setup"),
           big: query.has("big"),
           member: query.get("as") === "member",
-          offline: query.has("offline"),
-          fail: query.get("fail")?.split(",") ?? [],
-          wait: query.get("wait")?.split(",") ?? [],
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        for (const tag of query.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
+        for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
+        if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)
+        if (query.has("nochannels")) for (const m of db.channels.members.values()) m.delete(db.meId)
+        if (query.has("friends")) db.friends()
+        if (query.has("shared")) db.shareMedia(Number(query.get("shared")) || 12)
+        if (query.has("crowd")) db.crowd(Number(query.get("crowd")))
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
         Object.assign(globalThis, { nawahFake: db })
         return m.layerFake(db) as Layer.Layer<never>

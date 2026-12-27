@@ -103,6 +103,8 @@ export const leavePane = () => {
           : parentHref()
   if (to !== null) goBackTo(to)
 }
+/** Out of the page on screen, whatever stands beside it: it is no longer mine. */
+export const quitPage = () => goBackTo(parentOf(here.route, null, here.path, here.rooms) ?? homeHref)
 /** Group settings, or one of its pages. A sheet that led here closes. */
 export const openGroupSettings = (groupId: string, page?: GroupPage, id?: string, part?: ScopePart) => {
   setUi({ sheet: null })

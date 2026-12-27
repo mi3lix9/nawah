@@ -201,3 +201,11 @@ test(
   },
   { targets: ["web"] },
 )
+
+test("toasts: a question takes the plain notes away and leaves what can be undone", () => {
+  const list = makeToasts({ now: () => 0, after: () => () => {} })
+  list.hold("Removed", "Undo", { commit: () => {} })
+  list.show("Copied")
+  list.clear()
+  expect(list.shown().map((t) => t.text)).toEqual(["Removed"])
+})
