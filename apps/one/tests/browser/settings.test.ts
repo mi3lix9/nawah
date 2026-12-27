@@ -317,3 +317,20 @@ test(
   },
   LONG,
 )
+
+test(
+  "a pack that is deleted while its sheet is open leaves the focus near where it was",
+  async () => {
+    const app = await open("/settings/stickers", 390, 844)
+    await app.tap("Shape crew")
+    await until("the sheet", async () => (await sheets(app)) === 1)
+    await sleep(500)
+    await app.read(
+      'const [id] = [...nawahFake.stickers.packs].find(([, p]) => JSON.stringify(p).includes("Shape crew")); nawahFake.stickers.deletePack(id)',
+    )
+    await until("the note", () => app.read<boolean>('return document.body.innerText.includes("This pack was deleted")'))
+    await app.key("Escape")
+    await comes(async () => (await focus(app)).startsWith("Desk signs"), true)
+  },
+  LONG,
+)

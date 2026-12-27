@@ -44,12 +44,17 @@ export const useDeletedGroups = () => {
   }
 }
 
+/** Groups I am deleting myself, or have: the notice with Undo says so, and nothing else needs to. */
+const byMe = new Set<string>()
+export const deletedByMe = (groupId: string) => byMe.has(groupId)
+
 export const useDeleteGroup = () => {
   const session = useSession()
   const toast = useToast()
   const fail = (e: Error) => toast(e.message)
   const bringBack = (groupId: string) =>
     session.call("groups.restore", { groupId: groupId as never }).then((group) => {
+      byMe.delete(groupId)
       write(session, { list: read(session).list?.filter((d) => d.group.id !== groupId) ?? null, failed: false })
       toast(t("gs.isBack", { name: iso(group.name) }))
       void navigate(groupHref(groupId))
@@ -57,10 +62,18 @@ export const useDeleteGroup = () => {
   return {
     bringBack,
     /** It goes for everyone at once; the shell leaves its page when the server says so. */
-    remove: (groupId: string) =>
-      session.call("groups.delete", { groupId: groupId as never }).then((gone) => {
-        write(session, { list: [gone, ...(read(session).list ?? [])], failed: false })
-        toast(t("gs.groupDeleted"), { label: t("gs.undo"), onClick: () => void bringBack(groupId) })
-      }, fail),
+    remove: (groupId: string) => {
+      byMe.add(groupId)
+      return session.call("groups.delete", { groupId: groupId as never }).then(
+        (gone) => {
+          write(session, { list: [gone, ...(read(session).list ?? [])], failed: false })
+          toast(t("gs.groupDeleted"), { label: t("gs.undo"), onClick: () => void bringBack(groupId) })
+        },
+        (e: Error) => {
+          byMe.delete(groupId)
+          fail(e)
+        },
+      )
+    },
   }
 }

@@ -2,6 +2,7 @@
 // or a stale cache heals itself. Conversations load in their own screen (with the unread divider logic).
 import { useEffect, useRef } from "react"
 import { useSession, useSessionState } from "../session/provider.tsx"
+import { deletedByMe } from "../features/group/deleted.ts"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
 import { goHome } from "./nav.ts"
@@ -44,7 +45,7 @@ const useCloseWhenGone = (groupId: string) => {
   useEffect(() => {
     if (name !== undefined) seen.current = { id: groupId, name }
     else if (seen.current?.id === groupId) {
-      toasts.show(t("talk.noLongerIn", { name: seen.current.name }))
+      if (!deletedByMe(groupId)) toasts.show(t("talk.noLongerIn", { name: seen.current.name }))
       seen.current = null
       // Its sheets and an open thread go too, so nothing of it stays on screen.
       setUi((u) => ({

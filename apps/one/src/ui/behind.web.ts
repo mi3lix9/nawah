@@ -3,11 +3,16 @@
 const open: Array<HTMLElement> = []
 /** Where each one gives the focus back to. */
 const backs = new WeakMap<Element, HTMLElement | null>()
+/** What such an element stood in, from the inside out, noted while it was in the page: it may be gone by then (deleted
+ *  meanwhile, maybe in the same moment as another sheet takes this one's place). */
+const around = new WeakMap<Element, ReadonlyArray<HTMLElement>>()
 let marked: Array<HTMLElement> = []
 
 /** The scrim of the open one and the toasts stay in reach. */
 const KEEP = "[data-over], script, style"
 const CAN_FOCUS = "a[href], button, input, textarea, select, [tabindex]"
+/** Not a field: a phone's keyboard would come up. */
+const NEAR = "a[href], button:not(:disabled), [tabindex='0']:not([contenteditable])"
 
 /** Everything beside the top overlay, up to the body, is inert. */
 const sync = () => {
@@ -22,6 +27,11 @@ const sync = () => {
       }
     el = el.parentElement
   }
+}
+
+const parentsOf = (el: HTMLElement | null): ReadonlyArray<HTMLElement> => {
+  const up = el?.parentElement ?? null
+  return up ? [up, ...parentsOf(up)] : []
 }
 
 /** What has the focus now; null when nothing does. */
@@ -76,7 +86,9 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
         ? opener
         : opener.querySelector<HTMLElement>(CAN_FOCUS)
       : null
-  backs.set(box, target ?? standing(had instanceof HTMLElement ? had : null))
+  const to = target ?? standing(had instanceof HTMLElement ? had : null)
+  backs.set(box, to)
+  if (to?.isConnected) around.set(to, parentsOf(to))
   open.push(box)
   sync()
   if (!box.contains(document.activeElement))
@@ -90,7 +102,12 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
     // Something else took it meanwhile (a sheet opened from this menu): leave it there.
     if (focused() !== null && !box.contains(focused())) return
     const back = standing(backs.get(box) ?? null)
-    if (back?.isConnected) back.focus({ preventScroll: true })
+    if (back?.isConnected) return back.focus({ preventScroll: true })
+    // Gone: what is nearest to where it stood.
+    for (const el of (back && around.get(back)) ?? []) {
+      const near = el.isConnected ? [...el.querySelectorAll<HTMLElement>(NEAR)].find((x) => x.checkVisibility()) : null
+      if (near) return near.focus({ preventScroll: true })
+    }
   }
 }
 
