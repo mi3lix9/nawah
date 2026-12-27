@@ -14,7 +14,7 @@ interface Picking {
   readonly onTick: (id: string, on: boolean) => void
 }
 
-/** The directory names those I share a chat or a Group with; my Contacts may be neither. */
+/** The directory names those I share a chat or a Group with (Bots and Channels too); my Contacts may be neither. */
 const known = (store: Store) => {
   const all = new Map(directory(store))
   for (const { person } of store.contacts)
@@ -49,7 +49,7 @@ export const PeoplePicker = ({ value, onTick }: Picking) => {
   const people = useMemo(
     () =>
       [...known(store).values()]
-        .filter((w) => !w.bot && w.id !== me)
+        .filter((w) => w.id.startsWith("p_") && w.id !== me)
         .sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || a.name.localeCompare(b.name)),
     [store, me, first],
   )

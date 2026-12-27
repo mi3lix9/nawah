@@ -203,6 +203,10 @@ test(
     await press(app, "Text")
     await press(app, "Change")
     await press(app, "Except")
+    // Channels have names too, and aren't people.
+    expect(
+      await app.read<boolean>('return document.querySelector("[data-surface]").innerText.includes("Tech Daily")'),
+    ).toBe(false)
     await app.read(`[...document.querySelectorAll("input")].at(-1).focus(); return 1`)
     await app.view.type("Basim")
     await until("contacts", () => app.read<boolean>(`return document.querySelectorAll("[role=checkbox]").length > 0`))
@@ -263,6 +267,46 @@ test(
     expect(await unread()).toBeGreaterThan(0)
     await app.read(`eye = "visible"; document.dispatchEvent(new Event("visibilitychange")); return 1`)
     await comes(async () => (await unread()) === 0, true)
+  },
+  LONG,
+)
+
+test(
+  "someone removed from a private Channel can be kept out: the old link stops working",
+  async () => {
+    const app = await open("/feed/ch_dev?side=channel-subscribers", 1440, 900)
+    const code = () => app.read<string>('return nawahFake.channels.inviteCode("ch_dev")')
+    await app.read(
+      'const c = nawahFake.channels; c.update({ ...c.getRow("ch_dev").channel, channelId: "ch_dev", visibility: "private", handle: null }); return 1',
+    )
+    const before = await code()
+    await press(app, "Menu of \u2068Omar Haddad\u2069")
+    await press(app, "Remove from Channel")
+    expect(await app.read<boolean>('return document.body.innerText.includes("still lets them back in")')).toBe(true)
+    await press(app, "Remove and make a new link")
+    await comes(async () => (await code()) !== before, true)
+    expect(await app.read<boolean>('return nawahFake.channels.members.get("ch_dev").has("p_omar")')).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "a Story deleted while I look at it is gone from my profile",
+  async () => {
+    const app = await open("/", 1440, 900)
+    const me = await app.read<string>("return nawahFake.meId")
+    await app.read(
+      `history.pushState(null, "", "/contacts/${me}?fake=1"); dispatchEvent(new PopStateEvent("popstate")); return 1`,
+    )
+    const shown = () => app.read<number>('return document.querySelectorAll("[data-profile] li").length')
+    await until("my Stories", async () => (await shown()) > 0)
+    const before = await shown()
+    await app.read('document.querySelector("[data-profile] li button").click(); return 1')
+    await sleep(500)
+    await press(app, "Story menu")
+    await press(app, "Delete story")
+    await press(app, "Delete story", true)
+    await comes(shown, before - 1)
   },
   LONG,
 )

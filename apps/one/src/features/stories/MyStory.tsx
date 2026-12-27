@@ -63,6 +63,9 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
             <Thumb draft={x.draft} />
             <span className="flex min-w-0 flex-1 flex-col">
               <b className="text-name font-semibold">{t("sto.notPosted")}</b>
+              <span dir="auto" className="truncate text-sub">
+                {x.draft._tag === "text" ? x.draft.text : x.caption}
+              </span>
               {x.groupId && !groupId ? (
                 <bdi className="truncate text-sub">{groups.find((g) => g.id === x.groupId)?.name}</bdi>
               ) : null}
