@@ -325,7 +325,19 @@ test("a handle that can't be saved says what to do, not what went wrong inside",
   await app.type("_new")
   await app.key("Enter")
   await comes(
-    () => app.read<string>('return document.querySelector("[data-surface] [role=alert], [data-surface] .text-danger")?.textContent ?? ""'),
+    () =>
+      app.read<string>(
+        'return document.querySelector("[data-surface] [role=alert], [data-surface] .text-danger")?.textContent ?? ""',
+      ),
     "Your handle didn't change. Check your connection and press Save again.",
   )
+}, 90_000)
+
+test("1440: the first Tab stop beside a settings page skips to the page", async () => {
+  const app = await open("/settings/privacy", 1440, 900)
+  await until("the page", () => app.has("Blocked people"))
+  await app.key("Tab")
+  await comes(() => app.read<string>("return document.activeElement.textContent"), "Skip to the page")
+  await app.key("Enter")
+  await comes(() => app.read<boolean>('return pane("main").contains(document.activeElement)'), true)
 }, 90_000)
