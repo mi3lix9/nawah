@@ -2621,7 +2621,7 @@ export class FakeDb {
     const group = this.groups.get(invite.groupId)!
     return {
       group,
-      memberCount: this.members.filter((m) => m.groupId === group.id).length,
+      memberCount: this.members.filter((m) => m.groupId === group.id && m.memberId.startsWith("p_")).length,
       expiresAt: invite.expiresAt,
     }
   }

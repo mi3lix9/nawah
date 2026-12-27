@@ -159,7 +159,7 @@ export const Welcome = ({
               "flex shrink-0 flex-col",
               card ? "" : wide ? "min-w-0 flex-1 justify-center py-3" : "-mx-5 rounded-t-sheet bg-pane px-5",
             )}
-            style={card || wide ? {} : { paddingBottom: "max(20px, env(safe-area-inset-bottom))" }}
+            style={card || wide ? {} : { paddingBottom: "max(20px, calc(8px + env(safe-area-inset-bottom)))" }}
           >
             <div className={cn("flex flex-col gap-1.5 text-center", wide ? "pb-3" : "min-h-30 pt-4 pb-5")}>
               <h1 className={cn("m-0 leading-tight font-bold", wide ? "text-title" : "text-page")}>

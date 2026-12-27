@@ -225,7 +225,8 @@ export const StartPage = (p: StartPageProps) => {
     ? {}
     : {
         paddingTop: inside ? 8 : "max(8px, env(safe-area-inset-top))",
-        paddingBottom: inside ? 20 : "max(20px, env(safe-area-inset-bottom))",
+        // Clear of the system's bar, not on it.
+        paddingBottom: inside ? 20 : "max(20px, calc(8px + env(safe-area-inset-bottom)))",
       }
   const body = p.form ? (
     <form
