@@ -135,8 +135,7 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
               )}
             >
               <span
-                role="img"
-                aria-label={line.kind === "same" ? undefined : t(`gal.line.${line.kind}`)}
+                {...(line.kind === "same" ? {} : { role: "img", "aria-label": t(`gal.line.${line.kind}`) })}
                 className="w-9 shrink-0 text-center text-muted select-none"
               >
                 {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}

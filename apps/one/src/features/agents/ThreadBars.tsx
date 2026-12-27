@@ -74,7 +74,7 @@ export const TeamRunCapsule = ({ root }: { root: Message }) => {
       >
         <Faces store={store} run={run} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate font-semibold">{t(limit ? "team.paused" : "team.working", { count: bots })}</b>
+          <b className="leading-tight font-semibold">{t(limit ? "team.paused" : "team.working", { count: bots })}</b>
           <span className="truncate text-meta text-muted">
             {limit ? t("team.pausedSub", { count: run.maxSteps }) : t("team.soFar", { count: run.steps.length })}
           </span>

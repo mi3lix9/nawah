@@ -29,7 +29,7 @@ import {
   type GroupEventKind,
   MAX_PROMPT_LENGTH,
 } from "@nawah/contracts"
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react"
+import { Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { onForgetAccount } from "../../../session/account.ts"
@@ -353,7 +353,7 @@ export const TaskEditor = ({
               {p.text}
             </span>
           ) : (
-            <span key={i}>{p.text}</span>
+            <Fragment key={i}>{p.text}</Fragment>
           ),
         )}
       </p>

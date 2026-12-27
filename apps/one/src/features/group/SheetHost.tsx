@@ -5,8 +5,9 @@ import { FeedSheets, isFeedSheet } from "../../app/FeedSheets.tsx"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
+import { cn, Sheet } from "../../ui/index.ts"
 import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/BotSettings.tsx"
+import { WindowBar } from "../bot/settings/parts.tsx"
 import { TaskEditor } from "../bot/settings/TaskEditor.tsx"
 import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
 import { backInNewBot, NewBot } from "../new/NewBot.tsx"
@@ -63,41 +64,6 @@ const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) =>
   const { store } = useSessionState()
   const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
   return bot && s.groupId ? <TaskEditor bot={bot} id={s.automationId} done={close} /> : null
-}
-
-/** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header. */
-const Header = ({ title, full }: { title: string; full: boolean }) => {
-  const phone = useMobile()
-  return (
-    <header
-      className={cn(
-        "flex items-center justify-between border-b border-[var(--rule)] px-5 py-3",
-        full &&
-          "max-md:sticky max-md:top-0 max-md:z-10 max-md:justify-start max-md:gap-2 max-md:bg-[var(--bg)] max-md:px-2",
-      )}
-    >
-      <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h2>
-      {full ? (
-        <button
-          type="button"
-          aria-label={t("common.close")}
-          className={cn(
-            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first max-md:h-11 max-md:w-11",
-          )}
-          onClick={close}
-        >
-          {phone ? <Icon name="back" size={22} /> : <Icon name="close" size={20} />}
-        </button>
-      ) : (
-        <IconButton
-          label={t("common.close")}
-          icon="close"
-          className="max-md:-me-2 max-md:h-11 max-md:w-11"
-          onClick={close}
-        />
-      )}
-    </header>
-  )
 }
 
 export const SheetHost = () => {
@@ -165,7 +131,7 @@ export const SheetHost = () => {
           own
         ) : s ? (
           <>
-            <Header title={titleOf(s, store)} full={full} />
+            <WindowBar title={titleOf(s, store)} back={null} />
             <Body s={s} />
           </>
         ) : null}
