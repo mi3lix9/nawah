@@ -260,7 +260,11 @@ export const StartPage = (p: StartPageProps) => {
 export const StartGround = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <main className="relative flex h-full min-h-0 flex-1 flex-col">
     <Wallpaper />
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+      // On its side, a phone has the system's buttons or its camera there.
+      style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
+    >
       <KeepLive />
       <div className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}>
         {children}

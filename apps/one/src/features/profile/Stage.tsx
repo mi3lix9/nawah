@@ -27,7 +27,12 @@ export const Stage = ({ label, onClose, children }: { label: string; onClose: ()
           data-stage=""
           motion={{ opacity: alpha }}
           className="bg-stage text-stage-ink [&_:focus-visible]:outline-stage-ink fixed inset-0 flex flex-col outline-none"
-          style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
+          style={{
+            paddingTop: "env(safe-area-inset-top)",
+            paddingRight: "env(safe-area-inset-right)",
+            paddingBottom: "env(safe-area-inset-bottom)",
+            paddingLeft: "env(safe-area-inset-left)",
+          }}
         >
           {children}
         </div>
