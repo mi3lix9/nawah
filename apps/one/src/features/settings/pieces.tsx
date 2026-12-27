@@ -351,7 +351,8 @@ export const EmojiField = ({
         />
       </div>
       {error ? (
-        <p ref={said} role="alert" className="m-0 px-1 text-meta wrap-anywhere text-danger">
+        // Above it stands the field, which comes into sight with it.
+        <p ref={said} role="alert" className="m-0 scroll-mt-16 px-1 text-meta wrap-anywhere text-danger">
           {error}
         </p>
       ) : null}

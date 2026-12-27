@@ -401,7 +401,7 @@ test(
     const app = await open("/settings/places/new", 844, 390)
     const seen = () =>
       app.read<boolean>(
-        'const e = document.querySelector("[data-pane=main] [role=alert]"); if (!e) return false; const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 4, r.y + r.height / 2))',
+        'const e = document.querySelector("[data-pane=main] [role=alert]"); if (!e) return false; const r = e.getBoundingClientRect(); const f = document.querySelector("[data-pane=main] input[aria-invalid]").getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 4, r.y + r.height / 2)) && document.elementFromPoint(f.x + 20, f.y + 4)?.matches("input[aria-invalid]")',
       )
     for (let i = 0; i < 2; i++) {
       await app.tap("Save this place")

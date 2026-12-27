@@ -105,7 +105,7 @@ export function Field({
           id={about}
           {...(error ? { role: "alert" as const } : {})}
           className={cn(
-            "m-0 px-1 wrap-anywhere",
+            "m-0 scroll-mt-16 px-1 wrap-anywhere",
             error ? "flex items-start gap-1.5 text-sub font-medium text-danger" : "text-meta text-muted",
           )}
         >
