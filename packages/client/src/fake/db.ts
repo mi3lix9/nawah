@@ -3130,10 +3130,13 @@ export class FakeDb {
         content: item ? { _tag: "media", items: [this.media.get(mediaId)!.media] } : null,
       })
     }
-    const scene = (hue: number) =>
-      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="hsl(${hue}, 70%, 78%)"/><circle cx="600" cy="160" r="70" fill="hsl(${hue + 40}, 90%, 88%)"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="hsl(${hue}, 45%, 38%)"/></svg>`)}`
+    // Hex: Android's SVG draws `hsl()` black.
+    const hills = ["#2f7d5b", "#3b6ea8", "#8a4f7d", "#a8663b", "#4f5d8a", "#5b7d2f"]
+    const skies = ["#bfe3f2", "#f7d9b0", "#d9c9f0", "#f2c4c4", "#c4ead0"]
+    const scene = (n: number) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="${skies[n % skies.length]}"/><circle cx="600" cy="160" r="70" fill="#fff3c4"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="${hills[n % hills.length]}"/></svg>`)}`
     for (let i = 0; i < n; i++)
-      add(i, "", { kind: "image", contentType: "image/svg+xml", name: `photo-${i + 1}.svg` }, scene((i * 47) % 360))
+      add(i, "", { kind: "image", contentType: "image/svg+xml", name: `photo-${i + 1}.svg` }, scene(i))
     add(n, "", { kind: "video", contentType: "video/mp4", name: "walk.mp4", durationMs: 24_000 })
     add(n + 1, "", {
       kind: "file",
