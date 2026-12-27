@@ -20,21 +20,26 @@ export const useHomeGroup = () => {
 }
 
 /** Everyone in the Group, again whenever someone joins or leaves; null until loaded. */
-export const useGroupMembers = (view: GroupView | undefined): ConversationMembers | null => {
+export const useGroupMembers = (
+  view: GroupView | undefined,
+): { readonly members: ConversationMembers | null; readonly failed: boolean; readonly retry: () => void } => {
   const session = useSession()
   const [members, setMembers] = useState<ConversationMembers | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   const groupId = view?.group.id
   const ids = view?.members.map((m) => m.memberId).join(",")
   useEffect(() => {
     if (groupId === undefined) return
     let live = true
-    session
-      .call("groups.members", { groupId })
-      .then((m) => live && setMembers(m))
-      .catch(() => {})
+    setFailed(false)
+    session.call("groups.members", { groupId }).then(
+      (m) => live && setMembers(m),
+      () => live && setFailed(true),
+    )
     return () => {
       live = false
     }
-  }, [session, groupId, ids])
-  return members
+  }, [session, groupId, ids, tries])
+  return { members, failed: failed && members === null, retry: () => setTries((n) => n + 1) }
 }

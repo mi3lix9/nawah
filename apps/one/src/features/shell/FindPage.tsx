@@ -111,7 +111,7 @@ export const FindPage = ({ now }: { now: number }) => {
   const q = wordsOf(query)
   // A company server: everyone who works here is found, and its one Group is no kind of its own.
   const company = isWorkspace(store)
-  const members = useGroupMembers(useHomeGroup())
+  const { members } = useGroupMembers(useHomeGroup())
   const found = findAll(store, query, kind, members)
   const recent = store.home.filter((r) => !company || r.type !== "group")
   const pages = q === "" || kind !== null ? [] : settingsFor(store, query).slice(0, 4)

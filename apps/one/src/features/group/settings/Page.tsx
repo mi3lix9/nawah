@@ -3,6 +3,7 @@
 import { can, type GroupView } from "@nawah/client"
 import type { Permission } from "@nawah/contracts"
 import type { ReactNode } from "react"
+import { useGroupFailed } from "../../../app/loads.ts"
 import { back, openGroupSettings } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { iso, t } from "../../../i18n.ts"
@@ -72,6 +73,11 @@ export const Loading = ({ label }: { label?: string }) => (
 /** What a page shows until its own data is there. */
 export const Waiting = ({ failed, title, retry }: { failed: boolean; title: string; retry: () => void }) =>
   failed ? <Failed title={title} onRetry={retry} /> : <Loading />
+
+/** While the Group itself isn't here. */
+export const WaitingGroup = ({ groupId, title }: { groupId: string; title?: string }) => (
+  <Waiting {...useGroupFailed(groupId)} title={title ?? t("gs.messagesFailed")} />
+)
 
 /** Who can change what I may not: the owner by name, once the Members are known. */
 export const useWhoCan = (view: GroupView) => {

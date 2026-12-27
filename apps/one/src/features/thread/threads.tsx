@@ -1,7 +1,7 @@
 // The Threads of a chat, in the side pane; what can be done with one; and the line over a closed one.
 import { directory, MUTE_CHOICES, type MuteFor, rowTime, type Store, threadIsUnread, whoOf } from "@nawah/client"
 import { isMuted, type Message as ChatMessage } from "@nawah/contracts"
-import { type ReactNode, useEffect } from "react"
+import type { ReactNode } from "react"
 import { closeSide, openSide, openThread } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -12,6 +12,7 @@ import {
   ContextMenu,
   type ContextMenuItem,
   Empty,
+  Failed,
   Icon,
   IconButton,
   Menu,
@@ -21,11 +22,12 @@ import {
   SkeletonRows,
 } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
+import { useLoad } from "../agents/data.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { placeName } from "../conversation/pins/Pins.tsx"
 import { SidePage } from "../conversation/SidePage.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
-import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
+import { canModerateThread, loadThreads, threadsOf, useThreadActions } from "./actions.ts"
 
 const threadMuted = (store: Store, rootId: string) => isMuted(store.threadMuted[rootId] ?? null, Date.now())
 
@@ -102,15 +104,13 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
 export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
   const p = useUi((u) => (u.threadsPanel?.conversationId === conversationId ? u.threadsPanel : null))
-  const act = useThreadActions()
   // A Bot chat's Threads are never closed.
   const bot = store.conversations[conversationId]?.conversation.kind === "bot-chat"
   const closed = !bot && (p?.closed ?? false)
   // Every opening (and tab) loads the list again.
-  useEffect(() => {
-    if (p) void act.loadThreads(conversationId, closed)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, p !== null, closed])
+  const load = useLoad(p ? `${conversationId}:${closed}` : null, (session) =>
+    loadThreads(session, conversationId, closed),
+  )
   const loaded = store.threadLists[conversationId] !== undefined
   const query = p?.query ?? ""
   const rows = threadsOf(store, conversationId, closed, query)
@@ -145,7 +145,11 @@ export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => 
       }
     >
       {!loaded ? (
-        <SkeletonRows />
+        load.error ? (
+          <Failed title={t("threads.failed")} onRetry={load.retry} />
+        ) : (
+          <SkeletonRows />
+        )
       ) : rows.length > 0 ? (
         <ul aria-label={t("threads.title")} className="m-0 flex list-none flex-col p-0">
           {rows.map((m) => (

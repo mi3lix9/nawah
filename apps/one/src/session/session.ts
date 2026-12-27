@@ -65,6 +65,7 @@ import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 import { oncePerFrame } from "./frames.ts"
+import { PATIENCE, patient, within } from "./patience.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -129,6 +130,8 @@ export const makeSession = (o: {
   /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
   readonly info: ServerInfo
   readonly onInfo: (info: ServerInfo) => void
+  /** How long a read may stay without an answer, in ms. */
+  readonly patience?: number
   /** The chat list of the last visit (`saved.ts`), shown until the server answers. */
   readonly seed?: Store
   /** What this device keeps (`storage.ts`). */
@@ -138,6 +141,7 @@ export const makeSession = (o: {
   }
 }): Session => {
   const runtime = o.runtime
+  const patience = o.patience ?? PATIENCE
   const listeners = new Set<() => void>()
   let state: SessionState = {
     store: { ...(o.seed ?? emptyStore), server: o.info },
@@ -180,7 +184,7 @@ export const makeSession = (o: {
         ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
         : new Error(t("common.error"))
     })
-  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => c.call(tag, payload))
+  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => patient(c.call, patience)(tag, payload))
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
     for (const part of chunks(mergeMarks(marks)))
@@ -306,7 +310,7 @@ export const makeSession = (o: {
     const heard = stickerChanges
     if (state.chats === "failed") set({ ...state, chats: "loading" })
     try {
-      const r = await run((c) => bootstrap(c.call))
+      const r = await run((c) => bootstrap(patient(c.call, patience)))
       const hadContacts = unconfirmed !== null && state.store.contacts.length > 0
       const clean = unconfirmed ? await confirmed(unconfirmed) : (s: Store) => s
       unconfirmed = null
@@ -441,13 +445,13 @@ export const makeSession = (o: {
     getState: () => state,
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
-    run: (action) => run((c) => action(c.call)),
+    run: (action) => run((c) => action(patient(c.call, patience))),
     update,
     upload: (file, meta, onProgress) => {
       const tooBig = fileTooBig(state.store.server.rules, file.size)
       return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))
     },
-    mediaUrl: (id) => run((c) => c.mediaUrl(id)),
+    mediaUrl: (id) => run((c) => within(c.mediaUrl(id), patience)),
     setOpenConversation: (id, end = false) => {
       openConversationId = id
       atEnd = end
