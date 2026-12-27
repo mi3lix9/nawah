@@ -28,6 +28,15 @@ export class FakeTrouble {
     this.isOnline = online
     for (const l of this.listeners) l(online)
   }
+  private readonly ends = new Set<() => void>()
+  /** The server no longer knows this session: the app is signed out. */
+  end() {
+    for (const l of this.ends) l()
+  }
+  onEnd(l: () => void) {
+    this.ends.add(l)
+    return () => void this.ends.delete(l)
+  }
   listen(l: (online: boolean) => void) {
     this.listeners.add(l)
     return () => void this.listeners.delete(l)

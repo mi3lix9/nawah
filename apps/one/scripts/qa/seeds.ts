@@ -162,7 +162,7 @@ export const SEEDS: Readonly<Record<string, string>> = {
   badtoken: `${REFUSE} db.agents.saveConnection = () => refuse("Invalid", "Telegram doesn't know this key. Copy it again.")`,
   pickblock: `[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent === "Block").click()`,
   confirmblock: `[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent.startsWith("Block")).click()`,
-  ended: `${REFUSE} for (const k of ["homeRows", "myServer", "botsList"]) db[k] = () => refuse("Unauthenticated", "Your session ended"); db.trouble.setOnline(false); setTimeout(() => db.trouble.setOnline(true), 300)`,
+  ended: `db.trouble.end()`,
   tags: `${ROOM("general")} ${SAY} say("p_hussein", "The notes are ready #release"); say("p_zahraa", "New icons #design #release"); say("p_hassan", "Who can look? #help")`,
   readonly: `const l = db.roleBook.rolesOf("g_team"); l[0] = { ...l[0], permissions: ["ViewRoom"] }; db.emitGroup("g_team")`,
   toolong: `document.execCommand("insertText", false, "The valley is two hours away, and Hassan brings the food. ".repeat(143))`,

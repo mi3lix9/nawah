@@ -51,6 +51,18 @@ const titleOf = (store: Store, conversationId: string): string => {
 }
 
 const card = (key: string, node: ReactNode): Page => ({ key, kind: "card", node })
+/** One thing to say or to answer: on a piece of glass over the wallpaper; with one pane it is the page. */
+const note = (key: string, node: ReactNode): Page => ({
+  key,
+  kind: "empty",
+  node: (
+    <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto md:p-4">
+      <div className="glass flex min-h-0 flex-1 flex-col md:m-auto md:w-full md:max-w-110 md:flex-none md:rounded-sheet">
+        {node}
+      </div>
+    </div>
+  ),
+})
 const pane = (key: string, node: ReactNode): Page => ({ key, kind: "pane", node })
 
 /** The page for `route`; null when its pane is closed (with one pane, a tab is its list alone). */
@@ -62,7 +74,7 @@ export const pageOf = (
   if (o.missing)
     return "groupId" in route
       ? { key: "missing", kind: "chat", node: <GroupGone /> }
-      : card("missing", <NotFoundPane />)
+      : note("missing", <NotFoundPane />)
   if (o.conversationId !== null)
     return {
       key: `c:${o.conversationId}`,
@@ -103,9 +115,9 @@ export const pageOf = (
         node: gated(<ChannelPane channelId={route.channelId} />),
       }
     case "ChannelInvite":
-      return card(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
+      return note(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
     case "PersonInvite":
-      return card(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
+      return note(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
     case "Inbox":
       return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
@@ -115,7 +127,7 @@ export const pageOf = (
       if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return pane("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
     case "Join":
-      return card(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
+      return note(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
     case "GroupSettings":
       return pane(`gs:${route.groupId}`, <GroupPages key={pageKey(route)} route={route} />)
     case "StickerPack":
@@ -123,7 +135,7 @@ export const pageOf = (
     case "BotTemplate":
       return card(`bot:${route.templateId}`, <BotTemplateRoute id={route.templateId} />)
     case "NotFound":
-      return card("missing", <NotFoundPane />)
+      return note("missing", <NotFoundPane />)
   }
 }
 
