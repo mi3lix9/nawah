@@ -3,7 +3,7 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Icon, type IconName } from "../../ui/index.ts"
-import { rowClass, WindowBar, Words } from "../bot/settings/parts.tsx"
+import { BarTitle, rowClass, WindowBar, Words } from "../bot/settings/parts.tsx"
 
 /** Loads my Groups that aren't in the store yet, for a list of them; whether some are still on their way. */
 export const useAllGroups = (): boolean => {
@@ -55,7 +55,7 @@ export const Window = ({
   <>
     <WindowBar title={title} back={back} end={end} />
     <main key={place} data-page={place} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {children}
+      <BarTitle.Provider value={title}>{children}</BarTitle.Provider>
     </main>
   </>
 )

@@ -21,7 +21,7 @@ import { Groups, loadBotPlaces, OnePlace } from "./Groups.tsx"
 import { Instructions } from "./Instructions.tsx"
 import { Memory } from "./Memory.tsx"
 import { Move } from "./Move.tsx"
-import { Forward, type PageProps, WindowBar } from "./parts.tsx"
+import { Forward, type PageProps, WindowBar, BarTitle } from "./parts.tsx"
 import { People } from "./People.tsx"
 import { Permissions } from "./Permissions.tsx"
 import { useSaveState } from "./save.ts"
@@ -262,19 +262,16 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
     }
   }
 
+  const title = phone && tab ? word(tab) : t("title.botSettings")
   return (
     <>
-      <WindowBar
-        title={phone && tab ? word(tab) : t("title.botSettings")}
-        back={back && (() => openSheet(back))}
-        end={<SaveState botId={bot.id} />}
-      />
+      <WindowBar title={title} back={back && (() => openSheet(back))} end={<SaveState botId={bot.id} />} />
       <div className="flex min-h-0 flex-1">
         {phone && tab ? null : side}
         {tab ? (
           // Keyed by page: each opens at its top, and one left behind saves what was typed.
           <main key={`${tab} ${pageKey(s)}`} className="flex min-w-0 flex-1 flex-col">
-            {open(tab)}
+            <BarTitle.Provider value={title}>{open(tab)}</BarTitle.Provider>
           </main>
         ) : null}
       </div>

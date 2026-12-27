@@ -2398,7 +2398,7 @@ export const webAr: Translation<typeof webEn> = {
   "bs.online": "متصل الآن",
   "bs.offline": "غير متصل. الرسائل تنتظر حتى يعود.",
   "bs.ownFolder": "مجلد خاص به",
-  "bs.move": "انقله",
+  "bs.move": "انقل",
   "bs.moveNote": "عند النقل لا تنتقل ملفاته، وتُمسح قائمة «سمحت له دائمًا».",
   "bs.moveTitle": "انقل البوت",
   "bs.moveLead": "كل عمله يتم على هذا الحاسوب، مهما كان من يطلب.",

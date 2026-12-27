@@ -1,7 +1,7 @@
 // What the Bot windows are drawn with (its settings, New Bot, templates, sharing): the window's bar, a page that scrolls
 // over its buttons, and lists of rows. The look is the kit's; here a list lies on a window, so its cards are tinted.
 import type { Bot } from "@nawah/contracts"
-import { type ReactNode, type Ref, useId, useState } from "react"
+import { createContext, type ReactNode, type Ref, useContext, useId, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
@@ -48,6 +48,9 @@ export const Page = ({ children, footer }: { children: ReactNode; footer?: React
   </>
 )
 
+/** What the window's bar says over a page, so the page doesn't say it again. */
+export const BarTitle = createContext<string | null>(null)
+
 /** A page's title and what it is about; `titleRef` takes the focus when the page opens. */
 export const PageHead = ({
   title,
@@ -59,17 +62,24 @@ export const PageHead = ({
   lead: string
   action?: ReactNode
   titleRef: Ref<HTMLHeadingElement>
-}) => (
-  <div className="mb-4 flex items-start gap-3">
-    <div className="min-w-0 flex-1">
-      <h3 ref={titleRef} tabIndex={-1} className="m-0 text-title leading-tight font-bold outline-none">
-        {title}
-      </h3>
-      <p className="m-0 mt-0.5 text-sub text-muted">{lead}</p>
+}) => {
+  const said = useContext(BarTitle) === title
+  return (
+    <div className="mb-4 flex items-start gap-3">
+      <div className="min-w-0 flex-1">
+        <h3
+          ref={titleRef}
+          tabIndex={-1}
+          className={said ? "sr-only" : "m-0 text-title leading-tight font-bold outline-none"}
+        >
+          {title}
+        </h3>
+        <p className="m-0 mt-0.5 text-sub text-muted">{lead}</p>
+      </div>
+      {action}
     </div>
-    {action}
-  </div>
-)
+  )
+}
 
 export const Heading = ({ children, hint }: { children: ReactNode; hint?: string | undefined }) => (
   <div className="mt-6 mb-2 px-1">

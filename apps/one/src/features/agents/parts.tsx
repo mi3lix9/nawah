@@ -79,7 +79,7 @@ export const useBotPlaces = (botId: string) => {
   const names: TaskNames = {
     place: (groupId, roomId) => {
       const room = roomId === null ? undefined : rooms.find((r) => r.roomId === roomId)
-      const name = room ? `#${room.name}` : store.groups[groupId]?.group.name
+      const name = room ? iso(`#${room.name}`) : store.groups[groupId]?.group.name
       return name ? iso(name) : null
     },
     room: (conversationId) => {

@@ -235,7 +235,7 @@ const Answered = ({
 const Link = ({ words, onClick }: { words: string; onClick: () => void }) => (
   <button
     type="button"
-    className="inline-flex min-h-hit items-center rounded-control px-2 text-sub font-semibold text-accent-text"
+    className="inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-2 text-sub font-semibold text-accent-text"
     onClick={onClick}
   >
     {words}

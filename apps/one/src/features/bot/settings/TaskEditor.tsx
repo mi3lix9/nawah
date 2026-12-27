@@ -467,7 +467,7 @@ export const TaskEditor = ({
                       { value: "any", label: t("ag.anyRoom") },
                       ...rooms
                         .filter((r) => r.groupId === w.groupId)
-                        .map((r) => ({ value: r.roomId, label: `#${r.name}` })),
+                        .map((r) => ({ value: r.roomId, label: iso(`#${r.name}`) })),
                     ]}
                     onPick={(v) => set({ when: { ...w, roomId: (v === "any" ? null : v) as never } })}
                   />
@@ -516,7 +516,7 @@ export const TaskEditor = ({
                 value={w.connectionId}
                 options={connections.map((c) => ({
                   value: c.id,
-                  label: `${c.name} → #${rooms.find((r) => r.roomId === c.roomId)?.name ?? "?"}`,
+                  label: `${iso(c.name)} → ${iso(`#${rooms.find((r) => r.roomId === c.roomId)?.name ?? "?"}`)}`,
                 }))}
                 onPick={(v) => set({ when: { _tag: "connection", connectionId: v as never } })}
               />
@@ -584,7 +584,10 @@ export const TaskEditor = ({
               <Select
                 label={t("ag.room")}
                 value={d.target.conversationId}
-                options={rooms.map((r) => ({ value: r.conversationId, label: `${r.groupName} › #${r.name}` }))}
+                options={rooms.map((r) => ({
+                  value: r.conversationId,
+                  label: `${iso(r.groupName)} › ${iso(`#${r.name}`)}`,
+                }))}
                 onPick={(v) => set({ target: { _tag: "conversation", conversationId: v as never } })}
               />
               <p className={hint}>{t("ag.roomGate")}</p>
