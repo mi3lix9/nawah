@@ -1,9 +1,11 @@
 // What the Bot windows are drawn with (its settings, New Bot, templates, sharing): the window's bar, a page that scrolls
 // over its buttons, and lists of rows. The look is the kit's; here a list lies on a window, so its cards are tinted.
+import type { Bot } from "@nawah/contracts"
 import { type ReactNode, type Ref, useId, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
+import { useSessionState } from "../../../session/provider.tsx"
 import {
   Button,
   cn,
@@ -19,6 +21,7 @@ import {
 import { Tick } from "../../../ui/Check.tsx"
 import { press, pressRow, ringInside } from "../../../ui/press.ts"
 import { SwitchMark } from "../../../ui/Switch.tsx"
+import { ownerOf } from "../turn/steps.ts"
 
 /** The bar of a Bot window: Back when there is a page before, its title, and Close. */
 export const WindowBar = ({ title, back, end }: { title: string; back: (() => void) | null; end?: ReactNode }) => (
@@ -79,6 +82,19 @@ export const Heading = ({ children, hint }: { children: ReactNode; hint?: string
 export const Hint = ({ children }: { children: ReactNode }) => (
   <p className="m-0 mt-2 px-1 text-meta wrap-anywhere text-muted">{children}</p>
 )
+
+/** What it costs the owner when others use their Bot: said where they choose who may. */
+export const OthersUse = ({ bot }: { bot: Bot }) => {
+  const { store } = useSessionState()
+  const { computer } = ownerOf(store, bot.id)
+  return (
+    <div className="mt-3">
+      <Note tone="info" icon="laptop">
+        {t("bs.othersUse", { name: iso(bot.displayName), computer })}
+      </Note>
+    </div>
+  )
+}
 
 const box = "m-0 flex list-none flex-col divide-y divide-rule overflow-hidden rounded-card bg-surface-2 p-0"
 

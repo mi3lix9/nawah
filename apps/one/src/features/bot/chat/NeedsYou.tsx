@@ -9,18 +9,19 @@ import { useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon } from "../../../ui/index.ts"
 import { press } from "../../../ui/press.ts"
 import { scrollToId } from "../../conversation/reveal.ts"
+import { useWhilePressed } from "../turn/Held.tsx"
+import { threadOfCard } from "../turn/steps.ts"
 import { focusIn, useOnScreen } from "./onScreen"
 
 export const NeedsYou = ({ bot: b, conversationId }: { bot: BotWithStatus; conversationId: string }) => {
-  const { store } = useSessionState()
+  // It comes and goes over the messages, so it would move a card too.
+  const { store } = useWhilePressed(useSessionState())
   const open = useUi((u) => u.threadRootId)
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const pending = mine ? pendingApprovalsFor(store, b.bot.id) : []
   const first = pending.find((a) => a.conversationId === conversationId) ?? pending[0]
   const id = first ? `approval-${first.id}` : null
-  const root = first
-    ? (Object.entries(store.threads).find(([, list]) => list.some((m) => m.ref === first.id))?.[0] ?? null)
-    : null
+  const root = first ? threadOfCard(store, first.id) : null
   const seen = useOnScreen(id, first?.conversationId === conversationId && root === open)
   if (!first || id === null || seen) return null
   const show = () => {

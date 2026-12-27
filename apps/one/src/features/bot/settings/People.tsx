@@ -41,6 +41,7 @@ import {
   List,
   More,
   NoRows,
+  OthersUse,
   Page,
   PageHead,
   type PageProps,
@@ -96,6 +97,7 @@ const Access = ({ bot }: { bot: Bot }) => {
         }))}
         pick={(useAccess) => void save({ useAccess })}
       />
+      <OthersUse bot={bot} />
       <Grants bot={bot} />
       {otherPlaces ? (
         <div className="mt-4">

@@ -126,3 +126,76 @@ test(
   },
   LONG,
 )
+
+/** The open Thread's name and what is under the Bot's, in its top bar. */
+const bar = (app: App) => app.read<string>('return pane("main").querySelector("[data-topbar]").innerText')
+
+test(
+  "Stop is there while the Bot works in another Thread, says which, and stops that one",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "long answer")
+    await until("Stop", () => app.has("Stop Atlas"))
+    await app.tap("New Thread")
+    await until("Stop for the other Thread", () => app.has("Stop \u2068Atlas\u2069 in \u2068long answer"))
+    expect(await bar(app)).toContain("Works in \u2068long answer")
+    await app.tap("Stop \u2068Atlas\u2069 in")
+    await comes(() => app.has("Stop"), false)
+  },
+  LONG,
+)
+
+test(
+  "an Approval that closes doesn't move another's button while it is pressed",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "three things")
+    const cards = '[...document.querySelectorAll("[id^=approval-]")].filter(seen)'
+    await until("three Approvals", () => app.read<boolean>(`return ${cards}.length === 3`))
+    // The next in line is one line now, and opens as soon as the first is answered.
+    await sleep(500)
+    const at = await app.read<{ x: number; y: number; w: number; h: number }>(
+      `window.pressed = ${cards}[1]; return box(window.pressed)`,
+    )
+    await sleep(200)
+    // Its middle: a pressed button is drawn a little smaller.
+    const place = () =>
+      app.read<string>(
+        "const r = box(window.pressed); return [r.x + r.w / 2, r.y + r.h / 2, r.w > 0].map((n) => Math.round(Number(n))).join()",
+      )
+    const before = await place()
+    const mouse = (type: string) =>
+      app.view.cdp("Input.dispatchMouseEvent", {
+        type,
+        ...{ x: at.x + at.w / 2, y: at.y + at.h / 2, button: "left", buttons: 1, clickCount: 1 },
+      })
+    await mouse("mousePressed")
+    // Somebody answers the first one elsewhere at that moment.
+    await app.read(`[...${cards}[0].querySelectorAll("button")].find((b) => b.textContent === "Allow once").click()`)
+    await sleep(500)
+    expect(await place()).toBe(before)
+    await mouse("mouseReleased")
+    await until("the first one's answer", () =>
+      app.read<boolean>('return document.querySelector("[data-answered]") !== null'),
+    )
+    await until("the next one, open", () =>
+      app.read<boolean>(`return ${cards}.at(-2).textContent.includes("Allow once")`),
+    )
+  },
+  LONG,
+)
+
+test(
+  "who may use a Bot, and guest mode, say whose computer and AI plan it runs on",
+  async () => {
+    const app = await open("/settings/bots", 1024, 768)
+    await app.tap("Atlas settings")
+    const says = "it works on \u2068ali-laptop\u2069 and uses your AI plan"
+    await shows(app, "Where does the Bot work?")
+    await shows(app, says)
+    await app.tap("People")
+    await shows(app, "Who can use it?")
+    await shows(app, says)
+  },
+  LONG,
+)

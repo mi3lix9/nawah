@@ -1,20 +1,20 @@
 // A Bot chat's header: Back, the Bot and what it does now (a tap opens its settings, or its profile), Stop while it
-// works, and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
-import { botStateFor, botStateWords, runningTurn, sameId, type Store } from "@nawah/client"
-import type { BotWithStatus, Message } from "@nawah/contracts"
-import { type ReactNode, useState } from "react"
+// works (also in another Thread: it says which), and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
+import { botStateFor, botStateWords, sameId, type Store, turnToStop } from "@nawah/client"
+import type { BotWithStatus } from "@nawah/contracts"
+import { type ReactNode, useEffect, useState } from "react"
 import { back, closeSide, openSide, useAddress } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { threadName } from "../../../app/select.ts"
 import { openSheet, setUi } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { BotTag, Button, Capsule, cn, Icon, IconButton, useToast } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { NextRow } from "../../agents/NextRow.tsx"
 import { focusComposer } from "../../conversation/composer/send.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
-import { findRoot } from "../../thread/actions.ts"
+import { findRoot, loadThread } from "../../thread/actions.ts"
 import { ThreadMenuButton } from "../../thread/threads.tsx"
 
 /** Shows a Bot's Thread as the page; with one pane the list of Threads was over it. */
@@ -36,13 +36,13 @@ export const useNewThread = (conversationId: string) => {
   }
 }
 
-const Stop = ({ botId, turnId, name }: { botId: string; turnId: string; name: string }) => {
+const Stop = ({ botId, turnId, label }: { botId: string; turnId: string; label: string }) => {
   const session = useSession()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
   return (
     <Button
-      aria-label={t("header.stopNamed", { name })}
+      aria-label={label}
       className="shrink-0 gap-1.5 px-3.5 text-danger"
       busy={busy === turnId}
       onClick={() => {
@@ -78,9 +78,27 @@ const NewButton = ({ label, disabled, onClick }: { label: string; disabled?: boo
   </button>
 )
 
-/** The messages the Bot may be writing in: the open Thread's, or in one chat the main flow. */
-const flow = (store: Store, conversationId: string, rootId: string | null): ReadonlyArray<Message> =>
-  rootId === null ? (store.messages[conversationId] ?? []) : (store.threads[rootId] ?? [])
+/** Threads not loaded yet that a busy Bot may work in: those said to be at work, and the newest. Their ids, by comma. */
+const unread = (store: Store, conversationId: string) => {
+  const roots = [...(store.threadLists[conversationId] ?? []), ...(store.messages[conversationId] ?? [])]
+  const busy = roots.filter((m) => store.botThreads[m.id] !== undefined)
+  const newest = (store.threadLists[conversationId] ?? []).slice(0, 3)
+  return [...new Set([...busy, ...newest].map((m) => m.id as string))].filter((id) => !store.threads[id]).join()
+}
+
+/** The turn Stop ends. Only a loaded Thread shows its turn, so while the Bot works and none is found it looks further. */
+const useTurn = (b: BotWithStatus, conversationId: string, open: string | null, mine: boolean) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const turn = mine ? turnToStop(store, conversationId, b.bot.id, open) : null
+  const { state } = botStateFor(store, b.bot.id) ?? b.status
+  const look = mine && turn === null && (state === "working" || state === "needs-you")
+  const ids = look ? unread(store, conversationId) : ""
+  useEffect(() => {
+    for (const id of ids === "" ? [] : ids.split(",")) void loadThread(session, id).catch(() => {})
+  }, [session, ids])
+  return turn
+}
 
 export const BotHeader = ({
   bot: b,
@@ -100,10 +118,13 @@ export const BotHeader = ({
   const startNew = useNewThread(conversationId)
   const status = botStateFor(store, b.bot.id) ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
-  const turn = runningTurn(flow(store, conversationId, rootId), b.bot.id)
+  const oneChat = b.bot.chatMode === "single"
+  const turn = useTurn(b, conversationId, rootId ?? (oneChat ? "main" : null), mine)
   const root = rootId === null ? undefined : findRoot(store, rootId)
   const listed = side?._tag === "threads"
-  const oneChat = b.bot.chatMode === "single"
+  // In another Thread: its name goes under the Bot's, beside Stop.
+  const other = turn?.threadId ? findRoot(store, turn.threadId) : undefined
+  const thread = turn?.threadId ? iso((other && threadName(other)) || t("title.thread")) : null
   const newConversation = () =>
     session.call("bots.newConversation", { conversationId: conversationId as never }).then(
       () => focusComposer(conversationId),
@@ -150,14 +171,26 @@ export const BotHeader = ({
         tag={<BotTag />}
         sub={
           <span role="status" aria-live="polite">
-            {botStateWords(status.state, status.detail)}
+            {thread === null
+              ? botStateWords(status.state, status.detail)
+              : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}
           </span>
         }
         onOpen={() => openSheet(mine ? { _tag: "BotSettings", botId: b.bot.id } : { _tag: "Profile", id: b.bot.id })}
         openLabel={t(mine ? "title.botSettings" : "profile.title")}
         end={
           <>
-            {turn && mine ? <Stop botId={b.bot.id} turnId={turn.botTurnId} name={b.bot.displayName} /> : null}
+            {turn ? (
+              <Stop
+                botId={b.bot.id}
+                turnId={turn.turnId}
+                label={
+                  thread === null
+                    ? t("header.stopNamed", { name: b.bot.displayName })
+                    : t("chat.stopIn", { name: iso(b.bot.displayName), thread })
+                }
+              />
+            ) : null}
             {root ? <ThreadMenuButton root={root} /> : null}
           </>
         }

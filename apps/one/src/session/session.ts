@@ -15,6 +15,7 @@
  * After every (re)connect the session reloads `bootstrap`, marks every conversation delivered (one
  * `markAllDelivered`) and preloads `preloadTargets`, 4 at a time (nothing marked read, failures silent);
  * live messages from others are acked in one call about every second.
+ * Live changes are in `getState()` at once; subscribers hear of them at most once a frame.
  * It sends a heartbeat every 25 s (SPEC §8.3).
  * `connection`: "connecting" until the socket opens, then "online" / "offline".
  * When the server refuses the session (`Ended`), `onEnded` runs once: the provider signs out.
@@ -61,6 +62,7 @@ import {
 import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
+import { oncePerFrame } from "./frames.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -118,12 +120,15 @@ export const makeSession = (o: {
   let disposing: Promise<void> | null = null
   const timers = new Set<ReturnType<typeof setTimeout>>()
 
-  const set = (next: SessionState) => {
+  const tell = oncePerFrame(() => listeners.forEach((l) => l()))
+  const set = (next: SessionState, when: "now" | "soon" = "now") => {
     if (disposed || next === state) return
     state = next
-    listeners.forEach((l) => l())
+    tell[when]()
   }
   const update = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) })
+  /** For what arrives live: `getState` has it at once, the screen hears of it once a frame however much comes in. */
+  const updateLive = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) }, "soon")
 
   const withClient = <A, E>(f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
     Effect.gen(function* () {
@@ -196,7 +201,13 @@ export const makeSession = (o: {
   let sayKnown = () => {}
   const summariesKnown = new Promise<void>((done) => (sayKnown = done))
   const read = () => state.store
-  const follower = makeSummaryFollower({ call, read, update, preload, openConversation: () => openConversationId })
+  const follower = makeSummaryFollower({
+    call,
+    read,
+    update: updateLive,
+    preload,
+    openConversation: () => openConversationId,
+  })
   const followUps = makeFollowUps({
     call,
     read,
@@ -285,7 +296,7 @@ export const makeSession = (o: {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
-          update((s) => applyLive(s, event, { openConversationId: o.visible() ? openConversationId : null }))
+          updateLive((s) => applyLive(s, event, { openConversationId: o.visible() ? openConversationId : null }))
           follower.onLive(event)
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
@@ -331,6 +342,7 @@ export const makeSession = (o: {
 
   const dispose = () => {
     disposed = true
+    tell.stop()
     timers.forEach(clearTimeout)
     listeners.clear()
     disposing ??= Effect.runPromise(

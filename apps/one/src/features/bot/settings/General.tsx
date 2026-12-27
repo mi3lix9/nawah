@@ -23,6 +23,7 @@ import {
   KeptNote,
   List,
   More,
+  OthersUse,
   Page,
   PageHead,
   type PageProps,
@@ -247,6 +248,7 @@ export const General = ({
               <Hint>{t("bs.guestSees")}</Hint>
             </div>
           ) : null}
+          <OthersUse bot={bot} />
         </>
       ) : null}
 

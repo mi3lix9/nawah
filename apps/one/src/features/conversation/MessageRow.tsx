@@ -42,7 +42,7 @@ import { useRef } from "react"
 import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
 import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
-import { ApprovalCard } from "../bot/turn/Approval.tsx"
+import { HeldCard } from "../bot/turn/Held.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
@@ -379,7 +379,7 @@ export const MessageRow = (p: MessageRowProps) => {
         </p>
       )
     if (editingNow) return <EditForm body={editingNow.body} picks={editingNow.picks} store={store} act={act} />
-    if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} />
+    if (m.kind === "approval" && m.ref) return <HeldCard m={m} store={store} />
     if (m.kind === "bot-html") return <PageCard m={m} act={act} />
     const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
     // One sticker alone: big, without a bubble; its time and reactions are chips under it.

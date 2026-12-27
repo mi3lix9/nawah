@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { Message } from "@nawah/contracts"
 import { emptyStore, type Store } from "./store.ts"
-import { splitBlocks, turnEnd, waitingOn } from "./turnEnd.ts"
+import { splitBlocks, turnEnd, unanswered, waitingOn } from "./turnEnd.ts"
 
 const reply = (body: string, o: Partial<Record<keyof Message, unknown>> = {}) =>
   ({ kind: "bot-reply", body, streaming: false, ...o }) as unknown as Message
@@ -59,7 +59,15 @@ describe("a message its Bot hasn't taken yet", () => {
         },
       },
     }) as unknown as Store
-  const mine = { id: "m_1", conversationId: "c_1", authorId: "p_me", kind: "text", deletedAt: null } as never
+  const mine = {
+    id: "m_1",
+    conversationId: "c_1",
+    authorId: "p_me",
+    kind: "text",
+    deletedAt: null,
+    replyCount: 0,
+    lastReplyAt: null,
+  } as never
   const said = (o: object) => ({ id: "m_2", authorId: "b_1", kind: "bot-reply", deletedAt: null, ...o }) as never
 
   it("waits for the computer, for the turn before it, or is just starting", () => {
@@ -74,6 +82,17 @@ describe("a message its Bot hasn't taken yet", () => {
     assert.isNull(waitingOn(store("working"), "c_1", [mine, said({ streaming: true })]))
     assert.isNull(waitingOn(store("idle"), "c_1", [said({ streaming: false })]))
     assert.isNull(waitingOn(store("idle"), "c_1", []))
+  })
+  it("stays answered after the Bot's reply was deleted: nothing runs", () => {
+    assert.isNull(waitingOn(store("idle"), "c_1", [mine, said({ streaming: false, deletedAt: 5 })]))
+    // The reply isn't loaded; the message still knows when it was answered.
+    const answered = { ...(mine as object), replyCount: 0, lastReplyAt: 4 } as never
+    assert.isNull(waitingOn(store("idle"), "c_1", [answered]))
+    // Nor does it wait in the list of Threads.
+    assert.deepStrictEqual([unanswered(answered), unanswered(mine)], [false, true])
+    // What I write after it waits again.
+    const next = { ...(mine as object), id: "m_3" } as never
+    assert.strictEqual(waitingOn(store("idle"), "c_1", [mine, said({ deletedAt: 5 }), next])?.message.id, "m_3")
   })
 })
 

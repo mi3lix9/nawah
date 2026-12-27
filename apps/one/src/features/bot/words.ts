@@ -84,6 +84,9 @@ export const botEn = {
   "chat.one": "One ongoing chat",
   "chat.new": "New Thread",
   "chat.allThreads": "All Threads",
+  "chat.worksIn": "Works in {thread}",
+  "chat.waitsIn": "Waits for you in {thread}",
+  "chat.stopIn": "Stop {name} in {thread}",
   "chat.none": "No Threads yet",
   "chat.noneSub": "Write to {bot} and the first one starts here.",
   "chat.waiting": { one: "{count} Approval waiting", other: "{count} Approvals waiting" },
@@ -114,6 +117,7 @@ export const botEn = {
   "team.youAnswer": "You answer here",
   "team.nobody": "Nobody answers here yet",
   // its settings and Connections
+  "bs.othersUse": "When someone else uses {name}, it works on {computer} and uses your AI plan.",
   "bs.connections": "Connections",
   "bs.connectionsLead": "People outside can write to a Room, and {name} can answer.",
   "bs.connectionsNoGroup": "A Connection lands in a Group's Room. Add this Bot to a Group first.",
@@ -262,6 +266,9 @@ export const botAr: Translation<typeof botEn> = {
   "chat.one": "محادثة واحدة مستمرة",
   "chat.new": "سلسلة جديدة",
   "chat.allThreads": "كل السلاسل",
+  "chat.worksIn": "يعمل في {thread}",
+  "chat.waitsIn": "ينتظرك في {thread}",
+  "chat.stopIn": "أوقف {name} في {thread}",
   "chat.none": "لا سلاسل بعد",
   "chat.noneSub": "اكتب إلى {bot} لتبدأ أول سلسلة هنا.",
   "chat.waiting": {
@@ -330,6 +337,7 @@ export const botAr: Translation<typeof botEn> = {
   "team.youAnswer": "أنت تجيب هنا",
   "team.nobody": "لا أحد يجيب هنا بعد",
   // its settings and Connections
+  "bs.othersUse": "عندما يستخدم غيرك {name}، يعمل على {computer} ويستهلك من اشتراك الذكاء لديك.",
   "bs.connections": "الاتصالات",
   "bs.connectionsLead": "يكتب الناس من الخارج إلى غرفة، ويجيب {name}.",
   "bs.connectionsNoGroup": "يصل الاتصال إلى غرفة في مجموعة. أضف هذا البوت إلى مجموعة أولًا.",

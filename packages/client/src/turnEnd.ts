@@ -50,6 +50,10 @@ export const turnEnd = (m: Pick<Message, "kind" | "body" | "streaming">): TurnEn
 /** `off`: its computer is off; `next`: it does something else first; `starting`: it has it, and nothing shows yet. */
 export type WaitingWhy = "off" | "next" | "starting"
 
+/** A written message nobody answered under it. One whose only answer was deleted since was answered: nothing runs. */
+export const unanswered = (m: Message) =>
+  m.kind === "text" && m.deletedAt === null && m.replyCount === 0 && m.lastReplyAt === null
+
 /** My newest message in a Bot chat (or in one of its Threads), while the Bot hasn't begun to answer it. */
 export const waitingOn = (
   store: Store,
@@ -58,9 +62,10 @@ export const waitingOn = (
 ): { readonly message: Message; readonly botId: string; readonly why: WaitingWhy } | null => {
   const view = store.conversations[conversationId]
   const bot = view?.conversation.kind === "bot-chat" ? view.members.bots[0] : undefined
-  const last = list.findLast((m) => m.deletedAt === null && m.kind !== "bot-step")
-  if (!bot || !last || last.kind !== "text" || last.replyCount > 0 || !sameId(last.authorId, store.me?.person.id))
-    return null
+  // A reply of the Bot answered it, also one that was deleted since.
+  const last = list.findLast((m) => m.kind !== "bot-step" && (m.deletedAt === null || sameId(m.authorId, bot?.bot.id)))
+  if (!bot || !last || !unanswered(last)) return null
+  if (!sameId(last.authorId, store.me?.person.id)) return null
   const state = (store.botStatus[bot.bot.id] ?? bot.status).state
   return {
     message: last,
