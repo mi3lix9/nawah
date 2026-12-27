@@ -342,3 +342,49 @@ test(
   },
   LONG,
 )
+
+test(
+  "a Forum opens at its newest Post, shows a newer one, and leaves somebody who reads further down where they are",
+  async () => {
+    const app = await open("/g/g_team", 844, 390)
+    const add = (title: string, n: number) =>
+      app.read(`
+        const db = nawahFake
+        const room = [...db.rooms.values()].find((r) => r.groupId === "g_team" && r.kind === "forum")
+        for (let i = 1; i <= ${n}; i++) {
+          const at = Date.now()
+          const m = db.insertMessage({ conversationId: room.conversationId, authorId: "p_hussein", body: "Text" })
+          const post = { ...m, threadTitle: ${JSON.stringify(title)} + i, lastReplyAt: at + i }
+          const all = db.messages.get(room.conversationId)
+          all[all.findIndex((x) => x.id === m.id)] = post
+          db.emit({ _tag: "MessageUpserted", message: post })
+        }
+        return true`)
+    const LIST = `const at = [...document.querySelectorAll("[data-post]")]; let list = at[0]; while (list && !(list.scrollHeight > list.clientHeight + 4 && ["auto", "scroll"].includes(getComputedStyle(list).overflowY))) list = list.parentElement;`
+    const top = () => app.read<number>(`${LIST} return list ? Math.round(list.scrollTop) : -1`)
+    const place = (title: string) =>
+      app.read<number>(
+        `${LIST} return Math.round(at.find((e) => e.textContent.includes(${JSON.stringify(title)})).getBoundingClientRect().top)`,
+      )
+    await app.tap("help-desk")
+    await shows(app, "Photos don't load on Android")
+    await sleep(SLIDE)
+    expect(await top()).toBe(0)
+    await add("Newer ", 8)
+    await shows(app, "Newer 8")
+    await sleep(SLIDE)
+    expect(await top()).toBe(0)
+    // A wheel, as somebody would.
+    const at = await app.read<{ x: number; y: number }>(
+      `${LIST} const r = list.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`,
+    )
+    await app.view.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY: 300 })
+    await sleep(SLIDE)
+    expect(await top()).toBeGreaterThan(200)
+    const was = await place("Newer 5")
+    await add("Newest ", 1)
+    await sleep(SLIDE)
+    expect(Math.abs((await place("Newer 5")) - was)).toBeLessThanOrEqual(1)
+  },
+  LONG,
+)

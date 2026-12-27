@@ -13,7 +13,8 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import type { VirtualListHandle } from "one/ui"
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -184,6 +185,21 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
     // Each answer asks for the next part, also one so fast that nothing was drawn while it was on its way.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reads, turn])
+  // The list keeps what is being read where it is when a Post comes above it. At the top that would hide the newest one:
+  // two Posts are known here, and the others come while the Room opens.
+  const list = useRef<VirtualListHandle>(null)
+  const shown = `${closed} ${tag?.id}`
+  const read = useRef("")
+  const top = rows[0]?.id
+  useLayoutEffect(() => {
+    if (read.current === shown) return
+    let frames = 6
+    let frame = requestAnimationFrame(function up() {
+      list.current?.scrollTo({ y: 0, animated: false })
+      if (--frames > 0) frame = requestAnimationFrame(up)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [top, shown])
   const canPost = can(myConversationPermissions(store, conversationId) ?? [], "SendMessages")
   const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
@@ -237,7 +253,12 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
       </Column>
       {rows.length > 0 ? (
         <PageList
-          key={`${closed} ${tag?.id}`}
+          key={shown}
+          ref={list}
+          onScroll={(e) => {
+            // Somebody's own scroll: from then on their place is kept, until they are back at the top.
+            if (e.userInitiated) read.current = e.offset.y > 8 ? shown : ""
+          }}
           items={rows}
           itemKey={(p) => p.id}
           estimatedRowHeight={112}
