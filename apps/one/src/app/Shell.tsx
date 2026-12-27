@@ -56,20 +56,23 @@ import { usePaneMotion } from "./usePaneMotion.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/** With one pane, a page that opens with a slide is drawn once the slide is nearly there (`smooth` is 90% there after 247 ms):
- *  Android runs this on the thread that draws, and a long task would freeze the movement. */
-const SETTLING = 220
+/** With one pane, a page that opens with a slide is drawn once the slide is there (`smooth` has under 1% left after 450 ms).
+ *  The web and Android both run this on the thread that moves the pane: drawn sooner, the page freezes it on its way. */
+const SETTLING = 450
 
-/** Whether what `key` names may be drawn now. */
+/** Whether what `key` names may be drawn now; without a key, whether what the closing pane keeps was drawn: a page that
+ *  turns back before it was isn't drawn on its way out. */
 const useSettled = (key: string | null, moving: boolean) => {
   const [ready, setReady] = useState(key)
+  const drawn = useRef(false)
   useEffect(() => {
     if (ready === key) return
     if (key === null || !moving) return setReady(key)
     const timer = setTimeout(() => startTransition(() => setReady(key)), SETTLING)
     return () => clearTimeout(timer)
   }, [ready, key, moving])
-  return ready === key || !moving
+  if (key !== null) drawn.current = ready === key || !moving
+  return drawn.current
 }
 
 /** What a closing pane still shows until it is gone. */
@@ -322,15 +325,15 @@ export const Shell = () => {
             ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
-            {pageKept && (page === null || pageReady) ? (
+            {pageKept && pageReady ? (
               <PageFrame key={pageKept.key} card={onCard(pageKept) && !(pageKept.kind === "pane" && single)}>
                 {pageKept.node}
               </PageFrame>
-            ) : page?.kind === "chat" ? (
+            ) : pageKept?.kind === "chat" ? (
               // The slide carries the chat's name; its messages come as it lands.
               <TopBar
                 back={<BackPill />}
-                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{page.title}</h1>}
+                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{pageKept.title}</h1>}
                 actions={null}
               />
             ) : null}
@@ -342,7 +345,7 @@ export const Shell = () => {
             ground={sideKept?._tag === "thread" && !sideKept.pins && !teamRun ? "none" : "glass"}
             grip={single && boxes.side.shown && top === "side"}
           >
-            {sideKept && (shownSide === null || sideReady) ? (
+            {sideKept && sideReady ? (
               <SidePane
                 side={sideKept}
                 conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}

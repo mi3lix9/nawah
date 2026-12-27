@@ -328,6 +328,7 @@ export const MessageMenu = ({
         still={() => held.current}
         opener={box}
         lift={lifts ? content : undefined}
+        onLanded={() => setAway(false)}
         onGone={() => setAway(false)}
         onClose={() => {
           if (!held.current) close()

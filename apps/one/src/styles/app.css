@@ -320,8 +320,8 @@ dialog[open],
   *::before,
   *::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    /* None at all: with any time, however short, everything that changes shows its old state for one more frame. */
+    transition-property: none !important;
   }
 }
 

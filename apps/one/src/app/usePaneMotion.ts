@@ -4,7 +4,7 @@
 import { type Value, Values } from "one/values"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
-import { reducedMotion, smooth, snappy, type Spring, spring } from "../motion/index.ts"
+import { fadeOf, reducedMotion, smooth, snappy, type Spring, spring, useReducedMotion } from "../motion/index.ts"
 import { dir } from "./appearance.ts"
 import type { Layout } from "./layout.ts"
 import { type PaneId, PANES, type Placed, startOf } from "./panes.ts"
@@ -46,6 +46,8 @@ export interface PaneMotion {
 /** `still`: put the panes in place without moving them (the browser already did). */
 export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boolean): PaneMotion => {
   const single = layout.panes === 1
+  // Then a pane fades in over one that stands still.
+  const aside = useReducedMotion() ? 0 : ASIDE
   const { width } = layout
   const key = JSON.stringify([layout.panes, width, layout.height, placed.boxes])
   const [value] = useState(() => each((id) => Values.value(restOf(placed, id))))
@@ -54,22 +56,40 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
   const last = useRef({ placed, layout, key })
   /** Every pane that has been open since things last stood still. */
   const drawn = useRef(new Set<PaneId>())
-  if (key === atRest && !finger) drawn.current = new Set()
-  for (const id of PANES) if (placed.boxes[id].shown) drawn.current.add(id)
-  const aim = useRef(each((id) => restOf(placed, id)))
-
   /** Movements that haven't ended, and whether a finger holds a pane. */
   const running = useRef(0)
   const holding = useRef(false)
+  // Gone back before it landed, the arrangement is the one it last stood still in, and the panes still move.
+  const moving = key !== atRest || finger || running.current > 0
+  if (!moving) drawn.current = new Set()
+  for (const id of PANES) if (placed.boxes[id].shown) drawn.current.add(id)
+  const aim = useRef(each((id) => restOf(placed, id)))
+
   const settle = () => {
     const moves = PANES.some((id) => Math.abs(value[id].get() - aim.current[id]) > 0.5)
     if (running.current > 0 || holding.current || moves) return
     setAtRest(last.current.key)
     setFinger(false)
   }
+  /** Under reduced motion a pane that closes fades out where it stands, and only then is away. */
+  const fadeOut = async (id: PaneId, to: number) => {
+    const fade = fadeOf(value[id])
+    // From the next frame: the draw that closes it can take longer than the whole fade.
+    await new Promise((drawn) => requestAnimationFrame(drawn))
+    if (!(await fade.setSource(Values.timing(0, { duration: fadeMs })))) return
+    // Opened again meanwhile: it comes back.
+    if (aim.current[id] !== to) return void fade.setSource(Values.timing(1, { duration: fadeMs }))
+    value[id].set(to)
+    fade.set(1)
+  }
   const run = (id: PaneId, to: number, token: Spring, velocity?: number) => {
     aim.current[id] = to
     running.current++
+    if (reducedMotion() && to !== 0 && value[id].get() === 0)
+      return void fadeOut(id, to).then(() => {
+        running.current--
+        settle()
+      })
     void spring(value[id], to, token, velocity).then(async () => {
       // Under reduced motion it has jumped, and fades in where it is.
       if (reducedMotion()) await new Promise<void>((faded) => setTimeout(() => faded(), fadeMs))
@@ -115,12 +135,12 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       else run(id, to, smooth, speed)
     }
     settle()
+    // So that landing there is a change, and draws the panes at rest.
+    if (running.current > 0) setAtRest((k) => (k === key ? "" : k))
     // Everything this reads belongs to the arrangement `key` names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  // Under reduced motion a pane fades in over the one under it, which stays where it is.
-  const aside = reducedMotion() ? 0 : ASIDE * width * SIGN
   const offset = useMemo(() => {
     if (!single) return value
     // 1 while that pane covers the ones under it, 0 once it is off screen.
@@ -132,7 +152,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
         { left: "clamp", right: "clamp" },
       ),
     )
-    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -aside))
+    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -aside * width * SIGN))
     const main = cover.side
     const rooms = Values.max(cover.main, main)
     return {
@@ -144,7 +164,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
   }, [single, value, width, aside])
 
   return {
-    moving: key !== atRest || finger,
+    moving,
     drawn: (id) => drawn.current.has(id),
     offset,
     value,

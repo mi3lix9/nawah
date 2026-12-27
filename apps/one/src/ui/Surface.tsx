@@ -32,6 +32,8 @@ export interface SurfaceProps {
   readonly opener?: unknown
   /** With one pane: what was pressed, drawn again where it is, sharp over the blurred page and clear of the sheet. */
   readonly lift?: ReactNode
+  /** What was lifted is back in its place, which is before the sheet has left: show it there again. */
+  readonly onLanded?: (() => void) | undefined
   /** It has left the screen. */
   readonly onGone?: (() => void) | undefined
   readonly side?: "top" | "bottom" | undefined
@@ -163,7 +165,9 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   }, [slides, p.sizeKey, p.open])
 
   useLayoutEffect(() => {
-    if (!beside || !p.open) return setPlaced(null)
+    // On its way out it stays where it is.
+    if (!p.open) return
+    if (!beside) return setPlaced(null)
     const at = isAnchor(p.anchor) ? p.anchor : anchorOf(openerOf(p.anchor))
     const el = anchorOf(box.current)
     const inner = body.current
@@ -182,7 +186,12 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     const at = lifted ?? anchorOf(opener)
     const to = liftTo(at, win.height - height.current - room)
     setLifted({ ...at, maxHeight: to.maxHeight })
-    void spring(rise, p.open ? to.top - at.y : 0, snappy)
+    void spring(rise, p.open ? to.top - at.y : 0, snappy).then((there) => {
+      // The copy goes as soon as it lies on the real one: what opens next may slide over that.
+      if (!there || p.open || live.current.open) return
+      setLifted(null)
+      live.current.onLanded?.()
+    })
   }, [lifts, p.open, p.sizeKey, win.height, room])
 
   useLayoutEffect(() => (p.open ? enter(box.current, opener, p.had) : undefined), [p.open])
