@@ -59,7 +59,7 @@ import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.t
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
-import { reach } from "./message/reach.ts"
+import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
 import { SenderButton, SenderLine } from "./message/Sender.tsx"
 import { setTabStop, useTabStop } from "./message/tabStop.ts"
@@ -333,7 +333,7 @@ const Talking = (p: MessageRowProps) => {
         <SenderButton
           who={whoOf(directory(store), m.forwardedFrom)}
           act={act}
-          className="flex min-w-0 items-center gap-1 text-start text-meta opacity-80"
+          className={cn("relative flex min-w-0 items-center gap-1 text-start text-meta opacity-80", reachName)}
         >
           <Icon name="forward" size={14} />
           <span className="truncate">

@@ -734,3 +734,24 @@ test(
   },
   LONG,
 )
+
+test(
+  "My story is in My account, also in a short window, where the Story row is folded",
+  async () => {
+    for (const [w, h] of [
+      [844, 390],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/", w, h)
+      await app.tap("My account")
+      const row = 'const s = document.querySelector("[data-surface]"); return s?.getAttribute("aria-label") ?? ""'
+      await until("My account", async () => (await app.read<string>(row)) === "My account")
+      await app.read(
+        'const b = [...document.querySelectorAll("[data-surface] button")].find((e) => e.textContent.startsWith("My story")); b.scrollIntoView(); b.click()',
+      )
+      await until("the Story sheet", async () => (await app.read<string>(row)) === "My story")
+    }
+  },
+  LONG,
+)

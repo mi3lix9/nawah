@@ -6,6 +6,7 @@ import { One } from "one"
 import { type ReactNode, useState } from "react"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
+import { reachSticker } from "../conversation/message/reach.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { StickerMedia } from "./StickerMedia"
 
@@ -88,7 +89,10 @@ export const InlineSticker = ({ sticker, onOpen }: { sticker: Sticker; onOpen?: 
       type="button"
       aria-label={t("stickers.inText", { name: sticker.name })}
       data-inline-sticker={sticker.name}
-      className="inline-block cursor-pointer rounded-tight border-0 bg-transparent p-0 align-[-6px] outline-none focus-visible:ring-2 focus-visible:ring-current"
+      className={cn(
+        "relative inline-block cursor-pointer rounded-tight border-0 bg-transparent p-0 align-[-6px] outline-none focus-visible:ring-2 focus-visible:ring-current",
+        reachSticker,
+      )}
       {...hover}
       onClick={() => {
         again()
