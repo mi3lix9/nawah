@@ -22,7 +22,7 @@ describe("what the server stored in English", () => {
 
   it("a word the app no longer uses is reworded, in English too, but never a Bot's own", () => {
     const body = "New conversation"
-    assert.strictEqual(bodyWords({ kind: "system", body, ref: "new-conversation" }), "New Thread")
+    assert.strictEqual(bodyWords({ kind: "system", body, ref: "new-conversation" }), "Started fresh")
     assert.strictEqual(automationRunWords("Brief · Asked in another conversation"), "Brief · Asked in another chat")
     assert.strictEqual(reply(body), body)
   })
