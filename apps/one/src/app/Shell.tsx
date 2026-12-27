@@ -128,8 +128,10 @@ export const Shell = () => {
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
   const canHide = page?.kind === "chat" && route._tag !== "Feed"
+  // Beside its page, the list of Group settings takes the whole list pane; with one pane the Rooms stay under it.
+  const settings = route._tag === "GroupSettings" && !missing
   const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
-  const want = open
+  const want = { ...open, rooms: open.rooms && !(settings && !single) }
   const dock = isRoom && membersOpen
   const hidden = !listOpen && canHide
   const placed = useMemo(
@@ -232,7 +234,10 @@ export const Shell = () => {
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
   const pageKept = useKept<Page>(page, moving)
   const sideKept = useKept<Side>(shownSide, moving)
-  const roomsNow = useMemo(() => (open.rooms && groupId !== null ? { group: groupId } : null), [open.rooms, groupId])
+  const roomsNow = useMemo(
+    () => (want.rooms && open.rooms && groupId !== null ? { group: groupId } : null),
+    [want.rooms, open.rooms, groupId],
+  )
   const roomsKept = useKept(roomsNow, moving)
   const pageReady = useSettled(page?.key ?? null, moving && single)
   const sideReady = useSettled(shownSide ? sideKey(shownSide) : null, moving)
@@ -262,7 +267,13 @@ export const Shell = () => {
         ) : null}
         <div className="relative min-h-0 flex-1">
           <Pane {...pane("list")} label={tabLabel(tab, store)} ground="glass" grip={false}>
-            <ListPane tab={tab} strip={strip} closed={closed} width={layout.listWidth} />
+            <ListPane
+              tab={tab}
+              strip={strip}
+              closed={closed}
+              width={layout.listWidth}
+              settingsOf={settings && !single ? groupId : null}
+            />
           </Pane>
           <Pane
             {...pane("rooms")}
@@ -275,11 +286,11 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={pageKept?.kind === "card" ? "page" : "none"}
+            ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (
-              <PageFrame key={pageKept.key} card={pageKept.kind === "card"}>
+              <PageFrame key={pageKept.key} card={onCard(pageKept) && !(pageKept.kind === "pane" && single)}>
                 {pageKept.node}
               </PageFrame>
             ) : page?.kind === "chat" ? (
@@ -342,6 +353,8 @@ const sideLabel = (side: Side | null) =>
       : side?._tag === "threads"
         ? t("threads.title")
         : t("title.thread")
+
+const onCard = (page: Page | null) => page?.kind === "card" || page?.kind === "pane"
 
 const PageFrame = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", card && "page-card")}>{children}</div>

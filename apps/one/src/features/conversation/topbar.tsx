@@ -7,7 +7,7 @@ import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 
-export { RoomGlyph } from "../group/header.tsx"
+export { RoomGlyph } from "../group/RoomIcon.tsx"
 
 /**
  * The top bar over the wallpaper, Telegram macOS-style: Back (phone), a title capsule, the pin capsule and an actions

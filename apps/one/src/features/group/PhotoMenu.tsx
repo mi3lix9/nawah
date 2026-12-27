@@ -1,13 +1,12 @@
-// Port of apps/web/src/features/group/photo.ts (PhotoMenu, PhotoError): a large avatar that opens View / Change /
-// Remove photo. A camera badge says it can change, a dark overlay on hover says how.
+// A large photo that opens View, Change and Remove. The camera on it says it can change.
 import type { ReactNode } from "react"
 import { t } from "../../i18n.ts"
-import { cn, Icon, Menu } from "../../ui/index.ts"
+import { cn, Icon, Menu, press } from "../../ui/index.ts"
 
-/** The server's answer to a failed photo upload, inline. */
+/** The server's answer to a photo it didn't take. */
 export const PhotoError = ({ reason }: { reason: string | null }) =>
   reason ? (
-    <p role="alert" className="rounded-lg bg-[var(--warn-soft)] p-3 text-sm">
+    <p role="alert" className="m-0 rounded-control bg-warn-soft px-3 py-2 text-sub wrap-anywhere text-ink">
       {reason}
     </p>
   ) : null
@@ -19,8 +18,7 @@ export const PhotoMenu = ({
   remove,
   choose,
   removeLabel,
-  rounded = "rounded-full",
-  side = "bottom",
+  kind = "person",
 }: {
   avatar: ReactNode
   pick: () => void
@@ -31,60 +29,44 @@ export const PhotoMenu = ({
   choose?: () => void
   /** What `remove` takes away, when it isn't the photo. */
   removeLabel?: string
-  /** The overlay's corners: round for people, the Group photo's square corners for Groups. */
-  rounded?: string
-  /** Where the menu opens: below the photo, or beside it (Group settings, over the name rather than the tabs). */
-  side?: "bottom" | "inline-end"
+  kind?: "person" | "group"
 }) => {
   const face = (
     <>
-      {avatar}
+      <span aria-hidden="true">{avatar}</span>
       <span
         aria-hidden="true"
-        className={cn(
-          "absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-black/50 text-[11px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100",
-          rounded,
-        )}
+        className="absolute -end-1 -bottom-1 flex h-9 w-9 items-center justify-center rounded-pill border-2 border-bg bg-accent text-accent-ink"
       >
-        <Icon name="camera" size={20} />
-        {t("settings.changePhoto")}
-      </span>
-      <span
-        aria-hidden="true"
-        className="absolute -end-0.5 -bottom-0.5 flex h-8 w-8 items-center justify-center rounded-full border-[3px] border-[var(--bg)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs"
-      >
-        <Icon name="camera" size={15} />
+        <Icon name="camera" size={18} />
       </span>
     </>
   )
-  const button = cn(
-    "group relative block shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]",
-    rounded,
-  )
-  // No photo: a menu of one item is a detour, so the photo is the picker itself.
+  const button = cn("relative block shrink-0", press, kind === "group" ? "rounded-card" : "rounded-pill")
+  // No photo: a menu of one is a detour, so the photo is the picker itself.
   if (view === null && remove === null && !choose)
     return (
-      <button type="button" aria-label={t("settings.changePhoto")} className={button} onClick={pick}>
+      <button type="button" className={button} onClick={pick}>
         {face}
+        <span className="sr-only">{t("settings.changePhoto")}</span>
       </button>
     )
   return (
     <Menu
       label={t("settings.photoOptions")}
-      side={side}
-      align="start"
       items={[
         ...(view ? [{ value: "view", label: t("settings.viewPhoto"), icon: "image" as const }] : []),
         ...(choose ? [{ value: "choose", label: t("ava.choose"), icon: "bot" as const }] : []),
-        { value: "change", label: t("settings.changePhoto"), icon: "camera" },
+        { value: "change", label: t("settings.changePhoto"), icon: "camera" as const },
         ...(remove
           ? [{ value: "remove", label: removeLabel ?? t("settings.removePhoto"), icon: "trash" as const, danger: true }]
           : []),
       ]}
       onPick={(v) => (v === "view" ? view?.() : v === "remove" ? remove?.() : v === "choose" ? choose?.() : pick())}
       trigger={
-        <button type="button" aria-label={t("settings.photoOptions")} className={button}>
+        <button type="button" className={button}>
           {face}
+          <span className="sr-only">{t("settings.photoOptions")}</span>
         </button>
       }
     />

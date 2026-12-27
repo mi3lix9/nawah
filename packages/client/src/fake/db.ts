@@ -116,10 +116,12 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
     image: null,
   }
 }
+import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
+import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
@@ -328,6 +330,15 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
+      readonly big?: boolean
+      /** My Groups belong to someone else, and I hold no role in them. */
+      readonly member?: boolean
+      /** Calls that fail, and calls that never answer, by name: a screen's error and loading states. */
+      readonly fail?: ReadonlyArray<string>
+      readonly wait?: ReadonlyArray<string>
+      /** The connection is lost a second after it was made. */
+      readonly offline?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
       /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
@@ -337,6 +348,8 @@ export class FakeDb {
     } = {},
   ) {
     this.seed()
+    if (options.big) seedBigGroup(this)
+    if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
     // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
     if (options.signedOut || options.fresh) {
@@ -500,17 +513,18 @@ export class FakeDb {
   }
 
   private membersOf(conversationId: string): ConversationMembers {
-    const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const all = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const ids = all.length > MEMBER_CAP ? all.sort().slice(0, MEMBER_CAP) : all
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
       // Bots that wrote here without being members: guests.
       guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => this.bots.has(m) && !ids.includes(m))
+        .filter((m) => this.bots.has(m) && !all.includes(m))
         .map((m) => this.botWithStatus(m)),
       // People who wrote here and have since left or been removed.
       former: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => m.startsWith("p_") && !ids.includes(m) && this.people.has(m))
+        .filter((m) => m.startsWith("p_") && !all.includes(m) && this.people.has(m))
         .map((m) => this.personWithStatus(m)),
     }
   }
@@ -1751,7 +1765,7 @@ export class FakeDb {
           level: this.chats.roomNotify(room.conversationId).level,
           mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
-      members: this.members.filter((m) => m.groupId === groupId),
+      members: this.firstMembers(groupId),
       me,
       myPermissions,
       channelLinks: this.channels.linksOf(groupId),
@@ -1785,9 +1799,20 @@ export class FakeDb {
     )
   }
 
+  /** As many as the server gives in one answer: the first who joined. */
+  private firstMembers(groupId: string) {
+    return this.members
+      .filter((m) => m.groupId === groupId)
+      .sort((a, b) => a.joinedAt - b.joinedAt || (a.memberId < b.memberId ? -1 : 1))
+      .slice(0, MEMBER_CAP)
+  }
+
   groupMembers(groupId: string): ConversationMembers {
     this.groupInfo(groupId)
-    const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
+    return this.profiles(this.firstMembers(groupId).map((m) => m.memberId))
+  }
+
+  profiles(ids: ReadonlyArray<string>): ConversationMembers {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),

@@ -72,7 +72,10 @@ export const GroupView = Schema.Struct({
   group: Group,
   sections: Schema.Array(Section),
   rooms: Schema.Array(RoomWithUnread),
+  /** The first `MEMBER_CAP` who joined: who isn't here may still be in the Group. See `memberOf` and `isCapped`. */
   members: Schema.Array(GroupMember),
+  /** Set once someone joined or left live, when the number of `members` no longer tells. */
+  capped: Schema.optionalKey(Schema.Boolean),
   me: GroupMember,
   /** What I may do in the Group; see `can` and `myGroupPermissions`. */
   myPermissions: MyPermissions,
@@ -230,6 +233,8 @@ export const Store = Schema.Struct({
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
   /** groupId → its roles, `@everyone` first then by position. From `roles.list`, when the Roles tab opens. */
   roles: Schema.Record(Schema.String, Schema.Array(Role)),
+  /** Group → members read a page at a time (`groups.memberPage`), by id: those `GroupView.members` leaves out. */
+  pageMembers: Schema.Record(Schema.String, Schema.Record(Schema.String, GroupMember)),
   /** `overwriteKey(scope)` → the overwrites of that Section or room. From `overwrites.get`. */
   overwrites: Schema.Record(Schema.String, Schema.Array(Overwrite)),
   /** groupId → its bans, newest first, as many pages as were loaded. From `groups.bans`. */
@@ -317,6 +322,7 @@ export const emptyStore: Store = {
   projects: {},
   models: {},
   roles: {},
+  pageMembers: {},
   overwrites: {},
   bans: {},
   contacts: [],

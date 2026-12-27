@@ -1,4 +1,5 @@
 import { failureWords } from "./failureWords.ts"
+import { thingWords } from "./groupRefusals.ts"
 import { tClient } from "./messages.ts"
 import {
   type AgentRpcs,
@@ -235,7 +236,7 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "AuthFailed":
       return e.message
     case "NotFound":
-      return tClient("fail.notFound", { what: e.what })
+      return tClient("fail.notFound", { what: thingWords(e.what) })
     case "RateLimited":
       return e.retryAfterMs < 60_000
         ? tClient("fail.rateLimited")

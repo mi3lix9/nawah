@@ -71,7 +71,8 @@ export const useBotPlaces = (botId: string) => {
   const groups = [...new Map(rooms.map((r) => [r.groupId, r.groupName]))].map(([id, name]) => ({ id, name }))
   const key = groups.map((g) => g.id).join(",")
   useEffect(() => {
-    for (const g of groups) if (!session.getState().store.connections[g.id]) void loadConnections(session, g.id)
+    for (const g of groups)
+      if (!session.getState().store.connections[g.id]) void loadConnections(session, g.id).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, key])
   const connections = connectionsOn(store) ? groups.flatMap((g) => store.connections[g.id] ?? []) : []
