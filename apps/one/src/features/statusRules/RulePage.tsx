@@ -182,6 +182,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
   const rule = base ? edited(base, mine) : null
   const [tries, setTries] = useState(0)
   const tried = tries > 0
+  const said = useInSight<HTMLParagraphElement>(tries)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const { soon, cancel } = useSaveSoon((edits: Edits) => {
@@ -195,7 +196,6 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
       </Page>
     )
   const wrong = problem(rule, places)
-  const said = useInSight<HTMLParagraphElement>(tries)
   const set = (patch: Edits) => {
     const next: Edits = { ...mine, ...patch, set: { ...mine.set, ...patch.set } }
     setMine(next)

@@ -205,3 +205,17 @@ test(
   },
   LONG,
 )
+
+test(
+  "a page that opens with something wrong in a field stays at its top",
+  async () => {
+    const app = await open("/kit", 390, 844)
+    await sleep(SHEET)
+    expect(await app.read<number>('return document.querySelectorAll("[role=alert]").length')).toBeGreaterThan(0)
+    const down = await app.read<number>(
+      'return Math.max(...[document.scrollingElement, ...document.querySelectorAll("*")].map((e) => e.scrollTop))',
+    )
+    expect(down).toBe(0)
+  },
+  LONG,
+)
