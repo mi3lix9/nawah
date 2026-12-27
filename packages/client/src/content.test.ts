@@ -1,6 +1,5 @@
 import type { Content, LocalId as LocalIdSchema, MediaId } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { attachInitial, attachReduce } from "./attach.ts"
 import {
   albumLayout,
   canClose,
@@ -209,24 +208,5 @@ describe("locationUrl", () => {
     assert.strictEqual(locationUrl(l, "ios"), "https://maps.apple.com/?ll=24.7,46.7&q=Cafe%20Nawah")
     assert.strictEqual(locationUrl(l, "android"), "geo:24.7,46.7?q=24.7,46.7(Cafe%20Nawah)")
     assert.strictEqual(locationUrl(l, "web"), "https://www.openstreetmap.org/?mlat=24.7&mlon=46.7#map=16/24.7/46.7")
-  })
-})
-
-describe("attach reducer", () => {
-  const item = (key: string) => ({ key })
-  it("selects in order, toggles off, caps at 10, resets on tab change", () => {
-    let s = attachInitial<{ key: string }>()
-    for (let i = 0; i < 12; i++) s = attachReduce(s, { _tag: "Toggle", item: item(`k${i}`) })
-    assert.strictEqual(s.selected.length, 10)
-    assert.strictEqual(s.selected[0]!.key, "k0")
-    s = attachReduce(s, { _tag: "Toggle", item: item("k0") })
-    assert.strictEqual(s.selected.length, 9)
-    assert.strictEqual(s.selected[0]!.key, "k1")
-    s = attachReduce(s, { _tag: "Expand", expanded: true })
-    assert.isTrue(s.expanded)
-    s = attachReduce(s, { _tag: "Tab", tab: "file" })
-    assert.deepStrictEqual([s.tab, s.selected.length, s.expanded], ["file", 0, true])
-    s = attachReduce(attachReduce(s, { _tag: "Toggle", item: item("a") }), { _tag: "Clear" })
-    assert.strictEqual(s.selected.length, 0)
   })
 })

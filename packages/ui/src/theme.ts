@@ -79,6 +79,8 @@ export type TokenName =
   | "bubble-me-ink"
   | "bubble-me-bg"
   | "bubble-me-read"
+  | "bubble-me-fill"
+  | "bubble-me-fill-ink"
   | "wallpaper"
   | "wallpaper-pattern"
   | "wallpaper-dim"
@@ -201,6 +203,13 @@ const fitBubble = (colors: ReadonlyArray<string>) => {
  *  until they pass 3:1 (icons, WCAG 1.4.11) on every bubble color. */
 const readOn = (ink: string, colors: ReadonlyArray<string>) =>
   push(ink === WHITE ? "#6ee7b7" : "#0b3b8c", ink, (x) => colors.every((c) => contrastRatio(x, c) >= 3))
+
+/** A solid control in my bubble (play, a poll's bar): the accent where it shows on every bubble color (3:1), else the
+ *  bubble's own ink, with the bubble's color on it. */
+const fillOn = (accent: string, accentInk: string, b: { ink: string; colors: ReadonlyArray<string> }) =>
+  b.colors.every((c) => contrastRatio(accent, c) >= 3)
+    ? { "bubble-me-fill": accent, "bubble-me-fill-ink": accentInk }
+    : { "bubble-me-fill": b.ink, "bubble-me-fill-ink": b.colors[0]! }
 
 /**
  * A sender's name color on others' bubbles (--surface-2), as CSS: their own color, pushed toward black
@@ -406,6 +415,7 @@ export const themeTokens = (
     // 2 colors: vertical (top to bottom)
     "bubble-me-bg": fill(b.colors, 180),
     "bubble-me-read": readOn(b.ink, b.colors),
+    ...fillOn(a.accent, a["accent-ink"], b),
     wallpaper: t.wallpaper ? fill(wall, t.wallpaper.rotation) : "none",
     "wallpaper-pattern": t.wallpaper?.pattern
       ? patternUrl(t.wallpaper.pattern, ...patternInk(wall, s, t.wallpaper.intensity ?? DEFAULT_INTENSITY))

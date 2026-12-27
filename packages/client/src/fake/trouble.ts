@@ -1,4 +1,5 @@
 // What goes wrong on demand in the fake server, to see every screen's loading, failed and offline state.
+import { Invalid } from "@nawah/contracts"
 import { Effect } from "effect"
 import { tClient } from "../messages.ts"
 import { type ApiTag, type Call, Offline } from "../NawahClient.ts"
@@ -9,6 +10,10 @@ export class FakeTrouble {
   readonly fail = new Set<string>()
   /** Calls that take this many ms. */
   readonly slow = new Map<string, number>()
+  /** Why every message is refused; null takes them. */
+  refuse: string | null = null
+  /** How long each file takes to go up, in ms. */
+  upload = 0
   /** Every call: no answer yet, or the server broke. */
   all: "slow" | "error" | null = null
   private isOnline = true
@@ -37,7 +42,11 @@ export class FakeTrouble {
           !this.isOnline || this.fail.has(tag) ? "fail.offline" : this.all === "error" ? "fail.unexpected" : null
         return Effect.andThen(
           Effect.sleep(this.slow.get(tag) ?? 0),
-          why ? Effect.fail(new Offline({ message: tClient(why) })) : call(tag, payload),
+          why
+            ? Effect.fail(new Offline({ message: tClient(why) }))
+            : tag === "messages.send" && this.refuse !== null
+              ? Effect.fail(new Invalid({ message: this.refuse }))
+              : call(tag, payload),
         )
       })) as Call
 }

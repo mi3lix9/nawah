@@ -66,8 +66,8 @@ export const StickerButton = ({
       aria-pressed={selected}
       data-sticker={sticker.name}
       className={cn(
-        "relative flex items-center justify-center rounded-xl outline-none transition-colors hover:bg-[var(--hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
-        selected && "bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]",
+        "relative flex items-center justify-center rounded-control outline-none transition-colors hover:bg-field focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset",
+        selected && "bg-accent-soft ring-2 ring-accent ring-inset",
         className,
       )}
       {...hover}
@@ -88,7 +88,7 @@ export const InlineSticker = ({ sticker, onOpen }: { sticker: Sticker; onOpen?: 
       type="button"
       aria-label={t("stickers.inText", { name: sticker.name })}
       data-inline-sticker={sticker.name}
-      className="inline-block cursor-pointer rounded-md border-0 bg-transparent p-0 align-[-6px] outline-none focus-visible:ring-2 focus-visible:ring-current"
+      className="inline-block cursor-pointer rounded-tight border-0 bg-transparent p-0 align-[-6px] outline-none focus-visible:ring-2 focus-visible:ring-current"
       {...hover}
       onClick={() => {
         again()
@@ -106,7 +106,7 @@ export const SoundBadge = ({ ms, className }: { ms: number; className?: string }
   <span
     data-sound-badge=""
     className={cn(
-      "pointer-events-none inline-flex items-center gap-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[11px] leading-4 font-medium text-white tabular-nums",
+      "pointer-events-none inline-flex items-center gap-1 rounded-pill bg-[color-mix(in_srgb,var(--stage)_60%,transparent)] px-1.5 py-0.5 text-tiny font-medium text-stage-ink tabular-nums",
       className,
     )}
   >
@@ -136,9 +136,13 @@ export const BigSticker = ({
   return (
     <button
       type="button"
-      aria-label={t(hasSound ? "stickers.playSound" : "stickers.big", { name: sticker.name })}
+      aria-label={
+        hasSound
+          ? `${t("stickers.playSound", { name: sticker.name })} ${formatDuration(Math.max(1000, sticker.soundMs ?? 0))}`
+          : t("stickers.big", { name: sticker.name })
+      }
       data-big-sticker={sticker.name}
-      className="relative block rounded-2xl border-0 bg-transparent p-0 outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--accent)] motion-reduce:transition-none"
+      className="relative block rounded-card border-0 bg-transparent p-0 outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
       // Two quick taps play twice; they don't also reply or react, as on a bubble.
       onDoubleClick={(e) => e.stopPropagation()}
       onClick={() => {

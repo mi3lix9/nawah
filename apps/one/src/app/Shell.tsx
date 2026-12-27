@@ -7,6 +7,7 @@ import { router, Slot } from "one"
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
+import { Outbox } from "../features/conversation/composer/Outbox.tsx"
 import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
@@ -378,6 +379,7 @@ export const Shell = () => {
           ) : null}
         </div>
         {conversationId ? <MemberCard conversationId={conversationId} /> : null}
+        <Outbox />
         <SheetHost />
         <PushAgent />
         <StoryHost />

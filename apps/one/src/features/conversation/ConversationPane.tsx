@@ -2,7 +2,7 @@
 import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { backToChats, closeSide } from "../../app/nav.ts"
-import { getUi, openSheet, useUi } from "../../app/ui.ts"
+import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
@@ -15,7 +15,6 @@ import { GroupStart, newGroupOf } from "../group/GroupStart.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { privateRows } from "../summaries/PrivateMessages.tsx"
 import { Composer } from "./Composer.tsx"
-import { retrySend } from "./composer/send.ts"
 import { Gate } from "./Gate.tsx"
 import { ConversationHeader } from "./Header.tsx"
 import { useOpenConversation } from "./load.ts"
@@ -38,18 +37,10 @@ const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
   </Gate>
 )
 
-/** Over the composer while the connection is gone; what couldn't be sent goes by itself once it is back. */
+/** Over the composer while the connection is gone; what waits goes by itself once it is back (composer/Outbox.tsx). */
 export const OfflineNote = () => {
-  const session = useSession()
   const { connection } = useSessionState()
-  const offline = connection === "offline"
-  const was = useRef(offline)
-  useEffect(() => {
-    if (was.current && connection === "online")
-      for (const p of Object.values(getUi().pending)) if (p.failed) retrySend(session, p.clientId)
-    if (connection !== "connecting") was.current = offline
-  }, [connection])
-  if (!offline) return null
+  if (connection !== "offline") return null
   return (
     <div role="status" className="glass mx-3 mb-2 flex min-h-13 items-center gap-3 rounded-card px-4 py-2">
       <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-warn" />

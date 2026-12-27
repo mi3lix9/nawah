@@ -5,7 +5,7 @@ import { t } from "../../../i18n.ts"
 import { cn, useDismiss } from "../../../ui/index.ts"
 import { emojiFont } from "./emojiFont.ts"
 
-const SIZE = 36
+const SIZE = 44
 const PAD = 4
 
 /** A cell's box inside the panel, and the panel's size. */
@@ -64,7 +64,7 @@ export function ToneMenu({
       <div
         role="menu"
         aria-label={t("emoji.tones", { name: emoji.name })}
-        className="absolute z-20 rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]"
+        className="absolute z-20 rounded-control border border-rule bg-bg shadow-(--shadow)"
         style={{
           left: clamp(at.x + at.w / 2 - w / 2, at.width - w),
           top: clamp(above >= 4 ? above : at.y + at.h + 4, at.height - h),
@@ -97,8 +97,8 @@ export function ToneMenu({
                   aria-checked={c === tone ? "true" : "false"}
                   aria-label={`${emoji.name}, ${toneLabel(c)}`}
                   className={cn(
-                    "flex shrink-0 items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]",
-                    c === tone && "bg-[var(--selected)]",
+                    "flex shrink-0 items-center justify-center rounded-control text-page hover:bg-field focus-visible:-outline-offset-2",
+                    c === tone && "bg-selected",
                   )}
                   style={{ ...emojiFont, width: SIZE, height: SIZE }}
                   onMouseDown={(e) => e.preventDefault()}
