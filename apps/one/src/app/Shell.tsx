@@ -309,7 +309,7 @@ export const Shell = () => {
               strip={strip}
               closed={closed}
               width={layout.listWidth}
-              settingsOf={settings && !single ? groupId : null}
+              settingsOf={settings && !single && !finding ? groupId : null}
             />
           </Pane>
           <Pane

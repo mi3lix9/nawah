@@ -12,7 +12,8 @@ import { jumpToMessage } from "../conversation/jump.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { WhoAvatar } from "./avatars.tsx"
 import { type Inside, INSIDE_KINDS, placeOf } from "./find.ts"
-import { Hits, Line, Part } from "./findParts.tsx"
+import { Hits, Part } from "./findParts.tsx"
+import { PlaceLine, Places, usePlaces } from "./Places.tsx"
 import { firstFound, foundIt, setFind, setInside } from "./findState.ts"
 import { useInside } from "./useInside.ts"
 
@@ -28,6 +29,8 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
   const query = useUi((u) => u.find?.query ?? "")
   const { list, state, more, again } = useInside(inside, query)
   const { conversationId, kind } = inside
+  // The chat list isn't beside it on a phone: from here it is one press to another chat or Room.
+  const places = usePlaces(conversationId, query.trim())
   const place = placeOf(store, conversationId).name
   const dir = directory(store)
   const title = t(kind === null ? "find.messages" : `media.${kind}`)
@@ -69,7 +72,11 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
       >
         <KeepLive />
         {state === "idle" ? (
-          <Empty icon="search" title={t("find.inTitle", { name: iso(place) })} text={t("find.inText")} />
+          places.length > 0 ? (
+            <Places places={places} query={query.trim()} onGo={foundIt} />
+          ) : (
+            <Empty icon="search" title={t("find.inTitle", { name: iso(place) })} text={t("find.inText")} />
+          )
         ) : list.length === 0 && state === "searching" ? (
           <SkeletonRows label={t("search.searching")} rows={4} photo />
         ) : list.length === 0 && (state === "failed" || state === "offline") ? (
@@ -96,7 +103,7 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
             {list.map((m) => {
               const who = whoOf(dir, m.authorId)
               return (
-                <Line key={m.id} hit={m.id} lead={<WhoAvatar who={who} size={40} />} onClick={() => open(m)}>
+                <PlaceLine key={m.id} hit={m.id} lead={<WhoAvatar who={who} size={40} />} onClick={() => open(m)}>
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
                       {who.name}
@@ -112,7 +119,7 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
                     </span>
                     {kind === "photos" ? <Thumb m={m} /> : null}
                   </span>
-                </Line>
+                </PlaceLine>
               )
             })}
             {more || state === "failed" ? (
@@ -124,6 +131,9 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
             ) : null}
           </Part>
         )}
+        {state !== "idle" && kind === null && query.trim() !== "" && places.length > 0 ? (
+          <Places places={places} query={query.trim()} onGo={foundIt} />
+        ) : null}
       </div>
     </div>
   )

@@ -1,7 +1,5 @@
 // What the search's lists are drawn with, for every chat and for one.
 import type { ReactNode } from "react"
-import { cn } from "../../ui/index.ts"
-import { ringInside } from "../../ui/press.ts"
 import { splitHits } from "../conversation/hits.ts"
 
 export const Hits = ({ text, query }: { text: string; query: string }) =>
@@ -14,34 +12,6 @@ export const Hits = ({ text, query }: { text: string; query: string }) =>
       p.text
     ),
   )
-
-export const Line = ({
-  lead,
-  hit,
-  onClick,
-  children,
-}: {
-  lead: ReactNode
-  /** The message it goes to. */
-  hit?: string
-  onClick: () => void
-  children: ReactNode
-}) => (
-  <li>
-    <button
-      type="button"
-      data-result={hit}
-      className={cn(
-        "mx-2 flex min-h-13 w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-        ringInside,
-      )}
-      onClick={onClick}
-    >
-      {lead}
-      <span className="flex min-w-0 flex-1 flex-col">{children}</span>
-    </button>
-  </li>
-)
 
 /** What a list is, over it; `end` is its own button. */
 export const Part = ({

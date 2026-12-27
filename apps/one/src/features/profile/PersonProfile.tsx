@@ -43,24 +43,34 @@ export const findPerson = (store: Store, id: string): PersonWithStatus | null =>
 }
 
 /** `null` while they are looked for, "gone" when nobody here has that id. */
-export const usePerson = (id: string): PersonWithStatus | null | "gone" => {
+export const usePerson = (
+  id: string,
+): { readonly person: PersonWithStatus | null | "gone" | "failed"; readonly retry: () => void } => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, chats } = useSessionState()
   const known = findPerson(store, id)
-  const [asked, setAsked] = useState(false)
+  const [asked, setAsked] = useState<"gone" | "failed" | null>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
-    setAsked(false)
+    setAsked(null)
     if (findPerson(session.getState().store, id)) return
     let live = true
     // A link to a profile, opened before my lists came: my Contacts have them, or nobody I can see.
-    void loadContactsList(session)
-      .catch(() => {})
-      .then(() => live && setAsked(true))
+    loadContactsList(session).then(
+      () => live && setAsked("gone"),
+      () => live && setAsked("failed"),
+    )
     return () => {
       live = false
     }
-  }, [session, id])
-  return known ?? (asked ? "gone" : null)
+  }, [session, id, tries])
+  // My chats know people too: nobody is gone before they came.
+  const other = asked === "gone" && chats !== "ready" ? (chats === "failed" ? "failed" : null) : asked
+  const retry = () => {
+    if (chats === "failed") session.reload()
+    setTries((n) => n + 1)
+  }
+  return { person: known ?? other, retry }
 }
 
 export const copyHandle = (handle: string, toast: (text: string) => void) =>

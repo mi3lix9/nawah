@@ -30,7 +30,7 @@ import { useDeleteGroup } from "../deleted.ts"
 import { MuteSheet, useNotify } from "../MuteSheet.tsx"
 import { useMemberTotal } from "../members.ts"
 import { addWords, memberCount } from "../say.ts"
-import { Loading, Offline } from "./Page.tsx"
+import { Offline, WaitingGroup } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
 
 const TILE = cn(
@@ -87,7 +87,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         {top}
         <div className="flex flex-col gap-2 px-3">
           <Offline />
-          <Loading />
+          <WaitingGroup groupId={groupId} />
         </div>
       </div>
     )

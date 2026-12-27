@@ -16,7 +16,7 @@ import {
   sideOf,
   withSide,
 } from "./route.ts"
-import { beforeGroupSettings, type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
+import { beforeGroupSettings, beforeInDetails, type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
 import { getUi, setUi } from "./ui.ts"
 
 export * from "./route.ts"
@@ -73,7 +73,13 @@ export const goHome = () => void replace(homeHref)
 export const parentHref = () =>
   here.route._tag === "GroupSettings" && here.route.page === null
     ? beforeGroupSettings(trail, here.route.groupId)
-    : parentOf(here.route, here.side, here.path, here.rooms)
+    : (beforeInDetails(trail, here.side, here.path) ?? parentOf(here.route, here.side, here.path, here.rooms))
+
+/** The side pane on screen was opened from the chat's details, and Back leads there. */
+export const useInDetails = () => {
+  const { path, side } = useAddress()
+  return beforeInDetails(trail, side, path) !== null
+}
 
 /** Goes back to `to` if it is behind me, else puts it in place of this address. */
 const goBackTo = (to: string) => {

@@ -1,6 +1,6 @@
 import { expect, test } from "one/test"
 import { parseRoute, sideOf, withSide } from "../src/app/route.ts"
-import { beforeGroupSettings, nextTrail, parentOf, stepsBack } from "../src/app/trail.ts"
+import { beforeGroupSettings, beforeInDetails, nextTrail, parentOf, stepsBack } from "../src/app/trail.ts"
 
 const parent = (path: string, rooms = false, query = {}) => parentOf(parseRoute(path), sideOf(query), path, rooms)
 
@@ -70,4 +70,15 @@ test("the trail follows opens, replacements and the browser's own Back", () => {
   expect(stepsBack(["/feed"], "/")).toBe(null)
   // The same address again is no step.
   expect(nextTrail(trail, "/c/b", "push")).toEqual(trail)
+})
+
+test("what a chat's details opened leads back to them, wherever the trail is; the same page opened alone doesn't", () => {
+  const chat = "/c/1"
+  const details = `${chat}?side=members`
+  const media = { _tag: "media" } as const
+  expect(beforeInDetails([chat, details, `${chat}?side=media`], media, chat)).toBe(details)
+  expect(beforeInDetails([chat, details], media, chat)).toBe(details)
+  expect(beforeInDetails([chat, `${chat}?side=media`], media, chat)).toBe(null)
+  expect(beforeInDetails(["/c/2?side=members", `${chat}?side=media`], media, chat)).toBe(null)
+  expect(beforeInDetails([chat, details], { _tag: "members" }, chat)).toBe(null)
 })

@@ -200,6 +200,9 @@ export interface Ui {
   readonly newRules: NewRuleSet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
   readonly missing: string | null
+  /** The Group in the address that didn't load, while nothing of it is here; and how often it was asked for again. */
+  readonly groupFailed: string | null
+  readonly groupTries: number
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
@@ -369,6 +372,8 @@ let state: Ui = {
   sheet: null,
   newRules: null,
   missing: null,
+  groupFailed: null,
+  groupTries: 0,
   newOpen: false,
   drafts: {},
   stickerPicks: {},

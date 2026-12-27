@@ -140,3 +140,53 @@ test(
   },
   LONG,
 )
+
+test(
+  "Back from Photos, Pinned and Threads opened in the details leads to the details, then to the chat",
+  async () => {
+    const side = (app: App) => async () => new URLSearchParams((await app.path()).split("?")[1]).get("side") ?? ""
+    for (const [w, h] of SIZES)
+      for (const start of ["/g/g_family", "/ > person"]) {
+        const app = await open(start === "/g/g_family" ? start : "/", w, h)
+        if (start !== "/g/g_family") await app.tap("Hussein Al-Hakim,")
+        await sleep(SLIDE)
+        // Beside a wide chat a Room's details aren't in the address, and stay open under the page.
+        const docked = w === 1440 && start === "/g/g_family"
+        await app.read('document.querySelector("[data-pane=main] [data-chat-title]").click(); return 1')
+        await sleep(SLIDE)
+        for (const [row, at] of [
+          ["Photos, files and links", "media"],
+          ["Pinned messages", "pins"],
+          ...(start === "/g/g_family" ? [["Threads", "threads"]] : []),
+        ] as const) {
+          const press = () =>
+            until(row!, () =>
+              app.read<boolean>(
+                `const b = [...document.querySelectorAll("[data-details] button")].find((e) => seen(e) && e.textContent.startsWith("${row}")); b?.click(); return b !== undefined`,
+              ),
+            )
+          await press()
+          await comes(side(app), at!)
+          await sleep(SLIDE)
+          await app.read(
+            `[...pane("side").querySelectorAll("header button")].find((e) => /^(Back|Close)$/.test(e.getAttribute("aria-label"))).click(); return 1`,
+          )
+          await comes(side(app), docked ? "" : "members")
+          await sleep(SLIDE)
+          await press()
+          await comes(side(app), at!)
+          await sleep(SLIDE)
+          await app.read("history.back(); return 1")
+          await comes(side(app), docked ? "" : "members")
+          await sleep(SLIDE)
+          expect(
+            await app.read<boolean>('const e = document.querySelector("[data-details]"); return e !== null && seen(e)'),
+          ).toBe(true)
+        }
+        if (docked) continue
+        await app.tap(w === 390 ? "Back" : "Close")
+        await comes(side(app), "")
+      }
+  },
+  LONG,
+)

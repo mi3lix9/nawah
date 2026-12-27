@@ -143,7 +143,6 @@ export const useThreadActions = () => {
       }, fail)
     },
     markRead: (rootId: string) => markThreadRead(session, rootId),
-    loadThreads: (conversationId: string, closed: boolean) => loadThreads(session, conversationId, closed).catch(fail),
     /** "Thread" when a root has no name of its own. */
     name: (root: ChatMessage) => threadName(root) || t("title.thread"),
   }
