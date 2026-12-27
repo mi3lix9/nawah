@@ -9,7 +9,6 @@ import {
   homeRowActivity,
   homeRowKey,
   isWorkspace,
-  presenceOf,
   workspaceChats,
 } from "@nawah/client"
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
@@ -17,7 +16,7 @@ import * as UI from "one/ui"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
-import { channelOfKind, LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
+import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { reducedMotion } from "../../motion/index.ts"
@@ -28,7 +27,7 @@ import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
 import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
-import { AccountButton } from "./AccountMenu.tsx"
+import { MyPhoto } from "./AccountMenu.tsx"
 import { ChatRow } from "./ChatRow.tsx"
 import { Company, RailRooms } from "./Company.tsx"
 import { useHomeGroup } from "./home.ts"
@@ -222,18 +221,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           titled={company}
           title={company && view ? <Company view={view} /> : homeTab(store).label}
           rail={rail}
-          lead={
-            finding || !me || company ? null : (
-              <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} />
-            )
-          }
+          lead={finding || company ? null : <MyPhoto />}
           action={
             finding ? null : (
               <>
                 <StoryStack shown={short || far > STORY_ROW_HEIGHT} />
-                {company && me ? (
-                  <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} />
-                ) : null}
+                {company ? <MyPhoto /> : null}
                 <NewButton />
               </>
             )

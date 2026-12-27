@@ -4,3 +4,6 @@ if (typeof window !== "undefined") window.addEventListener("pointerdown", (e) =>
 
 /** The press under way is a mouse's. */
 export const byMouse = () => kind === "mouse"
+
+/** When the gesture event being handled happened, in ms: a busy page hears several at once, long after. */
+export const eventTime = () => window.event?.timeStamp ?? performance.now()

@@ -50,7 +50,7 @@ export const Ringed = ({
       {process.env.ONE_PLATFORM === "web" ? null : (
         <span
           aria-hidden="true"
-          className="absolute bg-[var(--bg)]"
+          className="absolute bg-bg"
           style={{ inset: WIDTH, borderRadius: square ? Math.max(0, radius - WIDTH) : 9999 }}
         />
       )}
@@ -91,7 +91,7 @@ export const StoryPicture = ({
     return (
       <div
         className={cn(
-          "flex h-full w-full items-center justify-center overflow-hidden text-center text-white",
+          "flex h-full w-full items-center justify-center overflow-hidden text-center text-stage-ink",
           className,
         )}
         style={{ background: storyBackground(content.background) }}
@@ -100,8 +100,8 @@ export const StoryPicture = ({
           <p
             dir="auto"
             className={cn(
-              "font-semibold break-words [text-shadow:0_1px_8px_rgba(0,0,0,.25)]",
-              size === "full" ? "px-8 text-[26px] leading-snug" : "line-clamp-4 px-1 text-[7px] leading-tight",
+              "m-0 text-center! font-semibold wrap-anywhere",
+              size === "full" ? "px-14 text-page leading-snug" : "line-clamp-4 px-2 text-tiny leading-tight",
             )}
           >
             {content.text}
@@ -123,10 +123,10 @@ const MediaPicture = ({
 }) => {
   const url = useMediaUrl(media.id)
   if (media.kind === "video")
-    return <div className={cn("h-full w-full bg-black", className)}>{video ?? <VideoThumb url={url} />}</div>
+    return <div className={cn("h-full w-full bg-stage", className)}>{video ?? <VideoThumb url={url} />}</div>
   return url ? (
-    <img src={url} alt="" className={cn("h-full w-full bg-black object-cover", className)} />
+    <img src={url} alt="" className={cn("h-full w-full bg-stage object-cover", className)} />
   ) : (
-    <div className={cn("h-full w-full bg-[#111]", className)} />
+    <div className={cn("h-full w-full bg-stage", className)} />
   )
 }

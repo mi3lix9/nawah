@@ -21,6 +21,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, ContextMenu, IconButton, useToast, SearchPill, KeepLive } from "../../ui/index.ts"
 import { RoleTag } from "../group/RoleTag.tsx"
+import { MyPhoto } from "./AccountMenu.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useListTop } from "./listTop.ts"
@@ -144,7 +145,7 @@ export const PeopleList = () => {
     ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TabHeader title={t("tabs.people")} action={invite}>
+      <TabHeader title={t("tabs.people")} lead={<MyPhoto />} action={invite}>
         <SearchPill label={t("ws.findPeople")} value={query} onChange={setQuery} className="flex-1" />
       </TabHeader>
       <nav ref={top} aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">

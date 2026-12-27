@@ -20,10 +20,10 @@ export function Empty({
       {...(alert ? { role: "alert" as const } : {})}
       className="m-auto flex w-full max-w-95 flex-col items-center gap-2 p-8 text-center"
     >
-      {icon ? <Icon name={icon} size={30} className="text-ink-2" /> : null}
+      {icon ? <Icon name={icon} size={30} className="text-accent-text" /> : null}
       <h2 className="m-0 text-title leading-tight font-bold wrap-anywhere text-ink">{title}</h2>
       {text ? <p className="m-0 text-sub wrap-anywhere text-muted">{text}</p> : null}
-      {action ? <div className="pt-3">{action}</div> : null}
+      {action ? <div className="flex flex-col items-center gap-3 pt-3">{action}</div> : null}
     </div>
   )
 }

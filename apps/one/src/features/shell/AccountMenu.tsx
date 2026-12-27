@@ -1,6 +1,6 @@
 // The account menu (shadcn's NavUser): right click or a long press on my photo, the Settings tab. Status, Do not
 // disturb, Profile, Sign out. A tap on the tab opens Settings, where status sits under my profile too.
-import { timeLabel } from "@nawah/client"
+import { presenceOf, timeLabel } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { type Dot, dotLabel } from "@nawah/ui/names"
 import type { ReactNode } from "react"
@@ -111,4 +111,11 @@ export const AccountButton = ({ me, dnd, dot }: { me: PersonWithStatus; dnd: boo
       }
     />
   )
+}
+
+/** My photo at the start of a tab's list: my status and my account, one press away from every tab. */
+export const MyPhoto = () => {
+  const { store } = useSessionState()
+  const { me } = store
+  return me ? <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} /> : null
 }

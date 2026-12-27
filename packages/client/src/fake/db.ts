@@ -125,6 +125,7 @@ import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
+import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
@@ -293,6 +294,7 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -332,17 +334,10 @@ export class FakeDb {
       readonly signedOut?: boolean
       /** How full the chat list is: `many` adds 1,200 chats, `long` one with a very long name, `one` and `none` leave that. */
       readonly chats?: "many" | "long" | "one" | "none"
-      /** `down`: it can't be reached. `slow`: it never answers. `error`: it answers every call with a failure. */
-      readonly network?: "down" | "slow" | "error"
       /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
       readonly big?: boolean
       /** My Groups belong to someone else, and I hold no role in them. */
       readonly member?: boolean
-      /** Calls that fail, and calls that never answer, by name: a screen's error and loading states. */
-      readonly fail?: ReadonlyArray<string>
-      readonly wait?: ReadonlyArray<string>
-      /** The connection is lost a second after it was made. */
-      readonly offline?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
       /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
@@ -3148,6 +3143,67 @@ export class FakeDb {
     if (!existing) throw new FakeError("NotFound", "contact")
     this.contacts.set(personId, { ...existing, name })
     return this.personWithStatus(personId)
+  }
+
+  /** The people I know best, in my Contacts, and one I blocked. */
+  friends() {
+    for (const who of ["hussein", "zahraa", "mama", "hassan", "omar"])
+      this.contacts.set(`p_${who}`, { name: null, createdAt: this.now() })
+    this.blocked.set("p_mahdi", this.now())
+  }
+
+  /** What a chat holds: `n` photos and a video, files, links and voice messages in my chat with Hussein. */
+  shareMedia(n: number) {
+    const chat = this.openChat("p_hussein").id
+    const now = this.now()
+    const add = (at: number, body: string, item: Partial<Media> | null, url = "") => {
+      const mediaId = id<Media["id"]>(this.nextId("md"))
+      const media = { contentType: "", name: "", size: 0, width: 800, height: 600, durationMs: null, waveform: null }
+      if (item) this.media.set(mediaId, { media: { ...media, id: mediaId, ...item } as Media, url })
+      this.insertMessage({
+        conversationId: chat,
+        authorId: at % 2 ? "p_hussein" : this.meId,
+        body,
+        createdAt: now - (n + 8 - at) * 0.9 * 86_400_000,
+        content: item ? { _tag: "media", items: [this.media.get(mediaId)!.media] } : null,
+      })
+    }
+    const scene = (hue: number) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="hsl(${hue} 70% 78%)"/><circle cx="600" cy="160" r="70" fill="hsl(${hue + 40} 90% 88%)"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="hsl(${hue} 45% 38%)"/></svg>`)}`
+    for (let i = 0; i < n; i++)
+      add(i, "", { kind: "image", contentType: "image/svg+xml", name: `photo-${i + 1}.svg` }, scene((i * 47) % 360))
+    add(n, "", { kind: "video", contentType: "video/mp4", name: "walk.mp4", durationMs: 24_000 })
+    add(n + 1, "", {
+      kind: "file",
+      contentType: "application/pdf",
+      name: "Quarterly report with the final numbers.pdf",
+      size: 2_516_582,
+    })
+    add(n + 2, "", { kind: "file", contentType: "text/csv", name: "Packing list.csv", size: 49_152 })
+    const waveform = Array.from({ length: 48 }, (_, i) => Math.round(16 + 15 * Math.sin(i * 0.9)))
+    add(n + 3, "", { kind: "voice", contentType: "audio/webm", name: "voice.webm", durationMs: 18_000, waveform })
+    add(n + 4, "", { kind: "voice", contentType: "audio/webm", name: "voice.webm", durationMs: 42_000, waveform })
+    add(n + 5, "The camp I told you about: https://camps.example/quiet-valley", null)
+    add(n + 6, "https://kitchen.example/kabsa-for-eight-people and https://city.example/what-to-see-at-night", null)
+  }
+
+  /** For long lists: `n` more people in my Contacts, and `n` more posts in Tech Daily, all read. */
+  crowd(n: number) {
+    const base = this.people.get("p_mahdi")!
+    const first = ["Amal", "Basim", "Dana", "Faris", "Huda", "Jana", "Karim", "Lina", "Majid", "Nada", "Rami", "Sara"]
+    const last = ["Aziz", "Darwish", "Fahad", "Habib", "Issa", "Jaber", "Khalil", "Nasser", "Qasim", "Salem"]
+    for (let i = 0; i < n; i++) {
+      const personId = id<Person["id"]>(`p_crowd${i}`)
+      const displayName = `${first[i % first.length]} ${last[Math.floor(i / first.length) % last.length]} ${i + 1}`
+      this.people.set(personId, { ...base, id: personId, handle: `crowd_${i + 1}`, displayName, photoUpdatedAt: null })
+      this.status.set(personId, {
+        ...this.status.get("p_mahdi")!,
+        personId,
+        presence: i % 9 === 0 ? "online" : "offline",
+      })
+      this.contacts.set(personId, { name: null, createdAt: this.now() })
+    }
+    this.channels.crowd("ch_tech", n)
   }
 
   setPrivacy(key: PrivacyKey, rule: PrivacyRule): PrivacySettings {

@@ -20,7 +20,6 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { loadContactsList } from "../privacy/actions.ts"
-import { InviteSomeone } from "../join/InviteSomeone.tsx"
 import { recentPeople } from "./recent.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 
@@ -170,7 +169,6 @@ const NewChat = () => {
   const { store } = useSessionState()
   const toast = useToast()
   const opening = useRef(false)
-  const [inviting, setInviting] = useState(false)
   const open = (p: PersonWithStatus) => {
     if (opening.current) return
     opening.current = true
@@ -191,13 +189,15 @@ const NewChat = () => {
         onPick={open}
         starts={
           <RowGroup>
-            {startsOf(store, () => setInviting(true)).map((s) => (
+            {startsOf(store, () => {
+              close()
+              openSheet({ _tag: "InvitePerson" })
+            }).map((s) => (
               <Row key={s.label} label={s.label} sub={s.sub} icon={s.icon} onClick={s.go} />
             ))}
           </RowGroup>
         }
       />
-      {inviting ? <InviteSomeone onClose={() => setInviting(false)} /> : null}
     </div>
   )
 }

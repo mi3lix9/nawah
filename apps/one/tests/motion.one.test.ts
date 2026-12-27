@@ -113,10 +113,18 @@ test("the setting is read live, not once", async () => {
   })
 })
 
+/** A clock the test moves. */
+let time = 0
+const at = (ms: number) => void (time = ms)
+
 const dragged = (options: Partial<Drag> = {}) => {
   const value = options.value ?? Values.value(0)
   const releases: DragRelease[] = []
-  const handlers = dragHandlers(() => ({ axis: "x", onRelease: (r) => releases.push(r), ...options, value }))
+  const handlers = dragHandlers(
+    () => ({ axis: "x", onRelease: (r) => releases.push(r), ...options, value }),
+    () => time,
+  )
+  at(0)
   return { value, releases, handlers }
 }
 
@@ -127,10 +135,46 @@ test("a drag follows the finger 1:1 from where the value is, without the distanc
   expect(value.get()).toBe(40)
   handlers.onChange(event(13))
   expect(value.get()).toBe(41)
+  at(80)
   handlers.onChange(event(-88))
   expect(value.get()).toBe(-60)
+  // One's own speed isn't asked: 88 px in 80 ms.
   handlers.onFinalize(event(-88, -750), true)
-  expect(releases).toEqual([{ at: -60, velocity: -750, dragged: true }])
+  expect(releases).toEqual([{ at: -60, velocity: -1100, dragged: true }])
+})
+
+test("the speed at the release is that of the last 100 ms", () => {
+  const speed = (moves: ReadonlyArray<readonly [ms: number, x: number]>, end: readonly [ms: number, x: number]) => {
+    const { releases, handlers } = dragged()
+    handlers.onBegin()
+    handlers.onStart(event(0))
+    for (const [ms, x] of moves) {
+      at(ms)
+      handlers.onChange(event(x, 2000))
+    }
+    at(end[0])
+    // What One says after a rest: most of the last movement's speed.
+    handlers.onFinalize(event(end[1], 1600), true)
+    return Math.round(releases[0]!.velocity)
+  }
+  const fast = [10, 20, 30, 40, 50].map((ms) => [ms, ms * 2] as const)
+  expect(speed(fast, [50, 100])).toBe(2000)
+  // It rested: nothing, and a twitch as it lifts is only the twitch.
+  expect(speed(fast, [350, 100])).toBe(0)
+  expect(speed([...fast, [350, 104]], [352, 104])).toBe(40)
+  // It turned round in time: that is where it goes.
+  expect(speed([...fast, [250, 40]], [260, 20])).toBe(-800)
+  // Slowly all the way.
+  expect(
+    speed(
+      [
+        [100, 10],
+        [200, 20],
+        [300, 30],
+      ],
+      [400, 40],
+    ),
+  ).toBe(100)
 })
 
 test("a press to be left alone (a mouse that selects text) neither moves nor stops the value", () => {
@@ -149,17 +193,18 @@ test("a touch stops a moving value where it is, and the drag goes on from there"
     const flying = spring(value, 300, smooth)
     await wait(60)
     handlers.onBegin()
-    const at = value.get()
-    if (!(at > 0 && at < 300)) throw new Error(`not in flight: ${at}`)
+    const stopped = value.get()
+    if (!(stopped > 0 && stopped < 300)) throw new Error(`not in flight: ${stopped}`)
     expect(await flying).toBe(false)
     await wait(30)
-    expect(value.get()).toBe(at)
+    expect(value.get()).toBe(stopped)
     handlers.onStart(event(10))
+    at(100)
     handlers.onChange(event(30))
-    near(value.get(), at + 20, 0.001)
+    near(value.get(), stopped + 20, 0.001)
     handlers.onFinalize(event(30, 400), true)
     expect(releases.length).toBe(1)
-    expect(releases[0]?.velocity).toBe(400)
+    expect(releases[0]?.velocity).toBe(300)
   }))
 
 test("a tap that stopped a moving value is released too; a tap on one at rest is nothing", () =>

@@ -29,7 +29,7 @@ import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
 export const tabOf = (route: AppRoute): Tab =>
-  route._tag === "Contacts"
+  route._tag === "Contacts" || route._tag === "Person"
     ? "contacts"
     : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
       ? "feed"

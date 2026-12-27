@@ -665,7 +665,7 @@ test(
     const app = await open("/?chats=many", 390, 844)
     const places = () =>
       app.read<string>(
-        'const all = [...pane("list").querySelectorAll("[role=list] [role=listitem]")]; return all.length === 0 ? "" : all[0].ariaPosInSet + "/" + all[0].ariaSetSize',
+        'const all = [...pane("list").querySelectorAll("[aria-posinset]")]; return all.length === 0 ? "" : all[0].ariaPosInSet + "/" + all[0].ariaSetSize',
       )
     await until("the list", async () => (await places()).startsWith("1/12"))
     const size = (await places()).split("/")[1]

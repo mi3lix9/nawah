@@ -81,12 +81,18 @@ check("what can't be read, or an account that hasn't loaded, is nothing saved", 
   expect(readStore(prefs, real)).toBe(null)
 })
 
+const unreachable = () => {
+  const db = new FakeDb()
+  db.trouble.setOnline(false)
+  return db
+}
+
 check("a start without the server has the saved chats, and says it is offline", async () => {
   const first = start(new FakeDb())
   await wait(400)
   const seed = first.session.getState().store
   await first.stop()
-  const { session } = start(new FakeDb(Date.now, { network: "down" }), seed)
+  const { session } = start(unreachable(), seed)
   expect(session.getState().chats).toBe("ready")
   await wait(100)
   expect(session.getState().connection).toBe("offline")
@@ -94,7 +100,7 @@ check("a start without the server has the saved chats, and says it is offline", 
 })
 
 check("a first start without the server says the chats didn't load; one that answers has them", async () => {
-  const down = start(new FakeDb(Date.now, { network: "down" }))
+  const down = start(unreachable())
   await wait(100)
   expect(down.session.getState().chats).toBe("failed")
   const up = start(new FakeDb())
