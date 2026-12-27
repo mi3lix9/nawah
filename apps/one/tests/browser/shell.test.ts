@@ -829,3 +829,51 @@ test(
   },
   LONG,
 )
+
+/** As a real key: what it does by itself happens too. */
+const CTRL_K =
+  'const e = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return e.defaultPrevented'
+
+test(
+  "Ctrl+K in the message box opens the search, and makes a link of chosen words",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    const box = 'document.querySelector("[data-pane=main] [role=textbox][contenteditable]")'
+    await until("the message box", () => app.read<boolean>(`return ${box} !== null`))
+    await app.read(`${box}.focus()`)
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    expect(await app.read<string>(`return ${box}.textContent`)).toBe("")
+    await app.tap("Close search")
+    await app.read(`${box}.focus()`)
+    await app.type("our site")
+    await app.read("getSelection().selectAllChildren(document.activeElement)")
+    await app.read(CTRL_K)
+    await comes(() => app.read<string>(`return ${box}.textContent`), "[our site](url)")
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "Ctrl+K and / open the search on the pages of Group settings, and closing it leads back",
+  async () => {
+    const app = await open("/g/g_team/settings/rooms", 1440, 900)
+    await until("the page", () => app.has("Banned people"))
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    await comes(() => app.has("Banned people"), true)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    // While something is typed "/" is a letter.
+    await app.read('document.querySelector("[aria-label=\\"Search settings\\"]").focus()')
+    await app.key("/")
+    await sleep(300)
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
