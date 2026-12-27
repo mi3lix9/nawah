@@ -11,6 +11,13 @@ import { findRoot, loadRepliesUntil } from "../thread/load.ts"
 import { loadUntil, type Reached } from "./pages.ts"
 import { revealFirst, revealMessage, type Where } from "./reveal.ts"
 
+interface Target {
+  readonly id: string
+  readonly conversationId: string
+  readonly seq: number
+  readonly threadRootId: string | null
+}
+
 const go = async (messageId: string, pane: Where, load: () => Promise<Reached>) => {
   try {
     const reached = await load()
@@ -21,25 +28,24 @@ const go = async (messageId: string, pane: Where, load: () => Promise<Reached>) 
   }
 }
 
-export const jumpToMessage = async (
-  session: Session,
-  m: {
-    readonly id: string
-    readonly conversationId: string
-    readonly seq: number
-    readonly threadRootId: string | null
-  },
-): Promise<void> => {
+/** Goes to a message of the conversation or Thread that is open, or is just opening. */
+export const showMessage = (session: Session, m: Target): Promise<void> => {
   const is = (x: Message) => x.seq <= m.seq
   const { threadRootId } = m
-  if (threadRootId === null) return go(m.id, "main", () => loadUntil(session, m.conversationId, is))
-  // A Bot chat's Thread is its page, not beside it.
-  const page = isBotThreads(session.getState().store, m.conversationId)
-  if (getUi().threadRootId !== threadRootId) {
-    if (page) setUi({ threadRootId, threadRename: null, botDrawer: false })
+  return threadRootId === null
+    ? go(m.id, "main", () => loadUntil(session, m.conversationId, is))
+    : go(m.id, "thread", () => loadRepliesUntil(session, threadRootId, is))
+}
+
+export const jumpToMessage = (session: Session, m: Target): Promise<void> => {
+  const { threadRootId } = m
+  if (threadRootId !== null && getUi().threadRootId !== threadRootId) {
+    // A Bot chat's Thread is its page, not beside it.
+    if (isBotThreads(session.getState().store, m.conversationId))
+      setUi({ threadRootId, threadRename: null, botDrawer: false })
     else openThread(threadRootId)
   }
-  return go(m.id, "thread", () => loadRepliesUntil(session, threadRootId, is))
+  return showMessage(session, m)
 }
 
 /** Goes to a quoted message, of which only the id is known. */

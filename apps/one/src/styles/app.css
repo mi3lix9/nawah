@@ -277,41 +277,6 @@ button:not(:disabled) {
 }
 
 /* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
-.side-row {
-  color: var(--ink);
-  transition: background-color var(--dur-1) ease-out;
-}
-.side-row:hover {
-  background: var(--hover);
-}
-.side-row[aria-current="page"] {
-  background: var(--selected);
-}
-
-/* Phone: Telegram/WhatsApp metrics for list rows — edge to edge, 72px tall with a 54px photo, 16.5/15/13px text. */
-:where([data-panes="1"]) .side-row {
-  margin-inline: 0;
-  border-radius: 0;
-  padding: 9px 16px;
-  gap: 14px;
-}
-:where([data-panes="1"]) .side-row .row-title {
-  font-size: 16.5px;
-  line-height: 22px;
-}
-:where([data-panes="1"]) .side-row .row-time {
-  font-size: 13px;
-}
-:where([data-panes="1"]) .side-row .row-sub {
-  font-size: 15px;
-  line-height: 21px;
-}
-:where([data-panes="1"]) .side-row .row-avatar {
-  width: 54px;
-  height: 54px;
-  font-size: 24px;
-}
-
 @keyframes enter-rise {
   from {
     opacity: 0;

@@ -50,7 +50,8 @@ export interface OpenConversation {
  */
 export const useOpenConversation = (conversationId: string, whole = false): OpenConversation => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
+  const online = connection === "online"
   const route = useAppRoute()
   const [unread, setUnread] = useState<Unread | null>(null)
   const [ready, setReady] = useState(false)
@@ -125,9 +126,9 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
     return () => {
       live = false
     }
-    // The route only matters for the redirect on the first load.
+    // Asked again when the connection comes back: it may be gone since. The route only matters for the redirect on the first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, conversationId, tries])
+  }, [session, conversationId, tries, online])
 
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]

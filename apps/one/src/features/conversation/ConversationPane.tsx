@@ -71,9 +71,9 @@ const useOlder = (conversationId: string, none: boolean) => {
   const busy = useRef(false)
   const [end, setEnd] = useState(false)
   const [failed, setFailed] = useState(false)
-  /** The oldest message that was here: the list may be empty by now. */
+  /** The oldest message here, or that was here last: the list may be empty by now. */
   const oldest = useRef(Infinity)
-  oldest.current = Math.min(oldest.current, list?.[0]?.seq ?? Infinity)
+  oldest.current = list?.[0]?.seq ?? oldest.current
   const more = !end && oldest.current > 1 && oldest.current < Infinity
   const load = () => {
     if (busy.current || !more) return

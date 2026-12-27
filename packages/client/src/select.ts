@@ -1,4 +1,5 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
+import { perStore } from "./perStore.ts"
 import {
   type Channel,
   type BotWithStatus,
@@ -75,18 +76,8 @@ export const botWho = (b: BotWithStatus): Who => ({
   avatar: b.bot.avatar,
 })
 
-const directories = new WeakMap<Store, ReadonlyMap<string, Who>>()
-
-/** Everyone the store knows about, by member id. Made once for a store: every message on screen asks for it. */
-export const directory = (store: Store): ReadonlyMap<string, Who> => {
-  const made = directories.get(store)
-  if (made) return made
-  const now = everyone(store)
-  directories.set(store, now)
-  return now
-}
-
-const everyone = (store: Store): ReadonlyMap<string, Who> => {
+/** Everyone the store knows about, by member id. */
+export const directory = perStore((store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {
@@ -133,7 +124,7 @@ const everyone = (store: Store): ReadonlyMap<string, Who> => {
   store.bots.forEach(bot)
   if (store.me) person(store.me)
   return out
-}
+})
 
 export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
   dir.get(id) ?? {

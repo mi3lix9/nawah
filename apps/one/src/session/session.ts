@@ -47,6 +47,7 @@ import {
   preloadTargets,
   type Store,
   withLoaded,
+  loadContacts,
   applyGroupGet,
   setRoles,
   fileTooBig,
@@ -67,6 +68,8 @@ export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
   readonly store: Store
   readonly connection: Connection
+  /** The chat list: `ready` once it is here, from the server or from the last visit. */
+  readonly chats: "loading" | "ready" | "failed"
 }
 
 export interface Session {
@@ -83,10 +86,18 @@ export interface Session {
   readonly mediaUrl: (id: MediaId) => Promise<string>
   /** `atEnd`: its newest message is on screen, so the next one is seen as it comes. */
   readonly setOpenConversation: (conversationId: string | null, atEnd?: boolean) => void
+  /** The Group whose Rooms or Room are on screen. */
+  readonly setOpenGroup: (groupId: string | null) => void
+  /** Nothing in the store is only from the last visit any more. */
+  readonly confirmed: () => boolean
+  /** Asks for the chat list again, after it failed. */
+  readonly reload: () => void
   /** Settles once the server first said whether it has Bot summaries (or couldn't be asked). */
   readonly summariesKnown: Promise<void>
   /** Asking a Bot privately. What it holds is in `store.followUps`, so it ends with this session. */
   readonly followUps: FollowUpActions
+  /** Disposed: what it still holds belongs to nobody. */
+  readonly ended: () => boolean
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
@@ -95,6 +106,16 @@ const TYPING_MS = 4000
 /** Messages a page: the conversation screen and the preload load the same page. */
 export const PAGE = 50
 type Mark = { readonly conversationId: string; readonly seq: number }
+
+/** Everything in a store that a server answer brings as one thing. */
+const partsOf = (s: Store): WeakSet<object> => {
+  const parts = new WeakSet<object>()
+  for (const g of Object.values(s.groups)) for (const x of [g, g.group, ...g.rooms]) parts.add(x)
+  for (const c of Object.values(s.conversations)) for (const x of [c, c.conversation]) parts.add(x)
+  for (const page of Object.values(s.messages)) for (const x of [page, ...page]) parts.add(x)
+  for (const p of s.contacts) parts.add(p)
+  return parts
+}
 
 export const makeSession = (o: {
   readonly accountId: string
@@ -106,15 +127,25 @@ export const makeSession = (o: {
   /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
   readonly info: ServerInfo
   readonly onInfo: (info: ServerInfo) => void
+  /** The chat list of the last visit (`saved.ts`), shown until the server answers. */
+  readonly seed?: Store
   /** What this device keeps (`storage.ts`). */
   readonly prefs: {
     readonly read: (key: string) => string | null
-    readonly write: (key: string, value: string | null) => void
+    readonly write: (key: string, value: string | null) => unknown
   }
 }): Session => {
   const runtime = o.runtime
   const listeners = new Set<() => void>()
-  let state: SessionState = { store: { ...emptyStore, server: o.info }, connection: "connecting" }
+  let state: SessionState = {
+    store: { ...(o.seed ?? emptyStore), server: o.info },
+    connection: "connecting",
+    chats: o.seed ? "ready" : "loading",
+  }
+  /** What the last visit left and the server hasn't confirmed. Its parts, by identity: a live event changes one here and
+   *  there, and what is around it is still from last time. */
+  let unconfirmed: WeakSet<object> | null = o.seed ? partsOf(o.seed) : null
+  let openGroupId: string | null = null
   let openConversationId: string | null = null
   let atEnd = false
   let disposed = false
@@ -223,6 +254,64 @@ export const makeSession = (o: {
     })
   }
 
+  /** null when it is gone, or not for me; any other failure stays one. */
+  const orGone = <A>(p: Promise<A>): Promise<A | null> =>
+    p.catch((e: { _tag?: string }) => {
+      if (e._tag === "NotFound" || e._tag === "Forbidden") return null
+      throw e
+    })
+
+  /**
+   * The first answer after a start with the last visit's chats: nothing of it stays that the server didn't confirm.
+   * What is on screen is asked for before the rest goes, so it doesn't blink; if it is gone, it goes too.
+   */
+  const confirmed = async (from: WeakSet<object>): Promise<(s: Store) => Store> => {
+    const [chat, groupId] = [openConversationId, openGroupId]
+    const [view, page, group] = await Promise.all([
+      chat === null ? null : orGone(call("conversations.get", { conversationId: chat as never })),
+      chat === null
+        ? null
+        : orGone(call("messages.list", { conversationId: chat as never, beforeSeq: null, limit: PAGE })),
+      groupId === null ? null : orGone(call("groups.get", { groupId: groupId as never })),
+    ])
+    const fresh = <A extends object>(all: Readonly<Record<string, A>>, parts: (a: A) => ReadonlyArray<object>) =>
+      Object.fromEntries(Object.entries(all).filter(([, a]) => ![a, ...parts(a)].some((x) => from.has(x))))
+    return (s) => {
+      const clean: Store = {
+        ...s,
+        groups: { ...fresh(s.groups, (g) => [g.group, ...g.rooms]), ...(group ? { [group.group.id]: group } : {}) },
+        conversations: fresh(s.conversations, (c) => [c.conversation]),
+        messages: fresh(s.messages, (m) => m),
+        contacts: s.contacts.filter((p) => !from.has(p)),
+      }
+      return chat !== null && view && page
+        ? withLoaded({ ...clean, messages: { ...clean.messages, [chat]: [] } }, chat, view, page)
+        : clean
+    }
+  }
+
+  /** The chat list from the server. A failed load leaves the last one; the next reconnect tries again. */
+  const load = async () => {
+    const heard = stickerChanges
+    if (state.chats === "failed") set({ ...state, chats: "loading" })
+    try {
+      const r = await run((c) => bootstrap(c.call))
+      const hadContacts = unconfirmed !== null && state.store.contacts.length > 0
+      const clean = unconfirmed ? await confirmed(unconfirmed) : (s: Store) => s
+      unconfirmed = null
+      set({ ...state, store: applyBootstrap(clean(state.store), r), chats: "ready" })
+      afterBootstrap()
+      if (hadContacts)
+        call("contacts.list", { query: "", offset: 0, limit: 100 }).then(
+          (page) => update((s) => loadContacts(s, page, true)),
+          () => {},
+        )
+      if (heard !== stickerChanges) refreshStickers()
+    } catch {
+      set({ ...state, chats: state.chats === "ready" ? "ready" : "failed" })
+    }
+  }
+
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
     void loadRequests()
@@ -251,7 +340,6 @@ export const makeSession = (o: {
           set({ ...state, connection: "online" })
           follower.connected()
           const client = yield* NawahClient
-          const heard = stickerChanges
           yield* Effect.forkChild(
             client.info.pipe(
               Effect.tap((info) =>
@@ -266,19 +354,11 @@ export const makeSession = (o: {
               Effect.ensuring(Effect.sync(sayKnown)),
             ),
           )
-          // A failed load leaves the last store; the next reconnect tries again.
-          yield* Effect.forkChild(
-            bootstrap(client.call).pipe(
-              Effect.tap((r) => Effect.sync(() => update((s) => applyBootstrap(s, r)))),
-              Effect.tap(() => Effect.sync(afterBootstrap)),
-              Effect.tap(() => Effect.sync(() => heard !== stickerChanges && refreshStickers())),
-              Effect.ignore,
-            ),
-          )
+          void load()
           return
         }
         case "Disconnected":
-          return set({ ...state, connection: "offline" })
+          return set({ ...state, connection: "offline", chats: state.chats === "loading" ? "failed" : state.chats })
         case "Ended":
           return o.onEnded()
         case "StickersChanged":
@@ -358,8 +438,12 @@ export const makeSession = (o: {
       openConversationId = id
       atEnd = end
     },
+    setOpenGroup: (id) => void (openGroupId = id),
+    confirmed: () => unconfirmed === null,
+    reload: () => void load(),
     summariesKnown,
     followUps,
+    ended: () => disposed,
     dispose,
   }
 }
