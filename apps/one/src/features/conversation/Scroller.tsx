@@ -18,15 +18,18 @@ import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/** What moves when a row comes, goes or changes its size: on the app's own spring. */
-const move = {
-  layout: () => {
-    const progress = Values.value(0)
-    return { progress, finished: spring(progress, 1, snappy) }
-  },
+/** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
+const motionOf = (atOnce: () => boolean) => {
+  const move = {
+    layout: () => {
+      if (atOnce()) return { progress: Values.value(1), finished: Promise.resolve() }
+      const progress = Values.value(0)
+      return { progress, finished: spring(progress, 1, snappy) }
+    },
+  }
+  // Older messages land at once: what I am reading stays where it is.
+  return { prepend: null, append: move, insert: move, remove: move, move, resize: move }
 }
-/** Older messages land at once: what I am reading stays where it is. */
-const MOTION = { prepend: null, append: move, insert: move, remove: move, move, resize: move }
 
 // The same function on every draw: with a new one the list would go through all of its rows again.
 const keyOf = (r: Row) => r.key
@@ -198,8 +201,10 @@ export const Scroller = ({
 
   // Another width wraps every message again, and the list holds its topmost row, which is under the bar: what is being
   // read is the first one below it. Known once the list rests, it goes back to where it was; at the end the list stays there.
+  const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
+  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
   const note = () => {
     const { rows, insets } = latest.current
     const i = rowAt(insets.top) + 1
@@ -209,23 +214,26 @@ export const Scroller = ({
   const fit = () => {
     const place = reading.current
     if (!place) return
-    const start = performance.now()
+    const began = performance.now()
     let still = 0
     cancelAnimationFrame(fitting.current)
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
       const now = topOf(index)
-      still = now !== undefined && Math.abs(now - want) <= 0.5 ? still + 1 : 0
-      const time = performance.now() - start
+      still = now !== undefined && Math.abs(now - want) <= 1 ? still + 1 : 0
+      const time = performance.now() - began
       // Rows around it may still be measured after it first stands right.
       if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
-      // By what is measured, while it is drawn: the way to a row by its number is a guess until all before it are measured.
-      if (now === undefined) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
-      else if (still === 0) list.current?.scrollTo({ y: offset.current + now - want, animated: false })
+      // By what is measured, while it is drawn: the way to a row by its number is a guess until all before it are measured,
+      // and the list says how far it is scrolled only later, so its start is measured too.
+      const from = start.current && -placeOf(start.current).y
+      if (now === undefined || from === null) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
+      else if (still === 0) list.current?.scrollTo({ y: from + now - want, animated: false })
       fitting.current = requestAnimationFrame(step)
     }
-    step()
+    // After the list's own hold: both at once would go twice as far.
+    fitting.current = requestAnimationFrame(step)
   }
   useEffect(() => () => cancelAnimationFrame(fitting.current), [])
 
@@ -310,9 +318,9 @@ export const Scroller = ({
             followEnd
             // A Thread reads from its first message down, however short.
             {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
-            {...(settled ? { motion: MOTION } : {})}
+            {...(settled ? { motion } : {})}
             header={
-              <div className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
+              <div ref={start} className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
                 <KeepLive />
                 {head}
               </div>
