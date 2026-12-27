@@ -4,14 +4,14 @@ import { findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/cli
 import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, type StoryAudience, storyOwnerKey } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { Gestures, useGesture } from "one/gestures"
-import { useValue, Values } from "one/values"
+import { useValue, type Value, Values } from "one/values"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
 import { groupHref, navigate, pastStoriesHref, personHref } from "../../app/nav.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
-import { fadeOf, reducedMotion, smooth, spring, useDrag, useRefs } from "../../motion/index.ts"
+import { fadeOf, reducedMotion, smooth, snappy, spring, useDrag, useRefs } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -57,6 +57,18 @@ const audienceIcon: Readonly<Record<StoryAudience["_tag"], IconName>> = {
   selected: "userCheck",
   groups: "users",
 }
+
+/** Waits until `value` gets as far as `to`; false when a finger caught it on the way. */
+const passes = (value: Value<number>, to: number) =>
+  new Promise<boolean>((done) => {
+    const look = () => {
+      const now = value.get()
+      if (to < 0 ? now <= to : now >= to) done(true)
+      else if (value.velocity() === 0) done(false)
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
 
 /** What it plays, fixed as it opens: a ring that turns seen moves in the row, not here. */
 const useQueue = () => {
@@ -262,7 +274,9 @@ const Playing = ({
     }
     const away = (isRtl() ? by : -by) * (width() + 24)
     if (!reducedMotion()) {
-      if (!(await spring(x, away, smooth, velocity))) return
+      void spring(x, away, snappy, velocity)
+      // The next one comes in as this one leaves the screen, not once its spring has come to rest.
+      if (!(await passes(x, away * 0.9))) return
       x.set(-away)
     }
     setAt(next)

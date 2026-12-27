@@ -1,7 +1,7 @@
 // What the conversation pane shows for an address: every route's page, in one place. The Shell draws it, not the
 // router's Slot, so a page stays while its pane slides away and a conversation survives a change of address (a Room
 // opened from its Group's list, a Thread opened beside it).
-import { groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
+import { channelById, groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
 import { ChannelPane } from "../features/channels/ChannelPane.tsx"
@@ -83,6 +83,7 @@ export const pageOf = (
       return {
         key: `ch:${route.channelId}`,
         kind: "chat",
+        title: channelById(store, route.channelId)?.name ?? "",
         node: gated(<ChannelPane channelId={route.channelId} />),
       }
     case "ChannelInvite":

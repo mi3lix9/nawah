@@ -142,7 +142,7 @@
   "src/features/summaries/PrivateMessages.tsx": 18,
   "src/features/thread/ThreadPanel.tsx": 3,
   "src/features/thread/threads.tsx": 15,
-  "src/styles/app.css": 18,
+  "src/styles/app.css": 15,
   "src/styles/browser.web.css": 4,
   "src/styles/native.css": 16,
   "src/ui/Card.tsx": 1,
