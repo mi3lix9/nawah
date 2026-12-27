@@ -16,7 +16,7 @@ import type { PinnedMessage } from "@nawah/contracts"
 import { useState } from "react"
 import { useMobile } from "../../../app/layout.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Empty, Icon, IconButton, press, SkeletonRows } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
@@ -88,7 +88,7 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
   const by = pin.onlyForMe
     ? t("pins.onlyForYou")
     : t("pins.pinnedBy", {
-        name: mine ? t("pins.you") : whoOf(dir, pin.pinnedBy).name,
+        name: mine ? t("pins.you") : iso(whoOf(dir, pin.pinnedBy).name),
         time: rowTime(pin.pinnedAt, Date.now()),
       })
   const text = messageText(pin.message) || t("pins.empty")

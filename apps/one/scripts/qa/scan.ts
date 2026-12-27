@@ -65,6 +65,8 @@ const look = async (
       await tab.media(l)
       await settle(tab, 1000)
     }
+    // On a busy machine a page with reduced motion is drawn in parts at first.
+    if (l.mode === "reduced") await Bun.sleep(300)
     await tab.shot(picture(l))
     const found: Found = {}
     all.push(found)

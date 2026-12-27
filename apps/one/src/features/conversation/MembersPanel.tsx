@@ -246,11 +246,11 @@ const Card = ({
         ) : null}
         <div className="mt-3 flex gap-2">
           {message ? (
-            <Button variant="main" className="flex-1" onClick={message}>
+            <Button variant="main" className="flex-auto" onClick={message}>
               {t(bot ? "botProfile.openChat" : "members.message")}
             </Button>
           ) : null}
-          <Button className="flex-1" onClick={() => openMemberProfile(row.id)}>
+          <Button className="flex-auto" onClick={() => openMemberProfile(row.id)}>
             {t("members.profile")}
           </Button>
         </div>

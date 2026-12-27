@@ -325,3 +325,31 @@ test(
   },
   LONG,
 )
+
+test(
+  "a sender's card shows for a mouse that moves to them, not when they scroll under one at rest",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await openChat(app, "general")
+    const mouse = (x: number, y: number) => app.view.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y })
+    const card = () => app.read<boolean>('return document.querySelector("[data-sender-card]") !== null')
+    /** The last photo but one. */
+    const face = () =>
+      inChat<{ x: number; y: number }>(
+        app,
+        'const r = [...main.querySelectorAll("[data-sender-open][aria-hidden]")].at(-2).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }',
+      )
+    const at = await face()
+    await mouse(at.x, at.y + 40)
+    await inChat(
+      app,
+      'for (let e = all.at(-1); e !== main; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY !== "visible") { e.scrollTop -= 40; break }',
+    )
+    await comes(async () => Math.round((await face()).y - at.y), 40)
+    await sleep(900)
+    expect(await card()).toBe(false)
+    await mouse(at.x + 2, at.y + 40)
+    await comes(card, true)
+  },
+  LONG,
+)

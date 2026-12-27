@@ -71,7 +71,7 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
       }}
     >
       <WhoAvatar who={who} size={36} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="@container flex min-w-0 flex-1 flex-col gap-1">
         <span dir="auto" className={cn("text-name leading-snug wrap-anywhere", fresh ? "font-bold" : "font-medium")}>
           {threadName(post) || t("title.thread")}
         </span>
@@ -94,15 +94,18 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
             <Icon name="thread" size={16} />
             {t("gs.replies", { count: post.replyCount })}
           </span>
-          <span>
-            <bdi>{who.name}</bdi>
-            {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
-          </span>
-          {fresh ? (
-            <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">
-              {t("gs.new")}
+          {/* On a phone always a line of its own: beside the replies it would stand there in one Post and not in the next. */}
+          <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5 @md:basis-auto">
+            <span>
+              <bdi>{who.name}</bdi>
+              {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
             </span>
-          ) : null}
+            {fresh ? (
+              <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">
+                {t("gs.new")}
+              </span>
+            ) : null}
+          </span>
         </span>
       </span>
     </button>

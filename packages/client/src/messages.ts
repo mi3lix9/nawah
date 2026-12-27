@@ -761,7 +761,7 @@ export const clientAr: Translation<typeof clientEn> = {
   },
   "placeholder.bot": "اطلب من {name} أن يفعل شيئًا…",
   "placeholder.botThread": "رسالة إلى {name}…",
-  "placeholder.room": "رسالة إلى #{room}",
+  "placeholder.room": "رسالة إلى \u2068#{room}\u2069",
   "placeholder.person": "رسالة إلى {name}",
   "also.room": "أرسلها إلى الغرفة أيضًا",
   "also.chat": "أرسلها إلى المحادثة أيضًا",

@@ -131,7 +131,8 @@ export const ChatTitle = (o: {
       </span>
       {o.sub ? (
         <span
-          dir="auto"
+          // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around.
+          {...(o.live ? {} : { dir: "auto" as const })}
           {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
           className="block truncate text-meta leading-tight font-normal text-ink-2"
         >
