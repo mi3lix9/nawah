@@ -112,7 +112,7 @@ export const AddPerson = ({
                         }}
                       >
                         {t("prof.add")}
-                        <span className="sr-only">{iso(name)}</span>
+                        <span className="sr-only">{` ${iso(name)}`}</span>
                       </Button>
                     )}
                   </li>

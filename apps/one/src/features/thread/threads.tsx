@@ -81,7 +81,7 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
           <span className={cn("text-meta", fresh ? "text-ink" : "text-muted")}>
             {`${t("replies.count", { count: root.replyCount })} · ${rowTime(root.lastReplyAt ?? root.createdAt, Date.now())}`}
           </span>
-          {fresh ? <span className="sr-only">{t("common.unread")}</span> : null}
+          {fresh ? <span className="sr-only">{`, ${t("common.unread")}`}</span> : null}
         </span>
         <ThreadMutedMark rootId={root.id} />
         {fresh ? (

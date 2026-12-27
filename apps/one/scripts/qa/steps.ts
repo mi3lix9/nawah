@@ -92,7 +92,9 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       // Up to the first step that isn't optional: is one of their controls there already?
       const rest = steps.slice(i + 1)
       const next = rest.slice(0, rest.findIndex((x) => !x.endsWith(" ?")) + 1).map((x) => x.replace(/ \?$/, ""))
-      const there = next.map((x) => (x.startsWith("css ") ? selector(x.slice(4)) : named(x)))
+      const there = next.map((x) =>
+        x.startsWith("css ") ? selector(x.replace(/^css (right )?/, "")) : named(x.replace(/^right /, "")),
+      )
       if (await tab.run(`[${there.join(", ")}].some(Boolean)`)) continue
     }
     const { verb, rest } = parse(step)
