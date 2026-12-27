@@ -89,6 +89,8 @@ function Overlays() {
           label={tr("Message", "الرسالة")}
           items={messageItems()}
           onPick={setLast}
+          // A pick says its name after this: "closed" means nothing was picked.
+          onOpenChange={(open) => open || setLast(tr("closed", "أُغلقت"))}
           trigger={<Button>{tr("Menu", "قائمة")}</Button>}
         />
         <Menu
