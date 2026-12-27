@@ -355,3 +355,56 @@ test(
   },
   LONG,
 )
+
+test(
+  "a message right under the bar stays where it is at another width, however the ones around it wrap",
+  async () => {
+    // [from, to]: a phone unfolds and folds.
+    const sizes = [
+      [390, 844, 768, 1024],
+      [884, 1104, 412, 915],
+    ] as const
+    for (const [w, h, w2, h2] of sizes) {
+      const app = await open("/", w, h)
+      await app.tap("Hussein Al-Hakim")
+      await sleep(SLIDE)
+      const bubble = `const m = pane("main"), bar = m.querySelector("[data-topbar]").getBoundingClientRect().bottom
+        const at = (e) => (e.querySelector("[data-bubble]") ?? e).getBoundingClientRect().top - bar
+        const all = [...m.querySelectorAll("[data-message-id]")]`
+      const first = () =>
+        app.read<{ id: string; y: number }>(
+          `${bubble}; const e = all.filter((e) => at(e) >= -10).sort((a, b) => at(a) - at(b))[0]; return { id: e.dataset.messageId, y: at(e) }`,
+        )
+      const wheel = async (deltaY: number) => {
+        await app.view.cdp("Input.dispatchMouseEvent", {
+          type: "mouseWheel",
+          x: w - 150,
+          y: 400,
+          deltaX: 0,
+          deltaY,
+        })
+        await sleep(600)
+      }
+      // A long message further up, then it and its neighbours at the edge itself.
+      for (let i = 0; i < 4; i++) {
+        await wheel(-230)
+        const near = await first()
+        await wheel(near.y - 4)
+        const { id, y } = await first()
+        const now = () => app.read<number>(`${bubble}; return at(all.find((e) => e.dataset.messageId === "${id}"))`)
+        const room = () =>
+          app.read<number>(
+            `let e = pane("main").querySelector("[data-message-id]"); while (!/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e.scrollHeight - e.scrollTop - e.clientHeight`,
+          )
+        await app.resize(w2, h2)
+        await sleep(1300)
+        // At the end of the chat there is nothing left to scroll by.
+        if ((await room()) > 2) expect(Math.abs((await now()) - y)).toBeLessThanOrEqual(2)
+        await app.resize(w, h)
+        await sleep(1300)
+        expect(Math.abs((await now()) - y)).toBeLessThanOrEqual(2)
+      }
+    }
+  },
+  LONG,
+)
