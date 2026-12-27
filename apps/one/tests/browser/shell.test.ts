@@ -573,7 +573,13 @@ test(
 const signedInBefore = (store: Store) => (server: string) => {
   const kept: Record<string, string> = { "nawah.session": "a token" }
   saveStore(
-    { read: () => null, write: (k, v) => void (v !== null && (kept[`nawah.${k}`] = v)) },
+    {
+      read: () => null,
+      write: (k, v) => {
+        if (v !== null) kept[`nawah.${k}`] = v
+        return true
+      },
+    },
     { kind: "real", url: server, name: null },
     store,
   )
