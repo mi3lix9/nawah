@@ -266,7 +266,18 @@ export const StartGround = ({ card, children }: { card: boolean; children: React
       style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
     >
       <KeepLive />
-      <div className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}>
+      <div
+        className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}
+        // A page to the edges leaves the room for the system's bars itself.
+        style={
+          card
+            ? {
+                paddingTop: "calc(24px + env(safe-area-inset-top))",
+                paddingBottom: "calc(24px + env(safe-area-inset-bottom))",
+              }
+            : {}
+        }
+      >
         {children}
       </div>
     </div>
