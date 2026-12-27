@@ -69,9 +69,20 @@ const fileUrl = async (file: Blob) => {
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
 
+/** The calls the options name fail, or never answer. */
+const withStates = <H extends object>(db: FakeDb, handlers: H): H => {
+  const { fail = [], wait = [] } = db.options
+  if (fail.length + wait.length === 0) return handlers
+  const all: Record<string, unknown> = { ...(handlers as Record<string, unknown>) }
+  for (const name of fail)
+    if (name in all) all[name] = () => Effect.fail(new Invalid({ message: "The server had a problem" }))
+  for (const name of wait) if (name in all) all[name] = () => Effect.never
+  return all as H
+}
+
 export const fakeHandlers = (db: FakeDb) =>
   NawahRpcs.toLayer(
-    NawahRpcs.of({
+    withStates(db, {
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd, dndUntil }) => run(() => db.setStatus(custom, dnd, dndUntil)),
       "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
@@ -399,7 +410,7 @@ export const fakeHandlers = (db: FakeDb) =>
 /** AgentRpcs (specs/bot-platform/SPEC.md) over the same FakeDb: fake/agents.ts. */
 export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
-    AgentRpcs.of({
+    withStates(db, {
       "server.mine": () => run(() => db.myServer()),
       "messages.hide": ({ messageIds }) => run(() => db.hide(messageIds)),
       "messages.deleteItem": ({ messageId, mediaId }) => run(() => db.deleteItem(messageId, mediaId)),
@@ -452,7 +463,7 @@ export const fakeAgentHandlers = (db: FakeDb) =>
 /** ChatRpcs over the same FakeDb: fake/chats.ts. */
 export const fakeChatHandlers = (db: FakeDb) =>
   ChatRpcs.toLayer(
-    ChatRpcs.of({
+    withStates(db, {
       "messages.searchAll": ({ query, before, limit }) => run(() => db.chats.searchAll(query, before ?? null, limit)),
       "chats.setLevel": ({ chat, level }) => run(() => db.chats.setLevel(chat, level)),
       "people.inviteCode": () => run(() => db.chats.inviteCode()),
@@ -466,7 +477,7 @@ export const fakeChatHandlers = (db: FakeDb) =>
 export const fakeSummaryHandlers = (db: FakeDb) => {
   const s = db.summaries
   return SummaryRpcs.toLayer(
-    SummaryRpcs.of({
+    withStates(db, {
       "summaries.subscribe": () =>
         Stream.callback<SummaryEvent>((queue) =>
           Effect.acquireRelease(
@@ -679,6 +690,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.map((event) => ({ _tag: "Event", event }) as const),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
+            // The connection is lost once everything is on screen.
+            Stream.merge(
+              db.options.offline
+                ? Stream.fromEffect(Effect.delay(Effect.succeed({ _tag: "Disconnected" } as const), 1000))
+                : Stream.empty,
             ),
             Stream.orDie,
           ),

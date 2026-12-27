@@ -22,6 +22,33 @@ export const rolesOfMember = (
     .filter((r) => !r.everyone && member.roleIds.includes(r.id))
     .sort((a, b) => b.position - a.position)
 
+/** The most members `groups.get`, `groups.members` and a conversation's own list have. */
+export const MEMBER_CAP = 500
+/** More people may be in the Group than its `members` say. */
+export const isCapped = (view: GroupView): boolean => view.capped ?? view.members.length >= MEMBER_CAP
+
+/** Everyone the store knows to be in the Group: all of them, unless it is capped. */
+export const knownMembers = (store: Store, groupId: string): ReadonlyArray<GroupMember> => {
+  const members = store.groups[groupId]?.members ?? []
+  const paged = store.pageMembers[groupId]
+  if (!paged) return members
+  const first = new Set<string>(members.map((m) => m.memberId))
+  return [...members, ...Object.values(paged).filter((m) => !first.has(m.memberId))]
+}
+
+/** undefined: not in the Group, or, in a capped one, not read yet. */
+export const memberOf = (store: Store, groupId: string, memberId: string): GroupMember | undefined =>
+  store.groups[groupId]?.members.find((m) => m.memberId === memberId) ?? store.pageMembers[groupId]?.[memberId]
+
+/** A page of `groups.memberPage`. */
+export const keepMembers = (store: Store, groupId: string, page: ReadonlyArray<GroupMember>): Store => ({
+  ...store,
+  pageMembers: {
+    ...store.pageMembers,
+    [groupId]: { ...store.pageMembers[groupId], ...Object.fromEntries(page.map((m) => [m.memberId, m])) },
+  },
+})
+
 /**
  * My highest role's position: 0 with `@everyone` only, infinite for the owner. A control to edit a role is shown only
  * for roles below this (the server refuses the rest).
@@ -60,6 +87,17 @@ export const removeRole = (store: Store, groupId: string, roleId: string): Store
         : v,
     ]),
   ),
+  pageMembers: store.pageMembers[groupId]
+    ? {
+        ...store.pageMembers,
+        [groupId]: Object.fromEntries(
+          Object.entries(store.pageMembers[groupId]).map(([k, m]) => [
+            k,
+            { ...m, roleIds: m.roleIds.filter((r) => r !== roleId) },
+          ]),
+        ),
+      }
+    : store.pageMembers,
 })
 
 /** A member after `roles.assign` or `roles.unassign`. */
@@ -67,7 +105,7 @@ export const setMember = (store: Store, member: GroupMember): Store => {
   const view = store.groups[member.groupId]
   if (!view) return store
   return {
-    ...store,
+    ...(store.pageMembers[member.groupId]?.[member.memberId] ? keepMembers(store, member.groupId, [member]) : store),
     groups: {
       ...store.groups,
       [member.groupId]: {
@@ -110,43 +148,6 @@ export const applyGroupGet = (store: Store, view: GroupView): Store => ({
 
 // ---- for the settings screens (Roles, Members, Permissions) and the composer, on every app ------------------
 
-/** A role page's flags, grouped as the settings show them. Every flag is in exactly one group. */
-export const ROLE_FLAG_GROUPS: ReadonlyArray<{
-  readonly key: "general" | "rooms" | "bots"
-  readonly flags: ReadonlyArray<Permission>
-}> = [
-  {
-    key: "general",
-    flags: [
-      "Administrator",
-      "ManageGroup",
-      "ManageRoles",
-      "ManageRooms",
-      "CreateInvites",
-      "RemoveMembers",
-      "BanMembers",
-      "ManageStickers",
-    ],
-  },
-  {
-    key: "rooms",
-    flags: [
-      "ViewRoom",
-      "SendMessages",
-      "SendInThreads",
-      "CreateThreads",
-      "ManageThreads",
-      "ManageMessages",
-      "PinMessages",
-      "AttachMedia",
-      "CreatePolls",
-      "React",
-      "MentionEveryone",
-    ],
-  },
-  { key: "bots", flags: ["UseBots", "AddBots", "ManageBots"] },
-]
-
 /** The colors a role may take: theme accent keys (the presets' accents, dark enough for white text). */
 export const ROLE_COLORS = {
   blue: "#2a77c5",
@@ -164,13 +165,17 @@ export const ROLE_COLOR_KEYS = Object.keys(ROLE_COLORS) as ReadonlyArray<RoleCol
 export const roleHex = (color: string | null): string | null =>
   color !== null && color in ROLE_COLORS ? ROLE_COLORS[color as RoleColorKey] : null
 
-/** A member's top position: the owner infinite, else their highest role's (0 with `@everyone` only). */
+/**
+ * A member's top position: the owner infinite, else their highest role's (0 with `@everyone` only). Someone a capped Group
+ * hasn't told about counts as above everyone: nothing is offered on them that the server might refuse.
+ */
 export const topPositionOf = (store: Store, groupId: string, memberId: string): number => {
   const view = store.groups[groupId]
   if (!view) return 0
   if ((view.group.ownerId as string) === memberId) return Number.POSITIVE_INFINITY
-  const member = view.members.find((m) => m.memberId === memberId)
-  return member ? (rolesOfMember(store, groupId, member)[0]?.position ?? 0) : 0
+  const member = memberOf(store, groupId, memberId)
+  if (!member) return isCapped(view) ? Number.POSITIVE_INFINITY : 0
+  return rolesOfMember(store, groupId, member)[0]?.position ?? 0
 }
 
 /**

@@ -1,20 +1,16 @@
-// Port of apps/web/src/features/new/view.ts (+ its update and commands in apps/web/src/app): New Chat or Group,
-// a popup over the current page (a native sheet on Android/iOS). Open while ui.newOpen; its tab is ui.newKind. The Bot
-// tab opens New Bot (./NewBot.tsx) in its place.
-import { channelsOn, can, homeGroup, isRoomName, presenceOf, roomNameInput, type Store, shownName } from "@nawah/client"
+// Port of apps/web/src/features/new/view.ts (+ its update and commands in apps/web/src/app): New Chat,
+// a popup over the current page. Open while ui.newOpen. Its Group and Bot tabs open those sheets in its place.
+import { channelsOn, can, homeGroup, presenceOf, type Store, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useRef, useState } from "react"
-import { conversationHref, groupHref, navigate } from "../../app/nav.ts"
-import { openNewBot, openSheet, setUi, type Sheet as SheetOf, useUi } from "../../app/ui.ts"
+import { conversationHref, navigate } from "../../app/nav.ts"
+import { openNewBot, openSheet, setUi, type Sheet as SheetOf } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Avatar, Button, cn, Icon, IconButton, type IconName, SearchField, Sheet, useToast } from "../../ui/index.ts"
+import { recentPeople } from "./recent.ts"
+import { Avatar, cn, Icon, IconButton, type IconName, SearchField, Sheet, useToast } from "../../ui/index.ts"
 
 type Kind = "chat" | "group" | "bot"
-type Open = Exclude<Kind, "bot">
-
-const field =
-  "h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
 
 /** What I may make on this server. */
 const kindsOf = (store: Store): ReadonlyArray<Kind> => [
@@ -23,47 +19,25 @@ const kindsOf = (store: Store): ReadonlyArray<Kind> => [
   ...(store.myServer.canCreateBots ? (["bot"] as const) : []),
 ]
 const TAB_WORDS = { chat: "home.chat", group: "title.group", bot: "who.bot" } as const
-const TITLES = { chat: "newChat", group: "newGroup" } as const
-
-/** The people I chatted with last, newest first: suggestions before anything is typed. */
-export const recentPeople = (store: Store, max = 5): ReadonlyArray<PersonWithStatus> =>
-  store.home
-    .flatMap((r) =>
-      r.type === "conversation" && r.conversation.kind === "chat" && r.members.people[0]
-        ? [{ p: r.members.people[0], at: r.lastMessage?.createdAt ?? 0 }]
-        : [],
-    )
-    .sort((a, b) => b.at - a.at)
-    .slice(0, max)
-    .map((x) => x.p)
 
 export const NewDialog = () => {
   const { store } = useSessionState()
   const tabs = kindsOf(store)
-  const asked = useUi((u) => u.newKind)
-  const kind: Open = tabs.includes(asked) ? asked : "chat"
   const close = () => setUi({ newOpen: false })
   return (
-    <Sheet label={t(TITLES[kind])} open onCancel={close}>
-      <NewBody kind={kind} tabs={tabs} close={close} />
+    <Sheet label={t("newChat")} open onCancel={close}>
+      <NewBody tabs={tabs} close={close} />
     </Sheet>
   )
 }
 
-const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>; close: () => void }) => {
+const NewBody = ({ tabs, close }: { tabs: ReadonlyArray<Kind>; close: () => void }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<ReadonlyArray<PersonWithStatus>>([])
-  const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
-  const [groupName, setGroupName] = useState("")
-  const [roomName, setRoomName] = useState("general")
-  const [busy, setBusy] = useState(false)
-  const failed = (e: Error) => {
-    setBusy(false)
-    toast(e.message)
-  }
+  const failed = (e: Error) => toast(e.message)
 
   // People search: 2+ characters, after a short pause; a late answer to an older query is dropped.
   const latest = useRef("")
@@ -81,77 +55,31 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
     }, 150)
   }
 
+  /** A Group and a Bot have sheets of their own. */
   const changeKind = (k: Kind) => {
     if (k === "bot") return openNewBot()
-    setUi({ newKind: k })
-    setPicked([])
+    if (k === "chat") return
+    close()
+    openSheet({ _tag: "NewGroup" })
   }
 
-  const togglePick = (p: PersonWithStatus) => {
-    if (kind === "chat") {
-      session
-        .call("chats.open", { personId: p.person.id })
-        .then((c) => {
-          close()
-          void navigate(conversationHref(c.id))
-        })
-        .catch(failed)
-      return
-    }
-    setPicked((list) =>
-      list.some((x) => x.person.id === p.person.id) ? list.filter((x) => x.person.id !== p.person.id) : [...list, p],
-    )
-  }
-
-  const submitGroup = (e: { preventDefault: () => void }) => {
-    e.preventDefault()
-    const name = groupName.trim()
-    if (name === "" || busy) return
-    setBusy(true)
+  const openChat = (p: PersonWithStatus) =>
     session
-      .call("groups.create", {
-        name,
-        firstRoomName: isRoomName(roomName) ? roomName.trim() : "general",
-        memberIds: picked.map((p) => p.person.id),
-      })
-      .then((r) => {
+      .call("chats.open", { personId: p.person.id })
+      .then((c) => {
         close()
-        void navigate(groupHref(r.group.id))
-        // People whose "Groups" rule keeps me out: offer the invite link instead.
-        if (r.skipped.length > 0)
-          toast(t("group.skipped", { count: r.skipped.length }), {
-            label: t("group.inviteLink"),
-            onClick: () => openSheet({ _tag: "AddMembers", groupId: r.group.id }),
-          })
+        void navigate(conversationHref(c.id))
       })
       .catch(failed)
-  }
 
   const typing = query.trim() !== ""
   const people = typing ? results : recentPeople(store)
   const peoplePicker = (
     <div className="flex flex-col gap-3">
-      {picked.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {picked.map((p) => (
-            <button
-              key={p.person.id}
-              type="button"
-              aria-label={t("new.removeNamed", { name: shownName(p.person) })}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] py-1 ps-1 pe-2 text-sm"
-              onClick={() => togglePick(p)}
-            >
-              <Avatar name={p.person.displayName} color={p.person.avatarColor} size={22} />
-              <span dir="auto">{shownName(p.person)}</span>
-              <Icon name="close" size={12} />
-            </button>
-          ))}
-        </div>
-      ) : null}
       <SearchField
-        // Finding someone is all a Chat asks for; a Group starts at its name.
+        // Finding someone is all a Chat asks for.
         // oxlint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus={kind === "chat"}
+        autoFocus
         label={t("new.searchPeople")}
         placeholder={t("new.searchPlaceholder")}
         value={query}
@@ -163,17 +91,12 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
       {!typing && people.length === 0 ? null : (
         <ul aria-label={typing ? t("new.people") : t("recentPeople")} className="flex flex-col">
           {people.map((p) => {
-            const on = picked.some((x) => x.person.id === p.person.id)
             return (
               <li key={p.person.id}>
                 <button
                   type="button"
-                  aria-pressed={kind === "group" ? on : undefined}
-                  className={cn(
-                    "flex w-full items-center gap-3 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)]",
-                    on && "bg-[var(--selected)]",
-                  )}
-                  onClick={() => togglePick(p)}
+                  className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)]"
+                  onClick={() => void openChat(p)}
                 >
                   <Avatar
                     name={p.person.displayName}
@@ -189,7 +112,6 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
                       <bdi dir="ltr">@{p.person.handle}</bdi>
                     </span>
                   </span>
-                  {on ? <Icon name="check" size={16} /> : null}
                 </button>
               </li>
             )
@@ -221,7 +143,7 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
   return (
     <div className="flex flex-col gap-4 p-5">
       <header className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{t(TITLES[kind])}</h2>
+        <h2 className="text-lg font-semibold">{t("newChat")}</h2>
         <IconButton label={t("common.close")} icon="close" onClick={close} />
       </header>
       {tabs.length > 1 ? (
@@ -231,10 +153,10 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
               key={k}
               type="button"
               role="tab"
-              aria-selected={kind === k}
+              aria-selected={k === "chat"}
               className={cn(
                 "flex-1 rounded-md py-1.5 text-sm",
-                kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
+                k === "chat" ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
               )}
               onClick={() => changeKind(k)}
             >
@@ -243,61 +165,29 @@ const NewBody = ({ kind, tabs, close }: { kind: Open; tabs: ReadonlyArray<Kind>;
           ))}
         </div>
       ) : null}
-      {kind === "chat" ? (
-        <div role="tabpanel">
-          {starts.length > 0 ? (
-            <div className={cn("mb-3 grid gap-2", starts.length > 1 && "grid-cols-2")}>
-              {starts.map(({ sheet, label, icon }) => (
-                <button
-                  key={sheet._tag}
-                  type="button"
-                  data-new-channel={sheet._tag}
-                  className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
-                  onClick={() => {
-                    close()
-                    openSheet(sheet)
-                  }}
-                >
-                  <Icon name={icon} size={16} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
-          {peoplePicker}
-        </div>
-      ) : (
-        <form role="tabpanel" className="flex flex-col gap-3" onSubmit={submitGroup}>
-          <p className="text-sm text-[var(--muted)]">{t("groupAbout")}</p>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t("new.groupName")}
-            <input
-              maxLength={80}
-              dir="auto"
-              className={field}
-              value={groupName}
-              onChange={(e) => setGroupName(e.currentTarget.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t("new.firstRoom")}
-            <input
-              aria-label={t("new.firstRoom")}
-              placeholder="general"
-              maxLength={40}
-              className={field}
-              value={roomName}
-              onChange={(e) => setRoomName(roomNameInput(e.currentTarget.value))}
-            />
-          </label>
-          <p className="text-sm font-medium">{t("peopleOptional")}</p>
-          {peoplePicker}
-          <Button variant="primary" type="submit" disabled={groupName.trim() === "" || busy}>
-            {t("new.createGroup")}
-          </Button>
-        </form>
-      )}
+      <div role="tabpanel">
+        {starts.length > 0 ? (
+          <div className={cn("mb-3 grid gap-2", starts.length > 1 && "grid-cols-2")}>
+            {starts.map(({ sheet, label, icon }) => (
+              <button
+                key={sheet._tag}
+                type="button"
+                data-new-channel={sheet._tag}
+                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
+                onClick={() => {
+                  close()
+                  openSheet(sheet)
+                }}
+              >
+                <Icon name={icon} size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
+        {peoplePicker}
+      </div>
     </div>
   )
 }

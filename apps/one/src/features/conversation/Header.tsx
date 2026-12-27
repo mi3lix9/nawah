@@ -11,7 +11,7 @@ import {
   statusWords,
   ownerRing,
 } from "@nawah/client"
-import { closeSide, openSide, useAddress } from "../../app/nav.ts"
+import { closeSide, openGroupSettings, openSide, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -91,7 +91,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
               name={group.group.name}
               sub={t("group.members", { count: view.members.people.length })}
               label={t("settings.title")}
-              onClick={() => openSheet({ _tag: "GroupSettings", groupId: group.group.id })}
+              onClick={() => openGroupSettings(group.group.id)}
             />
           ) : (
             // The room's title opens its settings (admins) or the Group's (members), Telegram-style.
@@ -107,11 +107,9 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
               disabled={!group}
               onClick={() =>
                 group &&
-                openSheet(
-                  room && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
-                    ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
-                    : { _tag: "GroupSettings", groupId: group.group.id },
-                )
+                (room && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
+                  ? openGroupSettings(group.group.id, "rooms", room.id)
+                  : openGroupSettings(group.group.id))
               }
             />
           )

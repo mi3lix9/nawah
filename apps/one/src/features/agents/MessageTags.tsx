@@ -6,7 +6,7 @@ import type { Message } from "@nawah/contracts"
 
 import type { CSSProperties } from "one/jsx"
 import { t } from "../../i18n.ts"
-import { connectionEmoji } from "./ConnectionsTab.tsx"
+import { connectionEmoji } from "./connectionEmoji.ts"
 
 const chip = "inline-flex items-center gap-1 rounded-full px-1.5 text-[11px] leading-[18px] font-medium"
 
