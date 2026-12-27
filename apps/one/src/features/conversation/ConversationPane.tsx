@@ -17,6 +17,7 @@ import { messageRows, shownMessages, useTailRows } from "./MessageList.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { PinCapsule } from "./pins/Pins.tsx"
+import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
@@ -142,6 +143,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       ) : (
         <>
           {bot ? <NeedsYou bot={bot} conversationId={conversationId} /> : null}
+          <FirstBar conversationId={conversationId} />
           <Composer conversationId={conversationId} threadRootId={null} />
         </>
       )}

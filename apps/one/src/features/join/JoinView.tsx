@@ -1,96 +1,79 @@
-// Port of apps/web/src/features/join/view.ts (+ PreviewInvite / Join in apps/web/src/app/commands.ts): an invite
-// link's Group, and Join.
+// An invite link inside the app: its Group, and Join. Someone who accepted it before signing in goes straight in.
+import { type InviteFace, type InviteProblem, inviteProblem } from "@nawah/client"
 import type { InvitePreview } from "@nawah/contracts"
-import { colorFor } from "@nawah/ui/names"
-import { intlTag } from "@nawah/ui/i18n"
-import { Link } from "one"
-import { useEffect, useState } from "react"
-import { goHome, groupHref, homeHref, navigate } from "../../app/nav.ts"
+import { useCallback, useEffect, useState } from "react"
+import { goHome, groupHref, replace } from "../../app/nav.ts"
 import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useSession } from "../../session/provider.tsx"
-import { Avatar, Button, useToast } from "../../ui/index.ts"
+import { useAuth, useSession } from "../../session/provider.tsx"
+import { Failed } from "../../ui/index.ts"
+import { NO_PHOTO, usePhoto } from "../shell/avatars.tsx"
+import { DeadInvite, InvitePage, OpeningInvite } from "./InvitePage.tsx"
+import { firstRoomHref, joinGroup, onlyGroupHref } from "./links.ts"
+
+type Failure = Error & { readonly _tag?: string }
 
 export const JoinView = ({ code }: { code: string }) => {
   const session = useSession()
-  const toast = useToast()
-  const [state, setState] = useState<{ preview: InvitePreview | null; error: string | null }>({
-    preview: null,
-    error: null,
-  })
+  const { inviteView } = useAuth()
+  const [preview, setPreview] = useState<InvitePreview | null>(null)
+  const [problem, setProblem] = useState<InviteProblem | null>(null)
+  const [words, setWords] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Who sent it is only on the link's public card; the page doesn't wait for it.
+  const [by, setBy] = useState<InviteFace | null>(null)
+  const photo = usePhoto(preview?.group ?? NO_PHOTO, true)
+  // Read once: accepted before signing in, so there is nothing left to ask.
+  const [came] = useState(() => (getUi().joined?.code === code ? getUi().joined : null))
+  const accepted = came !== null
 
-  // Signing in or up here already joined (AuthView): straight to the Group, or home when the invite is used up by now.
-  const [joined] = useState(() => getUi().joined)
-  useEffect(() => {
-    if (joined === null) return
-    setUi({ joined: null })
-    session
-      .call("groups.previewInvite", { code: joined })
-      .then((p) => void navigate(groupHref(p.group.id)))
-      .catch(goHome)
-  }, [session, joined])
-
-  useEffect(() => {
-    let live = true
-    setState({ preview: null, error: null })
-    session.call("groups.previewInvite", { code }).then(
-      (preview) => live && setState({ preview, error: null }),
-      (e: Error) => live && setState({ preview: null, error: e.message }),
+  const load = useCallback(() => {
+    setProblem(null)
+    inviteView({ kind: "group", code }).then(
+      (v) => v._tag === "Works" && setBy(v.by),
+      () => {},
     )
-    return () => {
-      live = false
-    }
-  }, [session, code])
+    return session.call("groups.previewInvite", { code }).then(setPreview, (e: Failure) => {
+      setWords(e.message)
+      setProblem(inviteProblem(e))
+    })
+  }, [session, code, inviteView])
 
-  const join = () => {
+  const join = useCallback(() => {
     setBusy(true)
-    session.call("groups.join", { code }).then(
-      (group) => void navigate(groupHref(group.id)),
-      (e: Error) => {
+    setWords(null)
+    return joinGroup(session, code)
+      .then((id) => (accepted ? firstRoomHref(session, id) : groupHref(id)))
+      .then(replace, (e: Failure) => {
         setBusy(false)
-        toast(e.message)
-      },
-    )
-  }
+        const why = inviteProblem(e)
+        if (came?.signedUp && why === "used-up") return onlyGroupHref(session).then(replace, goHome)
+        if (why !== "other") return setProblem(why)
+        setWords(e.message)
+        // Nothing was looked up yet for an accepted invite: the page comes with what went wrong and its button.
+        if (accepted) void load()
+      })
+  }, [session, code, came, accepted, load])
 
-  const { preview, error } = state
+  useEffect(() => {
+    if (getUi().joined !== null) setUi({ joined: null })
+    // Signing up may have used up the invite: looking it up beside joining would call it dead.
+    void (accepted ? join() : load())
+  }, [load, join, accepted])
+
+  if (problem === "other")
+    return <Failed title={t("invite.failedTitle")} {...(words ? { text: words } : {})} onRetry={() => void load()} />
+  if (problem) return <DeadInvite info={null} kind="group" problem={problem} onLeave={goHome} />
+  if (!preview || (accepted && words === null)) return <OpeningInvite info={null} />
   return (
-    <section aria-label={t("joinGroup")} className="relative flex flex-1 items-center justify-center p-5">
-      <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[var(--rule)] p-6 text-center">
-        {error && joined === null ? (
-          <>
-            <h1 className="text-xl font-bold">{t("join.broken")}</h1>
-            <p role="alert" className="text-sm text-[var(--muted)]">
-              {error}
-            </p>
-            <Link href={homeHref} className="text-sm font-semibold text-[var(--accent)]">
-              {t("common.backToChats")}
-            </Link>
-          </>
-        ) : !preview || joined !== null ? (
-          <p role="status" className="text-sm text-[var(--muted)]">
-            {t("join.loading")}
-          </p>
-        ) : (
-          <>
-            <Avatar name={preview.group.name} color={colorFor(preview.group.name)} shape="square" size={72} />
-            <p className="text-sm text-[var(--muted)]">{t("join.invited")}</p>
-            <h1 dir="auto" className="text-2xl font-bold">
-              {preview.group.name}
-            </h1>
-            <p className="text-sm text-[var(--muted)]">
-              {t("inviteMeta", {
-                members: t("group.members", { count: preview.memberCount }),
-                date: new Date(preview.expiresAt).toLocaleDateString(intlTag()),
-              })}
-            </p>
-            <Button variant="primary" className="mt-2 w-full" disabled={busy} onClick={join}>
-              {t("join.join")}
-            </Button>
-          </>
-        )}
-      </div>
-    </section>
+    <InvitePage
+      info={null}
+      kind="group"
+      view={{ name: preview.group.name, color: null, image: photo, count: preview.memberCount, about: null, by }}
+      busy={busy}
+      error={words}
+      onJoin={() => void join()}
+      onLeave={goHome}
+    />
   )
 }

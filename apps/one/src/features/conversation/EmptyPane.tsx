@@ -4,9 +4,12 @@ import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, Empty } from "../../ui/index.ts"
+import { FirstChats } from "../onboarding/FirstChats.tsx"
 
 export const EmptyPane = () => {
-  const workspace = isWorkspace(useSessionState().store)
+  const { store } = useSessionState()
+  const workspace = isWorkspace(store)
+  if (!workspace && store.me !== null && store.home.length === 0) return <FirstChats card />
   return (
     <div className="flex min-h-0 flex-1 flex-col p-4">
       <div className="glass m-auto rounded-sheet">
