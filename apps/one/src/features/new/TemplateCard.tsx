@@ -4,6 +4,7 @@ import type { TemplatePreview } from "@nawah/contracts"
 import { type ReactNode, useEffect, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
+import { BOT_COLOR } from "../shell/avatars.tsx"
 import { useSession } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Avatar, Icon } from "../../ui/index.ts"
@@ -50,7 +51,7 @@ export const TemplateCard = ({ id, otherwise }: { id: string; otherwise: ReactNo
       <span aria-hidden="true" className="absolute inset-0 bg-current opacity-10" />
       <Avatar
         name={pkg.name}
-        color="#4f46e5"
+        color={BOT_COLOR}
         bot
         size={44}
         photo={pkg.photo ? `data:${pkg.photo.mediaType};base64,${pkg.photo.data}` : null}

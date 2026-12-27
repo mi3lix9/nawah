@@ -67,9 +67,9 @@ button:active:not(:disabled, .side-row) {
 a,
 button {
   transition:
-    background-color 140ms ease-out,
-    opacity 140ms ease-out,
-    transform 160ms ease-out;
+    background-color var(--fade-time) var(--spring-snappy),
+    opacity var(--fade-time) var(--spring-snappy),
+    transform var(--spring-snappy-time) var(--spring-snappy);
 }
 
 /* The springs of tokens.css as cubic curves (within 5% and 3% of them): `linear()` is not documented for native. On the

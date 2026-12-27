@@ -18,7 +18,7 @@ export function Tooltip({
       <OneTooltip.Popup
         side={side}
         sideOffset={6}
-        className="z-50 rounded-md bg-[var(--ink)] px-3 py-1.5 text-xs text-[var(--bg)] shadow-[var(--shadow)]"
+        className="z-50 rounded-tight bg-[var(--ink)] px-3 py-1.5 text-tiny text-[var(--bg)] shadow-[var(--shadow)]"
       >
         {label}
       </OneTooltip.Popup>

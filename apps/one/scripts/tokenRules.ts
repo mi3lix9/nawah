@@ -45,6 +45,17 @@ const RULES: ReadonlyArray<Rule> = [
     use: "a step of the space scale: p-1 (4), p-2 (8), p-3 (12), p-4 (16), p-5, p-6, p-8, p-10",
   },
   {
+    // The scale: 0, the half steps 0.5, 1.5, 2.5 and 3.5, and 1, 2, 3, 4, 5, 6, 8, 10.
+    pattern:
+      /(?<![\w-])-?(?:[pm][xytrblse]?|gap(?:-[xy])?|space-[xy])-(?!(?:0|0\.5|1|1\.5|2|2\.5|3|3\.5|4|5|6|8|10)(?![\w.]))(?:\d+(?:\.\d+)?|px)(?![\w.\-[/])/g,
+    use: "a step of the space scale: 0.5 (2), 1, 1.5 (6), 2, 2.5 (10), 3, 3.5 (14), 4, 5, 6, 8, 10 (40)",
+  },
+  { pattern: /(?<![\w-])text-(?:xs|sm)(?![\w-])/g, use: "text-tiny, text-meta or text-sub" },
+  {
+    pattern: /(?<![\w-])rounded(?:-[a-z]{1,2})?-(?:md|lg|xl|2xl|3xl)(?![\w-])/g,
+    use: "rounded-pill, card, sheet, bubble, control or tight",
+  },
+  {
     pattern: /(?<![\w.])(?:fontSize|border\w*Radius)\s*:\s*["'`]?\d/g,
     use: "a class: text-name, rounded-card; or var(--type-name), var(--round-card)",
   },

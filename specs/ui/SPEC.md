@@ -65,13 +65,22 @@ the theme's: a photo's initials, a switch's knob) and `--scrim` (dims the app be
 | Group | Names |
 |---|---|
 | Space | `--space-1` 4 · `-2` 8 · `-3` 12 · `-4` 16 · `-5` 20 · `-6` 24 · `-8` 32 · `-10` 40 |
+| Half steps | `--space-0_5` 2 · `-1_5` 6 · `-2_5` 10 · `-3_5` 14 (`p-1.5`, `gap-0.5`) |
 | Size | `--hit` 44 · `--row` 72 (66 with two panes, 52 short) · `--photo` 52 (46, 40) · `--bar` 56 (48 short) · `--column` 760 |
 | Type | `--type-page` 26 · `--type-title` 20 · `--type-name` 16 · `--type-body` 16.5 (15.5 with two panes) · `--type-sub` 15 · `--type-meta` 13 · `--type-tiny` 12 |
 | Radius | `--round-pill` 999 · `--round-card` 22 · `--round-sheet` 28 · `--round-bubble` 20 · `--round-control` 14 · `--round-tight` 7 |
 | Motion | `--spring-snappy`, `--spring-snappy-time`, `--spring-smooth`, `--spring-smooth-time`, `--fade-time` 120 ms |
 
 Tailwind reads them: `p-3`, `text-name`, `rounded-card`, `h-hit`. Raw Tailwind palette classes, `text-[…]`, `rounded-[…]`, hex
-values and `ms` numbers in `apps/one/src` fail `bun run lint` (`scripts/tokens-check.ts`); files not rebuilt yet are on a shrinking list.
+values and `ms` numbers in `apps/one/src` fail `bun run lint` (`scripts/tokens-check.ts`), as do a padding, margin or gap off the
+scale, `text-xs`/`sm` and `rounded-md`/`lg`/`xl`. What stays is in `scripts/tokens-allowed.json`, each file with how many and why.
+
+Half steps are for the inside of one control: 2 between two lines that are one thing (a name and its status), 6 between an icon
+and its word, 10 and 14 as the padding of a chip, capsule or row whose height comes from its text. Between blocks, and around a
+page, card or sheet, use the whole steps.
+
+`--shadow-pane` is the shadow of a side pane that slides over the conversation. Native's dark colors are `darkVars` in
+`tokens.ts`, which `tokens.test.ts` keeps equal to the dark block of `tokens.css`.
 
 ## 4. Motion (`apps/one/src/motion/`)
 

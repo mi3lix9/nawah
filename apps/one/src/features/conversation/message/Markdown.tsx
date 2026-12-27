@@ -210,7 +210,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
       return (
         <div key={key} tabIndex={0} role="region" aria-label={t("talk.table")} className="max-w-full overflow-x-auto">
           <KeepLive />
-          <table className="border-collapse text-sm">
+          <table className="border-collapse text-sub">
             <thead>
               <tr>
                 {b.header.map((cell, i) => (
