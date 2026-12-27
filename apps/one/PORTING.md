@@ -94,5 +94,9 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.
+- **`UI.Focus` moves the keyboard's focus, not TalkBack's** (Android). `src/ui/readerFocus.android.ts` remembers what TalkBack is on as an overlay opens and goes back there when it closes. It needs Android 14: before that an app can't ask where TalkBack is, and it starts again at the top of the page.
+- **Every call into `one/android` holds references that are freed much later.** Walking the views in a loop runs out of them (51,200) and ends the app: use the calls that search in one go.
+- TalkBack only reacts to the emulator's own touches (`adb emu event mouse`); `adb shell input tap` goes past it.
+- **On the web a gesture misses a press in the first moments of a cold load**: One's recognizer starts after the page shows. The next press works.
 - `inert` and `aria-hidden` do hide from TalkBack: `PageBehind` in the native root does it for the page under an overlay.
 - Two files whose names differ only in case don't resolve.

@@ -1,6 +1,7 @@
 // Port of apps/web/src/features/conversation/profile.ts: a person's or Bot's profile, as in chat apps: big photo,
 // name and presence, actions, details, Groups in common. The body only: SheetHost frames it.
 import {
+  isCapped,
   botDot,
   botStateWords,
   customOf,
@@ -264,7 +265,11 @@ export const ProfileSheet = ({ id }: { id: string }) => {
                   <span dir="auto" className="min-w-0 flex-1 truncate text-[15px]">
                     {g.group.name}
                   </span>
-                  <span className="text-xs text-[var(--muted)]">{t("group.members", { count: g.members.length })}</span>
+                  {isCapped(g) ? null : (
+                    <span className="text-xs text-[var(--muted)]">
+                      {t("group.members", { count: g.members.length })}
+                    </span>
+                  )}
                 </Link>
               </li>
             ))}

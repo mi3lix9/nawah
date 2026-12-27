@@ -11,6 +11,9 @@ import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { PersonJoin } from "../features/join/PersonJoin.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
+import { DeletedPage } from "../features/group/DeletedPage.tsx"
+import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
+import { GroupPages } from "../features/group/settings/GroupPages.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
 import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
@@ -22,8 +25,9 @@ import { type AppRoute, conversationHref, replace, withSide } from "./nav.ts"
 export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
-  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. */
-  readonly kind: "chat" | "card" | "empty"
+  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card;
+   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards. */
+  readonly kind: "chat" | "card" | "pane" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -40,6 +44,7 @@ const titleOf = (store: Store, conversationId: string): string => {
 }
 
 const card = (key: string, node: ReactNode): Page => ({ key, kind: "card", node })
+const pane = (key: string, node: ReactNode): Page => ({ key, kind: "pane", node })
 
 /** The page for `route`; null when its pane is closed (with one pane, a tab is its list alone). */
 export const pageOf = (
@@ -47,7 +52,7 @@ export const pageOf = (
   store: Store,
   o: { readonly single: boolean; readonly conversationId: string | null; readonly missing: boolean },
 ): Page | null => {
-  if (o.missing) return card("missing", <NotFoundPane />)
+  if (o.missing) return "groupId" in route ? pane("missing", <GroupGone />) : card("missing", <NotFoundPane />)
   if (o.conversationId !== null)
     return {
       key: `c:${o.conversationId}`,
@@ -61,8 +66,13 @@ export const pageOf = (
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
       return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }
-    // A Room or a conversation still loading.
-    case "Room":
+    case "Room": {
+      const view = store.groups[route.groupId]
+      return view && !view.rooms.some((r) => r.room.id === route.roomId)
+        ? pane(`r:${route.roomId}`, <RoomClosed view={view} />)
+        : { key: "loading", kind: "chat", node: <Loading /> }
+    }
+    // Still loading.
     case "Conversation":
       return { key: "loading", kind: "chat", node: <Loading /> }
     case "Thread":
@@ -84,9 +94,12 @@ export const pageOf = (
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)
     case "SettingsPage":
+      if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return card("settings", <SettingsView key={route.page} page={route.page} />)
     case "Join":
       return card(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
+    case "GroupSettings":
+      return pane(`gs:${route.groupId}`, <GroupPages key={pageKey(route)} route={route} />)
     case "StickerPack":
       return card(`pack:${route.packId}`, <StickerPackRoute packId={route.packId} />)
     case "BotTemplate":
@@ -95,6 +108,9 @@ export const pageOf = (
       return card("missing", <NotFoundPane />)
   }
 }
+
+/** Each page starts at its top; the one before it is gone. */
+const pageKey = (r: Extract<AppRoute, { _tag: "GroupSettings" }>) => [r.page, r.id, r.part].join("/")
 
 const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 

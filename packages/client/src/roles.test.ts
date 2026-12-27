@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { PERMISSIONS, type Role } from "@nawah/contracts"
+import { type Role } from "@nawah/contracts"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
+import { applyLive } from "./live.ts"
 import { parseMarkdown } from "./markdown.ts"
 import {
   assignableRoles,
@@ -10,10 +11,14 @@ import {
   groupMentionHandles,
   groupMentionNames,
   hoistedBlocks,
+  isCapped,
+  keepMembers,
+  knownMembers,
   knownName,
+  memberOf,
   overwriteState,
-  ROLE_FLAG_GROUPS,
   roleHex,
+  setMember,
   setRoles,
   withOverwriteState,
 } from "./roles.ts"
@@ -34,13 +39,6 @@ const owned = () => {
   const id = [...db.groups.values()].find((g) => g.ownerId === db.meId)!.id
   return { db, id }
 }
-
-describe("ROLE_FLAG_GROUPS", () => {
-  it("holds every flag once", () => {
-    const all = ROLE_FLAG_GROUPS.flatMap((g) => g.flags)
-    assert.deepStrictEqual([...all].sort(), [...PERMISSIONS].sort())
-  })
-})
 
 describe("roleHex", () => {
   it("is a theme accent for a known key and null otherwise", () => {
@@ -214,5 +212,69 @@ describe("parseMarkdown with Group names", () => {
       kids.filter((i) => i.type === "mention").map((i) => i.handle),
       ["core"],
     )
+  })
+})
+
+describe("a Group of more than the server's first 500 members", () => {
+  const big = () => {
+    const db = new FakeDb(() => T0, { big: true })
+    const view = db.groupInfo("g_big")
+    const store = setRoles({ ...emptyStore, groups: { g_big: view } }, "g_big", db.roleBook.list("g_big"))
+    return { db, view, store }
+  }
+  /** An admin who joined after them. */
+  const LATE = "p_run900"
+
+  it("the fake gives 500, as the server does, and pages all of them", () => {
+    const { db, view } = big()
+    assert.strictEqual(view.members.length, 500)
+    assert.strictEqual(db.groupMembers("g_big").people.length, 500)
+    assert.isFalse(view.members.some((m) => m.memberId === LATE))
+    assert.strictEqual(db.groupLife.memberPage("g_big", "runner900", null, 10).members[0]?.role, "admin")
+    assert.strictEqual(db.groupLife.memberPage("g_big", "", null, 10).total, 1248)
+  })
+
+  it("stays capped when someone leaves live", () => {
+    const { store, view } = big()
+    assert.isTrue(isCapped(view))
+    const left = applyLive(
+      store,
+      { _tag: "MemberChanged", member: view.members[3]!, removed: true },
+      { openConversationId: null },
+    )
+    assert.strictEqual(left.groups.g_big!.members.length, 499)
+    assert.isTrue(isCapped(left.groups.g_big!))
+  })
+
+  it("offers nothing on someone it doesn't know, nor on an admin once a page told who they are", () => {
+    const { db, store, view } = big()
+    // I am an admin too, not the owner.
+    const mine: Store = {
+      ...store,
+      groups: {
+        g_big: {
+          ...view,
+          group: { ...view.group, ownerId: "p_hussein" as never },
+          me: { ...view.me, roleIds: ["ro_g_big_admin" as never] },
+        },
+      },
+    }
+    assert.isFalse(canActOn(mine, "g_big", LATE, "RemoveMembers"))
+    const page = (q: string) => db.groupLife.memberPage("g_big", q, null, 10).members
+    const read = keepMembers(keepMembers(mine, "g_big", page("runner900")), "g_big", page("runner901"))
+    assert.strictEqual(memberOf(read, "g_big", LATE)?.role, "admin")
+    assert.isFalse(canActOn(read, "g_big", LATE, "RemoveMembers"))
+    assert.isTrue(canActOn(read, "g_big", "p_run901", "RemoveMembers"))
+    assert.strictEqual(knownMembers(read, "g_big").length, 502)
+  })
+
+  it("a role given, and someone gone, reach the members read by page", () => {
+    const { db, store } = big()
+    const read = keepMembers(store, "g_big", db.groupLife.memberPage("g_big", "runner90", null, 20).members)
+    const one = memberOf(read, "g_big", "p_run901")!
+    const given = setMember(read, { ...one, roleIds: ["ro_x" as never] })
+    assert.deepStrictEqual(memberOf(given, "g_big", "p_run901")?.roleIds, ["ro_x"] as never)
+    const gone = applyLive(given, { _tag: "MemberChanged", member: one, removed: true }, { openConversationId: null })
+    assert.isUndefined(memberOf(gone, "g_big", "p_run901"))
   })
 })

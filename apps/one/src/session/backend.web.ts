@@ -1,4 +1,5 @@
-// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
+// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
+// of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
 // `&fresh` (an account made a moment ago), `&down` (no answer), `&long=10000` (a Chat of that many messages).
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
@@ -48,6 +49,11 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
           longChat: Number(query.get("long")) || 0,
+          big: query.has("big"),
+          member: query.get("as") === "member",
+          offline: query.has("offline"),
+          fail: query.get("fail")?.split(",") ?? [],
+          wait: query.get("wait")?.split(",") ?? [],
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),

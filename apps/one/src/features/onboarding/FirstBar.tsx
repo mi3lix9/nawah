@@ -7,6 +7,7 @@ import { getUi, openSheet, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, IconButton, type IconName, Sheet } from "../../ui/index.ts"
+import { newGroupOf } from "../group/GroupStart.tsx"
 import { focusComposer, submitDraft } from "../conversation/composer/send.ts"
 import { firstStep } from "./firstStep.ts"
 import { Steps } from "./Steps.tsx"
@@ -143,7 +144,8 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
       live = false
     }
   }, [session, fresh, asked, me])
-  if (!fresh || me === undefined) return null
+  // A Group nobody has written in says it all on its card (GroupStart): inviting people, or saying hello.
+  if (!fresh || me === undefined || newGroupOf(store, conversationId)) return null
   const group = groupOfConversation(store, conversationId)?.view
   const view = store.conversations[conversationId]
   const said =

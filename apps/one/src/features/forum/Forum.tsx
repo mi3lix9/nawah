@@ -1,5 +1,5 @@
-// A forum (Room kind "forum"): its Posts in place of the messages, and the tags of an opened Post. A Post is a Thread with
-// a name, so opening one opens its Thread.
+// A forum Room: its Posts in place of the message stream, and the tags of an open Post. A Post is a titled Thread's
+// first message (threads.inConversation lists them), so opening one opens its Thread, and live messages keep the list.
 import {
   can,
   directory,
@@ -13,68 +13,32 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
-import { useEffect, useState } from "react"
+import * as UI from "one/ui"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Icon, KeepLive, press, Segmented, SkeletonRows, useToast } from "../../ui/index.ts"
-import { pressRow, ringInside } from "../../ui/press.ts"
-import { type Insets, TalkSpace } from "../conversation/Talk.tsx"
+import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, press, Segmented, Skeleton } from "../../ui/index.ts"
+import type { Insets } from "../conversation/Talk.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
 
-/** One page of Posts. */
-const POSTS_PAGE = 50
+const PART = 50
 
-/** A tag on a Post: a small rounded label. */
-export const TagChip = ({ tag }: { tag: RoomTag }) => (
+/** A tag on a Post. */
+const TagLabel = ({ tag }: { tag: RoomTag }) => (
   <span
     dir="auto"
-    className="inline-flex shrink-0 items-center rounded-pill bg-field px-2 py-px text-tiny font-semibold text-ink-2"
+    className="inline-flex min-h-6 max-w-full items-center rounded-pill bg-field px-2.5 text-meta font-medium wrap-anywhere text-ink-2"
   >
     {tag.name}
   </span>
 )
 
-/** On or off: a filter over the Posts, a tag of a new Post. */
-export const TagPill = ({
-  on,
-  label,
-  onClick,
-  disabled = false,
-  sheet = false,
-}: {
-  on: boolean
-  label: string
-  onClick: () => void
-  disabled?: boolean
-  /** On a sheet, not over the wallpaper. */
-  sheet?: boolean
-}) => (
-  <button
-    type="button"
-    aria-pressed={on}
-    disabled={disabled}
-    className="group inline-flex min-h-hit shrink-0 items-center text-sub font-medium whitespace-nowrap disabled:opacity-50"
-    onClick={onClick}
-  >
-    <span
-      dir="auto"
-      className={cn(
-        "flex h-9 items-center gap-1.5 rounded-pill px-3",
-        on ? "bg-ink text-bg" : cn(sheet ? "bg-field" : "talk-pill", "text-ink"),
-      )}
-    >
-      {on ? <Icon name="check" size={14} /> : null}
-      {label}
-    </span>
-  </button>
-)
-
-/** Whether I may change this Post's tags: its author, or ManageThreads in its room. */
-export const canTagPost = (store: Parameters<typeof myConversationPermissions>[0], root: ChatMessage) => {
+/** I may change this Post's tags: it is mine, or I keep this Room's Threads tidy. */
+const canTagPost = (store: Parameters<typeof myConversationPermissions>[0], root: ChatMessage) => {
   if (sameId(root.authorId, store.me?.person.id)) return true
   const set = myConversationPermissions(store, root.conversationId)
   return set !== null && can(set, "ManageThreads")
@@ -85,90 +49,110 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
   const { store } = useSessionState()
   const who = whoOf(directory(store), post.authorId)
   const fresh = store.threadUnread[post.id] === true
-  const tags = postTags(room, post)
-  const name = threadName(post) || t("title.thread")
-  const when = rowTime(post.lastReplyAt ?? post.createdAt, Date.now())
   return (
-    <li>
-      <button
-        type="button"
-        data-post={post.id}
-        aria-label={[name, t("replies.count", { count: post.replyCount }), fresh ? t("common.unread") : null]
-          .filter(Boolean)
-          .join(", ")}
-        className={cn("flex min-h-row w-full items-center gap-3 px-3 py-2.5 text-start text-ink", pressRow, ringInside)}
-        onClick={() => {
-          if (fresh) markThreadRead(session, post.id)
-          openThread(post.id)
-        }}
-      >
-        <WhoAvatar who={who} size={40} />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span dir="auto" className={cn("line-clamp-2 text-body leading-snug wrap-anywhere", fresh && "font-bold")}>
-            {post.threadClosedAt !== null ? (
-              <Icon name="lock" size={14} className="me-1 inline-block align-middle text-muted" />
-            ) : null}
-            {name}
+    <button
+      type="button"
+      data-post={post.id}
+      className={cn("flex w-full gap-3 rounded-bubble bg-bubble px-4 py-3 text-start text-ink shadow-xs", press)}
+      onClick={() => {
+        if (fresh) markThreadRead(session, post.id)
+        openThread(post.id)
+      }}
+    >
+      <WhoAvatar who={who} size={36} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span dir="auto" className={cn("text-name leading-snug wrap-anywhere", fresh ? "font-bold" : "font-medium")}>
+          {threadName(post) || t("title.thread")}
+        </span>
+        {post.body ? (
+          <span dir="auto" className="line-clamp-2 text-sub leading-snug wrap-anywhere text-ink-2">
+            {post.body}
           </span>
-          {tags.length > 0 ? (
-            <span className="flex flex-wrap gap-1">
-              {tags.map((tag) => (
-                <TagChip key={tag.id} tag={tag} />
-              ))}
+        ) : null}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-1 text-meta text-muted">
+          {post.threadClosedAt === null ? null : (
+            <span className="inline-flex items-center gap-1">
+              <Icon name="lock" size={14} />
+              {t("gs.closed")}
+            </span>
+          )}
+          {postTags(room, post).map((tag) => (
+            <TagLabel key={tag.id} tag={tag} />
+          ))}
+          <span className="inline-flex items-center gap-1">
+            <Icon name="thread" size={16} />
+            {t("gs.replies", { count: post.replyCount })}
+          </span>
+          <span>
+            <bdi>{who.name}</bdi>
+            {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
+          </span>
+          {fresh ? (
+            <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">
+              {t("gs.new")}
             </span>
           ) : null}
-          <span className="truncate text-meta text-muted">
-            <bdi>{who.name}</bdi>
-            {` · ${t("replies.count", { count: post.replyCount })} · ${when}`}
-          </span>
         </span>
-        {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
-      </button>
-    </li>
+      </span>
+    </button>
   )
 }
 
-/** Loads the first page of open or closed Posts, and more on request; the list itself lives in the store. */
+/** The first Posts, open or closed, and more as the list nears its end; the Posts themselves live in the store. */
 const usePosts = (conversationId: string, closed: boolean) => {
   const session = useSession()
-  const toast = useToast()
-  const [state, setState] = useState({ key: "", loaded: false, more: false, busy: false })
   const key = `${conversationId}:${closed}`
-  const page = (before: ChatMessage | null) =>
+  const [state, setState] = useState({ key: "", failed: false, more: false, busy: false })
+  const wanted = useRef(key)
+  wanted.current = key
+  const load = (before: ChatMessage | null) =>
     session
       .call("threads.inConversation", {
         conversationId: conversationId as never,
         closed,
         subscribed: false,
         before: before ? { lastReplyAt: before.lastReplyAt ?? before.createdAt, id: before.id } : null,
-        limit: POSTS_PAGE,
+        limit: PART,
       })
-      .then((rows) => {
-        session.update((s) => loadThreadList(s, conversationId, rows))
-        setState({ key, loaded: true, more: rows.length === POSTS_PAGE, busy: false })
-      })
-      .catch((e: Error) => {
-        setState((s) => ({ ...s, key, loaded: true, busy: false }))
-        toast(e.message)
-      })
-  useEffect(() => {
-    void page(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  const current = state.key === key ? state : { key, loaded: false, more: false, busy: false }
+      .then(
+        (rows) => {
+          session.update((s) => loadThreadList(s, conversationId, rows))
+          // The other list was picked meanwhile: this answer says nothing about it.
+          if (wanted.current === key) setState({ key, failed: false, more: rows.length === PART, busy: false })
+        },
+        () =>
+          wanted.current === key &&
+          setState((s) => ({ key, failed: true, more: s.key === key && s.more, busy: false })),
+      )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void load(null), [key])
+  const loaded = state.key === key
   return {
-    loaded: current.loaded,
-    more: current.more,
+    loaded,
+    failed: loaded && state.failed,
+    /** Older ones are still on the server. */
+    more: loaded && state.more && !state.failed,
+    /** Another object after every answer. */
+    turn: state,
+    retry: () => {
+      setState({ key: "", failed: false, more: false, busy: false })
+      void load(null)
+    },
     loadMore: () => {
-      if (current.busy) return
-      setState({ ...current, busy: true })
-      const last = forumPosts(session.getState().store, conversationId, closed, null).at(-1) ?? null
-      void page(last)
+      if (!loaded || state.busy || !state.more) return
+      setState({ ...state, busy: true })
+      void load(forumPosts(session.getState().store, conversationId, closed, null).at(-1) ?? null)
     },
   }
 }
 
-/** A forum: New Post, Open or Closed, the tags, and the Posts, the last answered first. */
+const ALL = "all"
+/** Fewer than this leave a tall window half empty. */
+const FEW = 12
+const Column = ({ children }: { children: ReactNode }) => (
+  <div className="mx-auto w-full max-w-column px-3">{children}</div>
+)
+
 export const PostsList = ({ conversationId, insets }: { conversationId: string; insets: Insets }) => {
   const { store } = useSessionState()
   const room = roomOfConversation(store, conversationId)
@@ -176,78 +160,155 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
   const [closed, setClosed] = useState(false)
   const posts = usePosts(conversationId, closed)
   if (!room) return null
-  const shownTag = tagId !== null && room.tags.some((x) => x.id === tagId) ? tagId : null
-  const rows = forumPosts(store, conversationId, closed, shownTag)
+  const tag = room.tags.find((x) => x.id === tagId) ?? null
+  const rows = forumPosts(store, conversationId, closed, tag?.id ?? null)
+  // A tag looks through the Posts that are here: with few of them it reads on, and says there are none only at the end.
+  const reads = posts.more && rows.length < FEW
+  const { turn, loadMore } = posts
+  useEffect(() => {
+    if (reads) loadMore()
+    // Each answer asks for the next part, also one so fast that nothing was drawn while it was on its way.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reads, turn])
   const canPost = can(myConversationPermissions(store, conversationId) ?? [], "SendMessages")
-  const write = () =>
+  const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
-  const button = canPost ? (
-    <Button variant="main" data-new-post="" onClick={write}>
-      <Icon name="plus" size={18} />
-      {t("forum.newPost")}
-    </Button>
-  ) : null
   return (
-    <TalkSpace insets={insets} className="gap-2">
-      <div data-forum="" className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented
-          tabs
-          label={t("forum.list")}
-          value={closed ? "closed" : "open"}
-          options={[
-            { value: "open", label: t("forum.open") },
-            { value: "closed", label: t("forum.closed") },
-          ]}
-          onPick={(v) => setClosed(v === "closed")}
-          className="glass min-w-48"
-        />
-        {button}
-      </div>
-      {room.tags.length > 0 ? (
-        <div role="group" aria-label={t("forum.filter")} className="-mx-3 flex shrink-0 gap-2 overflow-x-auto px-3">
-          <KeepLive />
-          <TagPill on={shownTag === null} label={t("forum.all")} onClick={() => setTagId(null)} />
-          {room.tags.map((tag) => (
-            <TagPill
-              key={tag.id}
-              on={shownTag === tag.id}
-              label={tag.name}
-              onClick={() => setTagId(shownTag === tag.id ? null : tag.id)}
-            />
-          ))}
-        </div>
-      ) : null}
-      {!posts.loaded && rows.length === 0 ? (
-        <div className="glass rounded-card">
-          <SkeletonRows photo />
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="glass m-auto rounded-sheet">
-          <Empty
-            icon="forum"
-            title={closed ? t("forum.noneClosed") : shownTag ? t("forum.noneTag") : t("forum.none")}
+    <div
+      data-forum=""
+      role="region"
+      aria-label={t("forum.list")}
+      className="flex min-h-0 flex-1 flex-col"
+      style={{ paddingTop: insets.top }}
+    >
+      <Column>
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <Segmented
+            label={t("forum.list")}
+            className="glass"
+            value={closed ? "closed" : "open"}
+            options={[
+              { value: "open", label: t("gs.openPosts") },
+              { value: "closed", label: t("gs.closedPosts") },
+            ]}
+            onPick={(v) => setClosed(v === "closed")}
           />
+          {room.tags.length > 0 ? (
+            <Menu
+              label={t("gs.tags")}
+              items={[
+                { value: ALL, label: t("gs.allTags"), checked: tag === null },
+                ...room.tags.map((x) => ({ value: x.id as string, label: x.name, checked: x.id === tag?.id })),
+              ]}
+              onPick={(v) => setTagId(v === ALL ? null : v)}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`${t("gs.tags")}: ${tag?.name ?? t("gs.allTags")}`}
+                  className={cn(
+                    "inline-flex min-h-hit max-w-full items-center gap-1.5 rounded-pill px-4 text-sub font-medium",
+                    tag ? "bg-ink text-bg" : "glass text-ink",
+                  )}
+                >
+                  <Icon name="tag" size={18} />
+                  <span dir="auto" className="min-w-0 truncate">
+                    {tag?.name ?? t("gs.allTags")}
+                  </span>
+                  <Icon name="chevronDown" size={16} />
+                </button>
+              }
+            />
+          ) : null}
         </div>
+      </Column>
+      {rows.length > 0 ? (
+        <UI.VirtualList
+          key={`${closed} ${tag?.id}`}
+          items={rows}
+          itemKey={(p) => p.id}
+          estimatedRowHeight={112}
+          overscan={4}
+          initialRowCount={8}
+          onEndReached={posts.loadMore}
+          style={{ flex: 1 }}
+          header={<KeepLive />}
+          footer={<div className="h-4" />}
+          renderItem={(p) => (
+            <Column>
+              <div className="pb-2">
+                <PostRow post={p} room={room} />
+              </div>
+            </Column>
+          )}
+        />
       ) : (
-        <ul
-          aria-label={t("forum.list")}
-          className="m-0 flex shrink-0 list-none flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble p-0"
-        >
-          {rows.map((post) => (
-            <PostRow key={post.id} post={post} room={room} />
-          ))}
-        </ul>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
+          <KeepLive />
+          {posts.failed ? (
+            <div className="glass m-auto w-full max-w-95 rounded-card">
+              <Failed title={t("gs.postsFailed")} onRetry={posts.retry} />
+            </div>
+          ) : !posts.loaded || posts.more ? (
+            <div
+              role="status"
+              aria-label={t("gs.postsLoading")}
+              className="mx-auto flex w-full max-w-column flex-col gap-2"
+            >
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex gap-3 rounded-bubble bg-bubble px-4 py-4">
+                  <Skeleton className="h-9 w-9 rounded-pill" />
+                  <div className="flex flex-1 flex-col gap-2.5">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-3.5 w-1/2" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="glass m-auto w-full max-w-95 rounded-card">
+              <Empty
+                icon="forum"
+                title={t(tag ? "gs.noTagPosts" : closed ? "gs.noClosed" : "gs.noPosts")}
+                text={t(tag ? "gs.noTagPostsText" : closed ? "gs.noClosedText" : "gs.noPostsText")}
+                {...(tag || closed
+                  ? {
+                      action: (
+                        <Button
+                          onClick={() => {
+                            setTagId(null)
+                            setClosed(false)
+                          }}
+                        >
+                          {t("gs.showAllPosts")}
+                        </Button>
+                      ),
+                    }
+                  : {})}
+              />
+            </div>
+          )}
+        </div>
       )}
-      {posts.more ? (
-        <Button className="glass self-center" onClick={posts.loadMore}>
-          {t("forum.more")}
-        </Button>
-      ) : null}
-    </TalkSpace>
+      <Column>
+        <footer className="flex justify-center pt-2 pb-3">
+          {canPost ? (
+            <Button variant="main" wide data-new-post="" className="max-w-95 shadow-(--glass-shadow)" onClick={newPost}>
+              <Icon name="plus" size={20} />
+              {t("gs.newPost")}
+            </Button>
+          ) : (
+            <p className="glass m-0 flex min-h-hit items-center gap-2 rounded-card px-4 py-2 text-sub text-ink-2">
+              <Icon name="lock" size={18} />
+              <span className="min-w-0 flex-1 wrap-anywhere">{t("gs.cantPost")}</span>
+            </p>
+          )}
+        </footer>
+      </Column>
+    </div>
   )
 }
 
-/** In an opened Post: its tags, and Edit tags for who may. Nothing outside a forum. */
+/** In an open Post: its tags, and changing them for who may. Nothing outside a forum. */
 export const PostTagsBar = ({ root }: { root: ChatMessage | undefined }) => {
   const { store } = useSessionState()
   const room = root ? roomOfConversation(store, root.conversationId) : undefined
@@ -256,19 +317,19 @@ export const PostTagsBar = ({ root }: { root: ChatMessage | undefined }) => {
   const edit = canTagPost(store, root) && room.tags.length > 0
   if (tags.length === 0 && !edit) return null
   return (
-    <div data-post-tags="" className="glass mx-2 flex min-h-12 flex-wrap items-center gap-1.5 rounded-card ps-4 pe-1">
-      <Icon name="tag" size={16} className="text-ink-2" />
-      {tags.length === 0 ? <span className="text-meta text-ink-2">{t("forum.noTags")}</span> : null}
+    // It floats over the replies, under the top bar.
+    <div data-post-tags="" className="glass mx-2 flex min-h-12 flex-wrap items-center gap-2 rounded-card ps-4 pe-2">
+      {tags.length === 0 ? <span className="text-meta text-muted">{t("gs.noTags")}</span> : null}
       {tags.map((tag) => (
-        <TagChip key={tag.id} tag={tag} />
+        <TagLabel key={tag.id} tag={tag} />
       ))}
       {edit ? (
         <button
           type="button"
-          className={cn("ms-auto min-h-hit rounded-pill px-3 text-sub font-semibold text-accent-text", press)}
+          className="ms-auto min-h-hit rounded-control px-2 text-meta font-semibold text-accent-text"
           onClick={() => openSheet({ _tag: "PostTags", rootId: root.id })}
         >
-          {t("forum.editTags")}
+          {t("gs.changeTags")}
         </button>
       ) : null}
     </div>

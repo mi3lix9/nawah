@@ -10,6 +10,7 @@ import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
+import { GroupStart, newGroupOf } from "../group/GroupStart.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { privateRows } from "../summaries/PrivateMessages.tsx"
 import { Composer } from "./Composer.tsx"
@@ -139,6 +140,20 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   }, [conversationId, list, unread, gone, me, approvals, followUps, only])
 
   const request = useRequest(view)
+  const starting = newGroupOf(store, conversationId) !== null
+  const end = starting
+    ? [
+        ...tail,
+        {
+          key: "start",
+          node: (
+            <div className="mx-auto w-full max-w-column px-3">
+              <GroupStart conversationId={conversationId} />
+            </div>
+          ),
+        },
+      ]
+    : tail
 
   if (isBotThreads(store, conversationId)) return <BotThreadsPage conversationId={conversationId} />
   const bot = view?.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
@@ -199,7 +214,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
           <TalkSkeleton insets={insets} />
         ) : forum ? (
           <PostsList conversationId={conversationId} insets={insets} />
-        ) : rows.length + tail.length === 0 ? (
+        ) : rows.length + end.length === 0 ? (
           <TalkSpace insets={insets}>
             <Nothing conversationId={conversationId} />
           </TalkSpace>
@@ -208,7 +223,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             pane="main"
             insets={insets}
             label={t("body.messages")}
-            rows={tail.length > 0 ? [...rows, ...tail] : rows}
+            rows={end.length > 0 ? [...rows, ...end] : rows}
             sent={sent}
             onTop={onTop}
           />

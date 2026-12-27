@@ -1,31 +1,20 @@
-// A forum's sheets: New post (title, message, tags), a Post's tags, and the room's tag list in Room settings.
+// A forum's sheets: a new Post (title, message, tags) and an open Post's tags.
 import { applyLive, roomOfConversation } from "@nawah/client"
-import { MAX_POST_TAGS, MAX_ROOM_TAGS, RoomTagName, type Room } from "@nawah/contracts"
-import { Schema } from "effect"
+import { MAX_POST_TAGS, type Room } from "@nawah/contracts"
 import { useState } from "react"
 import { openThread } from "../../app/nav.ts"
-import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Field, Icon, IconButton, useToast } from "../../ui/index.ts"
-import { reloadGroup } from "../group/data.ts"
+import { Button, Chip, Field, Sheet, useToast } from "../../ui/index.ts"
 import { findRoot } from "../thread/actions.ts"
-import { TagPill } from "./Forum.tsx"
-
-type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 
 const MAX_TITLE = 120
-const field =
-  "h-hit w-full min-w-0 rounded-control border border-control bg-bubble px-3 text-body text-ink outline-none focus:border-accent"
-const isTagName = Schema.is(RoomTagName)
 
-const close = () => openSheet(null)
-
-// A retry of the same Post sends the same id, so the server keeps one.
+// A second try of the same Post sends the same id, so the server keeps one.
 const clientId = () => `post-${Math.random().toString(36).slice(2, 12)}-${Date.now().toString(36)}`
 
-/** Toggles for a Post's tags: at most MAX_POST_TAGS on. */
-const TagToggles = ({
+/** A Post's tags. With as many as it may have, the others wait until one goes. */
+const Tags = ({
   room,
   value,
   onChange,
@@ -34,21 +23,21 @@ const TagToggles = ({
   value: ReadonlyArray<string>
   onChange: (next: ReadonlyArray<string>) => void
 }) => (
-  <div role="group" aria-label={t("forum.tags")} className="flex flex-col gap-1.5">
-    <span className="px-1 text-sub font-semibold">
-      {t("forum.tags")} <span className="font-normal text-muted">{t("forum.tagsHint", { count: MAX_POST_TAGS })}</span>
-    </span>
-    <div className="flex flex-wrap gap-1.5">
+  <div role="group" aria-label={t("gs.tags")} className="flex flex-col gap-1">
+    <span className="px-1 text-meta font-semibold text-muted">{t("gs.postTags", { count: MAX_POST_TAGS })}</span>
+    <div className="flex flex-wrap gap-2">
       {room.tags.map((tag) => {
         const on = value.includes(tag.id)
         return (
-          <TagPill
+          <Chip
             key={tag.id}
-            sheet
-            on={on}
             label={tag.name}
-            disabled={!on && value.length >= MAX_POST_TAGS}
-            onClick={() => onChange(on ? value.filter((x) => x !== tag.id) : [...value, tag.id])}
+            on={on}
+            {...(on ? { icon: "check" as const } : {})}
+            onClick={() => {
+              if (on) onChange(value.filter((x) => x !== tag.id))
+              else if (value.length < MAX_POST_TAGS) onChange([...value, tag.id])
+            }}
           />
         )
       })}
@@ -56,36 +45,46 @@ const TagToggles = ({
   </div>
 )
 
-/** A new Post: a title, its first message, and the room's tags. */
-export const NewPostSheet = ({ s }: { s: Of<"NewPost"> }) => {
+export const NewPostSheet = ({
+  conversationId,
+  open,
+  onClose,
+}: {
+  conversationId: string
+  open: boolean
+  onClose: () => void
+}) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()
-  const room = roomOfConversation(store, s.conversationId)
-  const [form, setForm] = useState({ title: "", body: "", tagIds: [] as ReadonlyArray<string> })
+  const room = roomOfConversation(store, conversationId)
+  const [title, setTitle] = useState("")
+  const [body, setBody] = useState("")
+  const [tagIds, setTagIds] = useState<ReadonlyArray<string>>([])
+  const [tried, setTried] = useState(false)
   const [id] = useState(clientId)
   const [busy, setBusy] = useState(false)
   if (!room) return null
-  const title = form.title.trim()
-  const ok = title !== "" && title.length <= MAX_TITLE && form.body.trim() !== ""
-  const submit = () => {
-    if (!ok || busy) return
+  const post = () => {
+    if (busy) return
+    setTried(true)
+    if (title.trim() === "" || body.trim() === "") return
     setBusy(true)
     session
       .call("messages.send", {
-        conversationId: s.conversationId as never,
-        body: form.body.trim(),
+        conversationId: conversationId as never,
+        body: body.trim(),
         clientId: id,
         threadRootId: null,
         alsoSentToRoom: false,
-        post: { title, tagIds: form.tagIds },
+        post: { title: title.trim(), tagIds },
       })
       .then(
         (message) => {
-          session.update((st) =>
-            applyLive(st, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+          session.update((s) =>
+            applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
           )
-          close()
+          onClose()
           openThread(message.id)
         },
         (e: Error) => toast(e.message),
@@ -93,46 +92,54 @@ export const NewPostSheet = ({ s }: { s: Of<"NewPost"> }) => {
       .finally(() => setBusy(false))
   }
   return (
-    <form
-      aria-label={t("forum.newPost")}
-      className="flex flex-col gap-4 p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("gs.newPost")}
+      title={t("gs.newPost")}
+      className="md:max-w-130"
+      foot={
+        <Button variant="main" wide busy={busy} onClick={post}>
+          {t("gs.post")}
+        </Button>
+      }
     >
-      <Field
-        label={t("forum.title")}
-        // oxlint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus
-        maxLength={MAX_TITLE}
-        placeholder={t("forum.titlePlaceholder")}
-        value={form.title}
-        onChange={(title) => setForm({ ...form, title })}
-      />
-      <Field
-        label={t("forum.body")}
-        rows={5}
-        placeholder={t("forum.bodyPlaceholder")}
-        value={form.body}
-        onChange={(body) => setForm({ ...form, body })}
-      />
-      {room.tags.length > 0 ? (
-        <TagToggles room={room} value={form.tagIds} onChange={(tagIds) => setForm({ ...form, tagIds })} />
-      ) : null}
-      <Button type="submit" variant="main" wide disabled={!ok} busy={busy}>
-        {t("forum.post")}
-      </Button>
-    </form>
+      <form
+        className="flex flex-col gap-4 px-3 pb-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          post()
+        }}
+      >
+        <Field
+          label={t("gs.postTitle")}
+          placeholder={t("gs.postTitleHint")}
+          maxLength={MAX_TITLE}
+          autoFocus
+          value={title}
+          error={tried && title.trim() === "" ? t("gs.postTitleBad") : null}
+          onChange={setTitle}
+        />
+        <Field
+          label={t("gs.postBody")}
+          placeholder={t("gs.postBodyHint")}
+          rows={4}
+          value={body}
+          error={tried && title.trim() !== "" && body.trim() === "" ? t("gs.postBodyBad") : null}
+          onChange={setBody}
+        />
+        {room.tags.length > 0 ? <Tags room={room} value={tagIds} onChange={setTagIds} /> : null}
+      </form>
+    </Sheet>
   )
 }
 
-/** A Post's tags, for its author or a moderator (threads.setTags). */
-export const PostTagsSheet = ({ s }: { s: Of<"PostTags"> }) => {
+/** For the Post's author and whoever keeps the Threads tidy. */
+export const PostTagsSheet = ({ rootId, open, onClose }: { rootId: string; open: boolean; onClose: () => void }) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()
-  const root = findRoot(store, s.rootId)
+  const root = findRoot(store, rootId)
   const room = root ? roomOfConversation(store, root.conversationId) : undefined
   const [tagIds, setTagIds] = useState<ReadonlyArray<string>>(root?.tags ?? [])
   const [busy, setBusy] = useState(false)
@@ -147,122 +154,31 @@ export const PostTagsSheet = ({ s }: { s: Of<"PostTags"> }) => {
       })
       .then(
         (message) => {
-          session.update((st) =>
-            applyLive(st, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+          session.update((s) =>
+            applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
           )
-          close()
+          onClose()
         },
         (e: Error) => toast(e.message),
       )
       .finally(() => setBusy(false))
   }
   return (
-    <div className="flex flex-col gap-4 p-5">
-      <TagToggles room={room} value={tagIds} onChange={setTagIds} />
-      <div className="flex justify-end gap-2">
-        <Button onClick={close}>{t("common.cancel")}</Button>
-        <Button variant="main" busy={busy} onClick={save}>
-          {t("common.save")}
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("gs.changeTags")}
+      title={t("gs.changeTags")}
+      className="md:max-w-105"
+      foot={
+        <Button variant="main" wide busy={busy} onClick={save}>
+          {t("gs.done")}
         </Button>
-      </div>
-    </div>
-  )
-}
-
-interface Draft {
-  readonly key: string
-  readonly id: string | null
-  readonly name: string
-}
-
-let nextKey = 0
-const draftsOf = (room: Room): ReadonlyArray<Draft> => room.tags.map((x) => ({ key: x.id, id: x.id, name: x.name }))
-
-/** Room settings of a forum: add, rename, reorder and remove its tags; saved as the whole list (groups.updateRoom). */
-export const ForumTagsEditor = ({ room }: { room: Room }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [drafts, setDrafts] = useState(() => draftsOf(room))
-  const [busy, setBusy] = useState(false)
-  const names = drafts.map((d) => d.name.trim().toLowerCase())
-  const bad = (d: Draft, i: number) => !isTagName(d.name.trim()) || names.indexOf(d.name.trim().toLowerCase()) !== i
-  const changed =
-    JSON.stringify(drafts.map((d) => [d.id, d.name])) !== JSON.stringify(room.tags.map((x) => [x.id, x.name]))
-  const valid = drafts.every((d, i) => !bad(d, i))
-  const set = (i: number, patch: Partial<Draft>) => setDrafts(drafts.map((d, j) => (j === i ? { ...d, ...patch } : d)))
-  const save = () => {
-    if (!valid || busy) return
-    setBusy(true)
-    session
-      .call("groups.updateRoom", {
-        roomId: room.id,
-        name: room.name,
-        topic: room.topic,
-        tags: drafts.map((d) => ({ id: d.id, name: d.name.trim() })),
-      })
-      .then(
-        (next) => {
-          setDrafts(draftsOf(next))
-          toast(t("forum.tagsSaved"))
-          void reloadGroup(session, room.groupId)
-        },
-        (e: Error) => toast(e.message),
-      )
-      .finally(() => setBusy(false))
-  }
-  return (
-    <section
-      aria-label={t("forum.tagsManage")}
-      data-tags-editor=""
-      className="flex flex-col gap-2 border-t border-rule pt-4"
+      }
     >
-      <h3 className="m-0 flex items-center gap-1.5 text-sub font-semibold">
-        <Icon name="tag" size={15} />
-        {t("forum.tagsManage")}
-      </h3>
-      <p className="m-0 text-meta text-muted">{t("forum.tagsManageHint")}</p>
-      <ul className="flex flex-col gap-1.5">
-        {drafts.map((d, i) => (
-          <li key={d.key} className="flex items-center gap-1">
-            <input
-              aria-label={t("forum.tagName")}
-              aria-invalid={bad(d, i) && d.name !== ""}
-              dir="auto"
-              maxLength={20}
-              className={cn(field, "flex-1", bad(d, i) && d.name !== "" && "border-danger")}
-              value={d.name}
-              onChange={(e) => set(i, { name: e.currentTarget.value })}
-            />
-            <IconButton
-              label={t("forum.moveUp", { name: d.name })}
-              icon="chevronDown"
-              size={16}
-              className="rotate-180"
-              disabled={i === 0}
-              onClick={() => setDrafts([...drafts.slice(0, i - 1), d, drafts[i - 1]!, ...drafts.slice(i + 1)])}
-            />
-            <IconButton
-              label={t("forum.removeTag", { name: d.name })}
-              icon="close"
-              size={16}
-              onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}
-            />
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={drafts.length >= MAX_ROOM_TAGS}
-          onClick={() => setDrafts([...drafts, { key: `new-${nextKey++}`, id: null, name: "" }])}
-        >
-          <Icon name="plus" size={14} />
-          {t("forum.addTag")}
-        </Button>
-        <span className="flex-1" />
-        <Button variant="main" disabled={!changed || !valid} busy={busy} onClick={save}>
-          {t("forum.saveTags")}
-        </Button>
+      <div className="px-3 pb-2">
+        <Tags room={room} value={tagIds} onChange={setTagIds} />
       </div>
-    </section>
+    </Sheet>
   )
 }

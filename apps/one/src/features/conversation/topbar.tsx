@@ -10,7 +10,7 @@ import { pressRow, ringInside } from "../../ui/press.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { SearchBar } from "./Search.tsx"
 
-export { RoomGlyph } from "../group/header.tsx"
+export { RoomGlyph } from "../group/RoomIcon.tsx"
 
 /** "› Release plan", after a title; nothing without a name. */
 export const ThreadCrumb = ({ name }: { name: string | null }) =>
