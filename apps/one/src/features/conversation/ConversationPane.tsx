@@ -208,8 +208,9 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         ) : bot ? (
           <>
             <BotChatHeader conversationId={conversationId} back={<BackPill />} />
-            <NeedsYouStrip bot={bot} />
             <NextCapsule bot={bot.bot} />
+            {/* Last, so that nothing under the bar makes room for it. */}
+            <NeedsYouStrip bot={bot} />
           </>
         ) : (
           <ConversationHeader view={view} />

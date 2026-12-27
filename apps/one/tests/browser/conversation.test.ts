@@ -350,3 +350,53 @@ test(
   },
   LONG,
 )
+
+test(
+  "a Bot that asks for an OK moves neither its header nor what I read",
+  async () => {
+    const app = await open("/", 390, 844)
+    await openChat(app, "Atlas, Bot")
+    // Long enough to read further up.
+    await app.read(`
+      const root = document.querySelector("[data-thread=full] [data-message-id]").dataset.messageId
+      const d = nawahFake
+      for (const list of d.messages.values()) {
+        const m = list.find((x) => x.id === root)
+        if (m) for (let i = 0; i < 40; i++) d.emit({ _tag: "MessageUpserted", message: d.insertMessage({ conversationId: m.conversationId, threadRootId: root, authorId: d.meId, body: "Note number " + i }) })
+      }`)
+    await until("the notes", () => inChat<boolean>(app, 'return msgWith("Note number 39") !== undefined'))
+    await sleep(600)
+    await app.read('[...pane("main").querySelectorAll("[data-editor]")].filter(seen).at(-1).focus()')
+    await type(app, "Please run the tests")
+    await sleep(300)
+    await app.read('named("Send").click()')
+    await sleep(300)
+    await app.view.cdp("Input.synthesizeScrollGesture", {
+      x: 195,
+      y: 400,
+      yDistance: 900,
+      speed: 4000,
+      gestureSourceType: "mouse",
+    })
+    const places = await inChat<Array<string>>(
+      app,
+      `const read = all.find((e) => e.getBoundingClientRect().y > 250)
+      const bar = main.querySelector("[data-topbar]")
+      const places = new Set()
+      return new Promise((done) => {
+        const end = performance.now() + 20000
+        const step = () => {
+          places.add(Math.round(bar.getBoundingClientRect().y) + " " + Math.round(read.getBoundingClientRect().y))
+          const strip = main.querySelector("[role=region]")
+          const there = strip && getComputedStyle(strip.parentElement).opacity === "1"
+          if (there || performance.now() > end) done(there ? [...places] : ["no strip"])
+          else requestAnimationFrame(step)
+        }
+        step()
+      })`,
+    )
+    expect(places).toHaveLength(1)
+    expect(places[0]).not.toBe("no strip")
+  },
+  LONG,
+)

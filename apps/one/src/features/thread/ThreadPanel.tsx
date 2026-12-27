@@ -184,7 +184,7 @@ export const ThreadPanel = ({
 }: {
   rootId: string
   /** A Bot chat with Threads: the Thread is the page, under the Bot's own bar. */
-  full?: { readonly header: ReactNode; readonly below?: ReactNode }
+  full?: { readonly header: ReactNode; readonly below?: ReactNode; readonly last?: ReactNode }
 }) => {
   const { store } = useSessionState()
   const { single } = useShell()
@@ -273,6 +273,7 @@ export const ThreadPanel = ({
           {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
           <ClosedBanner root={root} />
+          {full?.last}
         </>
       }
       foot={

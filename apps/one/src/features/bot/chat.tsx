@@ -19,7 +19,7 @@ import { threadName } from "../../app/select.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, Button, cn, Icon, IconButton, SearchField, useToast } from "../../ui/index.ts"
+import { Appear, BotBadge, Button, cn, Icon, IconButton, SearchField, useToast } from "../../ui/index.ts"
 import { Composer } from "../conversation/Composer.tsx"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
@@ -66,17 +66,31 @@ const useStop = () => {
 }
 
 /** "Atlas needs your OK": stays until every pending approval is decided. Owner only. */
-export const NeedsYouStrip = ({ bot: b }: { bot: BotWithStatus }) => {
+export const NeedsYouStrip = ({ bot: b, place }: { bot: BotWithStatus; place?: string }) => {
   const { store } = useSessionState()
-  if (!sameId(b.bot.ownerId, store.me?.person.id)) return null
-  const pending = pendingApprovalsFor(store, b.bot.id)
+  const pending = sameId(b.bot.ownerId, store.me?.person.id) ? pendingApprovalsFor(store, b.bot.id) : []
   const first = pending[0]
-  if (!first) return null
+  return (
+    <Appear shown={first !== undefined} scale={0.96} y={-10} className={cn("w-full", place)}>
+      {first ? <Asks b={b} pending={pending} first={first} /> : null}
+    </Appear>
+  )
+}
+
+const Asks = ({
+  b,
+  pending,
+  first,
+}: {
+  b: BotWithStatus
+  pending: ReturnType<typeof pendingApprovalsFor>
+  first: ReturnType<typeof pendingApprovalsFor>[number]
+}) => {
   return (
     <div
       role="region"
       aria-label={t("body.needsYou", { name: b.bot.displayName })}
-      className="mx-2 flex items-center gap-3 rounded-card bg-[var(--warn-soft)] px-4 py-2.5 shadow-(--glass-shadow)"
+      className="mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-card bg-[var(--warn-soft)] px-4 py-2.5 shadow-(--glass-shadow)"
     >
       <span className="text-[var(--warn)]">
         <Icon name="hand" size={22} />
@@ -502,6 +516,10 @@ const StartScreen = ({ conversationId, bot: b }: { conversationId: string; bot: 
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The same top bar as any chat: Back, or the list's button. */}
       <BotChatHeader conversationId={conversationId} back={<BackPill />} drawer={hasThreads && composing} />
+      {/* Over what is there, which stays where it is. */}
+      <div className="relative z-20 h-0">
+        <NeedsYouStrip bot={b} place="absolute inset-x-0 top-2" />
+      </div>
       {/* Phone, no thread open and not starting one: the threads (the pane beside is hidden there). */}
       {composing ? null : (
         <section
@@ -567,7 +585,6 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
   if (!b) return null
   return (
     <section aria-label={t("conversation")} data-bot-chat="threads" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <NeedsYouStrip bot={b} />
       {rootId ? null : <NextCapsule bot={b.bot} />}
       {rootId ? (
         <ThreadPanel
@@ -575,6 +592,7 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
           full={{
             header: <ThreadHeader bot={b} rootId={rootId} />,
             below: <NextCapsule bot={b.bot} />,
+            last: <NeedsYouStrip bot={b} />,
           }}
         />
       ) : (
