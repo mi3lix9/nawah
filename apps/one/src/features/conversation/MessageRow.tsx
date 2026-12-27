@@ -50,7 +50,7 @@ import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
 import { type MessageActions, type Pane, useMessageActions } from "./message/actions.ts"
 import { bubbleClass } from "./message/bubble.ts"
-import { BubbleWords } from "./message/BubbleWords.tsx"
+import { BubbleWords, isLong } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
 import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
@@ -124,8 +124,6 @@ const searchTag = (conversationId: string) => (tag: string) =>
 
 // ---- the text ------------------------------------------------------------------------------------------------------
 
-/** Longer than this, a person's message starts folded. */
-const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.body.split("\n").length > 16)
 const unfolded = new Set<string>()
 /** What the words of a message are drawn with. */
 const drawing = (m: Message, store: Store, act: MessageActions) => ({
@@ -137,7 +135,7 @@ const drawing = (m: Message, store: Store, act: MessageActions) => ({
 
 /** The words; a long message starts folded. */
 const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
-  const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
+  const [folded, setFolded] = useState(() => m.kind === "text" && isLong(m.body) && !unfolded.has(m.id))
   return (
     <BubbleWords
       body={m.body}
@@ -146,20 +144,10 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
       folded={folded}
       writing={m.streaming}
       {...drawing(m, store, act)}
-      more={
-        folded ? (
-          <button
-            type="button"
-            className="-mb-2 flex min-h-hit items-center self-start text-sub font-semibold text-accent-text"
-            onClick={() => {
-              unfolded.add(m.id)
-              setFolded(false)
-            }}
-          >
-            {t("talk.readMore")}
-          </button>
-        ) : null
-      }
+      onUnfold={() => {
+        unfolded.add(m.id)
+        setFolded(false)
+      }}
     />
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useValue } from "one/values"
+import { useValue, type Value } from "one/values"
 import { fadeOf, snappy, spring } from "../../motion/index.ts"
 import { t } from "../../i18n.ts"
 import { Badge, cn, Icon, press } from "../../ui/index.ts"
@@ -10,12 +10,15 @@ export const JumpButton = ({
   shown,
   newer,
   bottom,
+  shift,
   onClick,
 }: {
   shown: boolean
   newer: number
   /** The composer's height. */
   bottom: number
+  /** How much lower than that it is drawn, while the composer is on its way. */
+  shift: Value<number>
   onClick: () => void
 }) => {
   const scale = useValue(shown ? 1 : 0)
@@ -29,7 +32,7 @@ export const JumpButton = ({
     <div
       className="absolute end-3 z-10"
       style={{ bottom: bottom + 12 }}
-      motion={{ scale, opacity: fadeOf(scale) }}
+      motion={{ scale, translateY: shift, opacity: fadeOf(scale) }}
       inert={!shown}
     >
       <button
@@ -43,11 +46,9 @@ export const JumpButton = ({
         <GlassFill />
         <Icon name="arrowDown" size={22} />
       </button>
-      {newer > 0 ? (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-2.5 flex justify-center">
-          <Badge count={newer} label={String(newer)} />
-        </span>
-      ) : null}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-2.5 flex justify-center">
+        <Badge shown={newer > 0} count={newer} label={String(newer)} />
+      </span>
     </div>
   )
 }

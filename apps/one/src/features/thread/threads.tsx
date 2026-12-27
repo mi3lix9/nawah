@@ -7,6 +7,7 @@ import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import {
+  Badge,
   Button,
   cn,
   ContextMenu,
@@ -86,15 +87,7 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
           {fresh ? <span className="sr-only">{`, ${t("common.unread")}`}</span> : null}
         </span>
         <ThreadMutedMark rootId={root.id} />
-        {fresh ? (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "h-2.5 w-2.5 shrink-0 rounded-pill",
-              threadMuted(store, root.id) ? "bg-control" : "bg-accent",
-            )}
-          />
-        ) : null}
+        <Badge shown={fresh} dot tone={threadMuted(store, root.id) ? "muted" : "accent"} label="" />
       </button>
     </li>
   )

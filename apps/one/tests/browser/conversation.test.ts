@@ -504,3 +504,62 @@ test(
   },
   LONG,
 )
+
+/** The pill's top edge and the last message's bottom, as they are painted, for the frames after `act`. */
+const pillFrames = (app: App, act: string) =>
+  inChat<Array<[number, number]>>(
+    app,
+    `const pill = main.querySelector(".write-pill")
+    const last = [...main.querySelectorAll("[data-bubble]")].at(-1)
+    const at = () => {
+      // The row's own top is the pill's; without one it is the glass.
+      const glass = pill.querySelector(":scope > .glass") ?? pill
+      return [Math.round(glass.getBoundingClientRect().y), Math.round(last.getBoundingClientRect().bottom)]
+    }
+    const frames = [at()]
+    const painted = new MessageChannel()
+    painted.port1.onmessage = () => frames.push(at());
+    ${act}
+    return new Promise((done) => {
+      const end = performance.now() + 700
+      const step = () => { painted.port2.postMessage(0); if (performance.now() < end) requestAnimationFrame(step); else done(frames) }
+      requestAnimationFrame(step)
+    })`,
+  )
+
+test(
+  "what I reply to comes up over the composer together with the list, and goes down with it",
+  async () => {
+    const app = await open("/", 390, 844)
+    await openChat(app, "Hussein Al-Hakim")
+    await goTo(app, "Pushed the fix")
+    await app.key("Enter")
+    await menuReady(app)
+    await sleep(SLIDE)
+    const up = await pillFrames(
+      app,
+      '[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent.startsWith("Reply")).click()',
+    )
+    await sleep(300)
+    const down = await pillFrames(app, 'named("Cancel reply").click()')
+    for (const [frames, way] of [
+      [up, -1],
+      [down, 1],
+    ] as const) {
+      const [first, last] = [frames[0]!, frames.at(-1)!]
+      const by = Math.abs(last[0] - first[0])
+      expect(by).toBeGreaterThan(40)
+      expect(last[1] - first[1]).toBe(last[0] - first[0])
+      // Not in one step, never past the ends, and never apart by more than a frame of it.
+      expect(
+        frames.filter(([pill]) => Math.abs(pill - first[0]) > 4 && Math.abs(pill - last[0]) > 4).length,
+      ).toBeGreaterThan(0)
+      const gap = first[0] - first[1]
+      for (const [pill, message] of frames) {
+        expect((message - first[1]) * way).toBeGreaterThanOrEqual(-3)
+        expect(Math.abs(pill - message - gap)).toBeLessThanOrEqual(by / 3)
+      }
+    }
+  },
+  LONG,
+)

@@ -7,7 +7,7 @@ import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
+import { Badge, Button, Empty, Failed, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { HeldCard } from "../bot/turn/Held.tsx"
 import { revealMessage } from "../conversation/reveal"
 import { BackPill, TopBar } from "../conversation/topbar.tsx"
@@ -117,13 +117,7 @@ const Item = ({ item }: { item: InboxItem }) => {
               </span>
             </span>
             <span className="shrink-0 pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
-            {fresh ? (
-              <span
-                role="img"
-                aria-label={t("common.unread")}
-                className="mt-2 h-2.5 w-2.5 shrink-0 rounded-pill bg-accent"
-              />
-            ) : null}
+            <Badge shown={fresh} dot label={t("common.unread")} place="mt-2" />
           </span>
           <span dir="auto" className="line-clamp-3 text-body wrap-anywhere">
             {item.preview}

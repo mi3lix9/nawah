@@ -1,5 +1,6 @@
 export { AlertDialog } from "./AlertDialog.tsx"
 export { Avatar, type AvatarProps } from "./Avatar.tsx"
+export { Appear } from "./Appear.tsx"
 export { Badge } from "./Badge.tsx"
 export { BotBadge } from "./BotBadge.tsx"
 export { BotTag } from "./BotTag.tsx"

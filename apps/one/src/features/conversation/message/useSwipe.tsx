@@ -7,7 +7,7 @@ import { useDerive, useValue, type Value } from "one/values"
 import { useRef, useState } from "react"
 import { byMouse, haptic, snappy, spring, useDrag, useRefs } from "../../../motion/index.ts"
 import { cn, Icon, type IconName } from "../../../ui/index.ts"
-import { atRest } from "./atRest.ts"
+import { atRest } from "../../../motion/atRest.ts"
 
 export interface SwipeAction {
   readonly icon: IconName

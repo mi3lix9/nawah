@@ -1,9 +1,10 @@
 // The frame of every conversation (a chat, a Room, a Thread, a Bot's Thread, a channel): the messages fill it, and the top
 // bar and the composer float over them. Their real heights keep the first and the last message clear.
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { useVisible } from "../../app/visible.ts"
 import { cn, KeepLive } from "../../ui/index.ts"
 import { useNoticeFoot } from "../../ui/noticePlace.ts"
+import { type Raised, RaiseCtx } from "./composer/raise.tsx"
 import { TalkWidth } from "./message/room.ts"
 import { useHeight, useWidth } from "./useHeight.ts"
 
@@ -31,18 +32,21 @@ export const Talk = ({
   const [bottom, footRef] = useHeight(68)
   const [width, ref] = useWidth()
   useNoticeFoot(useVisible() ? bottom : 0)
+  const [raised] = useState<{ current: Raised | null }>(() => ({ current: null }))
   return (
-    <section ref={ref} aria-label={label} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...data}>
-      <div ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-col gap-2">
-        {head}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
-        <TalkWidth.Provider value={width}>{children({ top, bottom })}</TalkWidth.Provider>
-      </div>
-      <div ref={footRef} className="talk-foot absolute inset-x-0 bottom-0 z-20">
-        <div className="mx-auto flex w-full max-w-column flex-col">{foot}</div>
-      </div>
-    </section>
+    <RaiseCtx value={raised}>
+      <section ref={ref} aria-label={label} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...data}>
+        <div ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-col gap-2">
+          {head}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <TalkWidth.Provider value={width}>{children({ top, bottom })}</TalkWidth.Provider>
+        </div>
+        <div ref={footRef} className="talk-foot absolute inset-x-0 bottom-0 z-20">
+          <div className="mx-auto flex w-full max-w-column flex-col">{foot}</div>
+        </div>
+      </section>
+    </RaiseCtx>
   )
 }
 

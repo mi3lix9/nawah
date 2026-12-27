@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { type Value, Values } from "one/values"
 import { fadeMs } from "@nawah/ui/tokens"
 import { fadeOf, reducedMotion, smooth, snappy, spring } from "../../../motion/index.ts"
-import { atRest } from "./atRest.ts"
+import { atRest } from "../../../motion/atRest.ts"
 
 /** Rows that have come in already: scrolling back to one doesn't play it again. */
 const arrived = new Set<string>()

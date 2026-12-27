@@ -9,7 +9,7 @@ import { useLanding } from "../composer/useLanding.ts"
 import { BIG_SIZE, StickerPicture } from "../../stickers/Sticker.tsx"
 import { useMessageActions } from "./actions.ts"
 import { bubbleClass } from "./bubble.ts"
-import { BubbleWords } from "./BubbleWords.tsx"
+import { BubbleWords, isLong } from "./BubbleWords.tsx"
 import { findMessage } from "./find.ts"
 import type { Mentioned } from "./Markdown.tsx"
 import { Meta } from "./Meta.tsx"
@@ -33,6 +33,7 @@ export const PendingMessage = ({
   summary: string | null | undefined
 }) => {
   const { store } = useSessionState()
+  const [folded, setFolded] = useState(() => isLong(p.body))
   const [time] = useState(() => timeLabel(Date.now()))
   const act = useMessageActions()
   const arrival = useLanding(`pending-${p.clientId}`, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
@@ -81,6 +82,8 @@ export const PendingMessage = ({
             blocks={parseMarkdown(p.body, [], stickers)}
             stickers={stickers}
             mentioned={NOBODY}
+            folded={folded}
+            onUnfold={() => setFolded(false)}
             meta={p.failed ? null : waiting}
             room={<Meta time={time} state="sent" />}
           />

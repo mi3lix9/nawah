@@ -146,6 +146,157 @@ test(
   LONG,
 )
 
+/** What a chat's badge looks like for every frame of the next moment, after `act`: how much of it shows, how wide it is, what
+ *  it says, and where its row is. */
+const badgeFrames = (app: App, act: string) =>
+  app.read<Array<{ o: number; w: number; says: string; y: number }>>(`
+    const d = nawahFake
+    const chat = [...d.conversations.values()].find((x) => x.kind === "chat" && d.participants.get(x.id).has("p_mama"))
+    const say = () => d.emit({ _tag: "MessageUpserted", message: d.insertMessage({ conversationId: chat.id, authorId: "p_mama", body: "Are you there?" }) })
+    const read = () => d.markRead(chat.id, d.messages.get(chat.id).at(-1).seq)
+    const row = () => [...pane("list").querySelectorAll("[role=listitem] a")].find((e) => e.textContent.includes("Mama"))
+    const frames = []
+    ${act}
+    return new Promise((done) => {
+      const end = performance.now() + 700
+      const step = () => {
+        const badge = [...row().querySelectorAll("span[dir=ltr]")].filter((e) => !e.closest(".rail-only")).at(-1)
+        let o = badge ? 1 : 0
+        for (let x = badge; x && x !== row(); x = x.parentElement) o *= Number(getComputedStyle(x).opacity)
+        frames.push({ o, w: badge?.getBoundingClientRect().width ?? 0, says: badge?.textContent ?? "", y: Math.round(row().getBoundingClientRect().y) })
+        if (performance.now() < end) requestAnimationFrame(step)
+        else done(frames)
+      }
+      requestAnimationFrame(step)
+    })`)
+
+test(
+  "a badge comes and goes with a small movement, its number just changes, and its row stands still",
+  async () => {
+    const app = await open("/", 390, 844)
+    await until("Mama's chat", () => app.has("Mama"))
+    await sleep(SLIDE)
+    const came = await badgeFrames(app, "say()")
+    expect(came.at(-1)!.o).toBe(1)
+    expect(came.some((f) => f.o > 0.1 && f.o < 0.9 && f.w < came.at(-1)!.w)).toBe(true)
+    // No bounce: that is for reactions.
+    expect(Math.max(...came.map((f) => f.w))).toBeLessThanOrEqual(came.at(-1)!.w + 0.5)
+    const again = await badgeFrames(app, "say()")
+    expect(again.every((f) => f.o === 1 && f.w === again[0]!.w)).toBe(true)
+    const went = await badgeFrames(app, "read()")
+    expect(went.some((f) => f.o > 0.1 && f.o < 0.9)).toBe(true)
+    expect(went.at(-1)!.o).toBe(0)
+    expect(new Set([...came, ...again, ...went].map((f) => f.y)).size).toBe(1)
+    // Reduced motion: only a fade.
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await sleep(300)
+    const faded = await badgeFrames(app, "say()")
+    expect(faded.some((f) => f.o > 0.1 && f.o < 0.9)).toBe(true)
+    // (Its first frame is drawn before it is told to stand at its size.)
+    expect(
+      new Set(
+        faded
+          .slice(2)
+          .filter((f) => f.o > 0)
+          .map((f) => f.w),
+      ).size,
+    ).toBe(1)
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion nothing travels once a finger lets a chat go: it fades, away or back",
+  async () => {
+    for (const [by, gone] of [
+      [230, true],
+      [70, false],
+    ] as const) {
+      const app = await open("/", 390, 844)
+      await app.view.cdp("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+      })
+      await app.tap("Hussein Al-Hakim")
+      await sleep(SLIDE)
+      // Pulled slowly, and held: no flick.
+      await until("the chat to follow", async () => {
+        await touch(app, "touchStart", 6, 500)
+        for (let i = 1; i <= 10; i++) await touch(app, "touchMove", 6 + (by * i) / 10, 500)
+        await sleep(150)
+        await touch(app, "touchMove", 6 + by, 500)
+        const follows = (await app.box("main")).x > 40
+        if (!follows) await touch(app, "touchEnd")
+        return follows
+      })
+      await app.read(`
+        window.seenAt = []
+        const main = pane("main")
+        const step = () => {
+          const there = main.checkVisibility({ visibilityProperty: true })
+          if (there) seenAt.push([Math.round(main.getBoundingClientRect().x), Number(getComputedStyle(main).opacity)])
+          requestAnimationFrame(step)
+        }
+        step()`)
+      await touch(app, "touchEnd")
+      await sleep(SLIDE)
+      const frames = await app.read<Array<[number, number]>>("return seenAt")
+      const held = frames[0]![0]
+      // It fades where it was held, and is never seen in between.
+      expect(frames.some(([x, o]) => x === held && o > 0 && o < 0.95)).toBe(true)
+      expect(frames.filter(([x, o]) => x !== held && x !== 0 && o > 0.02)).toEqual([])
+      await comes(() => app.path(), gone ? "/?fake=1" : await app.path())
+      expect((await app.path()).startsWith("/c/")).toBe(!gone)
+    }
+  },
+  LONG,
+)
+
+test(
+  "folding and unfolding the window slides the panes, and keeps my chat, my words and the keyboard",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[data-editor]").focus()')
+    await app.view.cdp("Input.insertText", { text: "Not sent yet" })
+    const path = await app.path()
+    const watched = async (w: number) => {
+      await app.read(`
+        window.on = true
+        window.seenAt = []
+        const main = pane("main"), list = pane("list")
+        const step = () => {
+          const l = list.getBoundingClientRect(), m = main.getBoundingClientRect()
+          const listSeen = list.checkVisibility({ visibilityProperty: true })
+          seenAt.push([innerWidth, listSeen ? Math.round(l.right) : null, Math.round(m.x)])
+          if (on) requestAnimationFrame(step)
+        }
+        step()`)
+      await app.resize(w, 844)
+      await sleep(SLIDE)
+      return app.read<Array<[number, number | null, number]>>(`on = false; return seenAt.filter(([w]) => w === ${w})`)
+    }
+    const wide = await watched(844)
+    const at = wide.at(-1)![2]
+    expect(at).toBeGreaterThan(300)
+    expect(wide.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    // The list comes in beside the chat, never under its words.
+    expect(wide.filter(([, right, x]) => right !== null && right > x + 1)).toEqual([])
+    const narrow = await watched(390)
+    expect(narrow.at(-1)![2]).toBe(0)
+    expect(narrow.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    expect(await app.path()).toBe(path)
+    expect(
+      await app.read<string>(
+        'return document.activeElement.closest("[data-pane=main]") && document.activeElement.textContent',
+      ),
+    ).toBe("Not sent yet")
+  },
+  LONG,
+)
+
 test(
   "with reduced motion a chat fades in over a list that stands still",
   async () => {
