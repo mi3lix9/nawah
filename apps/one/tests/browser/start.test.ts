@@ -1,7 +1,7 @@
 // Signing up and in with the keyboard alone, and the errors on the way. Fake accounts: an email that starts with ali or
 // sami exists, and a password that starts with "wrong" is wrong (packages/client/src/fake/backend.ts).
 import { afterAll, expect, setDefaultTimeout } from "bun:test"
-import { comes, open, stop, test, until } from "./app.ts"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 // The first one builds the app.
@@ -201,4 +201,19 @@ test("signing out ends this browser's notifications, whatever the server says", 
     ),
   )
   await comes(() => app.read<number>("return window.ended"), 1)
+})
+
+test("somebody new, with no chats, sees no stories of strangers, whatever the window", async () => {
+  for (const [w, h] of [
+    [844, 390],
+    [390, 844],
+  ] as const) {
+    const app = await open("/?fresh", w, h)
+    await until("the first page", () =>
+      app.read<boolean>('return document.body.innerText.includes("Who do you want to talk to first?")'),
+    )
+    await sleep(SLIDE)
+    expect(await app.read<boolean>('return document.body.innerText.includes("with stories")')).toBe(false)
+    expect(await app.has("3 people with stories")).toBe(false)
+  }
 })

@@ -225,7 +225,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           action={
             finding ? null : (
               <>
-                <StoryStack shown={short || far > STORY_ROW_HEIGHT} />
+                <StoryStack shown={store.home.length > 0 && (short || far > STORY_ROW_HEIGHT)} />
                 {company ? <MyPhotoButton /> : null}
                 <NewButton />
               </>
