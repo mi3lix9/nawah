@@ -5,7 +5,6 @@ import { EditFolderSheet } from "../folders/EditFolderSheet.tsx"
 import { ConfirmBlock, EditContact, PickPeople } from "../privacy/PrivacySheets.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { AccountSheet } from "./AccountSheet.tsx"
-import { InviteSheet } from "./InviteSheet.tsx"
 import { PasswordSheet } from "./PasswordSheet.tsx"
 import { SignOutSheet } from "./SignOutSheet.tsx"
 
@@ -21,8 +20,6 @@ const draw = (s: Sheet, open: boolean): readonly [key: string, node: ReactNode] 
       return ["password", <PasswordSheet {...o} />]
     case "SignOut":
       return ["out", <SignOutSheet {...o} />]
-    case "MyInvite":
-      return ["invite", <InviteSheet {...o} />]
     case "EditFolder":
       return [`folder:${s.folderId}`, <EditFolderSheet {...o} s={s} />]
     case "EditContact":

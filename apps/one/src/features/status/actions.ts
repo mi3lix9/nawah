@@ -1,14 +1,12 @@
-// Saving my status. Its text and Do not disturb go to the server together, so a change of one is built on the last of both.
-import { applyLive, type ClearAfter, customStatus } from "@nawah/client"
-import type { CustomStatus, Status } from "@nawah/contracts"
+// My status as the sheets and rows change it: what is saved, and what is said about it.
+import { type ClearAfter, customStatus } from "@nawah/client"
+import type { Status } from "@nawah/contracts"
 import { myStatus } from "../../app/select.ts"
 import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
-import { onForgetAccount } from "../../session/account.ts"
-import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
-import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
+import { setCustom, setDnd } from "./save.ts"
 
 export interface StatusDraft {
   readonly emoji: string
@@ -17,64 +15,6 @@ export interface StatusDraft {
   readonly clearAfter: ClearAfter | "same"
   /** Do not disturb goes on with it, and ends with it. */
   readonly dnd: boolean
-}
-
-type Mine = Pick<Status, "custom" | "dnd" | "dndUntil">
-
-const mineIn = (session: Session) => ({
-  ...inStore<Mine>(
-    session,
-    "status",
-    (s) => {
-      if (!s.me) return undefined
-      const { custom, dnd } = myStatus(s, s.me)
-      return { custom, dnd, dndUntil: s.me.status.dndUntil }
-    },
-    (s, mine) => {
-      const now = s.me && myStatus(s, s.me)
-      if (!s.me || !now) return s
-      return applyLive(
-        s,
-        {
-          _tag: "PresenceChanged",
-          memberId: s.me.person.id as never,
-          presence: mine.dnd ? "dnd" : now.presence === "dnd" ? "online" : now.presence,
-          lastSeen: now.lastSeen,
-          ...mine,
-        },
-        { openConversationId: null },
-      )
-    },
-  ),
-  // A rule may show the very same: set by hand, it stays after the rule.
-  always: true,
-})
-
-/** I turned Do not disturb on or off myself, and the server hasn't heard it: only then its end is sent, which says so. */
-let byHand = false
-onForgetAccount(() => {
-  byHand = false
-})
-
-const saveStatus = (session: Session, change: (now: Mine) => Mine) =>
-  saveInTurn(mineIn(session), change, async ({ custom, dnd, dndUntil }) => {
-    const said = byHand
-    const status = await session.call("me.setStatus", { custom, dnd, ...(said ? { dndUntil } : {}) })
-    if (said) byHand = false
-    return { custom: status.custom, dnd: status.dnd, dndUntil: status.dndUntil }
-  })
-
-export const setDnd = (session: Session, dnd: boolean, until: Status["dndUntil"] = null) => {
-  byHand = true
-  return saveStatus(session, (now) => ({ ...now, dnd, dndUntil: dnd ? until : null }))
-}
-export const setCustom = (session: Session, custom: CustomStatus | null, withDnd = false) => {
-  const s = session.getState().store
-  const turnsOn = withDnd && !(s.me !== null && myStatus(s, s.me).dnd)
-  if (turnsOn) byHand = true
-  return saveStatus(session, (now) =>
-    turnsOn ? { custom, dnd: true, dndUntil: (custom?.until ?? null) as Status["dndUntil"] } : { ...now, custom },
-  )
 }
 
 export const useStatusActions = () => {

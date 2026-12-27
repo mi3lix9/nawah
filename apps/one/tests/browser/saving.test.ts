@@ -274,13 +274,17 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     const link = () =>
-      app.read<string>('return document.querySelector("[data-surface] bdi.break-all")?.textContent ?? ""')
-    await app.read("navigator.clipboard.writeText = async (x) => void (globalThis.copied = x); return true")
+      app.read<string>(
+        'return [...document.querySelectorAll("[data-invite]")].map((e) => e.textContent).find((x) => x.includes("/u/")) ?? ""',
+      )
+    await app.read(
+      'navigator.clipboard.write = async ([x]) => void (globalThis.copied = await (await x.getType("text/plain")).text()); return true',
+    )
     await app.tap("My account")
     await app.tap("Invite someone")
     const old = await until("the link", link)
     await app.read("nawahFake.chats.resetInvite(); return true")
-    await app.tap("Copy the link")
+    await app.tap("Copy")
     await until("a copy", () => app.read<string>("return globalThis.copied ?? ''"))
     expect(await app.read<string>("return copied")).not.toBe(old)
     const now = await until("the new link", link)
@@ -292,6 +296,20 @@ test(
     await app.tap("Invite someone")
     await sleep(500)
     expect(await link()).not.toBe(now)
+  },
+  LONG,
+)
+
+test(
+  "a choice that fails after I left its page says so",
+  async () => {
+    const app = await open("/settings/privacy-photo", 390, 844)
+    await until("the choices", () => says(app, "No one"))
+    await slow(app, "privacy.set", 1200)
+    await failing(app, "privacy.set", true)
+    await quickly(app, "No one", "Back")
+    await until("that it didn't save", () => says(app, "A change in Settings didn't save"))
+    expect(await server<string>(app, "nawahFake.myPrivacy.photo.base")).toBe("everybody")
   },
   LONG,
 )

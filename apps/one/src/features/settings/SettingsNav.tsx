@@ -220,7 +220,7 @@ export const settingsFound = (store: Store, query: string) =>
     query,
     ({ opens }) =>
       isSheet(opens)
-        ? true
+        ? opens !== "InvitePerson" || !isWorkspace(store)
         : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
     t,
   )

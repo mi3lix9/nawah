@@ -191,11 +191,11 @@ test(
     await press(app, "My account", "Invite someone")
     const link = () =>
       app.read<string>(
-        `return [...document.querySelectorAll("[data-surface] bdi")].map((e) => e.textContent).find((x) => x.includes("/u/")) ?? ""`,
+        `return [...document.querySelectorAll("[data-invite]")].map((e) => e.textContent).find((x) => x.includes("/u/")) ?? ""`,
       )
     await until("the link", link)
     const before = await link()
-    await press(app, "Make a new link", "Make a new link")
+    await press(app, "Make a new link", "Make new link")
     await comes(async () => (await link()) !== before && (await link()) !== "", true)
   },
   LONG,
