@@ -21,6 +21,14 @@ const AXE = await Bun.file(new URL(import.meta.resolve("axe-core/axe.min.js"))).
 
 /** What the app keeps between visits, new for each cell: this language, and the theme of the system. */
 const device = (look: Look, extra: string) => `
+  // Every page opens at the same moment, so that two captures of the same thing are the same picture.
+  {
+    const Real = Date, ahead = Real.UTC(2026, 11, 27, 19, 10) - Real.now()
+    globalThis.Date = class extends Real {
+      constructor(...at) { at.length === 0 ? super(Real.now() + ahead) : super(...at) }
+      static now() { return Real.now() + ahead }
+    }
+  }
   const kept = new Map(Object.entries(${JSON.stringify({ "nawah.locale": look.mode === "ar" ? "ar" : "en" })}))
   Object.defineProperty(window, "localStorage", { value: {
     getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k),
