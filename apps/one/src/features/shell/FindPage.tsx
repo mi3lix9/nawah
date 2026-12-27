@@ -1,10 +1,8 @@
 // The search, in the chat list's place: my last searches and recent chats before anything is typed, then what matches,
 // by kind. Opening something keeps the words for next time.
 import {
-  applyGroupGet,
   botDot,
   directory,
-  eachFew,
   homeRowActivity,
   homeRowKey,
   homeRowTitle,
@@ -19,22 +17,21 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { BotWithStatus, HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
-import { type ReactNode, useEffect, useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 import { channelHref, groupChannelHref, conversationHref, navigate, roomHref, withSide } from "../../app/nav.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, cn, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
-import { ringInside } from "../../ui/press.ts"
+import { Button, Chip, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
 import { showMessage } from "../conversation/jump.ts"
 import { snippet, splitHits } from "../conversation/Search.tsx"
-import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { openSetting, settingsFor } from "../settings/SettingsNav.tsx"
 import { BotAvatar, ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
 import { hrefOf, RowPhoto } from "./ChatRow.tsx"
-import { FIND_KINDS, findAll, type FoundChat, placeOf, unloadedGroups, wordsOf } from "./find.ts"
+import { FIND_KINDS, findAll, type FoundChat, placeOf, recentRooms, wordsOf } from "./find.ts"
 import { foundIt, setFind } from "./findState.ts"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
+import { PlaceLine, RoomLead, RoomName, useAllRooms } from "./Places.tsx"
 import { useSearchAll } from "./useSearchAll.ts"
 
 const PHOTO = 40
@@ -62,22 +59,6 @@ const Hits = ({ text, query }: { text: string; query: string }) =>
       p.text
     ),
   )
-
-const Line = ({ lead, onClick, children }: { lead: ReactNode; onClick: () => void; children: ReactNode }) => (
-  <li>
-    <button
-      type="button"
-      className={cn(
-        "mx-2 flex min-h-13 w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-        ringInside,
-      )}
-      onClick={onClick}
-    >
-      {lead}
-      <span className="flex min-w-0 flex-1 flex-col">{children}</span>
-    </button>
-  </li>
-)
 
 /** What a list is, over it; `end` is its own button. */
 const Part = ({
@@ -114,6 +95,7 @@ export const FindPage = ({ now }: { now: number }) => {
   const { members } = useGroupMembers(useHomeGroup())
   const found = findAll(store, query, kind, members)
   const recent = store.home.filter((r) => !company || r.type !== "group")
+  const rooms = q === "" ? recentRooms(store) : []
   const pages = q === "" || kind !== null ? [] : settingsFor(store, query).slice(0, 4)
   const everywhere = useSearchAll(query, kind === null || kind === "messages")
   // Who wrote what the server found may be nobody this device knows.
@@ -136,14 +118,7 @@ export const FindPage = ({ now }: { now: number }) => {
     everywhere.state === "failed" ? t("find.failed") : everywhere.state === "offline" ? t("find.offline") : null
   const none = found.chats.length + found.rooms.length + messages.length + pages.length === 0 && !searching
 
-  useEffect(() => {
-    void eachFew(unloadedGroups(session.getState().store), (groupId) =>
-      session
-        .call("groups.get", { groupId: groupId as never })
-        .then((view) => session.update((s) => applyGroupGet(s, view)))
-        .catch(() => {}),
-    )
-  }, [session])
+  useAllRooms()
 
   const openPerson = (personId: string) =>
     void session.call("chats.open", { personId: personId as never }).then(
@@ -167,7 +142,7 @@ export const FindPage = ({ now }: { now: number }) => {
   }
   const chatLine = (c: FoundChat) =>
     c._tag === "person" ? (
-      <Line
+      <PlaceLine
         key={c.person.person.id}
         lead={<PersonAvatar person={c.person.person} size={PHOTO} dot={presenceOf(store, c.person)} />}
         onClick={() => openPerson(c.person.person.id)}
@@ -175,9 +150,9 @@ export const FindPage = ({ now }: { now: number }) => {
         <span dir="auto" className="truncate text-body">
           <Hits text={shownName(c.person.person)} query={query} />
         </span>
-      </Line>
+      </PlaceLine>
     ) : c._tag === "bot" ? (
-      <Line
+      <PlaceLine
         key={c.bot.bot.id}
         lead={<BotAvatar bot={c.bot.bot} size={PHOTO} dot={botDot(store, c.bot)} />}
         onClick={() => openBot(c.bot)}
@@ -186,9 +161,9 @@ export const FindPage = ({ now }: { now: number }) => {
           <Hits text={c.bot.bot.displayName} query={query} />
         </span>
         <span className="text-meta text-muted">{t("who.bot")}</span>
-      </Line>
+      </PlaceLine>
     ) : c._tag === "channel" ? (
-      <Line
+      <PlaceLine
         key={c.channel.id}
         lead={<ChannelAvatar channel={c.channel} size={PHOTO} />}
         onClick={() => go(c.groupId === null ? channelHref(c.channel.id) : groupChannelHref(c.groupId, c.channel.id))}
@@ -197,16 +172,20 @@ export const FindPage = ({ now }: { now: number }) => {
           <Hits text={c.channel.name} query={query} />
         </span>
         <span className="text-meta text-muted">{t("channel.one")}</span>
-      </Line>
+      </PlaceLine>
     ) : (
       rowLine(c.row)
     )
   const rowLine = (row: HomeRow) => (
-    <Line key={homeRowKey(row)} lead={<RowPhoto row={row} now={now} size={PHOTO} />} onClick={() => go(hrefOf(row))}>
+    <PlaceLine
+      key={homeRowKey(row)}
+      lead={<RowPhoto row={row} now={now} size={PHOTO} />}
+      onClick={() => go(hrefOf(row))}
+    >
       <span dir="auto" className="truncate text-body">
         <Hits text={homeRowTitle(row)} query={query} />
       </span>
-    </Line>
+    </PlaceLine>
   )
 
   return (
@@ -244,7 +223,7 @@ export const FindPage = ({ now }: { now: number }) => {
                 }
               >
                 {last.map((x) => (
-                  <Line
+                  <PlaceLine
                     key={x}
                     lead={<Icon name="clock" size={22} className="text-ink-2" />}
                     onClick={() => setFind(x)}
@@ -252,7 +231,7 @@ export const FindPage = ({ now }: { now: number }) => {
                     <span dir="auto" className="truncate text-body">
                       {x}
                     </span>
-                  </Line>
+                  </PlaceLine>
                 ))}
               </Part>
             )}
@@ -262,6 +241,19 @@ export const FindPage = ({ now }: { now: number }) => {
                   .sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
                   .slice(0, 6)
                   .map(rowLine)}
+              </Part>
+            )}
+            {rooms.length === 0 ? null : (
+              <Part title={t("find.recentRooms")}>
+                {rooms.map((r) => (
+                  <PlaceLine
+                    key={r.room.id}
+                    lead={<RoomLead room={r.room} />}
+                    onClick={() => go(roomHref(r.groupId, r.room.id))}
+                  >
+                    <RoomName {...r} company={company} />
+                  </PlaceLine>
+                ))}
               </Part>
             )}
           </>
@@ -284,27 +276,22 @@ export const FindPage = ({ now }: { now: number }) => {
             {found.rooms.length === 0 ? null : (
               <Part title={t("find.rooms")}>
                 {found.rooms.map((r) => (
-                  <Line
+                  <PlaceLine
                     key={r.room.id}
-                    lead={
-                      <span className="flex w-10 justify-center text-ink-2">
-                        <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={22} />
-                      </span>
-                    }
+                    lead={<RoomLead room={r.room} />}
                     onClick={() => go(roomHref(r.groupId, r.room.id))}
                   >
-                    <span dir="auto" className="truncate text-body">
+                    <RoomName {...r} company={company}>
                       <Hits text={r.room.name} query={query} />
-                      {company ? null : <span className="text-muted">{` · ${r.group}`}</span>}
-                    </span>
-                  </Line>
+                    </RoomName>
+                  </PlaceLine>
                 ))}
               </Part>
             )}
             {messages.length === 0 && !searching ? null : (
               <Part title={t("find.messages")} {...(note ? { note } : {})}>
                 {messages.map(({ m, name, place }) => (
-                  <Line
+                  <PlaceLine
                     key={m.id}
                     lead={<WhoAvatar who={whoOf(dir, m.authorId)} size={PHOTO} />}
                     onClick={() => openMessage(m)}
@@ -321,7 +308,7 @@ export const FindPage = ({ now }: { now: number }) => {
                     <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">
                       <Hits text={snippet(messageLine(m), query)} query={query} />
                     </span>
-                  </Line>
+                  </PlaceLine>
                 ))}
                 {searching ? (
                   <li role="status" className="px-4 py-3 text-sub text-muted">
@@ -340,7 +327,7 @@ export const FindPage = ({ now }: { now: number }) => {
             {pages.length === 0 ? null : (
               <Part title={t("find.settings")}>
                 {pages.map((setting) => (
-                  <Line
+                  <PlaceLine
                     key={setting.label}
                     lead={
                       <span className="flex w-10 justify-center text-ink-2">
@@ -356,7 +343,7 @@ export const FindPage = ({ now }: { now: number }) => {
                       <Hits text={t(setting.label)} query={query} />
                     </span>
                     <span className="truncate text-meta text-muted">{t(setting.under)}</span>
-                  </Line>
+                  </PlaceLine>
                 ))}
               </Part>
             )}

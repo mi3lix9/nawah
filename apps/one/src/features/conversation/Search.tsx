@@ -8,6 +8,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, IconButton, KeepLive, SearchPill, SkeletonRows, useDismiss, useToast } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
+import { Places, usePlaces } from "../shell/Places.tsx"
 import { jumpToMessage } from "./jump.ts"
 import { BarGlass } from "./topbar.tsx"
 
@@ -117,6 +118,8 @@ export const SearchBar = ({ conversationId, label }: { conversationId: string; l
   useSearchResults(conversationId)
   useDismiss(close)
   const q = search?.query.trim() ?? ""
+  // The chat list isn't beside it: from here it is one press to another chat or Room.
+  const places = usePlaces(conversationId, q)
   return (
     <>
       <BarGlass>
@@ -143,7 +146,7 @@ export const SearchBar = ({ conversationId, label }: { conversationId: string; l
           />
         </form>
       </BarGlass>
-      {q.length >= 2 ? (
+      {q.length >= 2 || places.length > 0 ? (
         <div
           role="region"
           aria-label={t("search.results")}
@@ -151,7 +154,8 @@ export const SearchBar = ({ conversationId, label }: { conversationId: string; l
           className="relative mx-2 max-h-96 overflow-y-auto overscroll-contain rounded-card bg-bg py-1 shadow-(--shadow)"
         >
           <KeepLive />
-          {!search?.results ? (
+          {places.length > 0 ? <Places places={places} query={q} onGo={close} /> : null}
+          {q.length < 2 ? null : !search?.results ? (
             <SkeletonRows label={t("search.searching")} rows={3} photo />
           ) : search.results.length === 0 ? (
             <p role="status" className="m-0 px-4 py-6 text-center text-sub text-muted">

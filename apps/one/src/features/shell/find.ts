@@ -9,6 +9,7 @@ import {
   membersWithoutChat,
   pinNoticeExcerpt,
   messageText,
+  orderedRooms,
   shownName,
   type Store,
 } from "@nawah/client"
@@ -20,7 +21,9 @@ import type {
   Message,
   PersonWithStatus,
   Room,
+  RoomWithUnread,
 } from "@nawah/contracts"
+import { isMuted } from "@nawah/contracts"
 
 export type FindKind = "people" | "groups" | "rooms" | "messages"
 export const FIND_KINDS: ReadonlyArray<FindKind> = ["people", "groups", "rooms", "messages"]
@@ -160,6 +163,47 @@ const messagesWith = (store: Store, q: string): ReadonlyArray<Message> => {
     )
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX.messages)
+}
+
+/** Somewhere to go: a chat (or a Group that is one), or a Room. */
+export type Place = { readonly _tag: "chat"; readonly row: HomeRow } | ({ readonly _tag: "room" } & FoundRoom)
+
+/** Of one Group, so a busy one leaves room for the others. */
+const ROOMS_EACH = 3
+/** Of either kind. */
+const RECENT_EACH = 5
+
+/** My Rooms, those of the Group that is newest first: in it who means me, then what is new, then where somebody spoke last. */
+export const recentRooms = (store: Store): ReadonlyArray<FoundRoom & { readonly at: number }> => {
+  const last = (r: RoomWithUnread) => store.messages[r.room.conversationId]?.at(-1)?.createdAt ?? 0
+  const rank = (r: RoomWithUnread) => (r.mentioned ? 2 : r.unread && !isMuted(r.mutedUntil, Date.now()) ? 1 : 0)
+  return store.home
+    .flatMap((row) => {
+      const view = row.type === "group" ? store.groups[row.group.id] : undefined
+      if (!view || (view.rooms.length < 2 && !isWorkspace(store))) return []
+      return orderedRooms(view)
+        .sort((a, b) => rank(b) - rank(a) || last(b) - last(a))
+        .slice(0, isWorkspace(store) ? RECENT_EACH : ROOMS_EACH)
+        .map(({ room }) => ({
+          groupId: view.group.id as string,
+          group: view.group.name,
+          room,
+          at: homeRowActivity(row),
+        }))
+    })
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RECENT_EACH)
+}
+
+/** Recent chats and Rooms, the newest first. A Group with several Rooms is there as its Rooms. */
+export const recentPlaces = (store: Store): ReadonlyArray<Place> => {
+  const chats = store.home
+    .filter((r) => r.type !== "group" || (r.singleRoomConversationId !== null && !isWorkspace(store)))
+    .map((row) => ({ _tag: "chat" as const, row, at: homeRowActivity(row) }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RECENT_EACH)
+  const rooms = recentRooms(store).map((r) => ({ _tag: "room" as const, ...r }))
+  return [...chats, ...rooms].sort((a, b) => b.at - a.at)
 }
 
 /** Groups with several Rooms that this device doesn't have yet: their Rooms can't be found until they are here. */

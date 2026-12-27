@@ -178,6 +178,7 @@ export const BotHeader = ({
                 }
               />
             ) : null}
+            {single && !turn ? <SearchBar.Button conversationId={conversationId} label={t("search.chat")} /> : null}
             {view ? (
               <ChatMenu
                 view={view}
