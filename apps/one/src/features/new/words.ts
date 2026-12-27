@@ -315,7 +315,7 @@ export const newBotEn = {
   "notice.down":
     "It was taken down from the gallery, which may mean it isn't safe. Your Bot still works: check its instructions and permissions.",
   "notice.check": "Check its instructions",
-  "upd.title": "New version of the template",
+  "upd.title": "New template version",
   "upd.head": "What's new for {name}",
   "upd.lead": "Pick what to take. The rest stays as it is.",
   "upd.take": "Take the new one",
