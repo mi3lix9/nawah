@@ -8,12 +8,12 @@ import {
   type PresetPlaceRole,
   rulePlaceIds,
   type StatusPreset,
+  withDays,
 } from "@nawah/client"
 import type { Place, PlaceId, StatusRule, StatusRuleGroupDraft } from "@nawah/contracts"
 import { NEW } from "../../app/nav.ts"
 import { getUi, type NewRuleSet, setUi, useUi } from "../../app/ui.ts"
-import { useSession, useSessionState } from "../../session/provider.tsx"
-import { markSaved } from "../settings/save.ts"
+import { useSessionState } from "../../session/provider.tsx"
 import { useStatusRulesActions } from "./actions.ts"
 import { presetText, roleName } from "./words.ts"
 
@@ -66,41 +66,42 @@ export const blankRule = (): StatusRule => ({
 export const waits = (r: StatusRule, places: ReadonlyArray<Place>) =>
   rulePlaceIds(r).some((id) => !places.some((p) => p.id === id))
 
-const replaceRule = (rules: ReadonlyArray<StatusRule>, rule: StatusRule) =>
-  rules.some((r) => r.id === rule.id) ? rules.map((r) => (r.id === rule.id ? rule : r)) : [...rules, rule]
-
-/** The set at this address, and changing it. `draft` null: there is none. */
+/** The set at this address, and changing it: a save that failed rejects. `draft` null: there is none. */
 export const useRuleSet = (id: string) => {
-  const session = useSession()
   const { store } = useSessionState()
   const act = useStatusRulesActions()
   const made = useUi((u) => u.newRules)
   const isNew = id === NEW
   const group = isNew ? undefined : store.statusRules.groups.find((g) => g.id === id)
   const draft: StatusRuleGroupDraft | null = isNew ? (made?.draft ?? null) : group ? groupDraft(group) : null
-  /** As it is now: several changes may be on their way. */
-  const latest = () => {
-    if (isNew) return getUi().newRules?.draft ?? null
-    const g = session.getState().store.statusRules.groups.find((x) => x.id === id)
-    return g ? groupDraft(g) : null
+  const change = async (f: (d: StatusRuleGroupDraft) => StatusRuleGroupDraft | undefined): Promise<boolean> => {
+    if (!isNew) return act.changeGroup(id, f)
+    const now = getUi().newRules
+    const next = now && f(now.draft)
+    if (now && next) setUi({ newRules: { ...now, draft: next } })
+    return true
   }
-  const change = async (f: (d: StatusRuleGroupDraft) => StatusRuleGroupDraft): Promise<boolean> => {
-    const now = latest()
-    if (!now) return false
-    if (isNew) {
-      setUi((u) => ({ newRules: u.newRules ? { ...u.newRules, draft: f(now) } : null }))
-      return true
+  const withRules =
+    (f: (rules: ReadonlyArray<StatusRule>) => ReadonlyArray<StatusRule> | undefined) => (d: StatusRuleGroupDraft) => {
+      const rules = f(d.rules)
+      return rules && { ...d, rules }
     }
-    const ok = (await act.saveGroup(id, f(now))) !== undefined
-    if (ok) markSaved()
-    return ok
-  }
   return {
     isNew,
     draft,
     rank: made?.rank ?? 1,
     update: (patch: Partial<StatusRuleGroupDraft>) => change((d) => ({ ...d, ...patch })),
-    putRule: (rule: StatusRule) => change((d) => ({ ...d, rules: replaceRule(d.rules, rule) })),
-    dropRule: (ruleId: string) => change((d) => ({ ...d, rules: d.rules.filter((r) => r.id !== ruleId) })),
+    /** The same days for every rule that had `from`. */
+    setDays: (from: ReadonlyArray<number>, to: ReadonlyArray<number>) =>
+      change(withRules((rules) => withDays(rules, from, to))),
+    addRule: (rule: StatusRule) => change(withRules((rules) => [...rules.filter((r) => r.id !== rule.id), rule])),
+    /** Only what `f` changes; a rule deleted on another device doesn't come back. */
+    editRule: (ruleId: string, f: (rule: StatusRule) => StatusRule) =>
+      change(
+        withRules((rules) =>
+          rules.some((r) => r.id === ruleId) ? rules.map((r) => (r.id === ruleId ? f(r) : r)) : undefined,
+        ),
+      ),
+    dropRule: (ruleId: string) => change(withRules((rules) => rules.filter((r) => r.id !== ruleId))),
   }
 }

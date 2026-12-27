@@ -2,7 +2,6 @@
 import {
   canCreateFolder,
   folderRows,
-  moveItem,
   openSuggestions,
   SUGGESTED_FOLDERS,
   type SuggestedFolder,
@@ -68,9 +67,7 @@ export const FoldersPage = () => {
                     name={f.name}
                     index={i}
                     count={folders.length}
-                    onMove={(to) =>
-                      void act.reorder(moveItem(folders, i, to).map((x) => x.id)).then((ok) => ok && markSaved())
-                    }
+                    onMove={(to) => void act.move(f.id, to).then((ok) => ok && markSaved())}
                   />
                 ) : null
               }

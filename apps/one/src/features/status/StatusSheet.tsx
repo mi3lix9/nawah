@@ -6,7 +6,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Button, Sheet } from "../../ui/index.ts"
 import { ChipButton, ChipChoice, EmojiField, useOffline } from "../settings/pieces.tsx"
 import { type StatusDraft, useStatusActions } from "./actions.ts"
-import { useMyStatus } from "./rows.tsx"
+import { endWords, useMyStatus } from "./rows.tsx"
 
 export interface Suggestion {
   readonly emoji: string
@@ -34,8 +34,9 @@ export const StatusSheet = ({ open, onClose }: { open: boolean; onClose: () => v
   const [s, setS] = useState<StatusDraft>(() => ({
     emoji: now?.custom?.emoji ?? "",
     text: now?.custom?.text ?? "",
-    clearAfter: "1h",
-    dnd: now?.dnd ?? false,
+    // Set again, it keeps the end it has.
+    clearAfter: now?.custom ? (now.custom.until === undefined ? "never" : "same") : "1h",
+    dnd: false,
   }))
   const set = (patch: Partial<StatusDraft>) => setS((d) => ({ ...d, ...patch }))
   const empty = s.emoji === "" && s.text.trim() === ""
@@ -89,9 +90,7 @@ export const StatusSheet = ({ open, onClose }: { open: boolean; onClose: () => v
             <ChipButton
               key={x.text}
               on={s.emoji === x.emoji && s.text === t(x.text)}
-              onClick={() =>
-                set({ emoji: x.emoji, text: t(x.text), clearAfter: x.clearAfter, dnd: x.dnd || (now?.dnd ?? false) })
-              }
+              onClick={() => set({ emoji: x.emoji, text: t(x.text), clearAfter: x.clearAfter, dnd: x.dnd })}
             >
               {x.emoji} {t(x.text)}
             </ChipButton>
@@ -106,7 +105,10 @@ export const StatusSheet = ({ open, onClose }: { open: boolean; onClose: () => v
         <ChipChoice
           label={t("me.clearAfter")}
           value={s.clearAfter}
-          options={CLEAR_ORDER.map((k) => [k, clearWord(k)] as const)}
+          options={[
+            ...(now?.custom?.until === undefined ? [] : [["same", endWords(now.custom)] as const]),
+            ...CLEAR_ORDER.map((k) => [k, clearWord(k)] as const),
+          ]}
           onPick={(clearAfter) => set({ clearAfter })}
         />
         {rules.groups.some((g) => g.enabled) ? (

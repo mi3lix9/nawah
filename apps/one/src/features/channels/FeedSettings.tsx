@@ -12,7 +12,7 @@ export const FeedSettingsPage = () => {
   const act = useChannelActions()
   const offline = useOffline()
   const { save, row } = useSaves()
-  const set = (key: string, patch: Partial<FeedPrefs>) => void save(key, () => act.setPrefs({ ...prefs, ...patch }))
+  const set = (key: string, patch: Partial<FeedPrefs>) => void save(key, () => act.setPrefs(patch))
   return (
     <Page title={t("feed.title")} root>
       <Section title={t("feed.showTab")} hint={t(prefs.tab === "hidden" ? "feed.hiddenHint" : "feed.tabHint")}>

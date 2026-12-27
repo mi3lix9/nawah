@@ -15,6 +15,7 @@ import {
 import type { Person, PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
 import { iso, t } from "../../i18n.ts"
 import { callOff, hold } from "../../session/held.ts"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
 
 /** Every contact: the server gives 100 at a time. The first ones show at once, the rest join them. */
@@ -95,28 +96,21 @@ export const unblock = (session: Session, personId: string) =>
     .call("blocks.remove", { personId: personId as never })
     .then(() => session.update((s) => removeBlocked(s, personId)))
 
-/** Shows `next` at once; the server's answer after, or what was there before when it didn't save. */
-const optimistic = (session: Session, next: PrivacySettings, call: () => Promise<PrivacySettings>) => {
-  const before = session.getState().store.privacy
-  session.update((s) => setPrivacy(s, next))
-  return call().then(
-    (settings) => session.update((s) => setPrivacy(s, settings)),
-    (e: Error) => {
-      session.update((s) => setPrivacy(s, before))
-      throw e
-    },
-  )
-}
-
-export const saveRule = (session: Session, key: PrivacyKey, rule: PrivacyRule) =>
-  optimistic(session, { ...session.getState().store.privacy, [key]: rule }, () =>
-    session.call("privacy.set", { key, rule }),
+/** One answer at a time: an answer about one question says nothing about another that is still on its way. */
+const settingOf = <K extends keyof PrivacySettings>(session: Session, key: K) =>
+  inStore<PrivacySettings[K]>(
+    session,
+    `privacy:${key}`,
+    (s) => (key === "readReceipts" ? s.privacy[key] : (privacyRule(s, key as PrivacyKey) as PrivacySettings[K])),
+    (s, value) => setPrivacy(s, { ...s.privacy, [key]: value }),
   )
 
 export const updateRule = (session: Session, key: PrivacyKey, f: (rule: PrivacyRule) => PrivacyRule) =>
-  saveRule(session, key, f(privacyRule(session.getState().store, key)))
+  saveInTurn(settingOf(session, key), f, (rule) => session.call("privacy.set", { key, rule }).then((x) => x[key]))
 
 export const setReadReceipts = (session: Session, on: boolean) =>
-  optimistic(session, { ...session.getState().store.privacy, readReceipts: on }, () =>
-    session.call("privacy.setReadReceipts", { on }),
+  saveInTurn(
+    settingOf(session, "readReceipts"),
+    () => on,
+    (next) => session.call("privacy.setReadReceipts", { on: next }).then((x) => x.readReceipts),
   )

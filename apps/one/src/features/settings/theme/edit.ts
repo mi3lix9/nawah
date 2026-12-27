@@ -1,6 +1,8 @@
 // Changing the theme: every change shows at once, belongs to this device, and makes a ready theme "Custom".
 import { customTheme, type NawahTheme, type Wallpaper } from "@nawah/ui/theme"
 import { getUi, setUi } from "../../../app/ui.ts"
+import { t } from "../../../i18n.ts"
+import { toasts } from "../../../ui/toasts.ts"
 import { markSaved } from "../save.ts"
 import { type Look, withLook } from "./look.ts"
 
@@ -15,10 +17,21 @@ export const undoEdits = () => {
   markSaved()
 }
 
+/** A ready theme, or a pasted one. In place of one I made it can be taken back: mine is nowhere else. */
 export const pickTheme = (chatTheme: NawahTheme) => {
+  const mine = getUi().chatTheme
+  const began = before
   before = null
   setUi({ chatTheme })
   markSaved()
+  if (mine.name === "Custom" && chatTheme !== mine)
+    toasts.show(t("set.themeReplaced"), {
+      label: t("con.undo"),
+      onClick: () => {
+        before = began
+        setUi({ chatTheme: mine })
+      },
+    })
 }
 
 const edit = (f: (theme: NawahTheme) => NawahTheme, image?: string | null) => {

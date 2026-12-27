@@ -70,7 +70,7 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
                   onClick={() =>
                     void (on
                       ? actions.clear()
-                      : actions.save({ emoji: q.emoji, text: t(q.text), clearAfter: q.clearAfter, dnd: status.dnd }))
+                      : actions.save({ emoji: q.emoji, text: t(q.text), clearAfter: q.clearAfter, dnd: false }))
                   }
                 >
                   {q.emoji} {t(q.text)}
@@ -134,7 +134,7 @@ const PushRow = () => {
       sub={t(here === "on" ? "set.pushAll" : "push.others")}
       on={push.settings.enabled}
       disabled={offline}
-      onToggle={(enabled) => void savePush(session, { enabled }).catch(() => toast(t("set.notSaved")))}
+      onToggle={(enabled) => void savePush(session, "enabled", enabled).catch(() => toast(t("set.notSaved")))}
     />
   )
 }

@@ -7,8 +7,9 @@ import { NEW, replace, ruleSetHref, settingsHref } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, Choice, Confirm, Empty, Row, RowGroup, Section, Select, Sheet } from "../../ui/index.ts"
-import { EmojiField, Page, Says, useOffline, useSaveSoon } from "../settings/pieces.tsx"
+import { Button, Choice, Confirm, Empty, Row, RowGroup, Section, Select, Sheet, useToast } from "../../ui/index.ts"
+import { EmojiField, NotSaved, Page, Says, useOffline, useSaveSoon } from "../settings/pieces.tsx"
+import { useSaves } from "../settings/save.ts"
 import { useStatusRulesActions } from "./actions.ts"
 import { blankRule, deviceWorkDays, useRuleSet } from "./draft.ts"
 import { DateTimeField, DayChips, localDate, TimeSelect } from "./fields.tsx"
@@ -72,6 +73,10 @@ const settled = (r: StatusRule): StatusRule => {
   const emoji = r.set.emoji || r.emoji
   return { ...r, name: text.slice(0, 40), emoji, set: { ...r.set, emoji, text } }
 }
+
+/** Changes to a rule, by field: what isn't in here isn't mine to save. */
+type Edits = Partial<Omit<StatusRule, "set">> & { readonly set?: Partial<StatusRule["set"]> }
+const edited = (r: StatusRule, e: Edits): StatusRule => ({ ...r, ...e, set: { ...r.set, ...e.set } })
 
 const WindowFields = ({ w, onChange }: { w: ScheduleWindow; onChange: (w: ScheduleWindow) => void }) => (
   <div className="flex flex-col gap-3 p-3">
@@ -150,15 +155,25 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
   const { store } = useSessionState()
   const act = useStatusRulesActions()
   const offline = useOffline()
-  const { isNew: inNewSet, draft, rank, putRule, dropRule } = useRuleSet(setId)
+  const { isNew: inNewSet, draft, rank, addRule, editRule, dropRule } = useRuleSet(setId)
+  const { save, row } = useSaves()
+  const toast = useToast()
   const { places } = store.statusRules
   const existing = draft?.rules.find((r) => r.id === ruleId)
   const isNew = ruleId === NEW
-  const [rule, setRule] = useState<StatusRule | null>(() => (isNew ? blankRule() : (existing ?? null)))
+  const [blank] = useState(blankRule)
+  // Only what I changed here and isn't sent yet: the rest is the rule as it is now, on every device.
+  const [mine, setMine] = useState<Edits>({})
+  const [typed, setTyped] = useState("")
+  const base = isNew ? blank : existing
+  const rule = base ? edited(base, mine) : null
   const [tried, setTried] = useState(false)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
-  const saveSoon = useSaveSoon((r: StatusRule) => void putRule(settled(r)))
+  const { soon, cancel } = useSaveSoon((edits: Edits) => {
+    setMine({})
+    void save("rule", () => editRule(ruleId, (r) => settled(edited(r, edits))))
+  })
   if (!draft || !rule)
     return (
       <Page title={t("rules.title")}>
@@ -166,12 +181,16 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
       </Page>
     )
   const wrong = problem(rule, places)
-  const set = (patch: Partial<StatusRule>) => {
-    const next = { ...rule, ...patch }
-    setRule(next)
-    if (!isNew && problem(next, places) === null) saveSoon(next)
+  const set = (patch: Edits) => {
+    const next: Edits = { ...mine, ...patch, set: { ...mine.set, ...patch.set } }
+    setMine(next)
+    if (isNew) return
+    // What makes no sense yet waits, with all that was changed before it.
+    if (problem(edited(rule, next), places) === null) soon(next)
+    else cancel()
   }
-  const show = (patch: Partial<StatusRule["set"]>) => set({ set: { ...rule.set, ...patch } })
+  const show = (patch: Partial<StatusRule["set"]>) => set({ set: patch })
+  const text = rule.set.text ?? ""
   const w = rule.when
   const toPlace = w._tag === "place" || w._tag === "between"
   /** A rule of my own, in no set yet: turning it on makes its set. */
@@ -183,7 +202,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
     setBusy(true)
     const done = alone
       ? (await act.addGroup({ ...draft, name: r.name, emoji: r.emoji, rules: [r] }, rank)) !== undefined
-      : await putRule(r)
+      : await addRule(r).catch((e: Error) => toast(e.message))
     setBusy(false)
     if (!done) return
     await replace(alone ? settingsHref("status-rules") : ruleSetHref(setId))
@@ -193,7 +212,9 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
     // A set can't be empty: with its last rule it goes too.
     const group = store.statusRules.groups.find((g) => g.id === setId)
     const last = !inNewSet && draft.rules.length === 1
-    const done = last ? group !== undefined && (await act.deleteGroup(group)) : await dropRule(ruleId)
+    const done = last
+      ? group !== undefined && (await act.deleteGroup(group))
+      : await dropRule(ruleId).catch((e: Error) => toast(e.message))
     if (done) await replace(last ? settingsHref("status-rules") : ruleSetHref(setId))
   }
   return (
@@ -210,6 +231,8 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
           {isNew ? wrong : `${wrong} ${t("rules.notYetSaved")}`}
         </p>
       ) : null}
+
+      <NotSaved {...row("rule")} />
 
       <Section title={t("rules.when")}>
         <Choice<Kind>
@@ -281,8 +304,11 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
             label={t("me.statusText")}
             placeholder={t("rules.textPlaceholder")}
             max={100}
-            value={rule.set.text ?? ""}
-            onChange={(text) => show({ text })}
+            value={typed.trim() === text.trim() ? typed : text}
+            onChange={(next) => {
+              setTyped(next)
+              show({ text: next })
+            }}
           />
           <Row
             icon="moon"

@@ -40,9 +40,8 @@ export const ServerPage = () => {
           />
         ) : null}
       </RowGroup>
-      {company ? (
-        <p className="m-0 px-3 text-meta wrap-anywhere text-muted">{t("server.companyLeave")}</p>
-      ) : pickable ? (
+      {company ? <p className="m-0 px-3 text-meta wrap-anywhere text-muted">{t("server.companyLeave")}</p> : null}
+      {pickable ? (
         <RowGroup>
           <Row icon="globe" label={t("server.another")} sub={t("server.signsOutHere")} onClick={() => setOpen(true)} />
         </RowGroup>

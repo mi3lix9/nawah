@@ -28,11 +28,13 @@ export class FakeTrouble {
 
   readonly through = (call: Call): Call =>
     ((tag: ApiTag, payload: never) =>
-      Effect.suspend(() =>
-        this.hold.has(tag)
-          ? Effect.never
-          : !this.isOnline || this.fail.has(tag)
-            ? Effect.fail(new Offline({ message: tClient("fail.offline") }))
-            : Effect.andThen(Effect.sleep(this.slow.get(tag) ?? 0), call(tag, payload)),
-      )) as Call
+      Effect.suspend(() => {
+        if (this.hold.has(tag)) return Effect.never
+        // Decided as it leaves, told when it arrives.
+        const fails = !this.isOnline || this.fail.has(tag)
+        return Effect.andThen(
+          Effect.sleep(this.slow.get(tag) ?? 0),
+          fails ? Effect.fail(new Offline({ message: tClient("fail.offline") })) : call(tag, payload),
+        )
+      })) as Call
 }

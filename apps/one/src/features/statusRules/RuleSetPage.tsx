@@ -1,6 +1,6 @@
 // One set of rules: its name, the days it works, and its rules. A saved set changes as I go; a new one (my copy of a ready
 // set) waits for "Turn on these rules".
-import { rulePlaceIds, sharedDays, withDays } from "@nawah/client"
+import { rulePlaceIds, sharedDays } from "@nawah/client"
 import { MAX_RULES_PER_GROUP } from "@nawah/contracts"
 import { useState } from "react"
 import { NEW, replace, ruleHref, settingsHref } from "../../app/nav.ts"
@@ -8,7 +8,8 @@ import { setUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, Confirm, Empty, Row, RowGroup, Section, Switch } from "../../ui/index.ts"
-import { EmojiField, EmojiLead, Lead, Page, useOffline, useSaveSoon } from "../settings/pieces.tsx"
+import { EmojiField, EmojiLead, Lead, NotSaved, Page, useOffline, useSavedName } from "../settings/pieces.tsx"
+import { useSaves } from "../settings/save.ts"
 import { useStatusRulesActions } from "./actions.ts"
 import { deviceWorkDays, useRuleSet, waits } from "./draft.ts"
 import { DayChips } from "./fields.tsx"
@@ -19,12 +20,12 @@ export const RuleSetPage = ({ id }: { id: string }) => {
   const { store } = useSessionState()
   const act = useStatusRulesActions()
   const offline = useOffline()
-  const { isNew, draft, rank, update, putRule } = useRuleSet(id)
-  const [name, setName] = useState<string | null>(null)
+  const { isNew, draft, rank, update, setDays, editRule } = useRuleSet(id)
+  const { save, row } = useSaves()
+  const name = useSavedName(draft?.name ?? "", (next) => void save("set", () => update({ name: next })))
   const [asking, setAsking] = useState(false)
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
-  const saveName = useSaveSoon((v: string) => v !== "" && v !== draft?.name && void update({ name: v }))
   const { places, active } = store.statusRules
   const list = settingsHref("status-rules")
   if (!draft)
@@ -33,7 +34,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
         <Empty icon="clock" title={t("rules.setGone")} />
       </Page>
     )
-  const shown = name ?? draft.name
+  const shown = name.value
   const nameMissing = shown.trim() === ""
   const days = sharedDays(draft.rules)
   // What still waits for a place can't be saved: the server knows only places I have.
@@ -53,17 +54,15 @@ export const RuleSetPage = ({ id }: { id: string }) => {
       {isNew ? <Lead>{t("rules.yourCopy")}</Lead> : null}
       <EmojiField
         emoji={draft.emoji}
-        onEmoji={(emoji) => void update({ emoji })}
+        onEmoji={(emoji) => void save("set", () => update({ emoji }))}
         label={t("rules.name")}
         placeholder={t("rules.setNamePlaceholder")}
         max={40}
         value={shown}
-        onChange={(v) => {
-          setName(v)
-          saveName(v.trim())
-        }}
+        onChange={name.onChange}
         error={nameMissing && (tried || !isNew) ? t("rules.needName") : null}
       />
+      <NotSaved {...row("set")} />
       {days ? (
         <Section title={t("rules.workDays")} hint={t("rules.daysHint")}>
           <div className="rounded-card bg-bubble p-3">
@@ -73,7 +72,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
               order={deviceWorkDays()}
               // At least one day stays.
               onChange={(next) =>
-                next.length > 0 && !offline ? void update({ rules: withDays(draft.rules, days, next) }) : undefined
+                next.length > 0 && !offline ? void save("set", () => setDays(days, next)) : undefined
               }
             />
           </div>
@@ -106,7 +105,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
                       label={ruleText(r)}
                       checked={r.enabled}
                       disabled={offline}
-                      onCheckedChange={(enabled) => void putRule({ ...r, enabled })}
+                      onCheckedChange={(enabled) => void save("set", () => editRule(r.id, (x) => ({ ...x, enabled })))}
                     />
                   )
                 }

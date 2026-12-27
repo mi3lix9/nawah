@@ -1,35 +1,50 @@
 // My personal invite link: whoever opens it gets a Chat with me, whatever Privacy says about strangers. A new link stops the old.
 import { personInvitePath } from "@nawah/contracts"
 import { One } from "one"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession } from "../../session/provider.tsx"
-import type { Session } from "../../session/session.ts"
 import { Button, Confirm, Failed, Icon, Row, RowGroup, Sheet, Skeleton, useToast } from "../../ui/index.ts"
 import { absoluteHref } from "../shell/platform"
-import { useLoad } from "./load.ts"
 import { Lead, useOffline } from "./pieces.tsx"
-
-/** Asked for once an account; `people.resetInvite` changes it. */
-const codes = new WeakMap<Session, string>()
-const loadCode = async (session: Session) => {
-  codes.set(session, await session.call("people.inviteCode", {}))
-}
 
 export const InviteSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const session = useSession()
   const { server } = useAuth()
   const toast = useToast()
   const offline = useOffline()
-  const { state, retry } = useLoad("invite", loadCode)
-  // A new one, made here; until then the one that was loaded.
-  const [made, setMade] = useState<string | null>(null)
+  // Asked for every time: another device may have made a new one, and the old one opens nothing.
+  const [code, setCode] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
-  const code = state === "ready" ? (made ?? codes.get(session) ?? null) : null
-  const path = code === null ? null : personInvitePath(code)
-  const link = path === null ? null : server?.kind === "real" ? `${server.url}${path}` : absoluteHref(path)
+  const load = () => {
+    setFailed(false)
+    return session.call("people.inviteCode", {}).then(
+      (now) => {
+        setCode(now)
+        return now
+      },
+      () => {
+        setFailed(true)
+        return null
+      },
+    )
+  }
+  useEffect(() => void load(), [session])
+  const linkOf = (c: string) =>
+    server?.kind === "real" ? `${server.url}${personInvitePath(c)}` : absoluteHref(personInvitePath(c))
+  const link = code === null ? null : linkOf(code)
+  const copy = async () => {
+    setBusy(true)
+    const now = await load()
+    setBusy(false)
+    if (now === null) return
+    const ok = await One.Clipboard.setString(linkOf(now))
+    setCopied(ok)
+    toast(t(ok ? "invite.copied" : "copyFailed"))
+  }
   const renew = () => {
     setBusy(true)
     setCopied(false)
@@ -37,8 +52,7 @@ export const InviteSheet = ({ open, onClose }: { open: boolean; onClose: () => v
       .call("people.resetInvite", {})
       .then(
         (next) => {
-          codes.set(session, next)
-          setMade(next)
+          setCode(next)
           toast(t("invite.renewed"))
         },
         (e: Error) => toast(e.message),
@@ -54,27 +68,16 @@ export const InviteSheet = ({ open, onClose }: { open: boolean; onClose: () => v
         title={t("invite.title")}
         className="md:max-w-110"
         foot={
-          state === "failed" ? null : (
-            <Button
-              variant="main"
-              wide
-              disabled={link === null || busy}
-              onClick={() =>
-                link &&
-                void One.Clipboard.setString(link).then((ok) => {
-                  setCopied(ok)
-                  toast(t(ok ? "invite.copied" : "copyFailed"))
-                })
-              }
-            >
+          failed ? null : (
+            <Button variant="main" wide disabled={link === null || busy} onClick={() => void copy()}>
               <Icon name={copied ? "check" : "copy"} size={18} />
               {t("invite.copy")}
             </Button>
           )
         }
       >
-        {state === "failed" ? (
-          <Failed onRetry={retry} />
+        {failed ? (
+          <Failed onRetry={() => void load()} />
         ) : (
           <div className="flex flex-col gap-2 px-2 pb-2">
             <Lead className="px-2">{t("invite.lead")}</Lead>

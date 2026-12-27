@@ -24,6 +24,7 @@ import { channelHref, navigate, type ChannelPage, withSide } from "../../app/nav
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { callOff, hold } from "../../session/held.ts"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
@@ -285,14 +286,18 @@ export const useChannelActions = () => {
         },
       )
     },
-    setPrefs: (prefs: FeedPrefs) => {
-      const before = session.getState().store.feedPrefs
-      session.update((s) => ({ ...s, feedPrefs: prefs }))
-      return session.call("feed.setPrefs", { prefs }).catch((e: Error) => {
-        session.update((s) => ({ ...s, feedPrefs: before }))
-        throw e
-      })
-    },
+    /** Saved whole, so each change is built on the one before. */
+    setPrefs: (patch: Partial<FeedPrefs>) =>
+      saveInTurn(
+        inStore<FeedPrefs>(
+          session,
+          "feedPrefs",
+          (st) => st.feedPrefs,
+          (st, feedPrefs) => ({ ...st, feedPrefs }),
+        ),
+        (prefs) => ({ ...prefs, ...patch }),
+        (prefs) => session.call("feed.setPrefs", { prefs }),
+      ),
   }
 }
 

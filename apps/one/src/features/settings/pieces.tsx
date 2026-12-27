@@ -453,8 +453,35 @@ export const useSaveSoon = <A,>(save: (value: A) => void, ms = 700) => {
     last.current(w.value)
   }
   useEffect(() => flush, [])
-  return (value: A) => {
+  const cancel = () => {
     if (waiting.current) clearTimeout(waiting.current.timer)
-    waiting.current = { value, timer: setTimeout(flush, ms) }
+    waiting.current = null
+  }
+  return {
+    soon: (value: A) => {
+      cancel()
+      waiting.current = { value, timer: setTimeout(flush, ms) }
+    },
+    cancel,
+  }
+}
+
+/** A name that saves as I stop typing. It shows what I typed until then, and after that what is saved. */
+export const useSavedName = (saved: string, save: (name: string) => void) => {
+  const [typed, setTyped] = useState<{ readonly text: string; readonly waits: boolean } | null>(null)
+  const { soon, cancel } = useSaveSoon((name: string) => {
+    setTyped((x) => x && { ...x, waits: false })
+    save(name)
+  })
+  // Once it is sent, only spaces at its ends may differ from what is saved.
+  const value = typed && (typed.waits || typed.text.trim() === saved.trim()) ? typed.text : saved
+  return {
+    value,
+    onChange: (text: string) => {
+      setTyped({ text, waits: true })
+      const name = text.trim()
+      if (name === "") cancel()
+      else soon(name)
+    },
   }
 }

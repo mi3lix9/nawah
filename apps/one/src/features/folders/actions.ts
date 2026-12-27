@@ -8,6 +8,7 @@ import {
   cleanDraft,
   dropFolder,
   markConversationRead,
+  moveItem,
   muteUntil,
   type MuteFor,
   pinsOf,
@@ -21,6 +22,7 @@ import { type ChatRef, type FolderDraft, MAX_PINNED, sameChat } from "@nawah/con
 import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import { useToast } from "../../ui/index.ts"
 
 export const useFolderActions = () => {
@@ -47,17 +49,18 @@ export const useFolderActions = () => {
         if (getUi().folderId === folderId) setUi({ folderId: null })
         toast(t("folders.deleted"))
       }, fail),
-    reorder: (ids: ReadonlyArray<string>) => {
-      const before = store().folders.folders.map((f) => f.id)
-      session.update((s) => reorderFolders(s, ids))
-      return session.call("folders.reorder", { ids: ids as never }).then(
-        () => true,
-        (e: Error) => {
-          session.update((s) => reorderFolders(s, before))
-          return fail(e)
-        },
-      )
-    },
+    /** Moves one; the others may be moving too. */
+    move: (folderId: string, to: number) =>
+      saveInTurn(
+        inStore<ReadonlyArray<string>>(
+          session,
+          "folderOrder",
+          (s) => s.folders.folders.map((f) => f.id),
+          reorderFolders,
+        ),
+        (ids) => (ids.includes(folderId) ? moveItem(ids, ids.indexOf(folderId), to) : undefined),
+        (ids) => session.call("folders.reorder", { ids: ids as never }).then(() => ids),
+      ).catch(fail),
     setChat: (folderId: string, chat: ChatRef, member: boolean) =>
       session.call("folders.setChat", { id: folderId as never, chat, member }).then((f) => {
         session.update((s) => applyFolder(s, f))

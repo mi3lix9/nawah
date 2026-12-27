@@ -1,6 +1,6 @@
 // Settings › Status rules: what sets my status now, with Pause; my rule sets, the higher one first; and Places. New sets start
 // from a ready one or from one rule of my own.
-import { activeRule, moveItem, rulesPaused, STATUS_PRESETS, type StatusPreset } from "@nawah/client"
+import { activeRule, rulesPaused, STATUS_PRESETS, type StatusPreset } from "@nawah/client"
 import { MAX_RULE_GROUPS, PAUSE_FOREVER, type StatusRuleGroup } from "@nawah/contracts"
 import { useState } from "react"
 import { navigate, NEW, ruleHref, ruleSetHref, settingsHref } from "../../app/nav.ts"
@@ -121,9 +121,7 @@ const SetRow = ({
             name={g.name}
             index={index}
             count={groups.length}
-            onMove={(to) =>
-              void act.reorder(moveItem(groups, index, to).map((x) => x.id)).then((x) => x && markSaved())
-            }
+            onMove={(to) => void act.move(g.id, to).then((x) => x && markSaved())}
           />
         ) : (
           <Switch

@@ -38,11 +38,20 @@ export const useSaves = () => {
       live.current = false
     }
   }, [])
+  const turns = useRef<Record<string, number>>({})
+  /** `f` may answer false: something newer carries the change. */
   const save = (key: string, f: () => Promise<unknown>): Promise<void> => {
+    const turn = (turns.current[key] = (turns.current[key] ?? 0) + 1)
     setFailed(({ [key]: _, ...rest }) => rest)
-    return f().then(markSaved, () => {
-      if (live.current) setFailed((x) => ({ ...x, [key]: () => void save(key, f) }))
-    })
+    return f().then(
+      (done) => {
+        if (done !== false) markSaved()
+      },
+      () => {
+        // Trying again what something newer replaced would undo it.
+        if (live.current && turns.current[key] === turn) setFailed((x) => ({ ...x, [key]: () => void save(key, f) }))
+      },
+    )
   }
   const row = (key: string) => {
     const again = failed[key]

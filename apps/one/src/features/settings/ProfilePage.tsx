@@ -1,5 +1,5 @@
 // Settings › Profile: my photo, my name (it saves as I stop typing), my @handle and my status.
-import { applyLive, botHandleInput, isBotHandle } from "@nawah/client"
+import { applyLive, botHandleInput, isBotHandle, type Store } from "@nawah/client"
 import type { Person } from "@nawah/contracts"
 import { useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
@@ -7,17 +7,22 @@ import { customWords } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { inOrder } from "../../session/inOrder.ts"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
 import { Button, cn, Field, Icon, Menu, press, Row, RowGroup, Section, Sheet } from "../../ui/index.ts"
 import { dotLabel } from "@nawah/ui/names"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { useMyStatus } from "../status/rows.tsx"
 import { photoKey, pickPhoto, putPhoto } from "./photo.ts"
-import { Lead, Page, useOffline, useSaveSoon } from "./pieces.tsx"
-import { markSaved } from "./save.ts"
+import { Lead, NotSaved, Page, useOffline, useSavedName } from "./pieces.tsx"
+import { markSaved, useSaves } from "./save.ts"
 
-const savedMe = (session: Session, person: Person) =>
-  session.update((s) => applyLive(s, { _tag: "PersonChanged", person }, { openConversationId: null }))
+const withMe = (s: Store, person: Person) =>
+  applyLive(s, { _tag: "PersonChanged", person }, { openConversationId: null })
+const savedMe = (session: Session, person: Person) => session.update((s) => withMe(s, person))
+/** My name and my handle go to the server together. */
+const ME = "me"
 
 /** Picks and saves my photo, or takes it away; what went wrong goes to `onError`. */
 const usePhotoActions = (onError: (reason: string | null) => void) => {
@@ -108,37 +113,42 @@ const MyPhoto = ({ me }: { me: Person }) => {
   )
 }
 
+const myName = (session: Session) =>
+  inStore<string>(
+    session,
+    "me:name",
+    (s) => s.me?.person.displayName,
+    (s, displayName) => (s.me ? withMe(s, { ...s.me.person, displayName }) : s),
+    ME,
+  )
+
 const NameField = ({ me }: { me: Person }) => {
   const session = useSession()
-  const [draft, setDraft] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const save = useSaveSoon((name: string) => {
-    if (name === "" || name === session.getState().store.me?.person.displayName) return
-    session.call("me.update", { displayName: name }).then(
-      (person) => {
-        savedMe(session, person)
-        markSaved()
-      },
-      (e: Error) => setError(e.message),
-    )
-  })
-  const name = draft ?? me.displayName
+  const { save, row } = useSaves()
+  const name = useSavedName(
+    me.displayName,
+    (next) =>
+      void save("name", () =>
+        saveInTurn(
+          myName(session),
+          () => next,
+          (displayName) => session.call("me.update", { displayName }).then((person) => person.displayName),
+        ),
+      ),
+  )
   return (
-    <div className="py-1">
+    <div className="flex flex-col gap-2 py-1">
       <Field
         label={t("mySettings.name")}
-        value={name}
+        value={name.value}
         maxLength={60}
         autoComplete="name"
         disabled={useOffline()}
-        onChange={(v) => {
-          setDraft(v)
-          setError(null)
-          save(v.trim())
-        }}
+        onChange={name.onChange}
         hint={t("profile.nameHint")}
-        error={name.trim() === "" ? t("mySettings.nameLength") : error}
+        error={name.value.trim() === "" ? t("mySettings.nameLength") : null}
       />
+      <NotSaved {...row("name")} />
     </div>
   )
 }
@@ -159,8 +169,13 @@ const HandleSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void
     if (handle === me.handle) return close()
     if (!isBotHandle(handle)) return setError(t("mySettings.handleRule"))
     setBusy(true)
-    session
-      .call("me.update", { displayName: me.displayName, handle: handle as never })
+    // The server takes both: the name as it is once what was typed there is saved.
+    inOrder(ME, () =>
+      session.call("me.update", {
+        displayName: session.getState().store.me?.person.displayName ?? me.displayName,
+        handle: handle as never,
+      }),
+    )
       .then(
         (person) => {
           savedMe(session, person)

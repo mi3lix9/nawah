@@ -1,6 +1,6 @@
 // Settings › Stickers & emoji: my packs and the ones I added, in the order I give them, Saved stickers and the
 // suggestions switch. A Group's settings show the same rows for its own packs.
-import { isAddedPack, moveItem, stickerLibrary } from "@nawah/client"
+import { isAddedPack, stickerLibrary } from "@nawah/client"
 import { MAX_PACKS, PACK_NAME_MAX, type StickerPack } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useState } from "react"
@@ -68,11 +68,7 @@ export const StickersPage = () => {
                         name={p.name}
                         index={i}
                         count={lib.packs.length}
-                        onMove={(to) =>
-                          void act
-                            .reorderPacks(moveItem(lib.packs, i, to).map((x) => x.id))
-                            .then((x) => x && markSaved())
-                        }
+                        onMove={(to) => void act.movePack(p.id, to).then((x) => x && markSaved())}
                       />
                     ) : null}
                     {p.canEdit ? null : (

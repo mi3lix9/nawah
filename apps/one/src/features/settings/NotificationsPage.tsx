@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { inOrder } from "../../session/inOrder.ts"
 import type { Session } from "../../session/session.ts"
 import { Button, Choice, Icon, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { useLayout } from "../../app/layout.ts"
@@ -214,7 +215,9 @@ const Levels = () => {
   const [picked, setPicked] = useState<(typeof list)[number] | null>(null)
   const [open, setOpen] = useState(false)
   const set = (x: OwnNotify, level: NotifyLevel | null) =>
-    void save(refKey(x), () => session.call("chats.setLevel", { chat: x.ref, level }))
+    void save(refKey(x), () =>
+      inOrder(`level:${refKey(x)}`, () => session.call("chats.setLevel", { chat: x.ref, level })),
+    )
   return (
     <Section title={t("set.levels")} hint={t(list.length ? "level.hint" : "level.how")}>
       <RowGroup>
@@ -396,7 +399,7 @@ export const NotificationsPage = () => {
             sub={t(here === "on" ? "set.pushAll" : "push.others")}
             on={settings.enabled}
             disabled={offline}
-            onToggle={(enabled) => void save("enabled", () => savePush(session, { enabled }))}
+            onToggle={(enabled) => void save("enabled", () => savePush(session, "enabled", enabled))}
             {...row("enabled")}
           />
         </RowGroup>
@@ -412,7 +415,7 @@ export const NotificationsPage = () => {
                 sub={t("push.hideSub")}
                 on={settings.hideText}
                 disabled={offline}
-                onToggle={(hideText) => void save("hide", () => savePush(session, { hideText }))}
+                onToggle={(hideText) => void save("hide", () => savePush(session, "hideText", hideText))}
                 {...row("hide")}
               />
             </RowGroup>

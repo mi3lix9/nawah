@@ -10,7 +10,7 @@ import { Button, Confirm, Empty, Field, Row, RowGroup, SearchPill, Sheet, useToa
 import { useOffline } from "../settings/pieces.tsx"
 import { markSaved } from "../settings/save.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
-import { addContacts, block, saveContact, saveRule, takeOut, unblock } from "./actions.ts"
+import { addContacts, block, saveContact, takeOut, unblock, updateRule } from "./actions.ts"
 
 type Of<T extends Asked["_tag"]> = Extract<Asked, { _tag: T }>
 interface Open<T extends Asked["_tag"]> {
@@ -215,11 +215,9 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
               ),
             )
           : s.key
-            ? saveRule(
-                session,
-                s.key,
-                withExceptions(privacyRule(store, s.key), s.target as "allow" | "deny", ids),
-              ).then(markSaved)
+            ? updateRule(session, s.key, (rule) => withExceptions(rule, s.target as "allow" | "deny", ids)).then(
+                markSaved,
+              )
             : Promise.resolve()
     void work.then(onClose, (e: Error) => toast(e.message)).finally(() => setBusy(false))
   }

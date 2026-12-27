@@ -6,6 +6,8 @@ export const settingsEn = {
   "set.search": "Search settings",
   "set.skip": "Skip to the page",
   "set.saved": "Saved",
+  "set.themeReplaced": "Your own theme was replaced.",
+  "set.gone": "It was deleted on another device.",
   "set.notSaved": "This didn't save. Nothing changed.",
   "set.notSavedTitle": "Your answer didn't save",
   "set.offline": "You're offline. You can read this page. Changes work again when you're back.",
@@ -222,11 +224,18 @@ export const settingsEn = {
   "privacy.ask.groupAdds": "Who can add me to Groups?",
   "privacy.ask.search": "Who can find me by my handle?",
   "privacy.ask.forwards": "Who can open my profile from a forwarded message?",
-  "privacy.note.messages":
+  "privacy.note.messages.everybody":
     "A stranger's first message waits as a Chat request until you accept it. Chats you already have stay open.",
-  "privacy.note.lastSeen":
-    "Whoever can't see it doesn't see your status either. If you choose No one, you only see about when others were here.",
-  "privacy.note.photo": "Others see your initials.",
+  "privacy.note.messages.contacts":
+    "Only your contacts can start a Chat with you. Whoever you give your personal invite link can too. Chats you already have stay open.",
+  "privacy.note.messages.nobody":
+    "Nobody can start a new Chat with you, except whoever you give your personal invite link. Chats you already have stay open.",
+  "privacy.note.lastSeen": "Whoever can't see it doesn't see your status either.",
+  "privacy.note.lastSeenIf": "If nobody can see it, you only see about when others were here.",
+  "privacy.note.lastSeenNow": "You also only see about when others were here.",
+  "privacy.note.photo":
+    "Others see your initials. People who can use your Bots still see your photo, unless they are in “But never these people”.",
+  "privacy.note.photoNobody": "Others see your initials. People who can use your Bots still see your photo.",
   "privacy.note.groupAdds": "Others can still send you an invite.",
   "privacy.note.search": "Your contacts can always find you by typing all of it.",
   "privacy.note.forwards": "Others see only your name on it.",
@@ -350,7 +359,7 @@ export const settingsEn = {
   "rules.chooseReady": "Choose a ready one",
   "rules.mine": "My rules",
   "rules.higherWins":
-    "When two rules fit, the higher one wins. A status you set yourself stays until the next rule starts.",
+    "When two rules fit, the higher one wins. A status you set yourself stays until the next rule starts. Do not disturb that you turn on stays until it ends or you turn it off.",
   "rules.higherWinsHere": "When two fit, the higher one wins.",
   "rules.order": "Change the order",
   "rules.isPaused": "Rules are paused",
@@ -429,6 +438,8 @@ export const settingsAr: Translation<typeof settingsEn> = {
   "set.search": "ابحث في الإعدادات",
   "set.skip": "انتقل إلى الصفحة",
   "set.saved": "حُفظ",
+  "set.themeReplaced": "حلّ هذا المظهر محل مظهرك الخاص.",
+  "set.gone": "حُذف على جهاز آخر.",
   "set.notSaved": "لم يُحفظ هذا. لم يتغير شيء.",
   "set.notSavedTitle": "لم تُحفظ إجابتك",
   "set.offline": "أنت غير متصل. يمكنك قراءة هذه الصفحة، وتعمل التغييرات حين يعود الاتصال.",
@@ -651,9 +662,17 @@ export const settingsAr: Translation<typeof settingsEn> = {
   "privacy.ask.groupAdds": "من يمكنه إضافتي إلى المجموعات؟",
   "privacy.ask.search": "من يجدني بمعرّفي؟",
   "privacy.ask.forwards": "من يفتح ملفي من رسالة مُعاد توجيهها؟",
-  "privacy.note.messages": "أول رسالة من غريب تنتظر كطلب محادثة حتى تقبلها. محادثاتك الحالية تبقى مفتوحة.",
-  "privacy.note.lastSeen": "من لا يرى ذلك لا يرى حالتك أيضًا. إن اخترت «لا أحد» فسترى وقتًا تقريبيًا فقط لغيرك.",
-  "privacy.note.photo": "يرى الآخرون أول حروف اسمك.",
+  "privacy.note.messages.everybody": "أول رسالة من غريب تنتظر كطلب محادثة حتى تقبلها. محادثاتك الحالية تبقى مفتوحة.",
+  "privacy.note.messages.contacts":
+    "جهات اتصالك فقط تستطيع بدء محادثة معك، ومن تعطيه رابط دعوتك الشخصي أيضًا. محادثاتك الحالية تبقى مفتوحة.",
+  "privacy.note.messages.nobody":
+    "لا يستطيع أحد بدء محادثة جديدة معك، إلا من تعطيه رابط دعوتك الشخصي. محادثاتك الحالية تبقى مفتوحة.",
+  "privacy.note.lastSeen": "من لا يرى ذلك لا يرى حالتك أيضًا.",
+  "privacy.note.lastSeenIf": "إن لم يره أحد فسترى أنت وقتًا تقريبيًا فقط لغيرك.",
+  "privacy.note.lastSeenNow": "وأنت أيضًا ترى وقتًا تقريبيًا فقط لغيرك.",
+  "privacy.note.photo":
+    "يرى الآخرون أول حروف اسمك. من يستطيع استخدام بوتاتك يبقى يرى صورتك، إلا إذا كان في «لكن ليس هؤلاء أبدًا».",
+  "privacy.note.photoNobody": "يرى الآخرون أول حروف اسمك. من يستطيع استخدام بوتاتك يبقى يرى صورتك.",
   "privacy.note.groupAdds": "يستطيع الآخرون إرسال دعوة لك.",
   "privacy.note.search": "تستطيع جهات اتصالك دائمًا إيجادك بكتابته كاملًا.",
   "privacy.note.forwards": "يرى الآخرون اسمك فقط عليها.",
@@ -804,7 +823,8 @@ export const settingsAr: Translation<typeof settingsEn> = {
   "rules.emptySub": "مثلًا: «في العمل» حين تصل إلى المكتب، وعدم الإزعاج ليلًا.",
   "rules.chooseReady": "اختر قاعدة جاهزة",
   "rules.mine": "قواعدي",
-  "rules.higherWins": "إذا انطبقت قاعدتان تفوز الأعلى. الحالة التي تضعها بنفسك تبقى حتى تبدأ القاعدة التالية.",
+  "rules.higherWins":
+    "إذا انطبقت قاعدتان تفوز الأعلى. الحالة التي تضعها بنفسك تبقى حتى تبدأ القاعدة التالية. وعدم الإزعاج الذي تشغّله بنفسك يبقى حتى ينتهي أو توقفه.",
   "rules.higherWinsHere": "إذا انطبقت اثنتان تفوز الأعلى.",
   "rules.order": "غيّر الترتيب",
   "rules.isPaused": "القواعد موقوفة مؤقتًا",

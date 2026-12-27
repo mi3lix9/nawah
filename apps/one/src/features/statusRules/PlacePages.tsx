@@ -194,7 +194,7 @@ export const PlaceForm = ({
     if (p) markSaved()
     return p
   }
-  const saveSoon = useSaveSoon((d: PlaceDraft) => void save(d, at))
+  const { soon: saveSoon } = useSaveSoon((d: PlaceDraft) => void save(d, at))
   const set = (patch: Partial<PlaceDraft>) => {
     const next = { ...draft, ...patch }
     setDraft(next)

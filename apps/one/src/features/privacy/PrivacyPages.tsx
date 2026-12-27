@@ -9,7 +9,7 @@ import {
   shownName,
   withoutException,
 } from "@nawah/client"
-import type { PersonWithStatus, PrivacyKey } from "@nawah/contracts"
+import type { PersonWithStatus, PrivacyKey, PrivacyRule } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useMemo } from "react"
 import { settingsHref } from "../../app/nav.ts"
@@ -91,6 +91,25 @@ const PersonRow = ({ p, end }: { p: PersonWithStatus; end: ReactNode }) => (
   />
 )
 
+/** What the answer means for the others, and for me. */
+const noteOf = (k: PrivacyKey, { base, allow }: PrivacyRule) => {
+  switch (k) {
+    case "messages":
+      return t(`privacy.note.messages.${base}`)
+    case "lastSeen":
+      // It works both ways only for someone who hides from everybody.
+      return base !== "nobody"
+        ? `${t("privacy.note.lastSeen")} ${t("privacy.note.lastSeenIf")}`
+        : allow.length
+          ? t("privacy.note.lastSeen")
+          : `${t("privacy.note.lastSeen")} ${t("privacy.note.lastSeenNow")}`
+    case "photo":
+      return t(base === "nobody" ? "privacy.note.photoNobody" : "privacy.note.photo")
+    default:
+      return t(`privacy.note.${k}`)
+  }
+}
+
 /** The rules, and the people their lists name. */
 const loadWho = (session: Session) => Promise.all([loadPrivacy(session), loadContactsList(session)])
 
@@ -132,7 +151,7 @@ export const WhoPage = ({ k }: { k: PrivacyKey }) => {
   const question = t(`privacy.ask.${k}`)
   return (
     <Page title={question} state={state} onRetry={retry}>
-      <Section hint={t(`privacy.note.${k}`)}>
+      <Section hint={noteOf(k, rule)}>
         <Choice
           label={question}
           value={rule.base}
