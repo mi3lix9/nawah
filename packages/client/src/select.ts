@@ -175,7 +175,16 @@ export const botOwnerId = (store: Store, botId: string) =>
       .find((b) => b.bot.id === botId)
   )?.bot.ownerId ?? null
 
-export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
+/** The day asked about last: a list asks for each of its messages in turn, and most are of one day. */
+let day = { from: 0, to: 0 }
+export const sameDay = (a: number, b: number) => {
+  if (a < day.from || a >= day.to) {
+    const d = new Date(a)
+    const at = [d.getFullYear(), d.getMonth(), d.getDate()] as const
+    day = { from: new Date(...at).getTime(), to: new Date(at[0], at[1], at[2] + 1).getTime() }
+  }
+  return b >= day.from && b < day.to
+}
 
 export const dayLabel = (t: number, now: number) => {
   if (sameDay(t, now)) return tClient("day.today")

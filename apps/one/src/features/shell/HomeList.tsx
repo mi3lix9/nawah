@@ -14,13 +14,16 @@ import {
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import * as UI from "one/ui"
 import { useLayoutEffect, useRef, useState } from "react"
+import { later } from "../../app/later.tsx"
 import { useLayout } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { reducedMotion } from "../../motion/index.ts"
+import { StoreGate } from "../../session/gate.tsx"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { sameForChat } from "../../session/rowParts.ts"
 import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
@@ -32,7 +35,6 @@ import { ChatRow } from "./ChatRow.tsx"
 import { Company, RailRooms } from "./Company.tsx"
 import { useHomeGroup } from "./home.ts"
 import { useMuteClock } from "./clock.ts"
-import { FindPage } from "./FindPage.tsx"
 import { FindField } from "./FindField.tsx"
 import { useListTopBy } from "./listTop.ts"
 import { NeedCard, NeedChip } from "./NeedCard.tsx"
@@ -44,6 +46,8 @@ import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
 import { homeTab } from "./tabs.ts"
+
+const FindPage = later(() => import("./FindPage.tsx").then((m) => m.FindPage))
 
 type ListItem =
   | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }
@@ -104,9 +108,10 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const view = useHomeGroup()
   const [folded, setFolded] = useState(false)
   const route = useAppRoute()
-  const { size, panes } = useLayout()
+  const { size, panes, height } = useLayout()
   const single = panes === 1
   const short = size === "short"
+  const rowHeight = short ? 52 : single ? 72 : 66
   const finding = useUi((u) => u.find !== null)
   const picking = useUi((u) => u.picking)
   const asked = useUi((u) => u.listKind)
@@ -253,9 +258,10 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               ref={list}
               items={items}
               itemKey={keyOf}
-              estimatedRowHeight={short ? 52 : single ? 72 : 66}
+              estimatedRowHeight={rowHeight}
               overscan={6}
-              initialRowCount={14}
+              // What fits under the search and the stories; the others come once those are there.
+              initialRowCount={Math.min(14, Math.ceil(Math.max(0, height - 160) / rowHeight))}
               header={
                 <>
                   <KeepLive />
@@ -300,15 +306,17 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                       active={route._tag === "Channel" && route.channelId === item.row.channel.id}
                     />
                   ) : (
-                    <ChatRow
-                      row={item.row}
-                      active={isActive(item.row)}
-                      pinned={item.pinned}
-                      folderId={folderId}
-                      now={now}
-                      touch={!rail}
-                      picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
-                    />
+                    <StoreGate of={item.row} same={sameForChat}>
+                      <ChatRow
+                        row={item.row}
+                        active={isActive(item.row)}
+                        pinned={item.pinned}
+                        folderId={folderId}
+                        now={now}
+                        touch={!rail}
+                        picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
+                      />
+                    </StoreGate>
                   )}
                 </div>
               )}

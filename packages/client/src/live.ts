@@ -78,16 +78,24 @@ const unreadAfter = (store: Store, conversationId: string, seq: number): boolean
 /** Marks a conversation read up to `seq` on this device. Its row and its room badge clear once nothing newer is left. */
 export const markConversationRead = (store: Store, conversationId: string, seq: number): Store => {
   const conv = store.conversations[conversationId]
-  const conversations = conv
-    ? { ...store.conversations, [conversationId]: { ...conv, lastReadSeq: Math.max(conv.lastReadSeq, seq) } }
+  // Whoever reads asks again and again: what is read already leaves the store as it is.
+  const further = conv !== undefined && conv.lastReadSeq < seq
+  const conversations = further
+    ? { ...store.conversations, [conversationId]: { ...conv, lastReadSeq: seq } }
     : store.conversations
-  if (unreadAfter(store, conversationId, seq)) return { ...store, conversations }
-  let next: Store = { ...store, conversations }
+  let next: Store = further ? { ...store, conversations } : store
+  if (unreadAfter(store, conversationId, seq)) return next
   const inGroup = groupOfConversation(store, conversationId)
-  if (inGroup) {
+  if (inGroup && (inGroup.room.unread || inGroup.room.mentioned)) {
     const view = setRoomUnread(inGroup.view, conversationId, false, false)
     next = { ...next, groups: { ...next.groups, [view.group.id]: view }, home: recountGroupRow(next.home, view, null) }
   }
+  const quiet = next.home.every((row) =>
+    row.type === "conversation"
+      ? row.conversation.id !== conversationId || !(row.unread || row.mentioned)
+      : row.singleRoomConversationId !== conversationId || (row.unreadRooms === 0 && !row.badgeRooms && !row.mentioned),
+  )
+  if (quiet) return next
   const home = next.home.map((row) =>
     row.type === "conversation" && row.conversation.id === conversationId
       ? { ...row, unread: false, mentioned: false }

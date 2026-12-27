@@ -1,4 +1,5 @@
 export * from "./NawahClient.ts"
+export * from "./alike.ts"
 export * from "./live.ts"
 export * from "./probe.ts"
 export * from "./real.ts"

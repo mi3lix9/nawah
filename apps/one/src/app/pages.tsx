@@ -4,27 +4,30 @@
 import { channelById, groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
-import { ChannelPane } from "../features/channels/ChannelPane.tsx"
-import { FeedPane } from "../features/channels/Feed.tsx"
 import { NobodyPicked } from "../features/contacts/NobodyPicked.tsx"
-import { PersonPage } from "../features/profile/PersonPage.tsx"
-import { PastStoriesPage } from "../features/stories/PastStories.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
-import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
-import { InboxPage } from "../features/shell/InboxPage.tsx"
-import { JoinView } from "../features/join/JoinView.tsx"
-import { PersonJoin } from "../features/join/PersonJoin.tsx"
-import { BotTemplateRoute } from "../features/new/NewBot.tsx"
-import { DeletedPage } from "../features/group/DeletedPage.tsx"
 import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
-import { GroupPages } from "../features/group/settings/GroupPages.tsx"
-import { SettingsView } from "../features/settings/SettingsView.tsx"
-import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
 import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
+import { later } from "./later.tsx"
 import { NotFoundPane } from "./NotFoundPane.tsx"
 import { type AppRoute, back, channelHref, conversationHref, replace, withSide } from "./nav.ts"
+
+// A conversation is what the app opens with; the other pages come when they are asked for, or in a quiet moment.
+const ChannelPane = later(() => import("../features/channels/ChannelPane.tsx").then((m) => m.ChannelPane))
+const FeedPane = later(() => import("../features/channels/Feed.tsx").then((m) => m.FeedPane))
+const PersonPage = later(() => import("../features/profile/PersonPage.tsx").then((m) => m.PersonPage))
+const PastStoriesPage = later(() => import("../features/stories/PastStories.tsx").then((m) => m.PastStoriesPage))
+const ChannelJoin = later(() => import("../features/join/ChannelJoin.tsx").then((m) => m.ChannelJoin))
+const InboxPage = later(() => import("../features/shell/InboxPage.tsx").then((m) => m.InboxPage))
+const JoinView = later(() => import("../features/join/JoinView.tsx").then((m) => m.JoinView))
+const PersonJoin = later(() => import("../features/join/PersonJoin.tsx").then((m) => m.PersonJoin))
+const BotTemplateRoute = later(() => import("../features/new/NewBot.tsx").then((m) => m.BotTemplateRoute))
+const DeletedPage = later(() => import("../features/group/DeletedPage.tsx").then((m) => m.DeletedPage))
+const GroupPages = later(() => import("../features/group/settings/GroupPages.tsx").then((m) => m.GroupPages))
+const SettingsView = later(() => import("../features/settings/SettingsView.tsx").then((m) => m.SettingsView))
+const StickerPackRoute = later(() => import("../features/stickers/PackSheet.tsx").then((m) => m.StickerPackRoute))
 
 export interface Page {
   /** The same page in another address keeps the same key. */

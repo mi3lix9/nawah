@@ -24,6 +24,16 @@ const goTo = async (app: App, words: string) => {
 const menuReady = (app: App) =>
   until("the menu", () => app.read<boolean>('return document.activeElement.closest("[data-surface]") !== null'))
 
+/** Opens the menu of a message with the keys; again when the composer took the focus back in between, after an edit. */
+const menuOf = (app: App, words: string) =>
+  until(`the menu of ${words}`, async () => {
+    await goTo(app, words)
+    await app.key("Enter")
+    for (const end = Date.now() + 2000; Date.now() < end; await sleep(40))
+      if (await app.read<boolean>('return document.activeElement.closest("[data-surface]") !== null')) return true
+    return false
+  })
+
 test(
   "a long chat opens at the first unread message, stays there, and draws only what is near",
   async () => {
@@ -70,6 +80,69 @@ test(
   LONG,
 )
 
+/** Sends two lines, and tells for every frame until it stands: where the message above is, and the new one's height and
+ *  opacity. */
+const sendTwoLines = async (app: App) => {
+  await openChat(app, "Hussein Al-Hakim")
+  await sleep(600)
+  await app.read('pane("main").querySelector("[data-editor]").focus()')
+  await type(app, "Two lines of words that go up from the composer")
+  await sleep(600)
+  return inChat<Array<{ y: number; h: number; o: number; t: number }>>(
+    app,
+    `const above = [...main.querySelectorAll("[data-bubble]")].at(-1)
+    const seenOf = (e) => { let o = 1; for (let x = e; x && x !== main; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o }
+    const at = () => {
+      const mine = [...main.querySelectorAll("[data-bubble]")].findLast((e) => e.textContent.includes("from the composer"))
+      return { y: Math.round(above.getBoundingClientRect().y), h: mine ? Math.round(mine.getBoundingClientRect().height) : 0, o: mine ? seenOf(mine) : 0, t: performance.now() - began }
+    }
+    const began = performance.now()
+    const frames = [at()]
+    const end = performance.now() + 900
+    named("Send").click()
+    return new Promise((done) => {
+      const step = () => { frames.push(at()); if (performance.now() < end) requestAnimationFrame(step); else done(frames) }
+      requestAnimationFrame(step)
+    })`,
+  )
+}
+
+test(
+  "what I send goes up in one movement, as tall from the first frame as it stays",
+  async () => {
+    const app = await open("/", 390, 844)
+    const frames = await sendTwoLines(app)
+    const ys = frames.map((f) => f.y)
+    // Up, and never down on the way, but for a few pixels: two frames of a spring don't fall on whole ones. (The composer
+    // gives back 24.)
+    expect(ys.at(-1)!).toBeLessThan(ys[0]!)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(ys[0]! + 5)
+    expect([...new Set(frames.map((f) => f.h).filter((h) => h > 0))]).toHaveLength(1)
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion the list stands at once where it goes, and what I send fades in",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    const frames = await sendTwoLines(app)
+    // One step, to where it stays, but for the lines the composer gives back (24 px): that is read before it is laid out.
+    const places = frames.map((f) => f.y).filter((y, i, all) => y !== all[i - 1])
+    expect(places.length).toBeLessThanOrEqual(4)
+    expect(Math.min(...places.slice(1))).toBeGreaterThanOrEqual(Math.min(places.at(-1)!, places[0]!) - 30)
+    // It comes from nothing, and never goes back. (A busy machine may draw its first frame when the fade is over.)
+    const shown = frames.filter((f) => f.o > 0)
+    const faded = shown.map((f) => f.o)
+    if (shown[0]!.t < 100) expect(faded[0]!).toBeLessThan(0.9)
+    expect(faded.every((o, i) => i === 0 || o >= faded[i - 1]! - 0.01)).toBe(true)
+  },
+  LONG,
+)
+
 test(
   "the message I read stays on top when the window changes",
   async () => {
@@ -91,7 +164,8 @@ test(
       await sleep(SLIDE)
       const now = await top(was.id)
       expect(now).not.toBeNull()
-      expect(Math.abs(now!.y - was.y)).toBeLessThanOrEqual(1)
+      // The browser rounds a scroll to a pixel, there and back.
+      expect(Math.abs(now!.y - was.y)).toBeLessThanOrEqual(1.5)
     }
   },
   LONG,
@@ -122,14 +196,36 @@ test(
     )
     // The composer is mine again, empty.
     await comes(() => focus(app), "composer:")
-    await goTo(app, "From the keyboard")
-    await app.key("Enter")
-    await menuReady(app)
+    await menuOf(app, "From the keyboard")
     await app.key("Backspace")
-    await app.tap("Delete for everyone")
-    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") === undefined'), true)
-    await app.tap("Undo")
-    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'), true)
+    await until("the question", () => app.has("Delete for everyone"))
+    // In the page: Undo is there for six seconds, and on a busy machine two presses from here take longer.
+    const undone = await inChat<boolean>(
+      app,
+      `named("Delete for everyone").click()
+      // Mine: the answer to it may quote its words.
+      const there = () => [...main.querySelectorAll("[data-side=me]")].some((e) => e.textContent.includes("From the keyboard"))
+      return new Promise((done) => {
+        const end = performance.now() + 5500
+        const step = () => {
+          const undo = named("Undo")
+          if (!there() && undo) return undo.click(), done(true)
+          if (performance.now() > end) done(false)
+          else requestAnimationFrame(step)
+        }
+        step()
+      })`,
+    )
+    // It had gone, and Undo was there to press.
+    expect(undone).toBe(true)
+    await comes(
+      () =>
+        inChat<boolean>(
+          app,
+          'return all.some((e) => e.dataset.side === "me" && e.textContent.includes("From the keyboard"))',
+        ),
+      true,
+    )
   },
   LONG,
 )

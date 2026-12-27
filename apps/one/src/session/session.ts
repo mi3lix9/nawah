@@ -160,9 +160,13 @@ export const makeSession = (o: {
     state = next
     tell[when]()
   }
-  const update = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) })
+  const updated = (f: (s: Store) => Store, when?: "soon") => {
+    const store = f(state.store)
+    if (store !== state.store) set({ ...state, store }, when)
+  }
+  const update = (f: (s: Store) => Store) => updated(f)
   /** For what arrives live: `getState` has it at once, the screen hears of it once a frame however much comes in. */
-  const updateLive = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) }, "soon")
+  const updateLive = (f: (s: Store) => Store) => updated(f, "soon")
 
   const withClient = <A, E>(f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
     Effect.gen(function* () {

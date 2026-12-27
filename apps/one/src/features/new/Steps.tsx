@@ -38,7 +38,7 @@ import {
   Words,
 } from "../bot/settings/parts.tsx"
 import { pickPhoto } from "../settings/photo.ts"
-import { BOT_COLOR, lookOf } from "../shell/avatars.tsx"
+import { BOT_COLOR, useLook } from "../shell/avatars.tsx"
 import { ModelsNote, runSetting } from "./BotFields.tsx"
 import { useAllGroups } from "./parts.tsx"
 import { Shown } from "./TemplateText.tsx"
@@ -259,7 +259,7 @@ export const NameStep = ({
           bot
           size={88}
           photo={photo ? `data:image/jpeg;base64,${photo}` : templatePhoto}
-          {...lookOf(form.avatar, "follow")}
+          {...useLook(form.avatar, "follow")}
         />
         <div className="min-w-0 flex-1">
           <Field
