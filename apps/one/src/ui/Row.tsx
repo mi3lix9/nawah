@@ -85,11 +85,13 @@ export function Row(p: RowProps) {
     presses && !disabled && pressRow,
     ringInside,
   )
+  // The group cuts its corners round: the focus ring of its first and last row goes along.
+  const round = { borderRadius: "inherit" }
   const row = !presses ? (
     <div className={look}>{inner}</div>
   ) : p.href !== undefined && !disabled ? (
     <Link href={p.href as never} asChild>
-      <a href={p.href} aria-current={current ? "page" : undefined} className={look}>
+      <a href={p.href} aria-current={current ? "page" : undefined} className={look} style={round}>
         {inner}
       </a>
     </Link>
@@ -101,6 +103,7 @@ export function Row(p: RowProps) {
       {...(p.check === undefined ? {} : { role: "checkbox" as const, "aria-checked": p.check })}
       {...(current ? { "aria-current": "page" as const } : {})}
       className={look}
+      style={round}
       onClick={() => {
         if (p.on === undefined && p.check === undefined) return p.onClick?.()
         haptic("select")
@@ -115,7 +118,7 @@ export function Row(p: RowProps) {
       {end == null ? (
         row
       ) : (
-        <div className="flex items-center gap-1 pe-2">
+        <div className="flex items-center gap-1 pe-2" style={round}>
           {row}
           {end}
         </div>
@@ -146,7 +149,10 @@ export function RowGroup({
     <div
       {...(role || label ? { role: role ?? "group" } : {})}
       {...(label ? { "aria-label": label } : {})}
-      className={cn("flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble", className)}
+      className={cn(
+        "flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble *:first:rounded-t-card *:last:rounded-b-card",
+        className,
+      )}
     >
       {children}
     </div>

@@ -9,7 +9,7 @@ test(
   "a link to a Settings page opens over the Settings list, and Back leads to it",
   async () => {
     const app = await open({ path: "/settings/language?fake=1", width: 390, height: 844 })
-    const back = app.getByRole("button", { name: "Back to Settings" })
+    const back = app.getByRole("button", { name: "Back" })
     for (let i = 0; i < 20 && (await back.count()) === 0; i++) await app.clock.advance(250)
     await back.tap()
     await app.clock.advance(SLIDE)

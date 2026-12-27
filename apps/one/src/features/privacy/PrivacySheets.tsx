@@ -1,257 +1,278 @@
-// Port of apps/web/src/features/privacy/view.ts (dialogs): Add / Edit contact, Remove contact, Block / Unblock, and
-// the person picker. Bodies only: SheetHost frames them, drawn the same on every platform.
+// Sheets about people: my name for a contact, removing one, blocking and unblocking, and picking several.
 import { isContact, personById, pickerPeople, privacyRule, shownName, withExceptions } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
-import { useEffect, useState } from "react"
-import { openSheet, type Sheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import * as UI from "one/ui"
+import { useEffect, useMemo, useState } from "react"
+import { openSheet, type Sheet as Asked } from "../../app/ui.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, Input, SearchField, useToast } from "../../ui/index.ts"
-import { Confirm, useConfirm } from "../group/sheets.tsx"
+import { Button, Confirm, Empty, Field, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
+import { useOffline } from "../settings/pieces.tsx"
+import { markSaved } from "../settings/save.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
-import { addContacts, block, removeContact, saveContact, saveRule, unblock } from "./actions.ts"
+import { addContacts, block, saveContact, takeOut, unblock, updateRule } from "./actions.ts"
 
-type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
-const close = () => openSheet(null)
+type Of<T extends Asked["_tag"]> = Extract<Asked, { _tag: T }>
+interface Open<T extends Asked["_tag"]> {
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly s: Of<T>
+}
 
-export const editContactTitle = (personId: string, store: Parameters<typeof isContact>[0]) =>
-  t(isContact(store, personId) ? "contacts.edit" : "contacts.add")
-
-export const pickerTitle = (s: Of<"PickPeople">) =>
-  s.target === "allow"
-    ? t("privacy.alwaysAllow")
-    : s.target === "deny"
-      ? t("privacy.neverAllow")
-      : s.target === "block"
-        ? t("blocked.add")
-        : t("contacts.addPerson")
-
-export const EditContactSheet = ({ s }: { s: Of<"EditContact"> }) => {
+/** Add to contacts, or my name for someone who is one. */
+export const EditContact = ({ open, onClose, s }: Open<"EditContact">) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
+  const offline = useOffline()
   const p = personById(store, s.personId)
-  // Fixed when the sheet opens: saving makes them a contact, which mustn't flip the button mid-save.
+  // Fixed as the sheet opens: saving makes them a contact, which mustn't change the button meanwhile.
   const [adding] = useState(() => !isContact(store, s.personId))
   const [name, setName] = useState(p?.person.contact?.name ?? p?.person.displayName ?? "")
   const [busy, setBusy] = useState(false)
-  if (!p) return <p className="p-6 text-center text-sm text-[var(--muted)]">{t("profile.gone")}</p>
-  const submit = () => {
-    if (busy) return
+  const title = t(adding ? "contacts.add" : "contacts.edit")
+  const save = () => {
+    if (busy || offline || !p) return
+    const own = p.person.displayName
     const n = name.trim()
     setBusy(true)
-    saveContact(session, s.personId, n === "" || n === p.person.displayName ? null : n, adding)
+    saveContact(session, s.personId, n === "" || n === own ? null : n, adding)
       .then(
         () => {
-          close()
-          if (adding) toast(t("contacts.added", { name: n || p.person.displayName }))
+          onClose()
+          if (adding) toast(t("contacts.added", { name: iso(n || own) }))
         },
         (e: Error) => toast(e.message),
       )
       .finally(() => setBusy(false))
   }
   return (
-    <form
-      className="flex flex-col gap-4 p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
-    >
-      <div className="flex items-center gap-3">
-        <PersonAvatar person={p.person} size={44} />
-        <div className="min-w-0">
-          <p dir="auto" className="truncate text-[15px] font-medium">
-            {p.person.displayName}
-          </p>
-          <p dir="ltr" className="truncate text-start text-xs text-[var(--muted)]">{`@${p.person.handle}`}</p>
-        </div>
-      </div>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        {t("contacts.name")}
-        <Input
-          maxLength={60}
-          dir="auto"
-          placeholder={p.person.displayName}
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.currentTarget.value)}
-          className="font-normal"
-        />
-        <span className="text-xs font-normal text-[var(--muted)]">{t("contacts.nameHint")}</span>
-      </label>
-      <div className="flex items-center justify-end gap-2">
-        {adding ? null : (
-          <Button
-            variant="ghost"
-            className="me-auto text-[var(--danger)]! hover:text-[var(--danger)]!"
-            onClick={() => openSheet({ _tag: "ConfirmRemoveContact", personId: s.personId, name: shownName(p.person) })}
-          >
-            {t("contacts.remove")}
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={title}
+      title={title}
+      className="md:max-w-110"
+      foot={
+        p ? (
+          <Button variant="main" wide busy={busy} disabled={offline} onClick={save}>
+            {t(adding ? "contacts.add" : "common.save")}
           </Button>
-        )}
-        <Button variant="ghost" onClick={close}>
-          {t("common.cancel")}
-        </Button>
-        <Button variant="primary" type="submit" disabled={busy}>
-          {t(adding ? "contacts.add" : "common.save")}
-        </Button>
-      </div>
-    </form>
+        ) : null
+      }
+    >
+      {p ? (
+        <form
+          className="flex flex-col gap-3 px-3 pb-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save()
+          }}
+        >
+          <div className="flex items-center gap-3">
+            <PersonAvatar person={p.person} size={48} />
+            <div className="min-w-0">
+              <p dir="auto" className="m-0 text-name font-semibold wrap-anywhere">
+                {p.person.displayName}
+              </p>
+              <bdi dir="ltr" className="text-sub text-muted">
+                @{p.person.handle}
+              </bdi>
+            </div>
+          </div>
+          <Field
+            label={t("contacts.name")}
+            value={name}
+            maxLength={60}
+            placeholder={p.person.displayName}
+            data-autofocus=""
+            onChange={setName}
+            hint={t("contacts.nameHint")}
+          />
+          {adding ? null : (
+            <RowGroup className="bg-field">
+              <Row
+                icon="trash"
+                tone="danger"
+                label={t("contacts.remove")}
+                flat
+                disabled={offline}
+                onClick={() => {
+                  onClose()
+                  takeOut(session, p.person)
+                }}
+              />
+            </RowGroup>
+          )}
+        </form>
+      ) : (
+        <Empty icon="user" title={t("profile.gone")} />
+      )}
+    </Sheet>
   )
 }
 
-export const ConfirmRemoveContactSheet = ({ s }: { s: Of<"ConfirmRemoveContact"> }) => {
+export const ConfirmBlock = ({ open, onClose, s }: Open<"ConfirmBlock">) => {
   const session = useSession()
   const toast = useToast()
-  const { busy, run } = useConfirm(() =>
-    removeContact(session, s.personId).then(() => toast(t("contacts.removed", { name: s.name }))),
-  )
-  return <Confirm body={t("contacts.removeBody")} action={t("contacts.remove")} busy={busy} onConfirm={run} />
-}
-
-export const ConfirmBlockSheet = ({ s }: { s: Of<"ConfirmBlock"> }) => {
-  const session = useSession()
-  const toast = useToast()
-  const { busy, run } = useConfirm(() =>
-    (s.block ? block(session, [s.personId]) : unblock(session, s.personId)).then(() =>
-      toast(t(s.block ? "blocked.blocked" : "blocked.unblocked", { name: s.name })),
-    ),
-  )
   return (
     <Confirm
-      body={t(s.block ? "blocked.blockBody" : "blocked.unblockBody", { name: s.name })}
+      open={open}
+      onClose={onClose}
+      title={t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: iso(s.name) })}
+      text={t(s.block ? "blocked.blockBody" : "blocked.unblockBody", { name: iso(s.name) })}
       action={t(s.block ? "blocked.block" : "blocked.unblock")}
-      busy={busy}
-      onConfirm={run}
+      danger={s.block}
+      onConfirm={() =>
+        void (s.block ? block(session, [s.personId]) : unblock(session, s.personId)).then(
+          () => toast(t(s.block ? "blocked.blocked" : "blocked.unblocked", { name: iso(s.name) })),
+          (e: Error) => toast(e.message),
+        )
+      }
     />
   )
 }
 
-/** A person picker: search, my Contacts then other people, ticks, and one button that adds them all. */
-export const PeoplePickerSheet = ({ s }: { s: Of<"PickPeople"> }) => {
+/** Long enough that a word isn't asked for letter by letter. */
+const PAUSE = 250
+
+/** People beyond those I know, from the server, once two letters are typed. */
+const useFound = (query: string) => {
   const session = useSession()
-  const { store } = useSessionState()
-  const toast = useToast()
-  const [query, setQuery] = useState("")
   const [found, setFound] = useState<ReadonlyArray<PersonWithStatus>>([])
-  const [picked, setPicked] = useState<ReadonlyArray<string>>([])
-  const [busy, setBusy] = useState(false)
-  // Beyond the people I know: `people.search` after a short pause.
   useEffect(() => {
     const q = query.trim()
     if (q.length < 2) return setFound([])
     let live = true
     const id = setTimeout(
       () =>
-        void session
-          .call("people.search", { query: q, limit: 20 })
-          .then((people) => live && setFound(people))
-          .catch(() => {}),
-      250,
+        void session.call("people.search", { query: q, limit: 20 }).then(
+          (people) => live && setFound(people),
+          () => {},
+        ),
+      PAUSE,
     )
     return () => {
       live = false
       clearTimeout(id)
     }
   }, [query, session])
-  const skip = new Set<string>(
-    s.target === "block"
-      ? store.blocked.map((p) => p.person.id)
-      : s.target === "contact"
-        ? store.contacts.map((p) => p.person.id)
-        : s.key
-          ? privacyRule(store, s.key)[s.target]
-          : [],
-  )
-  const people = pickerPeople(store, query, found).filter(
-    (p) => !skip.has(p.person.id) && !(s.target === "contact" && p.person.contact),
-  )
-  const contacts = people.filter((p) => isContact(store, p.person.id))
-  const others = people.filter((p) => !isContact(store, p.person.id))
-  const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]))
-  const submit = () => {
-    if (busy || picked.length === 0) return
+  return found
+}
+
+/** Search, my contacts then other people, a tick for each, and one button for them all. */
+export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const toast = useToast()
+  const offline = useOffline()
+  const [query, setQuery] = useState("")
+  const found = useFound(query)
+  const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
+  const [busy, setBusy] = useState(false)
+  const blocks = s.target === "block"
+  const title = t(blocks ? "blocked.add" : s.target === "contact" ? "contacts.addPerson" : "privacy.addPeople")
+  const items = useMemo(() => {
+    const skip = new Set<string>(
+      blocks
+        ? store.blocked.map((p) => p.person.id)
+        : s.target === "contact"
+          ? store.contacts.map((p) => p.person.id)
+          : s.key
+            ? privacyRule(store, s.key)[s.target as "allow" | "deny"]
+            : [],
+    )
+    const people = pickerPeople(store, query, found).filter(
+      (p) => !skip.has(p.person.id) && !(s.target === "contact" && p.person.contact),
+    )
+    const group = (heading: string, list: ReadonlyArray<PersonWithStatus>) =>
+      list.length ? [heading, ...list] : ([] as Array<string | PersonWithStatus>)
+    return [
+      ...group(
+        t("picker.contacts"),
+        people.filter((p) => isContact(store, p.person.id)),
+      ),
+      ...group(
+        t("picker.others"),
+        people.filter((p) => !isContact(store, p.person.id)),
+      ),
+    ]
+  }, [store, query, found, s, blocks])
+  const has = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
+  const save = () => {
+    if (busy || offline || picked.length === 0) return
     setBusy(true)
-    const one = picked.length === 1 ? people.find((p) => p.person.id === picked[0]) : undefined
+    const ids = picked.map((p) => p.person.id as string)
     const work =
       s.target === "contact"
-        ? addContacts(session, picked)
-        : s.target === "block"
-          ? block(session, picked).then(() => one && toast(t("blocked.blocked", { name: shownName(one.person) })))
-          : s.key
-            ? saveRule(session, s.key, withExceptions(privacyRule(store, s.key), s.target, picked))
-            : Promise.resolve()
-    void work.then(close, (e: Error) => toast(e.message)).finally(() => setBusy(false))
-  }
-  const group = (title: string, list: ReadonlyArray<PersonWithStatus>) =>
-    list.length === 0 ? null : (
-      <li key={title}>
-        <p className="px-2 pt-2 pb-1 text-xs font-medium text-[var(--muted)]">{title}</p>
-        <ul>
-          {list.map((p) => {
-            const on = picked.includes(p.person.id)
-            return (
-              <li key={p.person.id}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  aria-label={`${shownName(p.person)} @${p.person.handle}`}
-                  className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-[var(--hover)]"
-                  onClick={() => toggle(p.person.id)}
-                >
-                  <PersonAvatar person={p.person} size={36} />
-                  <span className="min-w-0 flex-1">
-                    <span dir="auto" className="block truncate text-[15px]">
-                      {shownName(p.person)}
-                    </span>
-                    <span dir="ltr" className="block truncate text-start text-xs text-[var(--muted)]">
-                      {`@${p.person.handle}`}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
-                      on
-                        ? s.target === "block"
-                          ? "bg-[var(--danger)] text-white"
-                          : "bg-[var(--accent)] text-[var(--accent-ink)]"
-                        : "border border-[var(--rule-strong)]",
-                    )}
-                  >
-                    {on ? <Icon name="check" size={13} /> : null}
-                  </span>
-                </button>
-              </li>
+        ? addContacts(session, ids)
+        : blocks
+          ? block(session, ids).then(() =>
+              toast(
+                picked.length === 1
+                  ? t("blocked.blocked", { name: iso(shownName(picked[0]!.person)) })
+                  : t("blocked.many", { count: picked.length }),
+              ),
             )
-          })}
-        </ul>
-      </li>
-    )
+          : s.key
+            ? updateRule(session, s.key, (rule) => withExceptions(rule, s.target as "allow" | "deny", ids)).then(
+                (ok) => ok && markSaved(),
+              )
+            : Promise.resolve()
+    void work.then(onClose, (e: Error) => toast(e.message)).finally(() => setBusy(false))
+  }
   const count = picked.length
   return (
-    <div className="flex min-h-0 flex-col gap-3 p-5 pt-3">
-      <SearchField label={t("picker.search")} value={query} onChange={setQuery} autoFocus />
-      {people.length === 0 ? (
-        <p role="status" className="py-8 text-center text-sm text-[var(--muted)]">
-          {t("picker.none")}
-        </p>
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={title}
+      title={title}
+      className="md:max-w-110"
+      foot={
+        <Button variant={blocks ? "danger" : "main"} wide busy={busy} disabled={count === 0 || offline} onClick={save}>
+          {count === 0
+            ? t(blocks ? "blocked.block" : "common.add")
+            : t(blocks ? "picker.block" : "picker.add", { count })}
+        </Button>
+      }
+    >
+      <div className="px-3 pt-1 pb-2">
+        <SearchPill label={t("picker.search")} value={query} onChange={setQuery} data-autofocus="" />
+      </div>
+      {items.length === 0 ? (
+        <Empty
+          icon="search"
+          title={t("picker.none")}
+          {...(query.trim().length < 2 ? { text: t("picker.typeMore") } : {})}
+        />
       ) : (
-        <ul aria-label={pickerTitle(s)} className="-mx-2 max-h-[min(50vh,420px)] overflow-y-auto">
-          {group(t("picker.contacts"), contacts)}
-          {group(t("picker.others"), others)}
-        </ul>
+        // As tall as its rows, up to what a sheet has room for.
+        <div className="flex flex-col" style={{ height: `min(52vh, ${items.length * 56}px)` }}>
+          <UI.VirtualList
+            items={items}
+            itemKey={(x) => (typeof x === "string" ? x : x.person.id)}
+            estimatedRowHeight={56}
+            overscan={4}
+            style={{ flex: 1 }}
+            renderItem={(x) =>
+              typeof x === "string" ? (
+                <h3 className="m-0 px-4 pt-3 pb-1 text-meta font-semibold text-muted">{x}</h3>
+              ) : (
+                <Row
+                  lead={<PersonAvatar person={x.person} size={36} />}
+                  label={<bdi>{shownName(x.person)}</bdi>}
+                  sub={<bdi dir="ltr">@{x.person.handle}</bdi>}
+                  check={has(x)}
+                  onToggle={(on) =>
+                    setPicked((all) => (on ? [...all, x] : all.filter((y) => y.person.id !== x.person.id)))
+                  }
+                />
+              )
+            }
+          />
+        </div>
       )}
-      {query.trim().length < 2 ? (
-        <p className="text-center text-xs text-[var(--muted)]">{t("picker.typeMore")}</p>
-      ) : null}
-      <Button variant={s.target === "block" ? "danger" : "primary"} disabled={count === 0 || busy} onClick={submit}>
-        {count === 0
-          ? t(s.target === "block" ? "blocked.block" : "privacy.addPeople")
-          : t(s.target === "block" ? "picker.block" : "picker.add", { count })}
-      </Button>
-    </div>
+    </Sheet>
   )
 }

@@ -12,8 +12,6 @@ import {
   type LiveEvent,
   type Media,
   type Person,
-  type PushDevice,
-  PushDeviceId,
   PushRpcs,
   type SummaryEvent,
   SummaryRpcs,
@@ -502,34 +500,18 @@ export const fakeSummaryHandlers = (db: FakeDb) => {
   )
 }
 
-/** PushRpcs (specs/bot-summaries/PUSH.md): takes a device and never sends it anything. */
-const fakePushHandlers = PushRpcs.toLayer(
-  Effect.sync(() => {
-    const devices: Array<PushDevice> = []
-    let settings = DEFAULT_PUSH_SETTINGS
-    return PushRpcs.of({
-      // Any 65 bytes of a P-256 point; nothing is ever sent to it.
-      "push.server": () => Effect.succeed({ webKey: FAKE_PUSH_KEY, android: false }),
-      "push.register": ({ device }) =>
-        Effect.sync(() => {
-          const made: PushDevice = {
-            id: PushDeviceId.make("pd_this"),
-            kind: device._tag,
-            name: "This browser",
-            current: true,
-            createdAt: Date.now(),
-          }
-          devices.splice(0, devices.length, made)
-          return made
-        }),
-      "push.remove": () => Effect.sync(() => void devices.splice(0)),
-      "push.devices": () => Effect.sync(() => [...devices]),
-      "push.settings": () => Effect.sync(() => settings),
-      "push.setSettings": ({ patch }) => Effect.sync(() => (settings = { ...settings, ...patch })),
-    })
-  }),
-)
-const FAKE_PUSH_KEY = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U"
+/** PushRpcs (specs/bot-summaries/PUSH.md) over the same FakeDb: fake/push.ts. */
+export const fakePushHandlers = (db: FakeDb) =>
+  PushRpcs.toLayer(
+    PushRpcs.of({
+      "push.server": () => run(() => db.push.server),
+      "push.register": ({ device }) => run(() => db.push.register(device)),
+      "push.remove": ({ id }) => run(() => db.push.remove(id)),
+      "push.devices": () => run(() => db.push.devices),
+      "push.settings": () => run(() => db.push.settings),
+      "push.setSettings": ({ patch }) => run(() => db.push.setSettings(patch)),
+    }),
+  )
 
 export { FakeDb }
 
@@ -546,7 +528,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             fakeHandlers(db),
             fakeAgentHandlers(db),
             fakeSummaryHandlers(db),
-            fakePushHandlers,
+            fakePushHandlers(db),
             fakeChatHandlers(db),
           ),
         ),

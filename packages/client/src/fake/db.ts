@@ -124,6 +124,7 @@ import { FakeGroupLife } from "./groupLife.ts"
 import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
+import { FakePush } from "./push.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
@@ -294,6 +295,7 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly push: FakePush = new FakePush(this)
   readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
@@ -314,7 +316,7 @@ export class FakeDb {
   myServer(): MyServer {
     const r = this.serverRules
     return {
-      owner: true,
+      owner: this.options.owner !== false,
       canCreateGroups: r.createGroups !== "off",
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
@@ -340,6 +342,12 @@ export class FakeDb {
       readonly member?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** `false`: a server without push keys. */
+      readonly push?: boolean
+      /** `false`: somebody else runs the server. */
+      readonly owner?: boolean
+      /** This many people I blocked, for long lists. */
+      readonly blocked?: number
       /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
       readonly fresh?: boolean
       /** The server doesn't answer: every call before sign-in fails. */
@@ -369,8 +377,43 @@ export class FakeDb {
     this.summaries.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
+      ...[
+        ["Chrome on Windows", 24],
+        ["Firefox on Linux", 70],
+      ].map(([device, days], i) => ({
+        id: id<SessionInfo["id"]>(`ses_${i}`),
+        device: device as string,
+        createdAt: now() - Number(days) * DAY,
+        expiresAt: now() + 30 * DAY,
+        current: false,
+      })),
     ]
+    this.push.seed()
+    for (let i = 0; i < (options.blocked ?? 0); i++) this.addStranger(i)
     if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
+  }
+
+  /** Somebody made up whom I blocked. */
+  private addStranger(i: number) {
+    const p: Person = {
+      id: id(`p_stranger${i}`),
+      handle: `stranger_${i}`,
+      displayName: `Stranger ${i}`,
+      avatarColor: "#707579",
+      photoUpdatedAt: null,
+      createdAt: this.now(),
+      contact: null,
+    }
+    this.people.set(p.id, p)
+    this.status.set(p.id, {
+      personId: p.id,
+      presence: "offline",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
+    this.blocked.set(p.id, this.now() - i)
   }
 
   /** Someone signs up: from now on "me" is them, with nothing of Ali's. The people, Groups and invites are still there. */
@@ -397,6 +440,7 @@ export class FakeDb {
     this.inbox.length = 0
     this.approvals.clear()
     Object.assign(this.folders, { folders: [], pinned: [] })
+    this.push.devices = []
     return person
   }
 

@@ -37,7 +37,6 @@ export const newBotEn = {
   "newBot.need.handle": "3 to 30 letters (a–z), digits or _.",
   // the gallery
   "gal.gallery": "Template gallery",
-  "gal.galleryHint": "Bots others made, to start yours from.",
   "gal.updateServer": "Update your server to use this.",
   "gal.all": "All templates",
   "gal.preview": "The template",
@@ -304,7 +303,6 @@ export const newBotAr: Translation<typeof newBotEn> = {
   "newBot.need.name": "اكتب له اسمًا.",
   "newBot.need.handle": "من 3 إلى 30 من الحروف (a–z) والأرقام و_.",
   "gal.gallery": "معرض القوالب",
-  "gal.galleryHint": "بوتات صنعها غيرك، ابدأ بوتك من أحدها.",
   "gal.updateServer": "حدّث خادمك لاستخدام هذه الميزة.",
   "gal.all": "كل القوالب",
   "gal.preview": "القالب",

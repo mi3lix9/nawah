@@ -37,7 +37,7 @@ export const LinkedPerson = ({ code }: { code: string }) => {
         icon="link"
         title={t("con.linkMine")}
         text={t("con.linkMineText")}
-        action={<Button onClick={() => openSheet({ _tag: "InvitePerson" })}>{t("con.someone")}</Button>}
+        action={<Button onClick={() => openSheet({ _tag: "MyInvite" })}>{t("con.someone")}</Button>}
       />
     )
   const run = (what: "chat" | "add", work: () => Promise<void>) => {

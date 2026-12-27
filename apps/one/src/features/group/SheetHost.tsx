@@ -14,24 +14,10 @@ import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
-import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
-import { StatusSheet } from "../status/StatusSheet.tsx"
+import { isSettingsSheet, SettingsSheets } from "../settings/SettingsSheets.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
-import {
-  ConfirmBlockSheet,
-  ConfirmRemoveContactSheet,
-  EditContactSheet,
-  editContactTitle,
-  PeoplePickerSheet,
-  pickerTitle,
-} from "../privacy/PrivacySheets.tsx"
-import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx"
-import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/TemplateSheets.tsx"
-import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
-import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
-import { ConfirmRevoke } from "./sheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
@@ -43,16 +29,6 @@ const close = () => openSheet(null)
 
 const titleOf = (s: SheetT, store: Store) => {
   switch (s._tag) {
-    case "EditContact":
-      return editContactTitle(s.personId, store)
-    case "ConfirmRemoveContact":
-      return t("contacts.removeName", { name: s.name })
-    case "ConfirmBlock":
-      return t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
-    case "PickPeople":
-      return pickerTitle(s)
-    case "EditFolder":
-      return editFolderTitle(s)
     case "StickerPack":
       return t("stickers.pack")
     case "StickerEditor":
@@ -63,23 +39,8 @@ const titleOf = (s: SheetT, store: Store) => {
       return t("stickers.newPack")
     case "SavedStickers":
       return t("stickers.savedTitle")
-    case "Status":
-      return t("setStatus")
-    case "AddStatusRules":
-    case "NewStatusRules":
-      return t("rules.newSet")
-    case "StatusRuleGroup":
-      return store.statusRules.groups.find((g) => g.id === s.groupId)?.name ?? t("rules.title")
-    case "EditStatusRule":
-      return s.ruleId === null ? t("rules.newRule") : t("rules.editRule")
-    case "EditPlace":
-      return s.placeId === null ? t("rules.newPlace") : t("rules.editPlace")
-    case "ConfirmRevoke":
-      return t("me.revokeTitle", { name: s.name })
     case "DeleteThread":
       return t("threads.delete")
-    case "ChangePassword":
-      return t("mySettings.changePassword")
     case "HtmlPage":
       return s.title
     case "DeleteMessages":
@@ -111,18 +72,6 @@ const titleOf = (s: SheetT, store: Store) => {
 
 const Body = ({ s }: { s: SheetT }) => {
   switch (s._tag) {
-    case "Status":
-      return <StatusSheet />
-    case "AddStatusRules":
-      return <AddStatusRulesSheet />
-    case "NewStatusRules":
-      return <NewStatusRulesSheet s={s} />
-    case "StatusRuleGroup":
-      return <StatusRuleGroupSheet key={s.groupId} groupId={s.groupId} />
-    case "EditStatusRule":
-      return <EditStatusRuleSheet key={`${s.groupId ?? "new"}-${s.ruleId}`} s={s} />
-    case "EditPlace":
-      return <EditPlaceSheet key={s.placeId ?? "new"} s={s} />
     case "DeleteThread":
       return <DeleteThreadSheet />
     case "DeleteMessages":
@@ -133,24 +82,10 @@ const Body = ({ s }: { s: SheetT }) => {
       return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} />
     case "Forward":
       return <ForwardSheet />
-    case "ChangePassword":
-      return <ChangePasswordSheet />
     case "HtmlPage":
       return <HtmlPageSheet />
     case "EditAutomation":
       return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
-    case "ConfirmRevoke":
-      return <ConfirmRevoke s={s} />
-    case "EditContact":
-      return <EditContactSheet key={s.personId} s={s} />
-    case "ConfirmRemoveContact":
-      return <ConfirmRemoveContactSheet s={s} />
-    case "ConfirmBlock":
-      return <ConfirmBlockSheet s={s} />
-    case "EditFolder":
-      return <EditFolderSheet key={s.folderId ?? "new"} s={s} />
-    case "PickPeople":
-      return <PeoplePickerSheet key={`${s.target}-${s.key}`} s={s} />
     case "StickerPack":
       return <StickerPackSheet key={`${s.packId}-${s.sticker?.id}`} s={s} />
     case "StickerEditor":
@@ -218,18 +153,12 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
 const backOf = (s: SheetT) =>
   s._tag === "StickerEditor" && s.packId
     ? () => openSheet({ _tag: "EditStickerPack", packId: s.packId!, groupId: s.groupId })
-    : s._tag === "NewStatusRules"
-      ? () => openSheet({ _tag: "AddStatusRules" })
-      : s._tag === "EditStatusRule"
-        ? () => openSheet(s.draft ?? { _tag: "StatusRuleGroup", groupId: s.groupId })
-        : s._tag === "EditPlace" && s.back
-          ? () => openSheet(s.back!)
-          : null
+    : null
 
 export const SheetHost = () => {
   const asked = useUi((u) => u.sheet)
   // Those draw their own frame.
-  const s = isGroupSheet(asked) || isFeedSheet(asked) ? null : asked
+  const s = isGroupSheet(asked) || isFeedSheet(asked) || isSettingsSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
@@ -270,24 +199,13 @@ export const SheetHost = () => {
         onCancel={cancel}
         full={full}
         className={cn(
-          s?._tag === "ChangePassword" && "md:max-w-md",
           (s?._tag === "DeleteThread" ||
             s?._tag === "DeleteMessages" ||
             s?._tag === "PinMessage" ||
-            s?._tag === "UnpinAll" ||
-            s?._tag === "EditContact" ||
-            s?._tag === "ConfirmRemoveContact" ||
-            s?._tag === "ConfirmBlock") &&
+            s?._tag === "UnpinAll") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople") && "md:max-w-[440px]",
+          s?._tag === "Forward" && "md:max-w-[440px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
-          s?._tag === "EditFolder" && "md:max-w-[480px]",
-          (s?._tag === "AddStatusRules" ||
-            s?._tag === "NewStatusRules" ||
-            s?._tag === "StatusRuleGroup" ||
-            s?._tag === "EditStatusRule" ||
-            s?._tag === "EditPlace") &&
-            "md:max-w-[520px]",
           (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
           (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
             "md:max-w-[480px]",
@@ -311,6 +229,7 @@ export const SheetHost = () => {
       </Sheet>
       <FeedSheets />
       <GroupSheets />
+      <SettingsSheets sheet={asked} />
       {newOpen ? <NewDialog /> : null}
     </>
   )

@@ -19,6 +19,8 @@ export const presetSub = (p: StatusPreset) => t(`rules.preset.${p.id}` as AllKey
 export const roleName = (r: PresetPlaceRole) => t(`rules.role.${r}` as AllKey)
 
 export const dayShort = (d: number) => t(`rules.day${d}` as AllKey)
+/** The whole name. August 2, 2026 is a Sunday. */
+export const dayName = (d: number) => new Date(2026, 7, 2 + d).toLocaleDateString(intlTag(), { weekday: "long" })
 
 /** "Every day", "Sun–Thu", "Mon, Wed". Runs of 3+ days read as a range. */
 export const daysWords = (days: ReadonlyArray<number>): string => {
@@ -82,6 +84,26 @@ export const whenWords = (r: StatusRule, places: ReadonlyArray<Place>): string =
       return t("rules.atPlace", { place: placeWords(places, w.placeId) })
     case "between":
       return `${placeWords(places, w.fromPlaceId)} → ${placeWords(places, w.toPlaceId)}`
+  }
+}
+
+/** The whole rule's When as a sentence, at the top of its page. */
+export const saysWords = (r: StatusRule, places: ReadonlyArray<Place>): string => {
+  const w = r.when
+  switch (w._tag) {
+    case "schedule":
+      return w.start === w.end
+        ? windowWords(w)
+        : t("rules.saysTimes", { days: daysWords(w.days), start: clockWords(w.start), end: clockWords(w.end) })
+    case "date":
+      return t("rules.saysDate", { from: localWords(w.from), to: localWords(w.to) })
+    case "place":
+      return t("rules.saysPlace", { place: placeWords(places, w.placeId) })
+    case "between":
+      return t("rules.saysBetween", {
+        from: placeWords(places, w.fromPlaceId),
+        to: placeWords(places, w.toPlaceId),
+      })
   }
 }
 

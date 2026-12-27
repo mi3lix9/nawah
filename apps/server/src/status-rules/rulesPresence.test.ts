@@ -15,7 +15,7 @@ import { wakeDue } from "./StatusRulesSweeper.ts"
 const statusOf = (id: PersonId) =>
   Effect.gen(function* () {
     const people = yield* PeopleService
-    return (yield* people.withStatus([id]))[0]!.status
+    return (yield* people.withStatus([id], id))[0]!.status
   })
 
 const nowMs = Effect.clockWith((c) => c.currentTimeMillis)
@@ -134,7 +134,8 @@ it.layer(TestApp, { timeout: 120_000 })("status rules on the Presence entity", (
       yield* advanceTo(b + 5 * MIN)
       expect(yield* settledTo(ann.id, "In a meeting", true)).toMatchObject({ dnd: true })
       yield* advanceTo(b + 11 * MIN)
-      expect(yield* settledTo(ann.id, "Lunch")).toMatchObject({ dnd: false })
+      // The text gives way; Do not disturb, turned on by hand, stays until it is turned off.
+      expect(yield* settledTo(ann.id, "Lunch", true)).toMatchObject({ dnd: true, dndUntil: null })
 
       // Set while Lunch is active: it holds while Lunch lasts and goes when Lunch ends.
       yield* presence(ann.id).SetStatus({ custom: hand("Quick call"), dnd: false })
@@ -147,6 +148,83 @@ it.layer(TestApp, { timeout: 120_000 })("status rules on the Presence entity", (
       const sql = yield* SqlClient.SqlClient
       const [row] = yield* sql<{ hasManual: boolean }>`SELECT has_manual FROM person_rules WHERE person_id = ${ann.id}`
       expect(row!.hasManual).toBe(false)
+    }),
+  )
+
+  it.effect(
+    "Do not disturb turned on for a time outlasts every rule that starts and ends in it, then the rules go on",
+    () =>
+      Effect.gen(function* () {
+        const presence = yield* Presence.client
+        const rules = yield* StatusRulesService
+        const ann = yield* person("ann")
+        const b = yield* base
+        yield* rules.saveGroup(
+          ann.id,
+          null,
+          group([
+            rule("sr_work", {
+              when: between(b + 5 * MIN, b + 15 * MIN),
+              set: { emoji: "💼", text: "Work", dnd: false, away: false },
+            }),
+            rule("sr_lunch", {
+              when: between(b + 25 * MIN, b + 60 * MIN),
+              set: { emoji: "☕", text: "Lunch", dnd: false, away: false },
+            }),
+          ]),
+        )
+        const until = b + 40 * MIN
+        yield* presence(ann.id).SetStatus({ custom: null, dnd: true, dndUntil: until as never })
+        yield* advanceTo(b + 6 * MIN)
+        expect(yield* settledTo(ann.id, "Work", true)).toMatchObject({ dndUntil: until })
+        yield* advanceTo(b + 16 * MIN)
+        expect(yield* settledTo(ann.id, null, true)).toMatchObject({ dndUntil: until })
+        yield* advanceTo(b + 26 * MIN)
+        expect(yield* settledTo(ann.id, "Lunch", true)).toMatchObject({ dndUntil: until })
+        yield* advanceTo(b + 41 * MIN)
+        expect(yield* settledTo(ann.id, "Lunch")).toMatchObject({ dnd: false, dndUntil: null })
+      }),
+  )
+
+  it.effect("a rule's own Do not disturb ends with the rule, also when I only changed the text over it", () =>
+    Effect.gen(function* () {
+      const presence = yield* Presence.client
+      const rules = yield* StatusRulesService
+      const ann = yield* person("ann")
+      const b = yield* base
+      const focus = rule("sr_focus", {
+        when: between(b, b + 20 * MIN),
+        set: { emoji: "🎯", text: "Focus", dnd: true, away: false },
+      })
+      yield* rules.saveGroup(ann.id, null, group([focus]))
+      yield* settledTo(ann.id, "Focus", true)
+      yield* presence(ann.id).SetStatus({ custom: hand("Writing"), dnd: true })
+      yield* advanceTo(b + 21 * MIN)
+      yield* settledTo(ann.id, null)
+    }),
+  )
+
+  it.effect("the same Do not disturb, kept on by hand with an end, stays after the rule, and through a pause", () =>
+    Effect.gen(function* () {
+      const presence = yield* Presence.client
+      const rules = yield* StatusRulesService
+      const ann = yield* person("ann")
+      const b = yield* base
+      const focus = rule("sr_focus", {
+        when: between(b, b + 20 * MIN),
+        set: { emoji: "🎯", text: "Focus", dnd: true, away: false },
+      })
+      yield* rules.saveGroup(ann.id, null, group([focus]))
+      yield* settledTo(ann.id, "Focus", true)
+      const until = b + 50 * MIN
+      yield* presence(ann.id).SetStatus({ custom: { emoji: "🎯", text: "Focus" }, dnd: true, dndUntil: until as never })
+      yield* advanceTo(b + 21 * MIN)
+      expect(yield* settledTo(ann.id, null, true)).toMatchObject({ dndUntil: until })
+      yield* rules.pause(ann.id, b + 30 * MIN)
+      yield* advanceTo(b + 31 * MIN)
+      expect(yield* settledTo(ann.id, null, true)).toMatchObject({ dndUntil: until })
+      yield* advanceTo(b + 51 * MIN)
+      yield* settledTo(ann.id, null)
     }),
   )
 

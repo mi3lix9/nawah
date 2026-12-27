@@ -28,6 +28,8 @@ declare module 'one' {
         | `/g/${OneRouter.SingleRoutePart<T>}/settings`
         | `/g/${OneRouter.SingleRoutePart<T>}`
         | `/join/${OneRouter.SingleRoutePart<T>}`
+        | `/settings/${OneRouter.SingleRoutePart<T>}/${OneRouter.SingleRoutePart<T>}/${OneRouter.SingleRoutePart<T>}`
+        | `/settings/${OneRouter.SingleRoutePart<T>}/${OneRouter.SingleRoutePart<T>}`
         | `/settings/${OneRouter.SingleRoutePart<T>}`
         | `/stickers/${OneRouter.SingleRoutePart<T>}`
         | `/t/${OneRouter.SingleRoutePart<T>}`
@@ -45,6 +47,8 @@ declare module 'one' {
         | `/g/[groupId]/settings`
         | `/g/[groupId]`
         | `/join/[code]`
+        | `/settings/[page]/[id]/[rule]`
+        | `/settings/[page]/[id]`
         | `/settings/[page]`
         | `/stickers/[packId]`
         | `/t/[rootId]`
@@ -64,6 +68,8 @@ declare module 'one' {
         "/g/[groupId]/settings/[...page]": RouteInfo<{ "groupId": string; "page": string[] }, "/g/[groupId]/settings/[...page]">
         "/join/[code]": RouteInfo<{ "code": string }, "/join/[code]">
         "/settings/[page]": RouteInfo<{ "page": string }, "/settings/[page]">
+        "/settings/[page]/[id]": RouteInfo<{ "page": string; "id": string }, "/settings/[page]/[id]">
+        "/settings/[page]/[id]/[rule]": RouteInfo<{ "page": string; "id": string; "rule": string }, "/settings/[page]/[id]/[rule]">
         "/stickers/[packId]": RouteInfo<{ "packId": string }, "/stickers/[packId]">
         "/t/[rootId]": RouteInfo<{ "rootId": string }, "/t/[rootId]">
         "/u/[code]": RouteInfo<{ "code": string }, "/u/[code]">

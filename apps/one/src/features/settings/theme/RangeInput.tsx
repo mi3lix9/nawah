@@ -1,4 +1,4 @@
-// Native: the platform slider (Material 3 / UIKit), 0–100 in steps of 5.
+// Native: the platform's slider, 0 to 100 in steps of 5.
 import { Slider } from "one/ui"
 
 export const RangeInput = ({
@@ -8,7 +8,7 @@ export const RangeInput = ({
 }: {
   label: string
   value: number
-  onChange: (v: number) => void
+  onChange: (value: number) => void
 }) => (
   <Slider.Root
     aria-label={label}
@@ -17,7 +17,7 @@ export const RangeInput = ({
     max={100}
     step={5}
     onValueChange={(v) => onChange(Math.round(Number(v)))}
-    className="w-full max-w-64"
+    className="w-full"
   >
     <Slider.Control>
       <Slider.Track>

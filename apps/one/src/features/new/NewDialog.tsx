@@ -191,7 +191,7 @@ const NewChat = () => {
           <RowGroup>
             {startsOf(store, () => {
               close()
-              openSheet({ _tag: "InvitePerson" })
+              openSheet({ _tag: "MyInvite" })
             }).map((s) => (
               <Row key={s.label} label={s.label} sub={s.sub} icon={s.icon} onClick={s.go} />
             ))}

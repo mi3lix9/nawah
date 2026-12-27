@@ -1,7 +1,6 @@
 // The tabs at the bottom of the list, on every platform: Chats, Feed (once I subscribe to a channel, per Settings ›
-// Feed), Contacts, Settings; a company server: Home, People, Settings. My photo is the Settings tab, with the account
-// menu on a right click or a long press.
-import { feedTabShown, feedUnread, presenceOf, type Store } from "@nawah/client"
+// Feed), Contacts, Settings; a company server: Home, People, Settings.
+import { feedTabShown, feedUnread, type Store } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import {
@@ -14,12 +13,9 @@ import {
   useAddress,
 } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
-import { myStatus } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
-import { AccountMenu } from "./AccountMenu.tsx"
-import { PersonAvatar } from "./avatars.tsx"
 import { useMuteClock } from "./clock.ts"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
@@ -113,21 +109,13 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
   }
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
-  const me = store.me
-  const status = me ? myStatus(store, me) : null
   const settings = (
     <TabLink
       {...shared}
       href={settingsHref()}
       label={t("tabs.settings")}
       active={tab === "settings"}
-      icon={
-        me && status ? (
-          <PersonAvatar person={me.person} size={24} dot={status.dnd ? "dnd" : presenceOf(store, me)} />
-        ) : (
-          <Icon name="user" size={22} />
-        )
-      }
+      icon={<Icon name="gear" size={22} />}
     />
   )
   return (
@@ -164,13 +152,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
           active={tab === "contacts"}
           icon={<Icon name={peopleTab(store).icon} size={22} />}
         />
-        {me ? (
-          <AccountMenu me={me} className="flex min-w-0 flex-1 outline-none">
-            {settings}
-          </AccountMenu>
-        ) : (
-          settings
-        )}
+        {settings}
       </div>
     </nav>
   )

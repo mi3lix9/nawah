@@ -1,10 +1,10 @@
 // How much a chat tells me: everything, what means me, or nothing.
 import type { ChatRef, NotifyLevel } from "@nawah/contracts"
 import { homeRowRef } from "@nawah/client"
-import { useState } from "react"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Choice, Note, Sheet, useToast } from "../../ui/index.ts"
+import { saveLevel } from "../shell/saveLevel.ts"
 
 export const ChatLevel = ({
   open,
@@ -20,20 +20,10 @@ export const ChatLevel = ({
   const session = useSession()
   const { store, connection } = useSessionState()
   const toast = useToast()
-  /** Picked here, until the chat list says the same. */
-  const [picked, setPicked] = useState<NotifyLevel | null>(null)
   const row = store.home.find((r) => homeRowRef(r)._tag === chat._tag && homeRowRef(r).id === chat.id)
   const offline = connection === "offline"
   const pick = (level: NotifyLevel) => {
-    if (offline) return
-    setPicked(level)
-    session.call("chats.setLevel", { chat, level: level === "all" ? null : level }).then(
-      () => {},
-      (e: Error) => {
-        setPicked(null)
-        toast(e.message)
-      },
-    )
+    if (!offline) void saveLevel(session, chat, level).catch((e: Error) => toast(e.message))
   }
   return (
     <Sheet
@@ -50,7 +40,7 @@ export const ChatLevel = ({
         {offline ? <Note>{t("con.offlineTitle")}</Note> : null}
         <Choice
           label={t("level.title")}
-          value={picked ?? row?.level ?? "all"}
+          value={row?.level ?? "all"}
           onPick={pick}
           options={[
             { value: "all", label: t("level.all") },

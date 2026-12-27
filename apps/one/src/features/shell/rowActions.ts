@@ -18,8 +18,9 @@ import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
-import { levelOf, muteOf, stillMuted, withLevel, withMute } from "./levels.ts"
+import { muteOf, stillMuted, withMute } from "./levels.ts"
 import { absoluteHref } from "./platform.ts"
+import { saveLevel } from "./saveLevel.ts"
 
 const ALL = 2_147_483_647
 
@@ -82,14 +83,7 @@ export const useRowActions = () => {
   }
   return {
     muteOne: (chat: ChatRef, choice: MuteFor | null) => muteAll([chat], choice),
-    level: (chat: ChatRef, level: NotifyLevel | null) => {
-      const before = levelOf(store(), chat)
-      session.update((s) => withLevel(s, chat, level))
-      session.call("chats.setLevel", { chat, level }).catch((e: Error) => {
-        session.update((s) => withLevel(s, chat, before))
-        fail(e)
-      })
-    },
+    level: (chat: ChatRef, level: NotifyLevel | null) => void saveLevel(session, chat, level).catch(fail),
     markRead: (rows: ReadonlyArray<HomeRow>) => void markRead(rows).catch(fail),
     pin: (rows: ReadonlyArray<HomeRow>, folderId: string | null, on: boolean) => {
       const change = rows.filter((r) => isPinned(store(), folderId, homeRowRef(r)) !== on)

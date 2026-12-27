@@ -23,7 +23,7 @@ import { pickFiles, startRecording, stopRecording } from "../conversation/attach
 import { voiceRecorder } from "../conversation/attach/recorder.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
-import { RangeInput } from "../settings/RangeInput"
+import { RangeInput } from "../settings/theme/RangeInput"
 import { useStickerActions } from "./actions.ts"
 import { ClipPreview } from "./ClipPreview"
 import { canEditVideo, inspect, prepare, prepareSound } from "./convert"

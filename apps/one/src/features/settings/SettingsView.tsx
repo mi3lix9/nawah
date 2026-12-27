@@ -1,115 +1,73 @@
-// Port of apps/web/src/features/settings/view.ts (SettingsView): one Settings page (SPEC §10.3); page null is the bare
-// /settings, which shows Profile beside the list.
-import { back, privacyKeyOf, type SettingsPage, underSecurity } from "../../app/nav.ts"
-import { BlockedPage, ContactsPage, PrivacyKeyPage, PrivacySections } from "../privacy/PrivacyPages.tsx"
+// The Settings page of an address (SPEC of the interface: specs/ui/mock, "Settings"). `at` null is plain /settings, which
+// shows Profile beside the list.
+import { type ReactNode, useEffect } from "react"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
+import { NEW, privacyKeyOf, type SettingsAt, type SettingsPage } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { useEffect } from "react"
-import { type AllKey, t } from "../../i18n.ts"
+import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
-import { useMePageLoad } from "./data.ts"
-import { BotsPage, ComputersPage, LanguagePage, SecurityPage } from "./pages.tsx"
-import { ProfilePage } from "./ProfilePage.tsx"
-import { pageShown, shownOf, titleOf } from "./SettingsNav.tsx"
-import { ThemePage } from "./ThemePage.tsx"
-import { FoldersPage } from "../folders/FoldersPage.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
+import { FoldersPage } from "../folders/FoldersPage.tsx"
+import { BlockedPage, PrivacyPage, WhoPage } from "../privacy/PrivacyPages.tsx"
+import { PlacePage, PlacesPage } from "../statusRules/PlacePages.tsx"
+import { RulePage } from "../statusRules/RulePage.tsx"
+import { RuleSetPage } from "../statusRules/RuleSetPage.tsx"
+import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
 import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
-import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
-import { PlacesPage } from "../statusRules/PlaceSheets.tsx"
+import { BotsPage } from "./BotsPage.tsx"
+import { DevicesPage } from "./DevicesPage.tsx"
+import { NotificationsPage } from "./NotificationsPage.tsx"
+import { Page } from "./pieces.tsx"
+import { ProfilePage } from "./ProfilePage.tsx"
+import { ServerPage, ServerSettingsPage } from "./ServerPages.tsx"
+import { pageShown, shownOf } from "./SettingsNav.tsx"
+import { AboutPage, KeysPage, LanguagePage } from "./SmallPages.tsx"
+import { ThemePage } from "./theme/ThemePage.tsx"
 
-/** The one line under each page's title. */
-const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
-  chat: "aboutChat",
-  folders: "folders.about",
-  feed: "feed.about",
-  stickers: "stickers.about",
-  language: "aboutLanguage",
-  computers: "aboutComputers",
-  bots: "aboutBots",
-  security: "privacy.about",
-  contacts: "contacts.about",
-  blocked: "blocked.hint",
-  stories: "story.settingsAbout",
-  "status-rules": "rules.about",
-  places: "rules.placesAbout",
+const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode>>> = {
+  profile: () => <ProfilePage />,
+  "status-rules": ({ id, rule }) =>
+    id === undefined ? (
+      <StatusRulesPage />
+    ) : rule === undefined ? (
+      <RuleSetPage id={id} />
+    ) : (
+      <RulePage setId={id} ruleId={rule} />
+    ),
+  places: ({ id }) => (id === undefined ? <PlacesPage /> : <PlacePage id={id === NEW ? null : id} />),
+  notifications: () => <NotificationsPage />,
+  theme: () => <ThemePage />,
+  language: () => <LanguagePage />,
+  folders: () => <FoldersPage />,
+  stickers: () => <StickersPage />,
+  stories: () => <StoriesPage />,
+  feed: () => <FeedSettingsPage />,
+  privacy: () => <PrivacyPage />,
+  blocked: () => <BlockedPage />,
+  devices: () => <DevicesPage />,
+  bots: () => <BotsPage />,
+  server: () => <ServerPage />,
+  "server-settings": () => <ServerSettingsPage />,
+  about: () => <AboutPage />,
+  keys: () => <KeysPage />,
 }
 
-export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
-  useMePageLoad()
-  // The old Settings › Status page opens Set a status instead (web App.ts ChangedRoute).
+export const SettingsView = ({ at }: { at: SettingsAt | null }) => {
+  const { me, server, myServer } = useSessionState().store
+  const page = shownOf(at?.page ?? null)
+  // The old Settings › Status page opens My status instead.
   useEffect(() => {
-    if (page === "status") openSheet({ _tag: "Status" })
-  }, [page])
-  const { me, server } = useSessionState().store
-  const shown = shownOf(page)
+    if (at?.page === "status") openSheet({ _tag: "Status" })
+  }, [at?.page])
+  // The app is still starting: a page opened by its address isn't empty meanwhile.
   if (!me)
     return (
-      <p role="status" className="p-6 text-sm text-[var(--muted)]">
-        {t("common.loading")}
-      </p>
+      <Page title={t("tabs.settings")} root state="loading">
+        {null}
+      </Page>
     )
-  if (!pageShown(shown, server)) return <NotFoundPane />
-  const about = ABOUT[shown]
-  return (
-    <section aria-label={titleOf(shown)} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 md:px-10 md:pt-10">
-        <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
-          <button
-            type="button"
-            onClick={back}
-            aria-label={
-              underSecurity(shown) ? t("privacy.title") : shown === "places" ? t("rules.title") : t("backToSettings")
-            }
-            className={cn(
-              "-ms-2 rounded-md p-2 hover:bg-[var(--hover)]",
-              !underSecurity(shown) && shown !== "places" && "md:hidden",
-            )}
-          >
-            <Icon name="back" size={20} />
-          </button>
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold tracking-tight md:text-2xl">{titleOf(shown)}</h2>
-            {about ? <p className="mt-1 text-sm text-[var(--muted)]">{t(about)}</p> : null}
-          </div>
-        </header>
-        {shown === "profile" || shown === "status" ? (
-          <ProfilePage me={me} />
-        ) : shown === "status-rules" ? (
-          <StatusRulesPage />
-        ) : shown === "places" ? (
-          <PlacesPage />
-        ) : shown === "stories" ? (
-          <StoriesPage />
-        ) : shown === "chat" ? (
-          <ThemePage />
-        ) : shown === "folders" ? (
-          <FoldersPage />
-        ) : shown === "stickers" ? (
-          <StickersPage />
-        ) : shown === "feed" ? (
-          <FeedSettingsPage />
-        ) : shown === "language" ? (
-          <LanguagePage />
-        ) : shown === "computers" ? (
-          <ComputersPage />
-        ) : shown === "bots" ? (
-          <BotsPage />
-        ) : shown === "contacts" ? (
-          <ContactsPage />
-        ) : shown === "blocked" ? (
-          <BlockedPage />
-        ) : privacyKeyOf(shown) ? (
-          <PrivacyKeyPage key={shown} k={privacyKeyOf(shown)!} />
-        ) : (
-          <>
-            <PrivacySections />
-            <SecurityPage />
-          </>
-        )}
-      </div>
-    </section>
-  )
+  if (!pageShown(page, server, myServer.owner)) return <NotFoundPane />
+  const key = privacyKeyOf(page)
+  return key ? <WhoPage k={key} /> : (PAGES[page]?.({ ...at, page }) ?? <NotFoundPane />)
 }
