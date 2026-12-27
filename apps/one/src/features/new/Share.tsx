@@ -325,7 +325,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
     const skillRow = (x: DraftSkill) => (
       <li key={x.name} data-skill={x.name}>
         <SwitchRow
-          title={x.name}
+          title={t("share.skillNamed", { name: iso(x.name) })}
           sub={[
             x.problem ?? skillPlace(x),
             ...(x.leftOut.length > 0 ? [t("share.leftOut", { files: x.leftOut.map(iso).join(", ") })] : []),
@@ -368,9 +368,6 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
                 )}
               </Button>
             )}
-            <Button disabled={!ready || busy} onClick={() => void downloadFile()}>
-              {t("share.file")}
-            </Button>
           </>
         }
       >
@@ -488,14 +485,27 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           </p>
         ) : null}
 
-        <Heading>{t("share.never")}</Heading>
-        <p className="text-meta text-muted">{t("share.neverHint")}</p>
+        <div className="mt-3">
+          <Note tone="info" icon="lock">
+            <b className="block font-semibold">{t("share.never")}</b>
+            {t("share.neverHint")}
+          </Note>
+        </div>
         {warnings.length > 0 ? (
           <>
             <Heading hint={t("share.warningsHint")}>{t("gal.findings")}</Heading>
             <Findings findings={warnings} go={read} />
           </>
         ) : null}
+
+        <Heading>{t("share.description")}</Heading>
+        <Description
+          key={before ? "shared" : "new"}
+          edits={edits}
+          saved={edits.description ?? draft.package?.description ?? ""}
+          type={setEdits}
+          leave={() => void load(edits, audience)}
+        />
 
         <Heading>{t("share.who")}</Heading>
         <RadioRows
@@ -521,16 +531,20 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           </ol>
         ) : null}
 
-        <Heading>{t("share.about")}</Heading>
-        <About
-          key={before ? "shared" : "new"}
-          edits={edits}
-          description={edits.description ?? draft.package?.description ?? ""}
-          category={edits.category ?? draft.package?.category ?? "assistant"}
-          type={setEdits}
-          leave={() => void load(edits, audience)}
-          change={change}
-        />
+        <More title={t("share.more")}>
+          <About
+            key={before ? "shared" : "new"}
+            edits={edits}
+            category={edits.category ?? draft.package?.category ?? "assistant"}
+            type={setEdits}
+            leave={() => void load(edits, audience)}
+            change={change}
+          />
+          <Button wide disabled={!ready || busy} onClick={() => void downloadFile()}>
+            <Icon name="download" size={20} />
+            {t("share.file")}
+          </Button>
+        </More>
         <AlertDialog
           open={asking}
           onOpenChange={setAsking}
@@ -546,47 +560,60 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
   }
   const title = t("share.title", { name: iso(bot.displayName) })
   return (
-    <Window title={title} back={() => openSheet(backInShare(s))} place={place}>
+    <Window title={t("share.back")} back={() => openSheet(backInShare(s))} place={place}>
       {body()}
     </Window>
   )
 }
 
-/** Its description, category, licence and first task. Text is an edit as it is typed; its draft comes when it is left. */
+/** One line on what it does. It is an edit as it is typed; its draft comes when it is left. */
+const Description = ({
+  edits,
+  saved,
+  type,
+  leave,
+}: {
+  edits: TemplateEdits
+  saved: string
+  type: (edits: TemplateEdits) => void
+  leave: () => void
+}) => {
+  const [text, setText] = useState(saved)
+  return (
+    <TextArea
+      label={t("share.description")}
+      hideLabel
+      rows={2}
+      max={300}
+      value={text}
+      onChange={(next) => {
+        setText(next)
+        const { description: _, ...rest } = edits
+        // Without one, it is the Bot's own again.
+        type(next.trim() === "" ? rest : { ...rest, description: next.trim() })
+      }}
+      onBlur={leave}
+    />
+  )
+}
+
+/** Its category, licence and first task. */
 const About = ({
   edits,
-  description: saved,
   category,
   type,
   leave,
   change,
 }: {
   edits: TemplateEdits
-  description: string
   category: string
   type: (edits: TemplateEdits) => void
   leave: () => void
   change: (edits: TemplateEdits) => void
 }) => {
-  const [description, setDescription] = useState(saved)
   const [task, setTask] = useState(edits.firstTask ?? "")
-  const describe = (text: string) => {
-    setDescription(text)
-    const { description: _, ...rest } = edits
-    // Without one, it is the Bot's own again.
-    type(text.trim() === "" ? rest : { ...rest, description: text.trim() })
-  }
   return (
     <div className="flex flex-col gap-4">
-      <TextArea
-        label={t("share.description")}
-        hint={t("share.descriptionHint")}
-        rows={2}
-        max={300}
-        value={description}
-        onChange={describe}
-        onBlur={leave}
-      />
       <List>
         <li>
           <PickRow

@@ -10,20 +10,27 @@ import { botById } from "../../bot/access.tsx"
 import { Lead, Page, Waiting } from "./Page.tsx"
 import { useMembersById } from "./PeoplePick.tsx"
 
-export const TasksPage = ({ view }: { view: GroupView }) => {
+/** What a task's line calls the Group's Rooms and Connections. */
+export const useTaskNames = (view: GroupView): TaskNames => {
   const { store } = useSessionState()
   const groupId = view.group.id as string
-  const { error, retry } = useLoad(groupId, loadGroupAutomations)
   const roomOf = (find: (r: GroupView["rooms"][number]["room"]) => boolean) => {
     const room = view.rooms.find((r) => find(r.room))?.room
     return room ? iso(`#${room.name}`) : null
   }
-  const names: TaskNames = {
+  return {
     place: (id, roomId) =>
       roomId === null ? (id === groupId ? iso(view.group.name) : null) : roomOf((r) => r.id === roomId),
     room: (id) => roomOf((r) => r.conversationId === id),
     connection: (id) => store.connections[groupId]?.find((c) => c.id === id)?.name ?? null,
   }
+}
+
+export const TasksPage = ({ view }: { view: GroupView }) => {
+  const { store } = useSessionState()
+  const groupId = view.group.id as string
+  const { error, retry } = useLoad(groupId, loadGroupAutomations)
+  const names = useTaskNames(view)
   const list = store.groupAutomations[groupId]
   const { rows: owners } = useMembersById(
     view,

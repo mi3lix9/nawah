@@ -36,13 +36,35 @@ const kindOfNew = (id: string) => KINDS.find((k) => newId(k) === id)
 
 const embedSnippet = (src: string) => `<script src="${src}" async></script>`
 
+/** One that is on now; whoever changes the Group opens it. */
+export const ConnectionRow = ({ c, view }: { c: Connection; view: GroupView }) => {
+  const admin = can(view.myPermissions, "ManageGroup")
+  const groupId = view.group.id as string
+  const room = iso(`#${view.rooms.find((r) => r.room.id === c.roomId)?.room.name ?? "?"}`)
+  return (
+    <Row
+      icon={CONNECTION_ICON[c.kind]}
+      label={<bdi>{c.name}</bdi>}
+      // The address is a secret: only the Connection's own page shows it, when asked.
+      sub={
+        c.lastError ? (
+          <span className="text-danger">{t("gs.stopped", { reason: iso(c.lastError) })}</span>
+        ) : (
+          t("gs.landsIn", { kind: t(`gs.conn.${c.kind}`), room })
+        )
+      }
+      value={c.enabled ? "" : t("gs.connOff")}
+      {...(admin ? { href: groupSettingsHref(groupId, "connections", c.id) } : {})}
+    />
+  )
+}
+
 export const ConnectionsPage = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()
   const groupId = view.group.id as string
   const { error, retry } = useLoad(groupId, loadConnections)
   const admin = can(view.myPermissions, "ManageGroup")
   const list = store.connections[groupId]
-  const roomOf = (c: Connection) => iso(`#${view.rooms.find((r) => r.room.id === c.roomId)?.room.name ?? "?"}`)
   return (
     <Page title={t("gs.connections")}>
       {list === undefined ? (
@@ -55,21 +77,7 @@ export const ConnectionsPage = ({ view }: { view: GroupView }) => {
             <Section title={t("gs.onNow")}>
               <RowGroup>
                 {list.map((c) => (
-                  <Row
-                    key={c.id}
-                    icon={CONNECTION_ICON[c.kind]}
-                    label={<bdi>{c.name}</bdi>}
-                    // The address is a secret: only the Connection's own page shows it, when asked.
-                    sub={
-                      c.lastError ? (
-                        <span className="text-danger">{t("gs.stopped", { reason: iso(c.lastError) })}</span>
-                      ) : (
-                        t("gs.landsIn", { kind: t(`gs.conn.${c.kind}`), room: roomOf(c) })
-                      )
-                    }
-                    value={c.enabled ? "" : t("gs.connOff")}
-                    {...(admin ? { href: groupSettingsHref(groupId, "connections", c.id) } : {})}
-                  />
+                  <ConnectionRow key={c.id} c={c} view={view} />
                 ))}
               </RowGroup>
             </Section>

@@ -235,7 +235,7 @@ test(
     await app.tap("Delete")
     await sleep(500)
     await app.read(
-      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
     )
     await comes(where, "2 / 2")
     const mouse = (type: string, y: number) =>
@@ -315,7 +315,7 @@ test(
     await app.tap("Delete")
     await sleep(500)
     await app.read(
-      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
     )
     await comes(() => viewed(app), `1 / ${before - 1}`)
     await app.key("Escape")
@@ -342,7 +342,7 @@ for (const [width, tall] of [
       await app.tap("Delete")
       await sleep(500)
       await app.read(
-        '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+        '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
       )
       await until("the notice", () => app.read<boolean>('return document.querySelector("[data-notice]") !== null'))
       await sleep(700)

@@ -6,11 +6,11 @@ const LONG = 90_000
 afterAll(stop)
 
 type App = Awaited<ReturnType<typeof open>>
-/** What the open menu has, a line under each of its cards. */
+/** What the open menu has, a line for each of its cards. Mark as read is there until the chat, just opened, is read. */
 const cards = (app: App) =>
   until("a menu", () =>
     app.read<ReadonlyArray<string>>(
-      'const m = [...document.querySelectorAll("[role=menu]")].find(seen); return m && [...m.querySelectorAll("[role=group]")].map((g) => [...g.querySelectorAll("[role^=menuitem] > .flex-1 > span:first-child")].map((x) => x.textContent).join(" | "))',
+      'const m = [...document.querySelectorAll("[role=menu]")].find(seen); return m && [...m.querySelectorAll("[role=group]")].map((g) => [...g.querySelectorAll("[role^=menuitem] > .flex-1 > span:first-child")].map((x) => x.textContent).filter((x) => x !== "Mark as read").join(" | "))',
     ),
   )
 /** A name inside a sentence keeps its own direction. */

@@ -78,7 +78,13 @@ export const ConnectPage = ({ done, titleRef }: { done: () => void; titleRef: Re
       toast(t(ok === false ? "copyFailed" : "connect.copied"))
     })
   return (
-    <Page footer={<Button onClick={done}>{t("connect.later")}</Button>}>
+    <Page
+      footer={
+        <Button wide onClick={done}>
+          {t("connect.later")}
+        </Button>
+      }
+    >
       <PageHead titleRef={titleRef} title={t("connect.title")} lead={t("connect.lead")} />
       <ol className="m-0 flex list-none flex-col gap-5 p-0">
         <Step n={1} title={t("connect.go")} hint={t("connect.goHint")} />

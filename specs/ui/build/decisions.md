@@ -29,6 +29,7 @@ Taken 2026-12-26. Each can be changed later.
 | 23 | Swipes in the chat list | on a row: acts on that row (read, pin, mute); on the Folder tabs: changes Folder | – |
 | 24 | The arrow on the closed list's strip | reopens the list and keeps the open chat | – |
 
+
 A choice that needs the server is left out of a screen until its server part is on `main`. A screen never shows a control that does nothing.
 
 ## Left for each area
@@ -45,3 +46,20 @@ A choice that needs the server is left out of a screen until its server part is 
   focus returns to its button after a sheet closes.
 - **Bots:** focus ring on search boxes; Tab reaches `<select>` in windows.
 - **Channels:** the main "Message" button on a profile must be readable.
+
+## Differences kept
+
+Taken while the shipped screens were compared with their mockups (2026-12-28).
+
+| Screen | Difference | Why |
+|---|---|---|
+| Details of a Room | each Member has "…" in place of the chevron, and the owner and admins are marked | its menu needs a visible button (SPEC §1.3) |
+| Details of a Room | a role with "Show these people together" keeps its own heading | the setting promises it |
+| Details of a person | Tell me about, Status, Joined and Remove from Contacts under the Groups | the app does it today; nothing is lost |
+| Menus | Mark as read only while something is unread; Tell me about after Mute | no control that does nothing; decision 3 |
+| Edit Folder | a Save button; chats never in it, Topics, "only Contacts" and every Channel behind More choices | one save for the whole form; nothing is lost |
+| Search in one chat | with Photos, Files or Links the words are looked for on the device, page by page | `messages.search` has no kind |
+| A Group's Bots | a page of Group settings, not a window | it is one of its pages, with the same Back |
+| Share as template | GitHub is a third answer; category, licence, first task and the file are behind More choices | nothing is lost |
+| Delete my photos | "Only this photo" under the main button | one photo of an album can go alone today |
+| Connect a computer | "until 12:15" in place of "for 10 minutes" | the server says when it ends |
