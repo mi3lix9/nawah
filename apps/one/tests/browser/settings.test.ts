@@ -334,3 +334,20 @@ test(
   },
   LONG,
 )
+
+test(
+  "My account stays inside the window when Do not disturb adds a row to it",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("My account")
+    await sleep(700)
+    await app.tap("Do not disturb")
+    await until("the row", () => app.read<boolean>('return document.body.innerText.includes("When I turn it off")'))
+    await sleep(400)
+    const below = await app.read<number>(
+      'return document.querySelector("[data-surface]").getBoundingClientRect().bottom - innerHeight',
+    )
+    expect(below).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)

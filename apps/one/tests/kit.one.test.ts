@@ -64,7 +64,8 @@ test("popover: Arabic starts from the right edge, and it never leaves the window
 
 test("popover: taller than either side, it slides over its opener", () => {
   const p = place({ x: 100, y: 380, w: 80, h: 40 }, { w: 300, h: 700 }, win, { rtl: false })
-  expect([p.top, p.maxHeight]).toEqual([88, 776])
+  // To the edge and no further: what grows while it is open scrolls.
+  expect([p.top, p.maxHeight]).toEqual([88, 700])
 })
 
 test("popover: it leaves the foot of the window free where notices stand", () => {
