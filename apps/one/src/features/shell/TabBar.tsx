@@ -15,7 +15,8 @@ import {
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
+import { haptic } from "../../motion/index.ts"
+import { cn, Icon, press } from "../../ui/index.ts"
 import { useMuteClock } from "./clock.ts"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
@@ -66,9 +67,10 @@ const TabLink = (o: {
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
-      {...(o.active ? { onClick: o.onAgain } : {})}
+      onClick={o.active ? o.onAgain : () => haptic("select")}
       className={cn(
         "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
+        press,
         o.stacked && "min-h-hit",
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}

@@ -3,7 +3,7 @@ import { bigStickerOf, directory, isPromptTitle, messageText, type Store, whoOf 
 import type { Message, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon } from "../../../ui/index.ts"
+import { cn, Icon, pressRow } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import type { MessageActions, Pane } from "./actions.ts"
 import { findMessage } from "./find.ts"
@@ -152,7 +152,8 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
       type="button"
       data-replies=""
       className={cn(
-        "relative -mx-3.25 mt-1.75 -mb-1.75 flex min-h-hit min-w-48 items-center gap-2 px-3.25 text-start text-sub font-semibold focus-visible:-outline-offset-4",
+        "relative -mx-3.25 mt-1.75 -mb-1.75 flex min-h-hit min-w-48 items-center gap-2 rounded-b-bubble px-3.25 text-start text-sub font-semibold focus-visible:-outline-offset-4",
+        pressRow,
         waits ? "text-warn" : !mine && "text-accent-text",
       )}
       style={{ alignSelf: "stretch" }}

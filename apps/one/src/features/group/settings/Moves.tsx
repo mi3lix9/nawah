@@ -27,6 +27,7 @@ export const Moves = ({
     <IconButton
       label={label}
       icon={icon}
+      changes={go !== null}
       aria-disabled={go === null}
       className={cn(go === null && "opacity-50")}
       onClick={() => go?.()}

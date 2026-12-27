@@ -17,7 +17,7 @@ import { memo, type ReactNode, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
-import { Button, cn, Icon, type IconName } from "../../../ui/index.ts"
+import { Button, cn, Icon, type IconName, pressRow } from "../../../ui/index.ts"
 import { ringInside } from "../../../ui/press.ts"
 import { sendText, threadKey } from "../../conversation/composer/send.ts"
 import { cardOf, isLatest, ownerOf, stepsOf } from "./steps.ts"
@@ -169,7 +169,7 @@ export const TurnStatus = ({ m, store }: { m: Message; store: Store }) => {
         type="button"
         disabled={!shows}
         {...(shows ? { "aria-expanded": open } : {})}
-        className={cn(box, "rounded-control", ringInside)}
+        className={cn(box, "rounded-control", pressRow, ringInside)}
         onClick={() => setOpen(!open)}
       >
         {inner}

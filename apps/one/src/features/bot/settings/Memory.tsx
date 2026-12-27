@@ -243,6 +243,7 @@ export const Memory = ({
                       />
                       <IconButton
                         icon="trash"
+                        changes
                         label={t("bs.memoryDelete", { text: b.text })}
                         onClick={() =>
                           void change({ _tag: "delete", line: b.line, nth: b.nth }).then((ok) => {

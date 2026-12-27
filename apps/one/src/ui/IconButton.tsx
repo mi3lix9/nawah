@@ -1,5 +1,6 @@
 import type { JSX } from "one/jsx"
 import { cn } from "./cn.ts"
+import { haptic } from "../motion/haptic.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { press } from "./press.ts"
 
@@ -10,8 +11,16 @@ export function IconButton({
   size = 22,
   className,
   type = "button",
+  changes = false,
+  onClick,
   ...props
-}: Omit<JSX.IntrinsicElements["button"], "children"> & { label: string; icon: IconName; size?: number }) {
+}: Omit<JSX.IntrinsicElements["button"], "children"> & {
+  label: string
+  icon: IconName
+  size?: number
+  /** It changes something at once (saves, moves, removes), and a phone buzzes; one that only opens stays still. */
+  changes?: boolean
+}) {
   return (
     <button
       type={type}
@@ -23,6 +32,10 @@ export function IconButton({
         className,
       )}
       {...props}
+      onClick={(e) => {
+        onClick?.(e)
+        if (changes) haptic("select")
+      }}
     >
       <Icon name={icon} size={size} />
     </button>

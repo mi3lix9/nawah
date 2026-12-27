@@ -1,5 +1,6 @@
 import type { JSX } from "one/jsx"
 import { cn } from "./cn.ts"
+import { haptic } from "../motion/haptic.ts"
 import { press } from "./press.ts"
 
 /** `main` one per screen, `plain`, `danger` (solid: it does what can't be undone). The rest are older names. */
@@ -33,6 +34,7 @@ export function Button({
   disabled,
   className,
   type = "button",
+  onClick,
   ...props
 }: JSX.IntrinsicElements["button"] & { variant?: ButtonVariant; wide?: boolean; busy?: boolean }) {
   return (
@@ -42,6 +44,10 @@ export function Button({
       {...(busy ? { "aria-busy": true } : {})}
       className={cn(buttonBase, variants[variant], wide && "min-h-12.5 w-full", className)}
       {...props}
+      onClick={(e) => {
+        onClick?.(e)
+        if (variant === "main" || variant === "primary") haptic("select")
+      }}
     />
   )
 }

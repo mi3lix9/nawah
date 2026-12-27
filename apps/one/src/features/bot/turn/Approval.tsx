@@ -26,7 +26,7 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
 import { useSession } from "../../../session/provider.tsx"
-import { Button, Choice, cn, Icon, type IconName, Sheet } from "../../../ui/index.ts"
+import { Button, Choice, cn, Icon, type IconName, press, Sheet } from "../../../ui/index.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadBotPlaces } from "../settings/Groups.tsx"
 import { ActionDetails } from "./ActionDetails.tsx"
@@ -235,7 +235,10 @@ const Answered = ({
 const Link = ({ words, onClick }: { words: string; onClick: () => void }) => (
   <button
     type="button"
-    className="inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-2 text-sub font-semibold text-accent-text"
+    className={cn(
+      "inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-2 text-sub font-semibold text-accent-text",
+      press,
+    )}
     onClick={onClick}
   >
     {words}
@@ -320,7 +323,7 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
         type="button"
         id={`approval-${m.ref ?? m.id}`}
         aria-expanded={false}
-        className={cn(card, "flex-row items-center gap-3 px-4 py-2 text-start")}
+        className={cn(card, "flex-row items-center gap-3 px-4 py-2 text-start", press)}
         onClick={() => setShown(true)}
       >
         <Icon name="shield" size={20} className="text-warn" />
@@ -413,7 +416,10 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
           {setting ? (
             <button
               type="button"
-              className="-my-3 inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-1 font-semibold text-accent-text"
+              className={cn(
+                "-my-3 inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-1 font-semibold text-accent-text",
+                press,
+              )}
               onClick={() => openSheet({ _tag: "BotSettings", botId: m.authorId, ...setting })}
             >
               {t("bs.change")}

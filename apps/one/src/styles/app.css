@@ -283,13 +283,8 @@ button:not(:disabled) {
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------
-   Brief and quiet: short ease-out, small distances, content fades rather than travels, nothing
-   overshoots. Reduce Motion turns it off. */
-:root {
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --dur-1: 120ms;
-  --dur-2: 200ms;
-}
+   Brief and quiet: small distances, content fades rather than travels, on the `snappy` spring. Reduce Motion turns it
+   off. */
 
 /* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
 @keyframes enter-rise {
@@ -305,14 +300,14 @@ button:not(:disabled) {
   }
 }
 .enter-rise {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 dialog[open],
 [role="dialog"] {
-  animation: enter-pop var(--dur-2) var(--ease-out) both;
+  animation: enter-pop var(--spring-snappy-time) var(--spring-snappy) both;
 }
 .fixed[role="status"][aria-live] {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

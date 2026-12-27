@@ -4,7 +4,7 @@ import type { Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { BotTag, cn } from "../../../ui/index.ts"
+import { BotTag, cn, press } from "../../../ui/index.ts"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
 import { reachName } from "./reach.ts"
@@ -30,7 +30,7 @@ export const SenderButton = ({
       ? { "aria-label": t("members.profileOf", { name: who.name }) }
       : { "aria-hidden": true as const, tabIndex: -1 })}
     data-sender-open={who.id}
-    className={className}
+    className={cn(press, className)}
     onClick={() => act.profile(who.id)}
     {...(process.env.ONE_PLATFORM === "web"
       ? {

@@ -46,6 +46,7 @@ import {
   Menu,
   type MenuItem,
   PageList,
+  pressRow,
   SearchPill,
   Skeleton,
   useToast,
@@ -124,14 +125,9 @@ const WithMenu = ({
   )
 }
 
-const ROW =
-  "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name transition-colors duration-snappy max-md:min-h-13"
+const ROW = "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name max-md:min-h-13"
 const look = (active: boolean, unread: boolean) =>
-  cn(
-    ROW,
-    active ? "bg-selected" : "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-    unread ? "font-semibold text-ink" : "text-ink-2",
-  )
+  cn(ROW, pressRow, active && "bg-selected", unread ? "font-semibold text-ink" : "text-ink-2")
 
 /** What is new: "@" when someone means me, else a dot. Said in words too. */
 const News = ({

@@ -74,7 +74,7 @@
   animation: menu-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
 }
 
-/* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Quick in, eased out. */
+/* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Down at once, back on the `snappy` spring. */
 .side-row:active:not([aria-current="page"]),
 a:active:not([aria-current]) {
   background-color: var(--hover);
@@ -86,9 +86,9 @@ button:active:not(:disabled, .side-row) {
 a,
 button {
   transition:
-    background-color 140ms ease-out,
-    opacity 140ms ease-out,
-    transform 160ms ease-out;
+    background-color var(--spring-snappy-time) var(--spring-snappy),
+    opacity var(--spring-snappy-time) var(--spring-snappy),
+    transform var(--spring-snappy-time) var(--spring-snappy);
 }
 
 /* The floating tab bar's action button pops in when the tab changes. */
