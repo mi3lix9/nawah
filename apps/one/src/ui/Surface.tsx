@@ -48,8 +48,8 @@ export interface SurfaceProps {
 }
 
 const NATIVE = process.env.ONE_PLATFORM !== "web"
-/** Out of sight, but with a size on native: a screen reader there passes over what has none. */
-const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-1 overflow-hidden text-transparent" : "sr-only"
+/** Out of sight. On native it has a size, or a screen reader passes over it: as tall as the room over the content. */
+const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-2 overflow-hidden text-transparent" : "sr-only"
 
 const isAnchor = (a: unknown): a is Anchor => typeof (a as Anchor | null)?.w === "number"
 /** The element behind a ref; an element or a press as it is. */
@@ -189,6 +189,13 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     [],
   )
 
+  // A screen reader on a phone has no Escape, and no way to the scrim.
+  const close =
+    p.head == null ? (
+      <button type="button" tabIndex={-1} className={cn(CLOSE, NATIVE && docked && "h-3")} onClick={p.onClose}>
+        {word("close")}
+      </button>
+    ) : null
   return (
     <>
       <div
@@ -256,10 +263,12 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             )}
           >
             {docked && !p.full ? (
-              <div ref={drag.bar as never} className="shrink-0 cursor-grab touch-none select-none">
+              <div ref={drag.bar as never} className="relative shrink-0 cursor-grab touch-none select-none">
                 <div aria-hidden="true" className="flex justify-center pt-2">
                   <span className="h-1 w-9 rounded-pill bg-rule-strong" />
                 </div>
+                {/* In the bar, so that a finger on it still drags. */}
+                {close}
                 {p.head}
               </div>
             ) : (
@@ -279,12 +288,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             {p.foot == null ? null : (
               <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
-            {/* A screen reader on a phone has no Escape, and no way to the scrim. */}
-            {p.head == null ? (
-              <button type="button" tabIndex={-1} className={CLOSE} onClick={p.onClose}>
-                {word("close")}
-              </button>
-            ) : null}
+            {docked && !p.full ? null : close}
           </div>
         </UI.Focus.Scope>
       </div>
