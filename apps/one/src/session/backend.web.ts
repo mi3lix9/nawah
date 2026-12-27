@@ -1,6 +1,8 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
 // of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
+// `&fresh` (an account made a moment ago), `&down` (no answer),
+// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&fresh` (an account made a moment ago), `&down` (no answer).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
@@ -50,12 +52,19 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          ...(query.has("chats") ? { chats: query.get("chats") as "many" } : {}),
           big: query.has("big"),
           member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        // Somebody I don't know asks to chat.
+        if (query.has("asks"))
+          db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
+        const net = query.get("net")
+        if (net === "down") db.trouble.setOnline(false)
+        if (net === "slow" || net === "error") db.trouble.all = net
         for (const tag of query.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
         for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
         if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)

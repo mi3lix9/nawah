@@ -27,6 +27,7 @@ import {
   SkeletonRows,
 } from "../../ui/index.ts"
 import { loadBlockedList, loadContactsList } from "../privacy/actions.ts"
+import { MyPhoto } from "../shell/AccountMenu.tsx"
 import { PersonAvatar, useRowAvatar } from "../shell/avatars.tsx"
 import { useListTopBy } from "../shell/listTop.ts"
 import { rowLook } from "../shell/rowLook.ts"
@@ -203,6 +204,7 @@ export const ContactsList = () => {
     <div className="flex min-h-0 flex-1 flex-col">
       <TabHeader
         title={t("contacts.title")}
+        lead={<MyPhoto />}
         action={<IconButton label={t("con.add")} icon="userPlus" className="text-ink" onClick={() => addPerson()} />}
       >
         <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />

@@ -8,6 +8,12 @@ import { setUi, useUi } from "./ui.ts"
 /** Loads a Group into the store; an id I can't see sets `ui.missing`. A Room that isn't in it says so (./pages.tsx). */
 export const useGroupLoad = (groupId: string, roomId?: string): { readonly missing: boolean } => {
   const session = useSession()
+  // Asked again when the connection comes back: it may be gone since.
+  const online = useSessionState().connection === "online"
+  useEffect(() => {
+    session.setOpenGroup(groupId)
+    return () => session.setOpenGroup(null)
+  }, [session, groupId])
   useEffect(() => {
     let live = true
     setUi((u) => (u.missing === groupId ? { missing: null } : {}))
@@ -24,7 +30,7 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
     return () => {
       live = false
     }
-  }, [session, groupId, roomId])
+  }, [session, groupId, roomId, online])
   useCloseWhenGone(groupId)
   return { missing: useUi((u) => u.missing === groupId) }
 }
