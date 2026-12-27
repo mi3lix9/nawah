@@ -33,10 +33,13 @@ export const ChannelFields = ({
   form,
   onChange,
   errors,
+  opens = false,
 }: {
   form: ChannelForm
   onChange: (form: ChannelForm) => void
   errors: FormErrors
+  /** In a sheet that opens ready to type; on a page the keyboard would cover half of it. */
+  opens?: boolean
 }) => (
   <div className="flex flex-col gap-4">
     <Field
@@ -46,7 +49,7 @@ export const ChannelFields = ({
       maxLength={80}
       placeholder={t("ch.nameHint")}
       error={errors.name ?? null}
-      data-autofocus=""
+      {...(opens ? { "data-autofocus": "" } : {})}
     />
     <Field
       label={t("ch.aboutLabel")}

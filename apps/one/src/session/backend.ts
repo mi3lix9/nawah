@@ -2,7 +2,6 @@
 // screen (the demo or a real server) and the device keeps the choice. Nothing saved: the build's
 // ONE_PUBLIC_NAWAH_URL, else the demo with ONE_PUBLIC_NAWAH_FAKE=1, else none (the welcome asks).
 import { layerReal } from "@nawah/client"
-import { OPEN_RULES, WORKSPACE_RULES } from "@nawah/contracts"
 import type { Layer } from "effect"
 import { demo, type Server } from "./server.ts"
 import { localTokens, readPref, writePref } from "./storage.ts"
@@ -37,25 +36,5 @@ export const saveServer = (s: Server) =>
 
 export const backend = (s: Server): Promise<Layer.Layer<never>> =>
   s.kind === "demo"
-    ? import("@nawah/client/fake").then((m) => {
-        const q = new Map((readPref("qa") ?? "").split("&").filter(Boolean).map((p) => p.split("=") as [string, string]))
-        const db = new m.FakeDb(Date.now, {
-          photoBucket: !q.has("nobucket"),
-          rules: { ...(q.has("workspace") ? WORKSPACE_RULES : OPEN_RULES), ...(q.has("closed") ? { signUp: "closed" } : {}), ...(q.has("inviteonly") ? { signUp: "invite" } : {}) } as never,
-          signedOut: q.has("signedout") || q.has("setup"),
-          needsSetup: q.has("setup"), big: q.has("big"), member: q.get("as") === "member",
-          fresh: q.has("fresh"), down: q.has("down"),
-          ...(q.has("name") ? { serverName: q.get("name")! } : {}),
-        })
-        for (const tag of q.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
-        for (const tag of q.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
-        if (q.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)
-        if (q.has("nochannels")) for (const x of db.channels.members.values()) x.delete(db.meId)
-        if (q.has("friends")) db.friends()
-        if (q.has("shared")) db.shareMedia(Number(q.get("shared")) || 12)
-        if (q.has("crowd")) db.crowd(Number(q.get("crowd")))
-        const rooms = (db as unknown as { rooms: Map<string, { id: string; name: string }> }).rooms
-        writePref("qaRooms", JSON.stringify([...(rooms?.values?.() ?? [])].map((r) => [r.name, r.id])))
-        return m.layerFake(db) as Layer.Layer<never>
-      })
+    ? import("@nawah/client/fake").then((m) => m.layerFake(new m.FakeDb(Date.now)) as Layer.Layer<never>)
     : Promise.resolve(layerReal(s.url, localTokens) as Layer.Layer<never>)

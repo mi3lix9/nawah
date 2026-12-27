@@ -123,7 +123,7 @@ export const NewChannel = ({ open, onClose }: Open) => {
       >
         <Lead>{t("ch.newLead")}</Lead>
         <div className="pt-2">
-          <ChannelFields form={form} onChange={setForm} errors={errors} />
+          <ChannelFields opens form={form} onChange={setForm} errors={errors} />
         </div>
         <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true">
           {t("ch.make")}

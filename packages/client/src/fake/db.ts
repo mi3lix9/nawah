@@ -3131,7 +3131,7 @@ export class FakeDb {
       })
     }
     const scene = (hue: number) =>
-      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="hsl(${hue} 70% 78%)"/><circle cx="600" cy="160" r="70" fill="hsl(${hue + 40} 90% 88%)"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="hsl(${hue} 45% 38%)"/></svg>`)}`
+      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="hsl(${hue}, 70%, 78%)"/><circle cx="600" cy="160" r="70" fill="hsl(${hue + 40}, 90%, 88%)"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="hsl(${hue}, 45%, 38%)"/></svg>`)}`
     for (let i = 0; i < n; i++)
       add(i, "", { kind: "image", contentType: "image/svg+xml", name: `photo-${i + 1}.svg` }, scene((i * 47) % 360))
     add(n, "", { kind: "video", contentType: "video/mp4", name: "walk.mp4", durationMs: 24_000 })
