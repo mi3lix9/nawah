@@ -1,37 +1,39 @@
-// The day floating at the top of a message list while it scrolls (Telegram): the day of the topmost message on screen,
-// fading out a moment after the scroll stops. The list has no day dividers; this is how people find a date.
+// The day floating under the top bar while a list is scrolled: the day of the topmost message on screen. It fades out a
+// moment after the scroll stops.
 import { dayLabel } from "@nawah/client"
-import { type Ref, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { cn } from "../../ui/index.ts"
-import { DayChip } from "./message/parts.tsx"
+import { Pill } from "./message/lines.tsx"
 
-const IDLE_MS = 1200
+const IDLE = 1200
 
-export const useFloatingDay = () => {
+/** A scroll moved the list: the topmost message's time, or nothing where its day is written already. */
+export type ShowDay = (at: number | undefined) => void
+
+export const DayFloat = ({ show, top }: { show: { current: ShowDay }; top: number }) => {
   const [label, setLabel] = useState<string | null>(null)
   const [shown, setShown] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  /** A scroll moved the list: `at` is the topmost message's time. */
-  const show = (at: number | undefined) => {
-    if (at === undefined) return
-    setLabel(dayLabel(at, Date.now()))
-    setShown(true)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setShown(false), IDLE_MS)
-  }
-  return { label, shown, show }
+  useEffect(() => {
+    show.current = (at) => {
+      if (at === undefined) return setShown(false)
+      setLabel(dayLabel(at, Date.now()))
+      setShown(true)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setShown(false), IDLE)
+    }
+    return () => clearTimeout(timer.current)
+  }, [show])
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-x-0 z-10 flex justify-center transition-opacity duration-fade",
+        shown && label ? "opacity-100" : "opacity-0",
+      )}
+      style={{ top: top + 4 }}
+    >
+      {label ? <Pill>{label}</Pill> : null}
+    </div>
+  )
 }
-
-export const DayFloat = (o: { label: string | null; shown: boolean; ref?: Ref<HTMLDivElement> }) => (
-  <div
-    ref={o.ref}
-    aria-hidden
-    className={cn(
-      "day-float pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-300",
-      o.shown && o.label ? "opacity-100" : "opacity-0",
-    )}
-  >
-    {o.label ? <DayChip label={o.label} /> : null}
-  </div>
-)

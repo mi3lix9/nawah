@@ -269,6 +269,49 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect(
+    "an old message that changes doesn't stand alone before the loaded ones: the pages between would be lost",
+    () =>
+      Effect.sync(() => {
+        let { store } = teamStore()
+        const design = roomConv(store, "design")
+        const [old, first, last] = [1, 2, 3].map(() => msg({ conversationId: design, authorId: "p_hassan" as never }))
+        store = { ...store, messages: { ...store.messages, [design]: [first!, last!] }, roots: { [old!.id]: old! } }
+        const put = (message: Message) => (store = applyLive(store, { _tag: "MessageUpserted", message }, none))
+        const pinned = { ...old!, pinnedAt: 5 }
+        put(pinned)
+        assert.deepStrictEqual(
+          store.messages[design]!.map((m) => m.id),
+          [first!.id, last!.id],
+        )
+        // The open Thread it starts follows it.
+        assert.strictEqual(store.roots[old!.id]!.pinnedAt, 5)
+        put({ ...first!, body: "changed" })
+        assert.strictEqual(store.messages[design]![0]!.body, "changed")
+        store = applyLive(store, { _tag: "HomeRowRemoved", conversationId: design as never, groupId: null }, none)
+        assert.deepStrictEqual(store.roots, {})
+      }),
+  )
+
+  it.effect("a Read marker before the newest message leaves the room unread, and says how far I read", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const design = roomConv(store, "design")
+      const first = msg({ conversationId: design, authorId: "p_hassan" as never })
+      store = { ...store, messages: { ...store.messages, [design]: [] } }
+      for (const message of [first, msg({ conversationId: design, authorId: "p_hassan" as never })])
+        store = applyLive(store, { _tag: "MessageUpserted", message }, none)
+      const read = (seq: number) =>
+        applyLive(
+          store,
+          { _tag: "Read", marker: { conversationId: design as never, memberId: "p_ali" as never, seq } },
+          none,
+        )
+      assert.strictEqual(teamRow(read(first.seq)).unreadRooms, 1)
+      assert.strictEqual(teamRow(read(999)).unreadRooms, 0)
+    }),
+  )
+
   it.effect("my Read marker clears the room and recounts the Group", () =>
     Effect.sync(() => {
       let { store } = teamStore()

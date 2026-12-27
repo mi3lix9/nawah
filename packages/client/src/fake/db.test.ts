@@ -133,6 +133,19 @@ describe("FakeDb refusals", () => {
     refuses(() => d.deleteThread(omars.root.id), "Invalid", /Not a thread/)
   })
 
+  it("a Thread's replies come a page at a time, the newest first", () => {
+    const db = new FakeDb(() => 10_000_000_000)
+    const root = [...db.messages.values()].flat().find((x) => x.replyCount > 0)!
+    for (let i = 0; i < 130; i++)
+      db.insertMessage({ conversationId: root.conversationId, authorId: "p_ali", body: `r${i}`, threadRootId: root.id })
+    const last = db.thread(root.id, null, 100).replies
+    assert.strictEqual(last.length, 100)
+    assert.strictEqual(last.at(-1)!.body, "r129")
+    const before = db.thread(root.id, last[0]!.seq, 100).replies
+    assert.strictEqual(before.at(-1)!.body, "r29")
+    assert.strictEqual(before.length, db.find(root.id)!.replyCount - 100)
+  })
+
   it("threads: replying or being mentioned follows a thread; I can stop following; only followed ones list as mine", () => {
     const d = db()
     d.delay = 0

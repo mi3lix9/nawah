@@ -189,8 +189,16 @@ export const dayLabel = (t: number, now: number) => {
   return new Date(t).toLocaleDateString(intlTag(), { weekday: "long", month: "short", day: "numeric" })
 }
 
-export const timeLabel = (t: number) =>
-  new Date(t).toLocaleTimeString(intlTag(), { hour: "2-digit", minute: "2-digit" })
+/** Made once a language: every message has a time, and making one costs far more than using it. */
+const clocks = new Map<string | undefined, Intl.DateTimeFormat>()
+const clock = () => {
+  const tag = intlTag()
+  const made = clocks.get(tag) ?? new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit" })
+  clocks.set(tag, made)
+  return made
+}
+
+export const timeLabel = (t: number) => clock().format(t)
 
 /** Home list time: hh:mm today, else a short date. */
 export const rowTime = (t: number, now: number) =>

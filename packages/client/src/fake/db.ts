@@ -342,6 +342,8 @@ export class FakeDb {
       readonly member?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** A Chat with Zahraa of this many messages, the last 40 unread. */
+      readonly longChat?: number
       /** `false`: a server without push keys. */
       readonly push?: boolean
       /** `false`: somebody else runs the server. */
@@ -355,6 +357,7 @@ export class FakeDb {
     } = {},
   ) {
     this.seed()
+    if (options.longChat) this.seedLongChat(options.longChat)
     if (options.big) seedBigGroup(this)
     if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
@@ -466,6 +469,20 @@ export class FakeDb {
   nextId(prefix: string) {
     this.seq += 1
     return `${prefix}_${this.seq.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+  }
+
+  /** Whether the app reaches the server; `nawahFake.setOnline(false)` pulls the plug. */
+  online = true
+  /** The messages of a chat come only once this resolves: to look at a chat while it loads. */
+  hold: Promise<void> | null = null
+  private readonly plugs = new Set<(online: boolean) => void>()
+  setOnline(online: boolean) {
+    this.online = online
+    for (const f of this.plugs) f(online)
+  }
+  onPlug(f: (online: boolean) => void) {
+    this.plugs.add(f)
+    return () => this.plugs.delete(f)
   }
 
   listen(f: (e: LiveEvent) => void) {
@@ -1631,14 +1648,15 @@ export class FakeDb {
       .map((m) => this.read(m))
   }
 
-  thread(rootId: string) {
+  thread(rootId: string, beforeSeq: number | null = null, limit = 100) {
     const root = this.find(rootId)
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
     return {
       root: this.hidden.has(root.id) ? this.tombstone(root) : this.read(root),
       replies: (this.messages.get(root.conversationId) ?? [])
-        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id))
+        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id) && (beforeSeq === null || m.seq < beforeSeq))
+        .slice(-limit)
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
       mutedUntil: this.chats.threadMutedUntil(rootId),
@@ -2157,7 +2175,11 @@ export class FakeDb {
 
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
-    if (m.authorId !== this.meId) {
+    const channel = this.channels.byConversation(c.id)
+    if (m.authorId !== this.meId && channel) {
+      if (!this.channels.amAdmin(channel.id))
+        throw new FakeError("Forbidden", "Only the author can delete a message here")
+    } else if (m.authorId !== this.meId) {
       const groupId = this.groupOf(c)
       const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
       if (role !== "owner" && role !== "admin")
@@ -3306,6 +3328,29 @@ export class FakeDb {
 
   // ---- seed --------------------------------------------------------------------
 
+  /** Two people who never stop: short and long messages, runs, several days, Arabic, reactions and answers. */
+  private seedLongChat(count: number) {
+    const them = "p_zahraa"
+    const chat = this.addConversation("chat", { createdAt: this.now() - 400 * DAY })
+    const list: Array<Message> = []
+    this.messages.set(chat.id, list)
+    for (let i = 0; i < count; i++) {
+      const author = i % 7 < 4 || i >= count - 40 ? them : this.meId
+      const m = this.insertMessage({
+        conversationId: chat.id,
+        authorId: author,
+        body: `${LONG_LINES[(i * 7) % LONG_LINES.length]!} (${i + 1})`,
+        createdAt: this.now() - (count - i) * 9 * MIN,
+      })
+      if (i % 11 === 0) list[i] = { ...m, reactions: [{ emoji: "👍", memberIds: [id(this.meId)], sticker: null }] }
+      if (i % 17 === 5) this.replyToIds.set(m.id, list[i - 3]!.id)
+    }
+    this.participants
+      .get(chat.id)!
+      .set(this.meId, list.at(-41)?.seq ?? 0)
+      .set(them, list.at(-1)?.seq ?? 0)
+  }
+
   private seed() {
     const t0 = this.now()
     const person = (
@@ -3930,6 +3975,19 @@ export class FakeDb {
     void omar
   }
 }
+
+const LONG_LINES = [
+  "Morning!",
+  "Can you send me the photos from Friday?",
+  "The train is ten minutes late again, so I will walk from the old station and meet everyone at the corner.",
+  "Yes",
+  "هل وصلت الرسالة؟ سأكون هناك بعد الظهر إن شاء الله",
+  "I read the whole thing twice. The first part is good, the second part needs an example, and the last page can go: nobody will miss it, and the text gets easier to read without it.",
+  "Ok 👍",
+  "Dinner at eight?",
+  "تمام",
+  "Two things:\n- bring the charger\n- call Mama",
+] as const
 
 const activity = (row: HomeRow) =>
   row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)

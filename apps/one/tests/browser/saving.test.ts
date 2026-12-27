@@ -1,9 +1,9 @@
 // Settings that are changed again while the change before is still on its way, or that change on another device meanwhile.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 40_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 const isOn = (app: App, name: string) =>

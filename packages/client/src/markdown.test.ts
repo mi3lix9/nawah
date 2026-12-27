@@ -70,6 +70,21 @@ describe("parseMarkdown", () => {
         ],
       },
     ])
+    // One numbered line is a sentence ("2026. What a year"), not a list: it stays as it was typed.
+    expect(parseMarkdown("2026. What a *year*")).toEqual([
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", text: "2026. What a " },
+          { type: "em", children: [{ type: "text", text: "year" }] },
+        ],
+      },
+    ])
+    expect(parseMarkdown("5) Ok")).toEqual([{ type: "paragraph", children: [{ type: "text", text: "5) Ok" }] }])
+    expect(parseMarkdown("1. a\n   - b")).toMatchObject([
+      { type: "paragraph", children: [{ type: "text", text: "1. a" }] },
+      { type: "list", ordered: false },
+    ])
     const ordered = parseMarkdown("3. a\n4. b")[0]
     expect(ordered).toMatchObject({ type: "list", ordered: true, start: 3 })
     const tasks = parseMarkdown("- [x] done\n- [ ] todo")[0] as Extract<Block, { type: "list" }>

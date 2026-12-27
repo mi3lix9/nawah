@@ -229,7 +229,7 @@ const Day = ({ at }: { at: number }) => (
 const Loaded = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) => {
   const { store } = useSessionState()
   const { conversationId } = channel
-  useOpenConversation(conversationId)
+  useOpenConversation(conversationId, true)
   const { failed, retry, older } = usePosts(conversationId)
   const tail = useTailRows(conversationId, null)
   const picked = useUi((u) => u.channelTopic[conversationId] ?? null)

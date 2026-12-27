@@ -9,20 +9,18 @@ import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
 import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/BotSettings.tsx"
 import { TaskEditor } from "../bot/settings/TaskEditor.tsx"
 import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
-import { DeleteMessagesSheet, ForwardSheet } from "../conversation/select/ForwardSheet.tsx"
 import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
 import { isSettingsSheet, SettingsSheets } from "../settings/SettingsSheets.tsx"
-import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
 import { NewStickerPackSheet } from "../stickers/StickersPage.tsx"
-import { PinMessageConfirm, UnpinAllConfirm } from "../conversation/pins/Pins.tsx"
+import { ConversationSheets, isConversationSheet } from "../conversation/sheets.tsx"
 import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
 const close = () => openSheet(null)
@@ -39,18 +37,8 @@ const titleOf = (s: SheetT, store: Store) => {
       return t("stickers.newPack")
     case "SavedStickers":
       return t("stickers.savedTitle")
-    case "DeleteThread":
-      return t("threads.delete")
     case "HtmlPage":
       return s.title
-    case "DeleteMessages":
-      return t("select.deleteTitle", { count: s.ids.length })
-    case "PinMessage":
-      return t("pins.askTitle")
-    case "UnpinAll":
-      return t("pins.unpinAllTitle")
-    case "Forward":
-      return t("select.forwardTo")
     case "BotSettings":
       return t("title.botSettings")
     case "NewBot":
@@ -72,16 +60,6 @@ const titleOf = (s: SheetT, store: Store) => {
 
 const Body = ({ s }: { s: SheetT }) => {
   switch (s._tag) {
-    case "DeleteThread":
-      return <DeleteThreadSheet />
-    case "DeleteMessages":
-      return <DeleteMessagesSheet />
-    case "PinMessage":
-      return <PinMessageConfirm key={s.messageId} messageId={s.messageId} />
-    case "UnpinAll":
-      return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} />
-    case "Forward":
-      return <ForwardSheet />
     case "HtmlPage":
       return <HtmlPageSheet />
     case "EditAutomation":
@@ -158,7 +136,8 @@ const backOf = (s: SheetT) =>
 export const SheetHost = () => {
   const asked = useUi((u) => u.sheet)
   // Those draw their own frame.
-  const s = isGroupSheet(asked) || isFeedSheet(asked) || isSettingsSheet(asked) ? null : asked
+  const s =
+    isConversationSheet(asked) || isGroupSheet(asked) || isFeedSheet(asked) || isSettingsSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
@@ -199,12 +178,6 @@ export const SheetHost = () => {
         onCancel={cancel}
         full={full}
         className={cn(
-          (s?._tag === "DeleteThread" ||
-            s?._tag === "DeleteMessages" ||
-            s?._tag === "PinMessage" ||
-            s?._tag === "UnpinAll") &&
-            "md:max-w-md",
-          s?._tag === "Forward" && "md:max-w-[440px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
           (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
           (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
@@ -227,6 +200,7 @@ export const SheetHost = () => {
           </>
         ) : null}
       </Sheet>
+      <ConversationSheets />
       <FeedSheets />
       <GroupSheets />
       <SettingsSheets sheet={asked} />

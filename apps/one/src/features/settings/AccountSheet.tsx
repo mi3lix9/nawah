@@ -165,7 +165,7 @@ export const MyPhotoButton = () => {
   )
 }
 
-/** More, in a chat's top bar: My account is there, where my photo isn't on screen. */
+/** More, in a Bot chat's top bar, which has no menu of its own: My account is there, where my photo isn't on screen. */
 export const ChatMoreButton = () => {
   const { listShown } = useShell()
   const el = useRef<HTMLSpanElement>(null)

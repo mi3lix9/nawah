@@ -1,19 +1,28 @@
 import { One } from "one"
 import { type ReactNode, useEffect } from "react"
-import { useNoticesHeld } from "./noticePlace.ts"
+import { useHighestFoot, useNoticesHeld } from "./noticePlace.ts"
 import { Notices } from "./Notices.tsx"
 import { type Held, type ToastAction, toasts } from "./toasts.ts"
 import { word } from "./words.ts"
 
+/** Clear of the tabs and of a composer of one line. */
+const OVER_TABS = 92
+
 /** Mount once near the root: the notices draw over the page, or in what is open over it. */
 export function ToastHost({ children }: { children: ReactNode }) {
   const held = useNoticesHeld()
+  const foot = useHighestFoot()
   // Leaving the app: what waits behind an Undo happens now, not never.
   useEffect(() => One.AppState.subscribe((s) => s === "background" && void toasts.flush()), [])
   return (
     <>
       {children}
-      {held ? null : <Notices className="fixed inset-x-0 bottom-23 z-60 mb-[env(safe-area-inset-bottom)] px-3" />}
+      {held ? null : (
+        <Notices
+          bottom={Math.max(OVER_TABS, foot + 8)}
+          className="fixed inset-x-0 z-60 mb-[env(safe-area-inset-bottom)] px-3"
+        />
+      )}
     </>
   )
 }

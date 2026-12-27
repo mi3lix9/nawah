@@ -190,172 +190,60 @@ button:not(:disabled) {
     0 0 0 1px var(--glass-border),
     var(--glass-shadow);
 }
-/* A conversation over the wallpaper: its page is see-through. */
+/* The page of a chat: the wallpaper shows through. */
 .glass-frame {
   background: transparent;
 }
-/* The top bar: no strip, only capsules; messages scroll under it. */
-.glass-top {
-  position: relative;
-  z-index: 10;
-  height: 64px;
-  padding: 8px 12px;
-  border-bottom-width: 0;
-  background: transparent;
-  pointer-events: none;
+
+/* ---- A conversation (features/conversation) ---------------------------------------------------------------------- */
+/* The messages dissolve under the floating bar. */
+.talk-fade {
+  mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
-.glass-top > * {
-  pointer-events: auto;
+/* The bar and the composer lie right over text: more of the page's color than the lists' glass. */
+[data-topbar].glass,
+.talk-foot .glass {
+  background: color-mix(in srgb, var(--glass-bg), var(--bg) 45%);
 }
-/* A header without capsules (a Bot chat's) floats as one glass bar instead. */
-.glass-top:not(:has(> .glass-pill)) {
-  height: auto;
-  margin: 8px 12px 0;
-  padding: 8px 12px;
-  border-radius: 9999px;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow:
-    0 0 0 1px var(--glass-border),
-    var(--glass-shadow);
+.talk-bubble {
+  box-shadow: 0 1px 1px color-mix(in srgb, var(--scrim) 14%, transparent);
 }
-/* In the components layer so a capsule's own padding utilities (px-2, pe-5) win over this default. */
-@layer components {
-  .glass-pill {
-    min-height: 48px;
-    border-radius: 9999px;
-    padding: 4px;
-    background: var(--glass-bg);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
+/* Words and small buttons straight on the wallpaper. No blur: there may be thirty of them on a moving list. */
+.talk-pill {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+.talk-chip {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.talk-picked {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* The message I was just taken to. */
+.talk-flash {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+/* features/conversation/message/atRest.ts */
+.at-rest {
+  transform: none !important;
+  opacity: 1 !important;
+  will-change: auto !important;
+}
+.at-rest > [data-swipe-mark] {
+  display: none;
+}
+/* The buttons beside a message: with the pointer or the keyboard on it. The last message's always show. */
+.talk-beside {
+  opacity: 0;
+}
+.talk-row:hover > .talk-beside,
+.talk-row:focus-within > .talk-beside {
+  opacity: 1;
+}
+@media (hover: none) {
+  .talk-beside {
+    display: none;
   }
-}
-/* The messages run under the top bar and the composer: spacers keep the first and last ones clear. */
-/* Controls inside a capsule follow its shape; popovers opened from them keep card corners. */
-.glass-pill :is(button, input, a, label, [data-pill]):not(:is(.absolute, .fixed) *) {
-  border-radius: 9999px;
-}
-.glass-top:has(> .glass-pill) + .glass-scroll {
-  margin-top: -64px;
-}
-.glass-top:has(> .glass-pill) + .glass-scroll > .glass-scroll-body::after {
-  content: "";
-  flex: none;
-  height: 80px;
-}
-.glass-scroll {
-  margin-bottom: -76px;
-}
-.glass-scroll-body::before {
-  content: "";
-  flex: none;
-  height: 76px;
-}
-.glass-scroll #unread-divider {
-  scroll-margin-top: 88px;
-}
-/* The floating day sits just under the top bar's capsules, clear of the fade. */
-.glass-top:has(> .glass-pill) + .glass-scroll > .day-float {
-  top: 64px;
-}
-.glass-scroll ~ * {
-  position: relative;
-}
-/* Messages dissolve before they reach the composer (and, under capsules, the top bar), so none shows through the
-   gaps between capsules or under the glass. At rest the spacers keep the first and last message fully clear. */
-.glass-scroll-body {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 84px), transparent calc(100% - 44px));
-}
-.glass-top:has(> .glass-pill) + .glass-scroll > .glass-scroll-body {
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 56px,
-    #000 96px,
-    #000 calc(100% - 84px),
-    transparent calc(100% - 44px)
-  );
-}
-/* The top bar's capsules and the composer are more opaque than the sidebar glass: text sits right under them. */
-.glass-top > .glass-pill,
-.glass-top > [data-bar] > .glass-pill,
-.glass-scroll ~ * .glass {
-  background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
-  backdrop-filter: blur(16px) saturate(1.4);
-}
-/* A narrow conversation (`data-narrow`, TopBar): the joined capsule carries the glass, so the title and actions inside it drop their own. */
-.glass-top[data-narrow] > [data-bar] > .glass-pill {
-  min-height: 40px;
-  padding-block: 0;
-  background: none;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-/* The pin capsule (Telegram macOS): between the title and the actions in a wide conversation, on its own line under
-   the bar in a narrow one. Its own glass, since the joined capsule strips its children's. */
-.pin-capsule {
-  min-height: 48px;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
-  backdrop-filter: blur(16px) saturate(1.4);
-  box-shadow:
-    0 0 0 1px var(--glass-border),
-    var(--glass-shadow);
-}
-.glass-top:not([data-narrow]) > .pin-capsule {
-  flex: 1 1 0;
-  min-width: 160px;
-}
-/* Room for the pin: the header's search field gives way first (it widens again while typing). */
-.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-header-actions] .w-56 {
-  width: 7.5rem;
-}
-.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-header-actions] .w-56:focus-within {
-  width: 14rem;
-}
-/* With a pin, the title capsule fits its name and the pin takes the middle (it comes last in the markup, so the
-   phone can lay it on its own line). */
-.glass-top:not([data-narrow]):has(> [data-pin-capsule]) [data-title] {
-  flex: 0 1 auto;
-  min-width: 132px;
-  max-width: 30%;
-}
-.glass-top:not([data-narrow]) > [data-pin-capsule] {
-  order: 1;
-}
-.glass-top:not([data-narrow]):has(> [data-pin-capsule]) > [data-bar] > [data-header-actions],
-.glass-top:not([data-narrow]):has(> [data-pin-capsule]) > :not([data-bar], [data-pin-capsule], [data-lead]) {
-  order: 2;
-}
-.glass-top[data-narrow] > .pin-capsule {
-  position: absolute;
-  inset-inline: 12px;
-  top: calc(100% + 2px);
-  min-height: 44px;
-}
-/* The messages start clear of the pin's line too. */
-.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body::after {
-  height: 132px;
-}
-.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body {
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 104px,
-    #000 140px,
-    #000 calc(100% - 84px),
-    transparent calc(100% - 44px)
-  );
-}
-.glass-top[data-narrow]:has([data-pin-capsule]) + .glass-scroll > .day-float {
-  top: 114px;
-}
-/* A pin capsule on its own line (a room's thread panel, iOS): in the flow, never over the messages. */
-.pin-capsule.pin-capsule-line {
-  position: relative;
-  inset: auto;
-  flex: none;
-  margin: 8px 12px 0;
 }
 .glass-send:enabled {
   background: var(--accent);
@@ -370,7 +258,8 @@ button:not(:disabled) {
 /* A mention inside my own (accent) bubble. */
 .bubble-me .mention {
   color: inherit;
-  background: rgb(255 255 255 / 0.22);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .bubble-me .hashtag {
   color: inherit;

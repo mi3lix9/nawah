@@ -168,6 +168,11 @@ describe("lastEditable", () => {
   it("in a thread, its replies", () => {
     assert.strictEqual(lastEditable(s, "c1", "a")?.id, "r1")
   })
+  it("not one whose delete still waits for Undo: the one before it", () => {
+    const two = { ...s, messages: { c1: [...flow, msg({ id: "f", seq: 7, threadRootId: null })] } }
+    assert.strictEqual(lastEditable(two, "c1", null)?.id, "f")
+    assert.strictEqual(lastEditable(two, "c1", null, ["f"])?.id, "a")
+  })
   it("none: null", () => {
     assert.isNull(lastEditable(s, "c2", null))
   })

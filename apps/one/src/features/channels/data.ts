@@ -28,7 +28,7 @@ import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
-import { loadOlder } from "../conversation/load.ts"
+import { loadOlder } from "../conversation/pages.ts"
 import { appOrigin } from "../group/origin"
 
 /** The channel (mine, a peek, or a linked Group's). It is asked for on every visit, so its settings are never stale. */

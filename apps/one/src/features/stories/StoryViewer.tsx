@@ -37,6 +37,7 @@ import { onStage, SHADE, Stage } from "../profile/Stage.tsx"
 import { manages, openComposer, ownerView, storyActions, storyAgo, useNow } from "./data.ts"
 import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
 import { bindStoryKeys } from "./keys"
+import { passes } from "./passes.ts"
 import { OwnerAvatar, StoryPicture } from "./parts.tsx"
 import { type At, step, tapped, thrown, toOwner } from "./play.ts"
 import { StoryVideo } from "./StoryVideo"
@@ -54,18 +55,6 @@ const lengthOf = (s: Story) =>
   s.content._tag === "media" && s.content.media.kind === "video"
     ? Math.min(MAX_STORY_VIDEO_MS, s.content.media.durationMs ?? 15_000)
     : STORY_PHOTO_MS
-
-/** Waits until `value` gets as far as `to`; false when a finger caught it on the way. */
-const passes = (value: Value<number>, to: number) =>
-  new Promise<boolean>((done) => {
-    const look = () => {
-      const now = value.get()
-      if (to < 0 ? now <= to : now >= to) done(true)
-      else if (value.velocity() === 0) done(false)
-      else requestAnimationFrame(look)
-    }
-    requestAnimationFrame(look)
-  })
 
 /** What it plays, fixed as it opens: a ring that turns seen moves in the row, not here. */
 const useQueue = () => {
@@ -271,9 +260,8 @@ const Playing = ({
     }
     const away = (isRtl() ? by : -by) * (width() + 24)
     if (!reducedMotion()) {
-      void spring(x, away, snappy, velocity)
       // The next one comes in as this one leaves the screen, not once its spring has come to rest.
-      if (!(await passes(x, away * 0.9))) return
+      if (!(await passes(x, away * 0.9, spring(x, away, snappy, velocity)))) return
       x.set(-away)
     }
     setAt(next)

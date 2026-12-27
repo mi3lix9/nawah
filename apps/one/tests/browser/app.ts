@@ -1,6 +1,7 @@
 // The production build in a headless Chrome, for what One's own locators can't do: resizing the window in the middle of
 // a slide, the mouse, keys. `bun test tests/browser`.
-import { expect } from "bun:test"
+import { expect, test as bunTest } from "bun:test"
+import { AsyncLocalStorage } from "node:async_hooks"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -36,17 +37,34 @@ export const stop = async () => {
   served = null
 }
 
+/** What a test opened, to close when it is over: a page is 200 MB, and a run opens more than a hundred. */
+const opened = new AsyncLocalStorage<Array<{ close: () => void }>>()
+
+/** Bun's `test`, which closes the pages it opened. */
+export const test = (name: string, body: () => Promise<unknown>, timeout?: number) =>
+  bunTest(
+    name,
+    () => {
+      const mine: Array<{ close: () => void }> = []
+      return opened.run(mine, body).finally(() => mine.forEach((v) => v.close()))
+    },
+    timeout,
+  )
+
 export const sleep = (ms: number) => Bun.sleep(ms)
 /** Long enough for a pane to slide and its page to be drawn. */
 export const SLIDE = 900
 
-/** Waits until `f` gives something; fails with `what` after 8 s. */
+/** How long a step may take. Only what fails waits this long; a busy machine needs it. */
+const PATIENCE = 25_000
+
+/** Waits until `f` gives something; fails with `what` after 25 s. */
 export const until = async <A>(what: string, f: () => Promise<A>): Promise<NonNullable<A>> => {
-  for (const end = Date.now() + 8000; Date.now() < end; await sleep(40)) {
+  for (const end = Date.now() + PATIENCE; Date.now() < end; await sleep(40)) {
     const got = await f().catch(() => null)
     if (got) return got
   }
-  throw new Error(`waited 8 s for ${what}`)
+  throw new Error(`waited 25 s for ${what}`)
 }
 
 /** Expects `f` to give this, waiting for it while something still moves or draws. */
@@ -83,6 +101,7 @@ export const open = async (
 ) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
+  opened.getStore()?.push(view)
   const resize = (w: number, h: number) =>
     view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
   const read = <A>(body: string): Promise<A> => view.evaluate(`(() => { ${HELPERS} ${body} })()`) as Promise<A>
@@ -114,6 +133,15 @@ export const open = async (
       })
       await mouse("mousePressed", at.x + at.w / 2, at.y + at.h / 2)
       await mouse("mouseReleased", at.x + at.w / 2, at.y + at.h / 2)
+    },
+    /** Picks what starts with this in the open menu ("More" is also the start of "More reactions"). */
+    pick: async (name: string) => {
+      await until(name, () =>
+        read<boolean>(
+          `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith(${JSON.stringify(name)})); i?.click(); return i !== undefined`,
+        ),
+      )
+      await sleep(400)
     },
     drag: async (from: readonly [number, number], by: number) => {
       const [x, y] = from

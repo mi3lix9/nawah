@@ -24,7 +24,7 @@ import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, useToast } from "../../ui/index.ts"
-import { UnreadDivider } from "../conversation/message/parts.tsx"
+import { UnreadLine } from "../conversation/message/lines.tsx"
 import type { Row } from "../conversation/MessageList.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { jumpToSource } from "./data.ts"
@@ -48,7 +48,7 @@ const PrivateCard = ({
   const { store } = useSessionState()
   const who = whoOf(directory(store), bot.botId)
   return (
-    <li id={id} data-private="" aria-label={label} className="px-3 py-2 md:px-4">
+    <section id={id} data-private="" aria-label={label} className="mx-auto w-full max-w-column px-3 py-2">
       <div className="w-full max-w-[42rem] rounded-2xl border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--bot)_50%,var(--bg))] bg-[var(--bg)] ps-3 pe-1.5 pt-1.5 pb-3 text-[var(--ink)]">
         <div className="flex items-center gap-2">
           <WhoAvatar who={{ ...who, name: bot.botName, bot: true }} size={28} />
@@ -71,7 +71,7 @@ const PrivateCard = ({
         </div>
         <div className="pe-1.5">{children}</div>
       </div>
-    </li>
+    </section>
   )
 }
 
@@ -330,7 +330,7 @@ export interface PrivateRows {
 }
 
 /** The conversation's private rows. Topics sit under the "N new messages" divider, anything older above it. */
-export const usePrivateRows = (
+export const privateRows = (
   store: Store,
   conversationId: string,
   shown: ReadonlyArray<Message>,
@@ -347,7 +347,7 @@ export const usePrivateRows = (
         divider?.messageId === id
           ? [
               ...list.filter((m) => !isTopics(m)).map(rowOf),
-              { key: "unread-divider", unread: true, node: <UnreadDivider count={divider.count} /> },
+              { key: "unread", unread: true, node: <UnreadLine count={divider.count} /> },
               ...list.filter(isTopics).map(rowOf),
             ]
           : list.map(rowOf),

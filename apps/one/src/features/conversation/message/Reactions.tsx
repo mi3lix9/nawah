@@ -1,0 +1,119 @@
+import { canIn, reactionKey, sameId, type Store } from "@nawah/client"
+import type { Message } from "@nawah/contracts"
+import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useValue } from "one/values"
+import { bounce, fadeOf, haptic, spring } from "../../../motion/index.ts"
+import { t } from "../../../i18n.ts"
+import { cn, Icon, press } from "../../../ui/index.ts"
+import { StickerPicture } from "../../stickers/Sticker.tsx"
+import type { MessageActions } from "./actions.ts"
+import { atRest } from "./atRest.ts"
+import { reach } from "./reach.ts"
+
+const chip = cn(
+  "relative inline-flex h-8 min-w-hit items-center justify-center gap-1.25 rounded-pill px-2.5 text-sub font-semibold",
+  reach,
+)
+
+/** One emoji and how many chose it. It bounces when it comes and when I choose it; the ones that were there stand still. */
+const Reaction = ({
+  picked,
+  still,
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  picked: boolean
+  still: boolean
+  label: string
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}) => {
+  const scale = useValue(still ? 1 : 0.3)
+  const [moving, setMoving] = useState(!still)
+  const was = useRef(still ? picked : null)
+  useEffect(() => {
+    if (was.current === picked) return
+    // Taken back: it only changes its color.
+    const plays = was.current === null || picked
+    was.current = picked
+    if (!plays) return
+    if (scale.get() === 1) scale.set(0.7)
+    setMoving(true)
+    void spring(scale, 1, bounce).then((rested) => rested && setMoving(false))
+  }, [picked])
+  return (
+    <span className={cn("inline-flex", !moving && atRest)} motion={{ scale, opacity: fadeOf(scale) }}>
+      <button
+        type="button"
+        aria-pressed={picked}
+        aria-label={label}
+        disabled={disabled}
+        className={cn(chip, press, picked ? "bg-accent text-accent-ink" : "talk-chip")}
+        onClick={() => {
+          haptic("select")
+          onClick()
+        }}
+      >
+        {children}
+      </button>
+    </span>
+  )
+}
+
+/** The reactions on a message, and the way to add another. Nothing on a message that has none. */
+export const Reactions = ({
+  m,
+  store,
+  act,
+  onAdd,
+  className,
+}: {
+  m: Message
+  store: Store
+  act: MessageActions
+  /** Opens the message's menu, whose top row has more. */
+  onAdd?: ((from: unknown) => void) | undefined
+  className?: string
+}) => {
+  // Whatever is there when the message is drawn stands still, scrolling back to it too.
+  const drawn = useRef(false)
+  useEffect(() => {
+    drawn.current = true
+  }, [])
+  const may = canIn(store, m.conversationId, "React")
+  if (m.reactions.length === 0) return null
+  return (
+    <div className={cn("flex flex-wrap gap-1.5", className)}>
+      {m.reactions.map((r) => {
+        const picked = r.memberIds.some((id) => sameId(id, store.me?.person.id))
+        return (
+          <Reaction
+            key={reactionKey(r)}
+            still={!drawn.current}
+            picked={picked}
+            disabled={!may}
+            label={`${r.sticker ? `:${r.sticker.name}:` : r.emoji} ${r.memberIds.length}`}
+            onClick={() => (r.sticker ? act.reactSticker(m.id, r.sticker, !picked) : act.react(m.id, r.emoji, !picked))}
+          >
+            {r.sticker ? <StickerPicture sticker={r.sticker} size={22} /> : <span>{r.emoji}</span>}
+            <span>{r.memberIds.length}</span>
+          </Reaction>
+        )
+      })}
+      {may && onAdd ? (
+        <button
+          type="button"
+          aria-label={t("talk.addReaction")}
+          aria-haspopup="dialog"
+          className={cn(chip, press, "talk-chip")}
+          onClick={(e) => onAdd(e.currentTarget)}
+        >
+          <Icon name="smile" size={18} />
+        </button>
+      ) : null}
+    </div>
+  )
+}

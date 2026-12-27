@@ -293,10 +293,17 @@ export const fakeHandlers = (db: FakeDb) =>
       "conversations.markDelivered": ({ marks }) => run(() => db.markDelivered(marks)),
       "conversations.markAllDelivered": () => run(() => db.markAllDelivered()),
       "conversations.typing": () => Effect.void,
-      "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
+      "messages.list": ({ conversationId, beforeSeq, limit }) =>
+        Effect.promise(() => db.hold ?? Promise.resolve()).pipe(
+          Effect.andThen(run(() => db.list(conversationId, beforeSeq, limit))),
+        ),
       "messages.search": ({ conversationId, query, limit }) =>
         run(() => db.searchMessages(conversationId, query, limit)),
-      "messages.send": (input) => run(() => db.send(input)),
+      "messages.send": (input) =>
+        run(() => {
+          if (!db.online) throw new FakeError("Invalid", "Lost the connection. Retrying…")
+          return db.send(input)
+        }),
       "messages.edit": ({ messageId, body, stickers }) => run(() => db.edit(messageId, body, stickers)),
       "links.preview": ({ url }) => run(() => fakeLinkPreview(url)),
       "messages.removeLinkPreview": ({ messageId }) => run(() => db.removeLinkPreview(messageId)),
@@ -313,7 +320,7 @@ export const fakeHandlers = (db: FakeDb) =>
         run(() => db.pin(messageId, pinned, forEveryone, notify)),
       "messages.pinned": ({ conversationId, threadRootId }) => run(() => db.pinned(conversationId, threadRootId)),
       "messages.unpinAll": ({ conversationId, threadRootId }) => run(() => db.unpinAll(conversationId, threadRootId)),
-      "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
+      "threads.list": ({ rootMessageId, beforeSeq, limit }) => run(() => db.thread(rootMessageId, beforeSeq, limit)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
       "threads.setTags": ({ rootMessageId, tagIds }) => run(() => db.setPostTags(rootMessageId, tagIds)),
       "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
@@ -660,6 +667,16 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           Stream.suspend(() => Stream.make({ _tag: db.trouble.online ? "Connected" : "Disconnected" } as const)),
           client("events.subscribe", undefined).pipe(
             Stream.map((event) => ({ _tag: "Event", event }) as const),
+            Stream.merge(
+              Stream.callback<{ readonly _tag: "Connected" | "Disconnected" }>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    db.onPlug((on) => Queue.offerUnsafe(queue, { _tag: on ? "Connected" : "Disconnected" })),
+                  ),
+                  (off) => Effect.sync(off),
+                ),
+              ),
+            ),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
             ),

@@ -1,53 +1,22 @@
-// A Group notice (someone joined, left, was removed, got a role; the Group was renamed): a centered pill with a
-// colored icon per kind, names that open the profile, and the time on hover. Never a bubble, no actions.
-import { directory, flowPinsOf, type Store, timeLabel, whoOf, type Who } from "@nawah/client"
+// What happened in the Group (someone joined, left, was removed, got a role; it was renamed; a message was pinned): a
+// line between the messages. Names open the profile, a pinned message's words go to it.
+import { directory, flowPinsOf, type Store, timeLabel, whoOf } from "@nawah/client"
 import { GroupEvent, type Message } from "@nawah/contracts"
 import { Option, Schema } from "effect"
 import { Fragment, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { jumpToMessage } from "../pins/actions.ts"
-import { Icon, type IconName, Tooltip } from "../../../ui/index.ts"
-import type { MessageActions } from "./actions.ts"
-import { SenderButton } from "./parts.tsx"
+import { openSheet } from "../../../app/ui.ts"
+import { cn } from "../../../ui/index.ts"
+import { GlassFill } from "../../../ui/GlassFill"
+import { jumpToMessage } from "../jump.ts"
+import { Line } from "./lines.tsx"
+import { reach } from "./reach.ts"
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(GroupEvent))
 
 /** The event in a notice's body, or none for a kind this app doesn't know yet (it shows nothing then). */
 export const groupEventOf = (m: Message): GroupEvent | null => Option.getOrNull(decode(m.body))
-
-type Tone = "in" | "out" | "removed" | "role" | "bot" | "group"
-
-/** Icon color and its soft circle, by what happened. */
-const TONES: Record<Tone, string> = {
-  in: "text-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_18%,transparent)]",
-  out: "text-[var(--muted)] bg-[var(--surface-2)]",
-  removed: "text-[var(--danger)] bg-[var(--danger-soft)]",
-  role: "text-[var(--warn)] bg-[var(--warn-soft)]",
-  bot: "text-[var(--bot)] bg-[var(--bot-soft)]",
-  group: "text-[var(--accent)] bg-[var(--accent-soft)]",
-}
-
-const look = (e: GroupEvent): { icon: IconName; tone: Tone } => {
-  switch (e.type) {
-    case "joined":
-      return { icon: "login", tone: "in" }
-    case "added":
-      return { icon: e.member.startsWith("b_") ? "bot" : "userPlus", tone: e.member.startsWith("b_") ? "bot" : "in" }
-    case "left":
-      return { icon: "logout", tone: "out" }
-    case "removed":
-      return { icon: e.banned ? "ban" : "userMinus", tone: "removed" }
-    case "role":
-      return { icon: "shield", tone: "role" }
-    case "renamed":
-      return { icon: "edit", tone: "group" }
-    case "photo":
-      return { icon: "image", tone: "group" }
-    case "pinned":
-      return { icon: "pin", tone: "group" }
-  }
-}
 
 /** The sentence's key and its words; `{actor}` and `{member}` become names that open the profile. */
 const sentence = (e: GroupEvent): { key: Parameters<typeof t>[0]; words: Record<string, string> } => {
@@ -89,9 +58,6 @@ const pinnedMessage = (store: Store, notice: Message, messageId: string) =>
   ].find((m) => m.id === messageId) ??
   null
 
-/** A long excerpt is cut short in the pill (the whole text is the message itself). */
-const EXCERPT = 60
-
 /** Splits a translated sentence on `{actor}`, `{member}` and `{excerpt}`, putting the given nodes there. */
 const fill = (text: string, slots: Record<string, ReactNode>): ReactNode =>
   text.split(/(\{actor\}|\{member\}|\{excerpt\})/).map((part, i) => {
@@ -99,75 +65,63 @@ const fill = (text: string, slots: Record<string, ReactNode>): ReactNode =>
     return <Fragment key={i}>{slot ? slots[slot] : part}</Fragment>
   })
 
-export const GroupNotice = ({
-  message: m,
-  event,
-  act,
-}: {
-  message: Message
-  event: GroupEvent
-  act: MessageActions
-}) => {
+export const GroupNotice = ({ message: m, event }: { message: Message; event: GroupEvent }) => {
   const { store } = useSessionState()
   const session = useSession()
   const dir = directory(store)
-  const name = (id: string): ReactNode => {
-    const who: Who = whoOf(dir, id)
-    return (
-      <SenderButton who={who} act={act} dir="auto" className="font-semibold text-[var(--ink)] hover:underline">
-        {who.name}
-      </SenderButton>
-    )
-  }
-  const { icon, tone } = look(event)
+  const name = (id: string): ReactNode => (
+    <button
+      type="button"
+      data-sender-open={id}
+      className={cn("relative inline font-semibold text-ink hover:underline", reach)}
+      onClick={() => openSheet({ _tag: "Profile", id })}
+    >
+      <bdi>{whoOf(dir, id).name}</bdi>
+    </button>
+  )
   const { key, words } = sentence(event)
   // The names go in after translating, so a name with "{" in it stays text.
   const text = t(key, { ...words, actor: "{actor}", member: "{member}", excerpt: "{excerpt}" })
-  // A pin notice: the excerpt jumps to the pinned message.
+  const target = event.type === "pinned" ? pinnedMessage(store, m, event.message) : null
   const excerpt =
-    event.type === "pinned"
-      ? (() => {
-          const short = event.excerpt.length > EXCERPT ? `${event.excerpt.slice(0, EXCERPT).trimEnd()}…` : event.excerpt
-          const target = pinnedMessage(store, m, event.message)
-          const go = () => target && jumpToMessage(session, target)
-          // Inline (not a <button>, which wraps as one box), so a long pill truncates inside the quote.
-          return target ? (
-            <span
-              role="button"
-              tabIndex={0}
-              dir="auto"
-              className="cursor-pointer font-medium text-[var(--ink)] hover:underline"
-              onClick={go}
-              onKeyDown={(k) => (k.key === "Enter" || k.key === " ") && (k.preventDefault(), go())}
-            >
-              {short || t("pins.empty")}
-            </span>
-          ) : (
-            <span dir="auto" className="font-medium text-[var(--ink)]">
-              {short || t("pins.empty")}
-            </span>
-          )
-        })()
-      : null
-  return (
-    <li data-notice={event.type} className="flex justify-center px-4 py-1">
-      <Tooltip label={timeLabel(m.createdAt)}>
-        <p
-          role="status"
-          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--rule)] bg-[var(--bg)] py-1 ps-1 pe-3 text-xs leading-4 text-[var(--ink-2)]"
+    event.type === "pinned" ? (
+      target ? (
+        // Not a <button>, which stays one box and can't wrap inside the quotes. Its own direction, so a long one is cut at
+        // its end.
+        <bdi
+          role="button"
+          tabIndex={0}
+          className="cursor-pointer font-semibold text-ink hover:underline"
+          onClick={() => jumpToMessage(session, target)}
+          onKeyDown={(k) => {
+            if (k.key !== "Enter" && k.key !== " ") return
+            k.preventDefault()
+            jumpToMessage(session, target)
+          }}
         >
-          <span className={`grid size-[18px] shrink-0 place-items-center rounded-full ${TONES[tone]}`}>
-            <Icon name={icon} size={11} />
-          </span>
-          <span dir="auto" className="min-w-0 truncate">
-            {fill(text, {
-              actor: "actor" in event && event.actor ? name(event.actor) : null,
-              member: "member" in event ? name(event.member) : null,
-              excerpt,
-            })}
-          </span>
-        </p>
-      </Tooltip>
-    </li>
+          {event.excerpt || t("pins.empty")}
+        </bdi>
+      ) : (
+        <bdi className="font-semibold text-ink">{event.excerpt || t("pins.empty")}</bdi>
+      )
+    ) : null
+  return (
+    <Line>
+      <span
+        data-notice={event.type}
+        data-glass=""
+        className="talk-pill relative inline-block max-w-[min(90%,440px)] rounded-control px-3 py-1 text-center text-meta text-ink-2"
+      >
+        <GlassFill radius={14} />
+        <span className="relative line-clamp-3 wrap-anywhere">
+          {fill(text, {
+            actor: "actor" in event && event.actor ? name(event.actor) : null,
+            member: "member" in event ? name(event.member) : null,
+            excerpt,
+          })}
+          <time className="sr-only">, {timeLabel(m.createdAt)}</time>
+        </span>
+      </span>
+    </Line>
   )
 }
