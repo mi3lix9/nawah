@@ -152,8 +152,8 @@ export const OfferList = ({
                 {o.label}
               </b>
               {o.sub ? (
-                <span className="truncate text-meta text-muted">
-                  <bdi>{o.sub}</bdi>
+                <span dir="auto" className="truncate text-meta text-muted">
+                  {o.sub}
                 </span>
               ) : null}
             </span>

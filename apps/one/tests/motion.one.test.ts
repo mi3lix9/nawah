@@ -13,6 +13,17 @@ const near = (a: number, b: number, by: number) => {
   if (Math.abs(a - b) > by) throw new Error(`${a} is not within ${by} of ${b}`)
 }
 
+/** What `look` saw within `ms`. A busy machine stops the whole test for 100 ms and more, and the values go on meanwhile:
+ *  what is read after such a stop says nothing, so it looks again. */
+const within = async <A>(ms: number, look: () => Promise<A> | A): Promise<A> => {
+  for (let i = 0; i < 50; i++) {
+    const start = performance.now()
+    const seen = await look()
+    if (performance.now() - start < ms) return seen
+  }
+  throw new Error(`never ran for ${ms} ms without a stop`)
+}
+
 /** Runs `f` with the system's Reduce Motion on or off. */
 const withReduced = async (on: boolean, f: () => Promise<void> | void) => {
   const g = globalThis as { matchMedia?: unknown }
@@ -58,26 +69,31 @@ test("a spring lands on its end and says so", () =>
 test("a spring starts at the finger's speed, in units per second", () =>
   withReduced(false, async () => {
     const x = Values.value(0)
-    void spring(x, 0, smooth, 1000)
-    await wait(20)
+    const gone = await within(100, async () => {
+      x.set(0)
+      void spring(x, 0, smooth, 1000)
+      await wait(20)
+      return x.get()
+    })
     // smooth from rest at its end: x(t) = v·t·e^(−ωt), so it goes the finger's way first, though its end is behind.
-    if (!(x.get() > 5)) throw new Error(`${x.get()} went nowhere`)
+    if (!(gone > 5)) throw new Error(`${gone} went nowhere`)
     x.stopAnimation()
   }))
 
 test("turned around in flight it keeps its speed, and the first promise says it was taken over", () =>
   withReduced(false, async () => {
     const x = Values.value(0)
-    const first = spring(x, 300, smooth)
-    await wait(60)
-    const speed = x.velocity()
+    const { first, speed, at, later, second } = await within(90, async () => {
+      x.set(0)
+      const first = spring(x, 300, smooth, 0)
+      await wait(60)
+      const [speed, at] = [x.velocity(), x.get()]
+      const second = spring(x, 0, smooth)
+      await wait(8)
+      return { first, speed, at, later: x.get(), second }
+    })
     if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
-    const at = x.get()
-    const second = spring(x, 0, smooth)
-    // Read all the while: on a busy machine a timer comes only after it has turned back.
-    let top = at
-    for (const end = performance.now() + 12; performance.now() < end;) top = Math.max(top, x.get())
-    if (!(top > at + 1)) throw new Error("it stopped dead instead of slowing down")
+    if (!(later > at)) throw new Error("it stopped dead instead of slowing down")
     expect(await first).toBe(false)
     expect(await second).toBe(true)
   }))
@@ -88,10 +104,15 @@ test("reduced motion: spring jumps, and only the element that asked for it fades
     const [x, y] = [Values.value(0), Values.value(0)]
     const fade = fadeOf(x)
     expect(fade.get()).toBe(1)
-    expect(await spring(x, 200, smooth, 900)).toBe(true)
+    const { done, faded } = await within(fadeMs / 2, async () => {
+      x.set(0)
+      const done = spring(x, 200, smooth, 900)
+      return { done, faded: fade.get() }
+    })
+    expect(await done).toBe(true)
     expect(x.get()).toBe(200)
     expect(x.velocity()).toBe(0)
-    if (!(fade.get() < 1)) throw new Error("no fade")
+    if (!(faded < 1)) throw new Error("no fade")
     await wait(fadeMs + 40)
     expect(fade.get()).toBe(1)
     await spring(y, 10, snappy)
