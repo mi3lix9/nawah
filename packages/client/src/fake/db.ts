@@ -197,7 +197,8 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
 export class FakeDb {
-  readonly meId: string = "p_ali"
+  /** Who is signed in: Ali, or the account `newAccount` made. */
+  meId: string = "p_ali"
   private seq = 0
   private readonly listeners = new Set<(e: LiveEvent) => void>()
   readonly people = new Map<string, Person>()
@@ -329,16 +330,23 @@ export class FakeDb {
       readonly signedOut?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
+      readonly fresh?: boolean
+      /** The server doesn't answer: every call before sign-in fails. */
+      readonly down?: boolean
     } = {},
   ) {
     this.seed()
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
-    // An invite to try the signed-out screens with: /join/welcome.
-    if (options.signedOut)
-      this.invites.set("welcome", {
-        ...this.createInvite([...this.groups.keys()][0]!, 7 * 86_400_000, null),
-        code: "welcome",
-      })
+    // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
+    if (options.signedOut || options.fresh) {
+      const invite = this.createInvite([...this.groups.keys()][0]!, 7 * DAY, null)
+      this.invites.set("welcome", { ...invite, code: "welcome" })
+      this.invites.set("ended-one", { ...invite, code: "ended-one", expiresAt: now() - DAY })
+      this.invites.set("used-up", { ...invite, code: "used-up", maxUses: 1, uses: 1 })
+      this.invites.set("stopped-one", { ...invite, code: "stopped-one" })
+      this.groupLife.stopInvite(invite.groupId, "stopped-one")
+    }
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
@@ -348,6 +356,34 @@ export class FakeDb {
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
+    if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
+  }
+
+  /** Someone signs up: from now on "me" is them, with nothing of Ali's. The people, Groups and invites are still there. */
+  newAccount(o: { readonly displayName: string; readonly handle?: string }): Person {
+    const person: Person = {
+      ...this.people.get(this.meId)!,
+      id: id("p_new"),
+      handle: (o.handle ?? "lina_h") as Person["handle"],
+      displayName: o.displayName,
+      photoUpdatedAt: null,
+    }
+    this.meId = person.id
+    this.people.set(person.id, person)
+    this.status.set(person.id, {
+      personId: person.id,
+      presence: "online",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
+    this.contacts.clear()
+    this.blocked.clear()
+    this.inbox.length = 0
+    this.approvals.clear()
+    Object.assign(this.folders, { folders: [], pinned: [] })
+    return person
   }
 
   /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
@@ -2554,8 +2590,12 @@ export class FakeDb {
 
   previewInvite(code: string) {
     const invite = this.invites.get(code)
-    if (!invite || this.groupLife.whyDead(code) !== null)
-      throw new FakeError("NotFound", "This invite link is expired or used up")
+    // In the server's words (GroupService).
+    const why = this.groupLife.whyDead(code)
+    if (!invite || why === "unknown") throw new FakeError("NotFound", "invite")
+    if (why === "stopped") throw new FakeError("Invalid", "This invite was stopped")
+    if (why === "ended") throw new FakeError("Invalid", "This invite has expired")
+    if (why === "used-up") throw new FakeError("Invalid", "This invite has been used up")
     const group = this.groups.get(invite.groupId)!
     return {
       group,

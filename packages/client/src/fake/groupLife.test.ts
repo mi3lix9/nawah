@@ -62,7 +62,7 @@ describe("the fake's Group life cycle follows the server's rules", () => {
       (["stopped", "used-up", "ended", "unknown"] as const).map((why) => ({ _tag: "Dead" as const, why })),
     )
     assert.deepStrictEqual(w.life.invites(w.group.id, null, 10).invites, [])
-    refuses(() => w.db.previewInvite(codes[2]!), "NotFound")
+    refuses(() => w.db.previewInvite(codes[2]!), "Invalid")
     refuses(() => w.life.stopInvite(w.group.id, codes[2]!), "NotFound")
   })
 

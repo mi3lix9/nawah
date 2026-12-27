@@ -6,7 +6,7 @@ import {
   emailCodeInput,
   firstScreen,
   inviteCodeOf,
-  needsInvite,
+  handleIdeas,
   resetErrors,
   signInFormErrors,
   signInWith,
@@ -25,7 +25,7 @@ const server = (rules: Partial<ServerRules> = {}, needsSetup = false): ServerInf
 const workspace = (rules: Partial<ServerRules> = {}, needsSetup = false) =>
   server({ ...WORKSPACE_RULES, ...rules }, needsSetup)
 const DOMAINS = { email: true, emailDomains: ["acme.com", "acme.sa"] }
-const nobody = { by: null, notOwner: false } as const
+const nobody = { by: null, notOwner: false, invited: false } as const
 const form: AuthForm = {
   email: " sara@acme.com ",
   password: "long enough",
@@ -37,9 +37,9 @@ const form: AuthForm = {
 }
 
 describe("the first screen", () => {
-  it("an open server that sets nothing keeps the welcome story, also from an invite link", () => {
+  it("an open server that sets nothing shows the welcome, and an invite link its Group first", () => {
     assert.strictEqual(firstScreen(server(), false), "welcome")
-    assert.strictEqual(firstScreen(server(), true), "welcome")
+    assert.strictEqual(firstScreen(server(), true), "invite")
     assert.deepStrictEqual(signUpSteps(server(), nobody), ["account", "profile"])
   })
   it("a workspace leads with joining, a closed server with signing in", () => {
@@ -48,9 +48,10 @@ describe("the first screen", () => {
     assert.strictEqual(firstScreen(server({ signUp: "closed" }), true), "sign-in")
     assert.isFalse(canSignUp(server({ signUp: "closed" }), false))
   })
-  it("an invite-only server opens on the invite for someone who has a link", () => {
+  it("someone who has a link sees what it opens, also where a link is the only way in", () => {
     assert.strictEqual(firstScreen(server({ signUp: "invite" }), false), "welcome")
-    assert.strictEqual(firstScreen(server({ signUp: "invite" }), true), "sign-up")
+    assert.strictEqual(firstScreen(server({ signUp: "invite" }), true), "invite")
+    assert.strictEqual(firstScreen(workspace(), true), "invite")
   })
 })
 
@@ -62,23 +63,29 @@ describe("sign-up steps", () => {
     assert.deepStrictEqual(signUpSteps(info, nobody), ["setup", "account", "profile"])
   })
   it("only an open server lets others past its setup", () => {
-    const notOwner = { by: null, notOwner: true }
+    const notOwner = { by: null, notOwner: true, invited: false }
     assert.deepStrictEqual(signUpSteps(server({ createGroups: "owner" }, true), notOwner), ["account", "profile"])
     assert.strictEqual(signUpSteps(workspace({}, true), notOwner)[0], "setup")
   })
   it("invite first, a work email instead where the owner allows domains and can send email", () => {
     assert.strictEqual(signUpSteps(workspace(), nobody)[0], "invite")
     assert.strictEqual(signUpSteps(workspace(DOMAINS), nobody)[0], "invite")
-    const byEmail = { by: "email", notOwner: false } as const
-    assert.deepStrictEqual(signUpSteps(workspace(DOMAINS), byEmail), ["workEmail", "code", "account", "profile"])
+    const byEmail = { by: "email", notOwner: false, invited: false } as const
+    assert.deepStrictEqual(signUpSteps(workspace(DOMAINS), byEmail), ["workEmail", "code", "last"])
     assert.strictEqual(signUpSteps(workspace({ emailDomains: ["acme.com"] }), byEmail)[0], "invite")
   })
   it("open with domains goes by email; an invite also works", () => {
     assert.strictEqual(signUpSteps(server(DOMAINS), nobody)[0], "workEmail")
-    assert.strictEqual(signUpSteps(server(DOMAINS), { by: "invite", notOwner: false })[0], "invite")
+    assert.strictEqual(signUpSteps(server(DOMAINS), { by: "invite", notOwner: false, invited: false })[0], "invite")
+  })
+  it("an invite that works is the whole way in", () => {
+    const invited = { by: null, notOwner: false, invited: true } as const
+    for (const info of [server(), server(DOMAINS), workspace(), workspace(DOMAINS)])
+      assert.deepStrictEqual(signUpSteps(info, invited), ["account", "profile"])
+    assert.strictEqual(signUpSteps(workspace({}, true), invited)[0], "setup")
   })
   it("an error opens the first step that shows its field", () => {
-    const steps = signUpSteps(workspace(DOMAINS), { by: "email", notOwner: false })
+    const steps = signUpSteps(workspace(DOMAINS), { by: "email", notOwner: false, invited: false })
     assert.strictEqual(stepOfErrors(steps, { email: "taken" }), "workEmail")
     assert.strictEqual(stepOfErrors(steps, { emailCode: "wrong", handle: "taken" }), "code")
     assert.isNull(stepOfErrors(steps, { inviteCode: "used up" }))
@@ -115,13 +122,14 @@ describe("what is sent", () => {
   const typed = { ...form, inviteCode: "https://x.io/join/abc", setupCode: " s3cret ", emailCode: "123456" }
   it("sign-up sends only the proof its steps asked for", () => {
     const base = { email: "sara@acme.com", password: "long enough", displayName: "Sara" }
-    assert.deepStrictEqual(signUpWith(["account", "profile"], typed), base)
-    assert.deepStrictEqual(signUpWith(["invite", "account", "profile"], typed), { ...base, inviteCode: "abc" })
-    assert.deepStrictEqual(signUpWith(["setup", "account", "profile"], typed), { ...base, setupCode: "s3cret" })
-    assert.deepStrictEqual(signUpWith(["workEmail", "code", "account", "profile"], typed), {
+    assert.deepStrictEqual(signUpWith(["account", "profile"], false, typed), base)
+    assert.deepStrictEqual(signUpWith(["invite", "account", "profile"], false, typed), { ...base, inviteCode: "abc" })
+    assert.deepStrictEqual(signUpWith(["setup", "account", "profile"], false, typed), { ...base, setupCode: "s3cret" })
+    assert.deepStrictEqual(signUpWith(["workEmail", "code", "last"], false, typed), {
       ...base,
       emailCode: "123456",
     })
+    assert.deepStrictEqual(signUpWith(["account", "profile"], true, typed), { ...base, inviteCode: "abc" })
   })
   it("sign-in carries an invite only into a workspace, and the setup code only while setting up", () => {
     const base = { email: "sara@acme.com", password: "long enough" }
@@ -130,9 +138,16 @@ describe("what is sent", () => {
     assert.deepStrictEqual(signInWith(workspace({}, true), false, typed), { ...base, setupCode: "s3cret" })
   })
   it("someone outside the workspace is asked for an invite in place", () => {
-    assert.isTrue(needsInvite({ message: "You're not in this workspace. Ask an admin for an invite link." }))
-    assert.isFalse(needsInvite({ message: "Wrong email or password" }))
     assert.hasAllKeys(signInFormErrors(workspace(), false, true, form), ["inviteCode"])
     assert.deepStrictEqual(signInFormErrors(workspace(), false, false, form), {})
+  })
+})
+
+describe("a taken handle", () => {
+  it("comes with others that can be used", () => {
+    assert.deepStrictEqual(handleIdeas("sami", "Sami Nasser"), ["sami_n", "sami_nasser"])
+    assert.deepStrictEqual(handleIdeas("sami", "سامي ناصر"), ["sami_2", "the_sami"])
+    assert.deepStrictEqual(handleIdeas("Sami", ""), ["sami_2", "the_sami"])
+    for (const h of handleIdeas("a".repeat(30), "Lina Haddad")) assert.isAtMost(h.length, 30)
   })
 })
