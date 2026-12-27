@@ -117,6 +117,7 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await openRoom(app)
+    await until("the message", () => app.has("1 reply"))
     // Its menu, by the right button.
     await app.read(
       'const m = named("1 reply").closest("[data-bubble]"); const r = box(m); m.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 20, clientY: r.y + 20 }))',
