@@ -29,7 +29,8 @@ export const SEEDS: Readonly<Record<string, string>> = {
       R("r_way", "🚌", "On the way", { _tag: "between", fromPlaceId: home.id, toPlaceId: office.id, maxMinutes: 60 }, { dnd: true })] })`,
   levels: `const g = [...db.groups.values()].find((x) => x.name === "Nawah Team"), rs = [...db.rooms.values()].filter((r) => r.groupId === g.id);
     db.chats.setLevel({ _tag: "Group", id: g.id }, "mentions"); db.chats.setLevel({ _tag: "Conversation", id: rs.at(-1).conversationId }, "nothing")`,
-  nomic: `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError") }`,
+  nomic: `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError") }; const asks = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async (d) => (d.name === "microphone" ? Object.assign(new EventTarget(), { state: "denied", name: "microphone", onchange: null }) : asks(d))`,
   drag: `const data = new DataTransfer(); data.items.add(new File(["x"], "sea.jpg", { type: "image/jpeg" }));
     for (const type of ["dragenter", "dragover"]) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))`,
   poll: `const c = [...db.rooms.values()].find((r) => r.name === "family").conversationId;
