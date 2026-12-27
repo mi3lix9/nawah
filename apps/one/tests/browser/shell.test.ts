@@ -765,3 +765,21 @@ test("with one chat, and so no Folder tabs, the list still says what needs me, i
     await until("what needs me", () => app.has("2 things need you"))
   }
 }, 150_000)
+
+test(
+  "the line under a Group's name is whole in a narrow window with two panes",
+  async () => {
+    const app = await open("/g/g_team", 700, 900)
+    const line =
+      'const e = [...document.querySelectorAll("header a span")].find((x) => /^4 members/.test(x.textContent));'
+    await until("the line", () => app.read<boolean>(`${line} return e !== undefined`))
+    await until("its font", () => app.read<boolean>('return document.fonts.status === "loaded"'))
+    await sleep(SLIDE)
+    expect(
+      await app.read<number>(
+        `${line} const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width - e.getBoundingClientRect().width`,
+      ),
+    ).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)

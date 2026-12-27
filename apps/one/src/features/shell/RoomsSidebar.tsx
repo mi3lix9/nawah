@@ -495,6 +495,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const { listWidth, size } = useLayout()
   // A column of its own beside the list (xlarge) is narrow whatever the list is.
   const slim = size === "xlarge" || listWidth < 360
+  /** Beside the strip in a narrow list: a smaller photo, so that the line under the name fits. */
+  const tight = size !== "xlarge" && !single && listWidth < 320
   const items = keep([
     slim && { value: "search", label: t("list.search"), icon: "search" },
     invites && { value: "invite", label: addWords(store), icon: "userPlus" },
@@ -531,9 +533,12 @@ const GroupHead = ({ view }: { view: GroupView }) => {
       <Link href={settings as never} asChild>
         <a
           href={settings}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-control px-1 text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]"
+          className={cn(
+            "flex min-h-12 min-w-0 flex-1 items-center rounded-control px-1 text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
+            tight ? "gap-2" : "gap-3",
+          )}
         >
-          <GroupAvatar group={view.group} size={40} />
+          <GroupAvatar group={view.group} size={tight ? 32 : 40} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-0.5">
               <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">

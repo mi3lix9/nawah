@@ -4,6 +4,7 @@ import { isAddedPack, stickerLibrary } from "@nawah/client"
 import { MAX_PACKS, type StickerPack } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import type { ReactNode } from "react"
+import { useLayout } from "../../app/layout.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -42,6 +43,8 @@ export const StickersPage = () => {
   const { store } = useSessionState()
   const act = useStickerActions()
   const offline = useOffline()
+  /** Beside three buttons there is no room for whose it is; its page says it. */
+  const narrow = useLayout().width < 360
   const suggest = useUi((u) => u.suggestStickers)
   const lib = stickerLibrary(store)
   const room = lib.packs.length < MAX_PACKS
@@ -56,7 +59,16 @@ export const StickersPage = () => {
             <PackRow
               key={p.id}
               pack={p}
-              sub={`${isAddedPack(lib, p.id) ? t("stickers.by", { name: iso(p.owner.name) }) : t("stickers.mine")} · ${countWords(p.stickers.length)}`}
+              sub={[
+                isAddedPack(lib, p.id)
+                  ? narrow
+                    ? null
+                    : t("stickers.by", { name: iso(p.owner.name) })
+                  : t("stickers.mine"),
+                countWords(p.stickers.length),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               end={
                 offline ? null : (
                   <>
