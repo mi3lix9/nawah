@@ -68,3 +68,18 @@ test(
   },
   LONG,
 )
+
+test(
+  "a page whose data didn't come says so, and never waits forever",
+  async () => {
+    for (const [page, call, title] of [
+      ["tasks", "automations.inGroup", "The tasks didn't load"],
+      ["connections", "connections.list", "The Connections didn't load"],
+    ]) {
+      const app = await open(`/g/g_team/settings/${page}?fail=${call}`, 390, 844)
+      await shows(app, title!)
+      expect(await app.has("Try again")).toBe(true)
+    }
+  },
+  LONG,
+)

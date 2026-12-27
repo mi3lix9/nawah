@@ -61,15 +61,14 @@ const fileUrl = async (file: Blob) => {
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
 
-type Handlers = Parameters<typeof NawahRpcs.of>[0]
-
 /** The calls the options name fail, or never answer. */
-const withStates = <H extends Handlers>(db: FakeDb, handlers: H): H => {
+const withStates = <H extends object>(db: FakeDb, handlers: H): H => {
   const { fail = [], wait = [] } = db.options
   if (fail.length + wait.length === 0) return handlers
-  const all: Record<string, unknown> = { ...handlers }
-  for (const name of fail) all[name] = () => Effect.fail(new Invalid({ message: "The server had a problem" }))
-  for (const name of wait) all[name] = () => Effect.never
+  const all: Record<string, unknown> = { ...(handlers as Record<string, unknown>) }
+  for (const name of fail)
+    if (name in all) all[name] = () => Effect.fail(new Invalid({ message: "The server had a problem" }))
+  for (const name of wait) if (name in all) all[name] = () => Effect.never
   return all as H
 }
 
@@ -403,7 +402,7 @@ export const fakeHandlers = (db: FakeDb) =>
 /** AgentRpcs (specs/bot-platform/SPEC.md) over the same FakeDb: fake/agents.ts. */
 export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
-    AgentRpcs.of({
+    withStates(db, {
       "server.mine": () => run(() => db.myServer()),
       "messages.hide": ({ messageIds }) => run(() => db.hide(messageIds)),
       "messages.deleteItem": ({ messageId, mediaId }) => run(() => db.deleteItem(messageId, mediaId)),
@@ -456,7 +455,7 @@ export const fakeAgentHandlers = (db: FakeDb) =>
 /** ChatRpcs over the same FakeDb: fake/chats.ts. */
 export const fakeChatHandlers = (db: FakeDb) =>
   ChatRpcs.toLayer(
-    ChatRpcs.of({
+    withStates(db, {
       "messages.searchAll": ({ query, before, limit }) => run(() => db.chats.searchAll(query, before ?? null, limit)),
       "chats.setLevel": ({ chat, level }) => run(() => db.chats.setLevel(chat, level)),
       "people.inviteCode": () => run(() => db.chats.inviteCode()),
@@ -470,7 +469,7 @@ export const fakeChatHandlers = (db: FakeDb) =>
 export const fakeSummaryHandlers = (db: FakeDb) => {
   const s = db.summaries
   return SummaryRpcs.toLayer(
-    SummaryRpcs.of({
+    withStates(db, {
       "summaries.subscribe": () =>
         Stream.callback<SummaryEvent>((queue) =>
           Effect.acquireRelease(
