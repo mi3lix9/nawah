@@ -432,3 +432,24 @@ test(
   },
   LONG,
 )
+
+test(
+  "on an Arabic page a cut English text has room for its …, and stands where it would without",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [room, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "200px"
+      const words = "Release checklist: tag, changelog, then deploy the server before the app"
+      holder.innerHTML = '<span dir="auto" class="line-clamp-2">' + words + '</span><span dir="auto" class="block">' + words + "</span>"
+      document.body.append(holder)
+      const right = (e) => { const r = document.createRange(); r.selectNodeContents(e); return Math.max(...[...r.getClientRects()].map((x) => x.right)) }
+      const [cut, whole] = holder.children
+      const s = getComputedStyle(cut)
+      return [parseFloat(s.paddingRight) / parseFloat(s.fontSize), Math.abs(right(cut) - right(whole))]`)
+    expect(room).toBeGreaterThanOrEqual(1)
+    expect(moved).toBeLessThanOrEqual(1)
+  },
+  LONG,
+)

@@ -101,6 +101,8 @@ export const open = async (
   width: number,
   height: number,
   device?: (server: string) => Readonly<Record<string, string>>,
+  /** What this device has kept, with the demo's data (its language). */
+  kept: Readonly<Record<string, string>> = {},
 ) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
@@ -174,7 +176,7 @@ export const open = async (
   // Several run side by side: each page behaves as the one in front.
   await view.cdp("Emulation.setFocusEmulationEnabled", { enabled: true })
   await until("the server", async () => (await fetch(url)).ok)
-  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? {}) })
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? kept) })
   await view.navigate(device ? `${url}${path}` : `${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
   await until("the app", () =>
     read<boolean>('return document.querySelector("[data-pane=list], main h1, [role=alert]") !== null'),
