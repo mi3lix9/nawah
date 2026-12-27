@@ -14,6 +14,8 @@ const ROOM = (name: string) =>
 const DRAWN = `const draw = (sky, hill) => "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="' + sky + '"/><circle cx="600" cy="160" r="70" fill="#fff3c4"/><path d="M0 420L220 240L420 420L560 300L800 460V600H0Z" fill="' + hill + '"/></svg>');
   const pic = (sky, hill) => db.addMedia({ name: "photo.svg", kind: "image", width: 800, height: 600 }, "image/svg+xml", 4e5, draw(sky, hill));
   const five = () => [["#2d2a4a","#3d3a6b"],["#8fd0ea","#2f8bb8"],["#f3b57a","#c9682f"],["#cfe6da","#3f7d63"],["#e9b36a","#b9682c"]].map(([a, b]) => pic(a, b)); const media = (...items) => ({ content: { _tag: "media", items } });`
+/** Throws what the fake server throws: `refuse(tag, words)`. */
+const REFUSE = `let Refusal; try { db.approval("nothing") } catch (e) { Refusal = e.constructor } const refuse = (tag, words) => { throw new Refusal(tag, words) };`
 /** Files put into the message box, as by a paste. */
 const PASTE = (files: string) =>
   `const d = new DataTransfer(); for (const x of await (async () => { ${files} })()) d.items.add(x); document.querySelector("[data-composer] [data-editor]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }))`
@@ -133,13 +135,13 @@ export const SEEDS: Readonly<Record<string, string>> = {
   botearly: `const later = db.later; db.later = function (ms, f) { return ms > 1500 ? 0 : later.call(this, ms, f) }`,
   onlyfiles: `const ask = db.requestApproval; db.requestApproval = function (turn, tool, ...x) { return tool === "file_change" ? ask.call(this, turn, tool, ...x) : undefined }`,
   bottable: `${ATLAS} const root = db.insertMessage({ conversationId: chat.id, authorId: db.meId, body: "Who does what this week?" }); db.publish(root);
-    db.publish(db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "bot-reply", threadRootId: root.id, body: "Three things are open. Icons need a decision.\n\n| Task | Who | Due | State |\n|---|---|---|---|\n| Login fix | Hussein Al-Hakim | Thu | Ready |\n| Icons | Zahraa Ali | Fri | Needs you |\n| News page | Omar Haddad | Mon | Not started |" }))`,
-  slowask: `db.trouble.hold.add("summaries.ask")`,
+    db.publish(db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "bot-reply", threadRootId: root.id, body: "Three things are open. Icons need a decision.\\n\\n| Task | Who | Due | State |\\n|---|---|---|---|\\n| Login fix | Hussein Al-Hakim | Thu | Ready |\\n| Icons | Zahraa Ali | Fri | Needs you |\\n| News page | Omar Haddad | Mon | Not started |" }))`,
+  slowask: `const real = window.setTimeout; window.setTimeout = (f, ms, ...x) => (ms > 2000 && ms < 3000 ? 0 : real(f, ms, ...x))`,
   // ── Stories ──
   storyhangs: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "http://10.255.255.1/x.jpg" })`,
   storybroken: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" })`,
   storyoffline: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" }); db.trouble.setOnline(false)`,
-  storygone: `for (const s of [...db.storyBook.stories.values()]) if ((s.story ?? s).owner?.personId === db.meId || JSON.stringify(s).includes(db.meId)) try { db.storyBook.delete((s.story ?? s).id) } catch {}`,
+  storygone: `for (const k of [...db.storyBook.stored.keys()]) if (JSON.stringify(db.storyBook.stored.get(k)).includes(db.meId)) db.storyBook.stored.delete(k)`,
   // ── files picked in the system's own window ──
   picksphoto: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(1)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
   picksmany: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(5)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
@@ -150,9 +152,15 @@ export const SEEDS: Readonly<Record<string, string>> = {
   // ── a Bot's settings, changed from two sides ──
   botnosave: `for (const x of ["bots.update", "agents.setNotes"]) db.trouble.fail.add(x)`,
   botsaves: `db.trouble.fail.clear()`,
-  notechanged: `const b = [...db.bots.values()].find((x) => x.handle === "atlas"); db.agents.setNotes(b.id, db.agents.getNotes(b.id).replace("on Thursdays", "every second Thursday") + "\n- Omar is away until Sunday."); db.saveBot(db.bots.get(b.id))`,
-  askclosed: `db.summaries.ask = () => { throw Object.assign(new Error("Atlas doesn't take questions here any more"), { _tag: "Forbidden", tag: "Forbidden" }) }`,
-  upbroken: `db.trouble.upload = 3000; setTimeout(() => db.trouble.setOnline(false), 900)`,
+  notechanged: `const b = [...db.bots.values()].find((x) => x.handle === "atlas"); db.agents.setNotes(b.id, db.agents.getNotes(b.id).replace("on Thursdays", "every second Thursday") + "\\n- Omar is away until Sunday."); db.saveBot(db.bots.get(b.id))`,
+  askclosed: `const s = db.summaries, group = [...db.groups.values()].find((g) => g.name === "Product team").id, choice = s.choice; s.choice = function (bot, at) { return at === group ? { ...choice.call(this, bot, at), followUps: false } : choice.call(this, bot, at) }`,
+  upbroken: `const real = db.addMedia; db.addMedia = function () { throw Object.assign(new Error("The connection dropped."), { _tag: "Invalid" }) }; void real`,
   gofolders: `history.pushState(null, "", "/settings/folders" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
   up: `document.querySelector("[data-pane=main] [role=log]").closest("[style*=overflow], .overflow-y-auto")?.scrollBy(0, -900); for (const e of document.querySelectorAll("[data-pane=main] *")) if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollBy(0, -900)`,
+  quickhold: `const b = document.querySelector('[aria-label="Record a voice message"]'), r = b.getBoundingClientRect(), at = { bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: r.x + 20, clientY: r.y + 20, button: 0, buttons: 1 };
+    b.dispatchEvent(new PointerEvent("pointerdown", at)); await new Promise((f) => setTimeout(f, 420)); b.dispatchEvent(new PointerEvent("pointerup", { ...at, buttons: 0 }))`,
+  badtoken: `${REFUSE} db.agents.saveConnection = () => refuse("Invalid", "Telegram doesn't know this key. Copy it again.")`,
+  pickblock: `[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent === "Block").click()`,
+  confirmblock: `[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent.startsWith("Block")).click()`,
+  ended: `${REFUSE} for (const k of ["homeRows", "myServer", "botsList"]) db[k] = () => refuse("Unauthenticated", "Your session ended"); db.trouble.setOnline(false); setTimeout(() => db.trouble.setOnline(true), 300)`,
 }

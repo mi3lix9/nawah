@@ -4,6 +4,7 @@ import { type ChatRef, type GroupId, isMuted, type NotifyLevel, type RoomWithUnr
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Choice, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
+import { openAccount } from "../settings/AccountSheet.tsx"
 import { LEVELS } from "../shell/levels.ts"
 import { saveLevel } from "../shell/saveLevel.ts"
 import { reloadGroup } from "./data.ts"
@@ -120,6 +121,16 @@ export const MuteSheet = ({
             onPick={(v) => notify.setLevel(v === GROUP ? null : v)}
           />
         </Section>
+        <RowGroup className="bg-field">
+          <Row
+            icon="moon"
+            label={t("mute.everywhere")}
+            onClick={() => {
+              onClose()
+              openAccount()
+            }}
+          />
+        </RowGroup>
       </div>
     </Sheet>
   )

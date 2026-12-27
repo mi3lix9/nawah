@@ -3,7 +3,7 @@
 //   Label ?          only when what the next steps press isn't there yet (a menu that a wider window has open)
 //   right Label      its context menu, by the right button
 //   message words    the menu of the message with these words
-//   hold Label       a finger on it that stays there
+//   hold Label       a finger on it that stays there; "hold Label = 400": for that many ms
 //   lift             that finger off again
 //   drag Label = 84  a finger that has dragged it that far sideways, and stays
 //   hover Label      the pointer on it, for what shows only then
@@ -124,7 +124,11 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
         tab.cdp("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y: at.y }] })
       await tab.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })
       await touch("touchStart", at.x)
-      for (let i = 1; by && i <= 8; i++) {
+      if (verb === "hold" && by) {
+        await Bun.sleep(Number(by))
+        await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      }
+      for (let i = 1; verb === "drag" && i <= 8; i++) {
         await Bun.sleep(16)
         await touch("touchMove", at.x + (Number(by) * i) / 8)
       }

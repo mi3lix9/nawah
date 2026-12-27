@@ -15,7 +15,7 @@ import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import * as UI from "one/ui"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
-import { openConversationId, useAppRoute } from "../../app/nav.ts"
+import { navigate, openConversationId, settingsHref, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -75,8 +75,14 @@ const FilterButton = ({ kind, company }: { kind: ListKind; company: boolean }) =
         checked: k === kind,
       })),
       { value: "select", label: t("list.select"), icon: "check", separated: true },
+      ...(company ? [] : [{ value: "folders", label: t("folders.edit"), icon: "folder" as const, leads: true }]),
     ]}
-    onPick={(v) => setUi(v === "select" ? { picking: [] } : { listKind: v as ListKind })}
+    title={{ lead: <Icon name="filter" size={20} className="text-ink-2" />, name: t("list.show") }}
+    onPick={(v) =>
+      v === "folders"
+        ? void navigate(settingsHref("folders"))
+        : setUi(v === "select" ? { picking: [] } : { listKind: v as ListKind })
+    }
     trigger={
       <IconButton
         label={kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`}

@@ -27,6 +27,7 @@ import { Avatar, Badge, BotTag, cn, Confirm, ContextMenu, type ContextMenuItem, 
 import { Tick } from "../../ui/Check.tsx"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
+import { ChatAvatar } from "../folders/parts.tsx"
 import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { pickNotify } from "./notifyMenu.ts"
@@ -264,10 +265,11 @@ export const ChatRow = memo(function ChatRow({
         ? { value: "summaries", label: t("sum.title"), icon: "bot" }
         : null,
       role !== undefined && role !== "owner"
-        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
+        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true, separated: true }
         : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
+  const menuTitle = { lead: <ChatAvatar row={row} size={28} />, name: title }
   const pick = (v: string) => {
     if (pickNotify(v, homeRowRef(row), { mute: act.muteOne, level: act.level })) return
     if (pickChatFolderItem(v, { store, row, folderId, now, act: folderAct })) return
@@ -303,6 +305,7 @@ export const ChatRow = memo(function ChatRow({
       >
         <ContextMenu
           label={t("ctx.chat")}
+          title={menuTitle}
           items={items}
           className="outline-none"
           onPick={pick}
@@ -322,7 +325,14 @@ export const ChatRow = memo(function ChatRow({
         </ContextMenu>
       </SwipeRow>
       {/* With a finger the same menu is in the chat's own. */}
-      <RowDots label={t("ctx.chat")} of={title} items={() => items} onPick={pick} onOpen={learnRole} />
+      <RowDots
+        title={menuTitle}
+        label={t("ctx.chat")}
+        of={title}
+        items={() => items}
+        onPick={pick}
+        onOpen={learnRole}
+      />
       {leaving ? (
         <Confirm
           open

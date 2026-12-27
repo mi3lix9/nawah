@@ -148,6 +148,8 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
   const { name, roomId, enabled, from } = { ...fieldsOf(saved), ...mine }
   const [key, setKey] = useState("")
   const [bad, setBad] = useState<"name" | "key" | null>(null)
+  /** What the server said about the key. */
+  const [refused, setRefused] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const changed =
@@ -185,7 +187,10 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
       },
       (e: Error) => {
         setBusy(false)
-        toast(e.message)
+        // About the key it is said by the key.
+        if (kind === "telegram" && draft.secret !== undefined && (e as { _tag?: string })._tag === "Invalid")
+          setRefused(e.message)
+        else toast(e.message)
       },
     )
   }
@@ -234,10 +239,11 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
             autoComplete="off"
             placeholder={t(saved ? "gs.connKeyKeep" : "gs.connKeyPaste")}
             hint={t("gs.connKeyHint")}
-            error={bad === "key" ? t("gs.connKeyBad") : null}
+            error={bad === "key" ? t("gs.connKeyBad") : refused}
             value={key}
             onChange={(v) => {
               setBad(null)
+              setRefused(null)
               setKey(v)
             }}
           />

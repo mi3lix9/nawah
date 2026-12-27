@@ -15,16 +15,17 @@ import { findAll, type FoundRoom, type Place, recentPlaces, unloadedGroups } fro
 const PHOTO = 40
 
 /** Loads the Groups whose Rooms this device doesn't know yet, so they are found too. */
-export const useAllRooms = () => {
+export const useAllRooms = (wanted = true) => {
   const session = useSession()
   useEffect(() => {
+    if (!wanted) return
     void eachFew(unloadedGroups(session.getState().store), (groupId) =>
       session
         .call("groups.get", { groupId: groupId as never })
         .then((view) => session.update((s) => applyGroupGet(s, view)))
         .catch(() => {}),
     )
-  }, [session])
+  }, [session, wanted])
 }
 
 /** One place: its picture, and its name with the Group it is in. */

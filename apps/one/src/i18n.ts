@@ -204,7 +204,7 @@ export const webEn = {
   "threads.deleteBody": "Every reply is deleted for everyone. The first message stays in the chat.",
   "threads.closedBanner": "This Thread is closed. A reply reopens it.",
   // Room kinds: Announcements and Forum (Posts with tags)
-  "announce.locked": "Only admins can post here",
+  "announce.locked": "Only admins write here. You can react, or reply in a Thread.",
   "forum.posts": { one: "{count} Post", other: "{count} Posts" },
   "forum.list": "Posts",
   "forum.new": "New",
@@ -314,6 +314,7 @@ export const webEn = {
   "mute.7d": "For 7 days",
   "mute.forever": "Forever",
   "mute.muted": "Muted",
+  "mute.everywhere": "Do not disturb, for every chat",
   "folders.done": "Done",
   // Group notices: {actor} and {member} are names
   "notice.joined": "{member} joined the Group",
@@ -1638,7 +1639,7 @@ export const webAr: Translation<typeof webEn> = {
   "threads.delete": "حذف السلسلة",
   "threads.deleteBody": "تُحذف كل الردود في هذه السلسلة لدى الجميع، وتبقى الرسالة الأولى في الغرفة.",
   "threads.closedBanner": "هذه السلسلة مغلقة. أي ردّ يعيد فتحها.",
-  "announce.locked": "المشرفون فقط يمكنهم النشر هنا",
+  "announce.locked": "المشرفون فقط يكتبون هنا. يمكنك التفاعل أو الرد في سلسلة.",
   "forum.posts": {
     zero: "لا منشورات",
     one: "منشور واحد",
@@ -1751,6 +1752,7 @@ export const webAr: Translation<typeof webEn> = {
   "mute.7d": "لمدة 7 أيام",
   "mute.forever": "للأبد",
   "mute.muted": "مكتومة",
+  "mute.everywhere": "عدم الإزعاج لكل المحادثات",
   "folders.done": "تم",
   "notice.joined": "انضم {member} إلى المجموعة",
   "notice.added": "أضاف {actor} {member}",
