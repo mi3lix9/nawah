@@ -88,6 +88,51 @@ test(
 )
 
 test(
+  "with reduced motion a chat fades in over a list that stands still",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await sleep(300)
+    const seen = await app.read<{ list: Array<number>; main: Array<number>; faded: boolean }>(`
+      const list = new Set(), main = new Set()
+      let faded = false
+      named("Hussein Al-Hakim").click()
+      return new Promise((done) => {
+        const end = performance.now() + 1200
+        const step = () => {
+          list.add(pane("list").getBoundingClientRect().x)
+          if (pane("main").checkVisibility({ visibilityProperty: true })) main.add(pane("main").getBoundingClientRect().x)
+          const o = Number(getComputedStyle(pane("main")).opacity)
+          if (o > 0 && o < 1) faded = true
+          if (performance.now() < end) requestAnimationFrame(step)
+          else done({ list: [...list], main: [...main], faded })
+        }
+        requestAnimationFrame(step)
+      })`)
+    expect(seen).toEqual({ list: [0], main: [0], faded: true })
+    // And Back fades it out where it stands.
+    const out = await app.read<Array<number>>(`
+      const shades = []
+      history.back()
+      return new Promise((done) => {
+        const step = () => {
+          const main = pane("main")
+          if (main.checkVisibility({ visibilityProperty: true }) && main.getBoundingClientRect().x === 0)
+            shades.push(Number(getComputedStyle(main).opacity))
+          else return done(shades)
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })`)
+    expect(out.some((o) => o > 0.1 && o < 0.9)).toBe(true)
+    await comes(() => app.has("Hussein Al-Hakim"), true)
+  },
+  LONG,
+)
+
+test(
   "a chat under its side pane isn't read: it stays unread in the list",
   async () => {
     // 700 wide: the list, and the Threads over the conversation.

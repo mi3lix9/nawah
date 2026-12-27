@@ -4,7 +4,7 @@
 import { type Value, Values } from "one/values"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
-import { reducedMotion, smooth, snappy, type Spring, spring } from "../motion/index.ts"
+import { fadeOf, reducedMotion, smooth, snappy, type Spring, spring, useReducedMotion } from "../motion/index.ts"
 import { dir } from "./appearance.ts"
 import type { Layout } from "./layout.ts"
 import { type PaneId, PANES, type Placed, startOf } from "./panes.ts"
@@ -46,6 +46,8 @@ export interface PaneMotion {
 /** `still`: put the panes in place without moving them (the browser already did). */
 export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boolean): PaneMotion => {
   const single = layout.panes === 1
+  // Then a pane fades in over one that stands still.
+  const aside = useReducedMotion() ? 0 : ASIDE
   const { width } = layout
   const key = JSON.stringify([layout.panes, width, layout.height, placed.boxes])
   const [value] = useState(() => each((id) => Values.value(restOf(placed, id))))
@@ -69,9 +71,25 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     setAtRest(last.current.key)
     setFinger(false)
   }
+  /** Under reduced motion a pane that closes fades out where it stands, and only then is away. */
+  const fadeOut = async (id: PaneId, to: number) => {
+    const fade = fadeOf(value[id])
+    // From the next frame: the draw that closes it can take longer than the whole fade.
+    await new Promise((drawn) => requestAnimationFrame(drawn))
+    if (!(await fade.setSource(Values.timing(0, { duration: fadeMs })))) return
+    // Opened again meanwhile: it comes back.
+    if (aim.current[id] !== to) return void fade.setSource(Values.timing(1, { duration: fadeMs }))
+    value[id].set(to)
+    fade.set(1)
+  }
   const run = (id: PaneId, to: number, token: Spring, velocity?: number) => {
     aim.current[id] = to
     running.current++
+    if (reducedMotion() && to !== 0 && value[id].get() === 0)
+      return void fadeOut(id, to).then(() => {
+        running.current--
+        settle()
+      })
     void spring(value[id], to, token, velocity).then(async () => {
       // Under reduced motion it has jumped, and fades in where it is.
       if (reducedMotion()) await new Promise<void>((faded) => setTimeout(() => faded(), fadeMs))
@@ -134,7 +152,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
         { left: "clamp", right: "clamp" },
       ),
     )
-    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -ASIDE * width * SIGN))
+    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -aside * width * SIGN))
     const main = cover.side
     const rooms = Values.max(cover.main, main)
     return {
@@ -143,7 +161,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       rooms: under("rooms", rooms),
       list: under("list", Values.max(cover.rooms, rooms)),
     }
-  }, [single, value, width])
+  }, [single, value, width, aside])
 
   return {
     moving,

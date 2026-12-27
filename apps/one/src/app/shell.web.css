@@ -12,10 +12,13 @@
 }
 
 /* A layer of its own while it slides, or the browser draws all of it again on every frame, wallpaper and messages. Not at
-   rest: what is `fixed` inside a pane belongs to the window. */
-.pane-moving,
-[data-surface="sheet"] {
-  will-change: transform;
+   rest: what is `fixed` inside a pane belongs to the window. With reduced motion nothing slides, and a new layer would
+   come up empty. */
+@media (prefers-reduced-motion: no-preference) {
+  .pane-moving,
+  [data-surface="sheet"] {
+    will-change: transform;
+  }
 }
 
 /* A row that scrolls sideways has no bar (shell.css `.fade-end`). */
