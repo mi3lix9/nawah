@@ -903,3 +903,14 @@ test(
   },
   LONG,
 )
+
+test("1440: the strip of a closed list has a search button, which opens the search in the list's place", async () => {
+  const app = await open("/g/g_team", 1440, 900)
+  await app.tap("general")
+  await sleep(SLIDE)
+  await app.read('document.querySelector("[data-pane=main] [data-topbar] button").click()')
+  await comes(() => app.has("Open the chat list"), true)
+  await sleep(SLIDE)
+  await app.tap("Search")
+  await comes(() => app.read<string>("return document.activeElement.ariaLabel ?? document.activeElement.placeholder"), "Search")
+}, 90_000)

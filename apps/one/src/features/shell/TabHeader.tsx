@@ -43,6 +43,12 @@ export const TabHeader = ({
           onClick={rail === "closed" ? toggleList : backToChats}
         />
       ) : null}
+      {/* The strip has no search field, and search opens the list to show one. */}
+      {rail === "closed" ? (
+        <span className="-ms-1 flex">
+          <SearchButton />
+        </span>
+      ) : null}
       {stacked ? (
         <div className="flex min-h-hit items-center gap-2 pb-2">
           <h1 className="m-0 min-w-0 flex-1 text-title font-bold">{title}</h1>
