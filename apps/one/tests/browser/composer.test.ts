@@ -385,3 +385,24 @@ test(
   },
   LONG,
 )
+
+test(
+  "a long text that comes at once, typed or pasted, leaves the caret in sight",
+  async () => {
+    const words = `Hello there, ${"this is a longer text that goes on ".repeat(3)}so that it grows`
+    for (const pasted of [false, true]) {
+      const app = await chat(844, 390)
+      if (pasted)
+        await app.read(
+          `const d = new DataTransfer(); d.setData("text/plain", ${JSON.stringify(words)}); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true`,
+        )
+      else await type(app, words)
+      await sleep(500)
+      const below = await app.read<number>(
+        "return getSelection().getRangeAt(0).getBoundingClientRect().bottom - document.activeElement.getBoundingClientRect().bottom",
+      )
+      expect(below).toBeLessThanOrEqual(1)
+    }
+  },
+  LONG,
+)

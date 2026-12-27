@@ -110,9 +110,21 @@ export function LiveEditor(p: EditorProps) {
       s.last = sel
       props.current.onSelect(sel)
     }
+    /** The caret stays in sight: the browser sees to that for its own typing, not for a text set here or wrapped anew. */
+    const follow = () => {
+      const sel = document.activeElement === node ? readSel(node) : null
+      if (!sel || sel.start !== sel.end) return
+      if (sel.end === (node.textContent ?? "").length) return void (node.scrollTop = node.scrollHeight)
+      const caret = getSelection()!.getRangeAt(0).getBoundingClientRect()
+      const box = node.getBoundingClientRect()
+      if (caret.height === 0) return
+      if (caret.bottom > box.bottom) node.scrollTop += caret.bottom - box.bottom
+      else if (caret.top < box.top) node.scrollTop -= box.top - caret.top
+    }
     const show = (snap: Snap) => {
       paint(node, snap.text, props.current.marks)
       writeSel(node, snap)
+      follow()
       s.echoes.push(snap.text)
       s.prev = snap
       // The Composer drops the selection on each edit: report it again even if the offset didn't move.
@@ -195,7 +207,11 @@ export function LiveEditor(p: EditorProps) {
     const measure = () => props.current.onTall?.(node.scrollHeight > node.clientHeight + 4)
     const text = new MutationObserver(measure)
     text.observe(node, { childList: true, characterData: true, subtree: true })
-    const size = new ResizeObserver(measure)
+    // The button for the full editor takes some of its width: the text wraps again.
+    const size = new ResizeObserver(() => {
+      measure()
+      follow()
+    })
     size.observe(node)
     document.addEventListener("selectionchange", report)
     // The full editor opens ready to type, with the caret where it was.
