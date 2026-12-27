@@ -1,311 +1,49 @@
-// The chat list: search and its filter, stories, Folders, the rows and New. `rail`: the strip of photos beside an open
-// Group's Rooms; the list keeps its layout there and its words go (app.css: .rail-fade, .rail-only).
+// The Chats tab: my photo, search and New at the top; then stories, what waits for me, my Folders and the chats, which
+// scroll together. Only the rows near the screen are drawn. `rail`: its strip of photos. On a company server the same
+// list has the company at the top and its Rooms over the chats, and no Folders and no pins.
 import {
   channelActivity,
   chatsChannelRows,
-  homeRowActivity,
   folderById,
   folderRows,
-  homeRowPreview,
-  homeRowTitle,
-  markConversationRead,
-  nowLineOf,
-  presenceOf,
-  botDot,
-  rowMuted,
-  rowTime,
-  rowRing,
+  homeRowActivity,
+  homeRowKey,
+  isWorkspace,
+  workspaceChats,
 } from "@nawah/client"
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
-import { colorFor } from "@nawah/ui/names"
-import { Link, One } from "one"
-import { useState } from "react"
+import * as UI from "one/ui"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
-import {
-  conversationHref,
-  goHome,
-  groupHref,
-  openConversationId,
-  openGroupSettings,
-  useAppRoute,
-} from "../../app/nav.ts"
+import { openConversationId, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
-import { ChannelListRow } from "../channels/ChannelListRow.tsx"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
-import { knownSeq, useFolderActions } from "../folders/actions.ts"
-import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
-import { FolderTabs } from "../folders/FolderTabs.tsx"
-import { iso, t } from "../../i18n.ts"
+import { setUi, useUi } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
+import { reducedMotion } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import {
-  Avatar,
-  Badge,
-  BotBadge,
-  cn,
-  ContextMenu,
-  type ContextMenuItem,
-  Icon,
-  IconButton,
-  Menu,
-  useToast,
-  SearchPill,
-} from "../../ui/index.ts"
-import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
-import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
-import { useMuteClock } from "./clock.ts"
+import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, SkeletonRows } from "../../ui/index.ts"
+import { ChannelListRow } from "../channels/ChannelListRow.tsx"
+import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
 import { useNow } from "../stories/data.ts"
-import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
-import { useListTop } from "./listTop.ts"
-import { TabHeader } from "./TabHeader.tsx"
-
-/** The row's photo; a ring around it while that person or Group has stories (tapping the row still opens the chat). */
-const RowAvatar = ({ row, now }: { row: HomeRow; now: number }) => {
-  const { store } = useSessionState()
-  const AVATAR = useRowAvatar()
-  const ring = rowRing(store, row, now)
-  if (row.type === "group")
-    return <Ringed tone={ring} size={AVATAR} square render={(s) => <GroupAvatar group={row.group} size={s} />} />
-  const c = row.conversation
-  const bot = row.members.bots[0]
-  if (c.kind === "bot-chat" && bot) return <BotAvatar bot={bot.bot} size={AVATAR} dot={botDot(store, bot)} />
-  const person = row.members.people[0]
-  if (c.kind === "chat" && person)
-    return (
-      <Ringed
-        tone={ring}
-        size={AVATAR}
-        render={(s) => <PersonAvatar person={person.person} size={s} dot={presenceOf(store, person)} />}
-      />
-    )
-  const title = homeRowTitle(row)
-  return <Avatar name={title} color={colorFor(title)} size={AVATAR} />
-}
-
-/** Row actions: mark read, copy link, Group settings, leave. */
-const useRowActions = () => {
-  const session = useSession()
-  const toast = useToast()
-  return {
-    markRead: (conversationId: string) => {
-      const known = knownSeq(session.getState().store, conversationId)
-      session.update((st) => markConversationRead(st, conversationId, known))
-      // The server stops at the conversation's last message, so the largest seq reads them all.
-      session
-        .call("conversations.markRead", { conversationId: conversationId as never, seq: 2_147_483_647 })
-        .catch(() => {})
-    },
-    copyLink: (href: string) =>
-      void One.Clipboard.setString(absoluteHref(href)).then((ok) => toast(ok ? t("common.copied") : t("copyFailed"))),
-    leave: (groupId: string) =>
-      void session
-        .call("groups.leave", { groupId: groupId as never })
-        .then(goHome)
-        .catch((e: Error) => toast(e.message)),
-  }
-}
-
-export const Row = ({
-  row,
-  active,
-  mobile,
-  pinned,
-  folderId,
-  now,
-}: {
-  row: HomeRow
-  active: boolean
-  mobile: boolean
-  pinned: boolean
-  /** The open folder (null: All chats): where Pin acts, and what "Remove from" names. */
-  folderId: string | null
-  now: number
-}) => {
-  const { store } = useSessionState()
-  const actions = useRowActions()
-  const folderAct = useFolderActions()
-  const muted = rowMuted(row, now)
-  const title = homeRowTitle(row)
-  const id = row.type === "group" ? row.group.id : row.conversation.id
-  const href = row.type === "group" ? groupHref(id) : conversationHref(id)
-  const unread = row.type === "group" ? row.unreadRooms > 0 : row.unread
-  const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
-  const isBot = row.type === "conversation" && row.conversation.kind === "bot-chat"
-  const p = homeRowPreview(store, row)
-  const line = nowLineOf(store, row)
-  // On the phone, swipe an unread chat toward the line's end to mark it read (iOS Mail, WhatsApp).
-  const swipe = useSwipeToEnd(mobile && row.type === "conversation" && row.unread, () => actions.markRead(id))
-  const label = [
-    title,
-    isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
-    pinned ? t("folders.pinned") : null,
-    muted ? t("mute.muted") : null,
-    row.mentioned ? t("common.mentionsYou") : null,
-    row.type === "group" && row.unreadRooms > 0
-      ? t("home.roomsUnread", { count: row.unreadRooms })
-      : unread
-        ? t("common.unread")
-        : null,
-    line ? iso(line.text) : null,
-    line?.needsMe ? t("sum.waitsOnYou") : null,
-  ]
-    .filter(Boolean)
-    .join(", ")
-  const role = row.type === "group" ? store.groups[row.group.id]?.me.role : undefined
-  const items = (
-    [
-      { value: "open", label: t("ctx.open"), icon: "chat", href },
-      row.type === "conversation" && row.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
-      ...chatFolderItems(store, row, folderId, now),
-      { value: "copy", label: t("ctx.copyLink"), icon: "link" },
-      row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
-      // Only where a Bot reads the Group.
-      row.type === "group" && store.summaries.mine[row.group.id]
-        ? { value: "summaries", label: t("sum.title"), icon: "bot" }
-        : null,
-      role !== undefined && role !== "owner"
-        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
-        : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
-  ).filter((i) => i !== null)
-  return (
-    <li ref={swipe} data-swipe-read={mobile && row.type === "conversation" && row.unread ? "" : undefined}>
-      {/* Right click or a long press opens the row's menu. */}
-      <ContextMenu
-        label={t("ctx.chat")}
-        items={items}
-        className="ctx-target outline-none"
-        onPick={(v) =>
-          pickChatFolderItem(v, { store, row, folderId, now, act: folderAct })
-            ? undefined
-            : v === "read"
-              ? actions.markRead(id)
-              : v === "copy"
-                ? actions.copyLink(href)
-                : v === "settings"
-                  ? openGroupSettings(id)
-                  : v === "summaries"
-                    ? openSheet({ _tag: "MySummaries", groupId: id })
-                    : v === "leave"
-                      ? actions.leave(id)
-                      : undefined
-        }
-      >
-        <Link href={href as never} asChild>
-          <a
-            href={href}
-            aria-label={label}
-            aria-current={active ? "page" : undefined}
-            data-unread={unread ? "" : undefined}
-            className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
-          >
-            <span className="relative shrink-0">
-              <RowAvatar row={row} now={now} />
-              {/* On the strip the row's end is cut off: the photo carries the count. */}
-              {row.mentioned || unread ? (
-                <span aria-hidden="true" className="rail-only absolute -top-1 -end-1 flex">
-                  <Badge
-                    {...(row.mentioned ? { mention: true } : { count: row.type === "group" ? row.unreadRooms : 1 })}
-                    tone={muted ? "muted" : "accent"}
-                    label=""
-                    className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
-                  />
-                </span>
-              ) : null}
-            </span>
-            <div className="rail-fade min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span dir="auto" className={cn("row-title truncate text-sm", unread ? "font-semibold" : "font-medium")}>
-                  {title}
-                </span>
-                {isBot ? <BotBadge /> : null}
-                {muted ? (
-                  <span aria-hidden="true" className="flex shrink-0 text-[var(--muted)]">
-                    <Icon name="bellOff" size={13} />
-                  </span>
-                ) : null}
-                <span className="row-time ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">
-                  {rowTime(time, Date.now())}
-                </span>
-              </div>
-              <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
-                {line ? (
-                  // A Bot's words about the chat: plain text, marked ✦, in the ink color.
-                  <span data-now-line="" className="flex min-w-0 flex-1 items-center gap-1 text-[var(--ink)]">
-                    <span aria-hidden="true" className="shrink-0 text-[var(--bot)]">
-                      ✦
-                    </span>
-                    <span dir="auto" className="min-w-0 flex-1 truncate">
-                      {line.text}
-                    </span>
-                  </span>
-                ) : (
-                  <span
-                    // "Atlas waits for your OK" is our sentence, not the name's: the page's direction.
-                    dir={p.tone === "warn" ? undefined : "auto"}
-                    className={cn(
-                      "truncate",
-                      p.tone === "warn"
-                        ? // The row's free width, not the text's: Android measures Arabic beside Latin too narrow and cuts it.
-                          "min-w-0 flex-1 font-medium text-[var(--warn)]"
-                        : p.tone === "accent"
-                          ? "text-[var(--accent)]"
-                          : "text-[var(--muted)]",
-                    )}
-                  >
-                    {p.text}
-                  </span>
-                )}
-                <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
-                  {line?.needsMe ? (
-                    <span className="rounded-full bg-[var(--warn-soft)] px-2 text-xs leading-5 font-semibold text-[var(--warn)]">
-                      {t("home.you")}
-                    </span>
-                  ) : null}
-                  {row.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}
-                  {row.type === "group" ? (
-                    row.unreadRooms > 0 ? (
-                      <Badge
-                        count={row.unreadRooms}
-                        tone={muted ? "muted" : "accent"}
-                        label={t("home.roomsUnread", { count: row.unreadRooms })}
-                      />
-                    ) : null
-                  ) : row.unread ? (
-                    <Badge count={1} tone={muted ? "muted" : "accent"} label={t("common.unread")} />
-                  ) : null}
-                  {pinned && !unread && !row.mentioned ? (
-                    <span aria-hidden="true" className="flex rotate-45 text-[var(--muted)]">
-                      <Icon name="pin" size={14} />
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            </div>
-          </a>
-        </Link>
-      </ContextMenu>
-    </li>
-  )
-}
-
-/** Inside the search pill, at its end: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while
- *  one is picked. */
-const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => void }) => (
-  <Menu
-    label={t("filterChats")}
-    items={LIST_KINDS.map((k) => ({ value: k, label: t(`listKind.${k}`), checked: k === kind }))}
-    onPick={(v) => pick(v as ListKind)}
-    trigger={
-      <IconButton
-        label={kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`}
-        icon="filter"
-        className={kind === "all" ? "" : "bg-accent-soft text-accent-text"}
-      />
-    }
-  />
-)
+import { MyPhotoButton } from "../settings/AccountSheet.tsx"
+import { ChatRow } from "./ChatRow.tsx"
+import { Company, RailRooms } from "./Company.tsx"
+import { useHomeGroup } from "./home.ts"
+import { useMuteClock } from "./clock.ts"
+import { FindPage } from "./FindPage.tsx"
+import { FindField } from "./FindField.tsx"
+import { useListTopBy } from "./listTop.ts"
+import { NeedCard, NeedChip } from "./NeedCard.tsx"
+import { PickBar, PickHead } from "./Picking.tsx"
+import { RequestsCard } from "./Requests.tsx"
+import { withoutRequests } from "./requests.ts"
+import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
+import { closeSwiped } from "./SwipeRow.tsx"
+import { ConnectionBar, DndBar } from "./StatusBars.tsx"
+import { type Rail, TabHeader } from "./TabHeader.tsx"
+import { homeTab } from "./tabs.ts"
 
 type ListItem =
   | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }
@@ -324,137 +62,272 @@ export const mergeChannels = (
   return [...pinned, ...rest.sort((a, b) => b.at - a.at)]
 }
 
-/** `rail`: closed to its photos (desktop). */
-export const HomeList = ({ rail = false }: { rail?: boolean }) => {
-  const top = useListTop("chats")
-  const { store, connection } = useSessionState()
+const keyOf = (i: ListItem) => (i._tag === "channel" ? (i.row.channel.id as string) : homeRowKey(i.row))
+
+/** Which chats show, inside the search field. Lit while one is picked. */
+const FilterButton = ({ kind, company }: { kind: ListKind; company: boolean }) => (
+  <Menu
+    label={t("list.show")}
+    items={[
+      ...LIST_KINDS.filter((k) => !company || k !== "groups").map((k) => ({
+        value: k,
+        label: t(`listKind.${k}`),
+        checked: k === kind,
+      })),
+      { value: "select", label: t("list.select"), icon: "check", separated: true },
+    ]}
+    onPick={(v) => setUi(v === "select" ? { picking: [] } : { listKind: v as ListKind })}
+    trigger={
+      <IconButton
+        label={kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`}
+        icon="filter"
+        className={kind === "all" ? "" : "bg-accent text-accent-ink"}
+      />
+    }
+  />
+)
+
+const NewButton = () => (
+  <IconButton label={t("newWhat")} icon="compose" className="-me-1 text-ink" onClick={() => setUi({ newOpen: true })} />
+)
+
+const showAll = () => setUi({ listKind: "all", folderId: null })
+
+export const HomeList = ({ rail }: { rail: Rail }) => {
+  const list = useRef<UI.VirtualListHandle>(null)
+  useListTopBy("chats", () => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() }))
+  const session = useSession()
+  const { store: whole, chats } = useSessionState()
+  // Who asks to chat waits in a card of their own, and isn't counted among my chats.
+  const store = withoutRequests(whole)
+  const company = isWorkspace(store)
+  const view = useHomeGroup()
+  const [folded, setFolded] = useState(false)
   const route = useAppRoute()
   const { size, panes } = useLayout()
-  const mobile = panes === 1
-  // A phone on its side: every line above the rows is a row less.
+  const single = panes === 1
   const short = size === "short"
-  const [query, setQuery] = useState("")
-  const [kind, setKind] = useState<ListKind>("all")
-  // The story row folds into the stack beside the search once the list scrolls; back at the top it unfolds.
-  const [folded, setFolded] = useState(false)
-  // Ticks for story rings that expire; the mute clock ticks when a mute ends.
-  const tick = useNow()
-  const open = openConversationId(route, store, mobile)
-  const q = query.trim().toLowerCase()
-  const now = Math.max(tick, useMuteClock(store.home))
-  // A folder deleted elsewhere falls back to All chats. The rail hides the tabs, search and filter: it shows All chats.
+  const finding = useUi((u) => u.find !== null)
+  const picking = useUi((u) => u.picking)
+  const asked = useUi((u) => u.listKind)
+  const kind = company && asked === "groups" ? "all" : asked
   const picked = useUi((u) => u.folderId)
-  const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
-  // The filter narrows the open folder.
-  const rows = folderRows(store, folderId, now).filter(
-    ({ row: r }) => rail || (ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q))),
-  )
-  // Channels set to Chats or Both sit among the chats by their newest post (pins stay on top).
-  const channels = chatsChannelRows(store, folderId, now).filter(
-    (r) => rail || (channelOfKind(r, kind) && (q === "" || r.channel.name.toLowerCase().includes(q))),
-  )
-  const items = mergeChannels(rows, channels)
-  // Phone: swipe the list sideways for the next or previous folder.
-  const order = [null, ...store.folders.folders.map((f) => f.id as string)]
-  const swipe = useSwipeSideways(mobile && order.length > 1, (dir) => {
-    const next = order[order.indexOf(folderId) + dir]
-    if (next !== undefined) setUi({ folderId: next })
-  })
+  const firstRun = useUi((u) => u.firstRun)
+  /** How far down the list is: past the stories their stack stands in the header, and much further a way back up. */
+  const [far, setFar] = useState(0)
+  const tick = useNow()
+  const now = Math.max(tick, useMuteClock(store.home))
+  // A Folder deleted elsewhere falls back to All chats. The strip has no Folders: it shows all.
+  const folderId = rail || company ? null : (folderById(store, picked)?.id ?? null)
+  /** Everyone's chats; the company's own Group stands over them, as its Rooms. */
+  const mine = company ? workspaceChats(store).map((row) => ({ row, pinned: false })) : folderRows(store, folderId, now)
+  const rows = mine.filter(({ row }) => rail || ofKind(row, kind))
+  const channels = picking ? [] : chatsChannelRows(store, folderId, now).filter((r) => rail || channelOfKind(r, kind))
+  const all = mergeChannels(rows, channels)
+  const shut = company && folded && !rail && !picking
+  const items = shut ? [] : all
+  const open = openConversationId(route, store, single)
   const isActive = (row: HomeRow) =>
     row.type === "group"
       ? (route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel") &&
         route.groupId === row.group.id
       : open === row.conversation.id
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <TabHeader
-        title={t("tabs.chats")}
-        rail={rail}
-        action={
-          <IconButton
-            label={t("newWhat")}
-            icon="compose"
-            size={22}
-            className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
-            onClick={() => setUi({ newOpen: true })}
-          />
-        }
-      >
-        <SearchPill
-          label={t("home.find")}
-          value={query}
-          onChange={setQuery}
-          className="flex-1"
-          trailing={<FilterButton kind={kind} pick={setKind} />}
+  const me = store.me
+  const plain = !rail && !picking
+  const few = plain && !company && store.home.length <= 1
+  const nav = useRef<HTMLElement | null>(null)
+  const some = items.length > 0
+  // The rows' own box is the list; what stands over them isn't in it. (Web: One draws that box and gives it no role.)
+  useLayoutEffect(() => {
+    const box = nav.current?.querySelector?.("[data-one-list-key]")?.parentElement
+    if (!some || !box?.setAttribute) return
+    box.setAttribute("role", "list")
+    return () => box.removeAttribute("role")
+  }, [some, chats])
+
+  const top = plain ? (
+    <>
+      {short || store.home.length === 0 ? null : <StoryRow folded={false} />}
+      {short ? null : <NeedCard />}
+      <RequestsCard now={now} />
+      {company && short ? (
+        <div className="flex px-3">
+          <NeedChip />
+        </div>
+      ) : null}
+      {few || company ? null : (
+        <FolderTabs
+          store={store}
+          folderId={folderId}
+          unread={kind === "unread"}
+          now={now}
+          before={short ? <NeedChip /> : null}
         />
-        <StoryStack shown={folded || short} />
-      </TabHeader>
-      {rail || short || store.home.length === 0 ? null : <StoryRow folded={folded} />}
-      {rail ? null : (
-        <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
-          <FolderTabs store={store} folderId={folderId} now={now} />
+      )}
+      {company && view ? (
+        <div className={single ? "px-1" : undefined}>
+          <GroupRooms view={view} />
+          <div className="px-2 pt-2">
+            <FoldHead name={t("tabs.chats")} folded={folded} toggle={() => setFolded((f) => !f)} />
+          </div>
+        </div>
+      ) : null}
+      {kind === "all" || (kind === "unread" && !company) ? null : (
+        <div className="mx-3 mb-2 flex min-h-hit items-center rounded-control bg-field ps-4 text-sub text-ink-2">
+          <span role="status" className="min-w-0 flex-1">
+            {t("list.showing", { kind: t(`listKind.${kind}`) })}
+          </span>
+          <Button variant="ghost" className="text-accent-text" onClick={showAll}>
+            {t("list.showAll")}
+          </Button>
         </div>
       )}
-      {connection === "offline" ? (
-        <p
-          role="status"
-          className="rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"
+    </>
+  ) : rail && company && view ? (
+    <RailRooms view={view} open={open} />
+  ) : null
+
+  const empty =
+    chats === "failed" ? (
+      <Failed title={t("list.failed")} text={t("list.failedText")} onRetry={session.reload} />
+    ) : shut ? null : company && mine.length === 0 ? (
+      <p className="rail-fade m-0 px-4 py-2 text-sub text-muted">{t("ws.noChats")}</p>
+    ) : store.home.length === 0 ? (
+      // With one pane the ways to someone are here; beside a list they are the page.
+      single && me ? (
+        <FirstChats />
+      ) : (
+        <p className="m-0 px-6 py-10 text-center text-sub text-muted">{t("first.here")}</p>
+      )
+    ) : (
+      <Empty
+        icon="filter"
+        title={t("list.nothing")}
+        text={t("list.nothingText")}
+        action={
+          <Button variant="main" onClick={showAll}>
+            {t("list.showAll")}
+          </Button>
+        }
+      />
+    )
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {picking && !rail ? (
+        <PickHead count={picking.length} />
+      ) : (
+        <TabHeader
+          titled={company}
+          title={company && view ? <Company view={view} /> : homeTab(store).label}
+          rail={rail}
+          lead={finding || company ? null : <MyPhotoButton />}
+          action={
+            finding ? null : (
+              <>
+                <StoryStack shown={short || far > STORY_ROW_HEIGHT} />
+                {company ? <MyPhotoButton /> : null}
+                <NewButton />
+              </>
+            )
+          }
         >
-          {t("home.reconnecting")}
-        </p>
-      ) : null}
-      <nav
-        ref={(el) => {
-          top.current = el
-          return swipe?.(el)
-        }}
-        aria-label={t("tabs.chats")}
-        className="min-h-0 flex-1 overflow-y-auto pb-2"
-        onScroll={(e) => {
-          // Fold only when the list still scrolls after the row's height goes to it: otherwise the scroll clamps to 0,
-          // the row unfolds, and the list jumps back on every swipe.
-          const { scrollTop: top, scrollHeight, clientHeight } = e.currentTarget
-          if (!folded && top > 24 && scrollHeight - clientHeight > STORY_ROW_HEIGHT + 24) setFolded(true)
-          else if (folded && top <= 1) setFolded(false)
-        }}
+          <FindField trailing={<FilterButton kind={kind} company={company} />} />
+        </TabHeader>
+      )}
+      {finding ? <FindPage now={now} /> : null}
+      {/* Under the search the list stays, with its place. */}
+      <div
+        className={finding ? "invisible absolute inset-0 opacity-0" : "flex min-h-0 flex-1 flex-col"}
+        inert={finding}
       >
-        {items.length === 0 && store.home.length === 0 && store.me !== null && mobile ? (
-          <FirstChats />
-        ) : items.length === 0 ? (
-          <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
-            {store.home.length === 0
-              ? t("first.here")
-              : folderId !== null && q === "" && kind === "all"
-                ? t("folders.noChats")
-                : t("home.noMatch")}
-          </p>
+        {rail ? null : <DndBar />}
+        {rail ? null : <ConnectionBar />}
+        {chats === "loading" ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <SkeletonRows rows={9} photo label={t("list.loading")} />
+          </div>
         ) : (
-          <ul className="flex flex-col gap-1">
-            {items.map((item) =>
-              item._tag === "channel" ? (
-                <ChannelListRow
-                  key={item.row.channel.id}
-                  row={item.row}
-                  from="chats"
-                  badge
-                  active={route._tag === "Channel" && route.channelId === item.row.channel.id}
-                />
-              ) : (
-                <Row
-                  key={item.row.type === "group" ? item.row.group.id : item.row.conversation.id}
-                  row={item.row}
-                  active={isActive(item.row)}
-                  mobile={mobile}
-                  pinned={item.pinned}
-                  folderId={folderId}
-                  now={now}
-                />
-              ),
-            )}
-          </ul>
+          <nav ref={nav} aria-label={homeTab(store).label} className="flex min-h-0 flex-1 flex-col">
+            <UI.VirtualList
+              ref={list}
+              items={items}
+              itemKey={keyOf}
+              estimatedRowHeight={short ? 52 : single ? 72 : 66}
+              overscan={6}
+              initialRowCount={14}
+              header={
+                <>
+                  <KeepLive />
+                  {top}
+                </>
+              }
+              empty={empty}
+              footer={
+                plain &&
+                !company &&
+                kind === "all" &&
+                folderId === null &&
+                firstRun !== null &&
+                firstRun === me?.person.id ? (
+                  <MoreChats />
+                ) : few && store.home.length === 1 ? (
+                  <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
+                    {t("list.oneHint")}
+                    <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>
+                      {t("list.another")}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="h-3" />
+                )
+              }
+              style={{ flex: 1, scrollbarWidth: single ? "none" : "thin" }}
+              onScrollOffsetChange={(y) => {
+                closeSwiped()
+                // Only the two edges matter: no drawing for every step.
+                const at = y > 900 ? 900 : y > STORY_ROW_HEIGHT ? STORY_ROW_HEIGHT + 1 : 0
+                if (at !== far) setFar(at)
+              }}
+              // Only the rows near the screen exist: each says which one it is, of how many.
+              renderItem={(item, i) => (
+                <div role="listitem" aria-setsize={items.length} aria-posinset={i + 1}>
+                  {item._tag === "channel" ? (
+                    <ChannelListRow
+                      row={item.row}
+                      from="chats"
+                      badge
+                      active={route._tag === "Channel" && route.channelId === item.row.channel.id}
+                    />
+                  ) : (
+                    <ChatRow
+                      row={item.row}
+                      active={isActive(item.row)}
+                      pinned={item.pinned}
+                      folderId={folderId}
+                      now={now}
+                      touch={!rail}
+                      picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
+                    />
+                  )}
+                </div>
+              )}
+            />
+          </nav>
         )}
-        {rail || q !== "" || kind !== "all" || folderId !== null || store.home.length === 0 ? null : <MoreChats />}
-      </nav>
+        {far >= 900 && plain ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+            <Button
+              className="pointer-events-auto bg-bg shadow-(--shadow)"
+              onClick={() => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() })}
+            >
+              <Icon name="chevronDown" size={18} className="rotate-180" />
+              {t("list.toTop")}
+            </Button>
+          </div>
+        ) : null}
+        {picking && !rail ? <PickBar rows={store.home} picked={picking} folderId={folderId} now={now} /> : null}
+      </div>
     </div>
   )
 }

@@ -27,7 +27,7 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "find.name", under: "mySettings.profile", opens: "profile", more: "find.nameMore" },
   { label: "find.photo", under: "mySettings.profile", opens: "profile", more: "find.photoMore" },
   { label: "find.handle", under: "mySettings.profile", opens: "profile", more: "find.handleMore" },
-  { label: "invite.title", under: "mySettings.profile", opens: "MyInvite", more: "find.inviteMore" },
+  { label: "me.inviteTitle", under: "mySettings.profile", opens: "MyInvite", more: "find.inviteMore" },
   { label: "set.levels", under: "set.push", opens: "notifications", more: "find.levelsMore" },
   { label: "setStatus", under: "me.status", opens: "Status", more: "find.statusMore" },
   { label: "presence.dnd", under: "me.status", opens: "Account", more: "find.dndMore" },

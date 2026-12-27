@@ -1,6 +1,6 @@
 // The tabs at the bottom of the list, on every platform: Chats, Feed (once I subscribe to a channel, per Settings ›
 // Feed), Contacts, Settings; a company server: Home, People, Settings.
-import { channelMuted, chatsChannelRows, feedTabShown, feedUnread, homeUnread, type Store } from "@nawah/client"
+import { feedTabShown, feedUnread, type Store } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import {
@@ -17,7 +17,10 @@ import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
 import { useMuteClock } from "./clock.ts"
+import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
+import { Said } from "./Said.tsx"
+import { chatsBadge } from "./requests.ts"
 import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
@@ -70,7 +73,6 @@ const TabLink = (o: {
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
     >
-      <span className="sr-only">{o.badge ? t("withUnread", { label: o.label, count: o.badge }) : o.label}</span>
       <span aria-hidden="true" className="relative flex h-6 items-center justify-center">
         {o.icon}
         {o.dot && !o.badge ? (
@@ -86,11 +88,8 @@ const TabLink = (o: {
           </span>
         ) : null}
       </span>
-      {o.stacked ? null : (
-        <span aria-hidden="true" className="w-full truncate text-center">
-          {o.label}
-        </span>
-      )}
+      <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>
+      {o.badge ? <Said words={[t("list.unreadCount", { count: o.badge })]} /> : null}
     </a>
   </Link>
 )
@@ -105,6 +104,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
       else listToTop(tab)
       if (side === null && path === ROOTS[tab]) e.preventDefault()
+      closeFind()
     },
   }
   const { store } = useSessionState()
@@ -133,10 +133,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
           label={homeTab(store).label}
           active={tab === "chats"}
           icon={<Icon name={homeTab(store).icon} size={22} />}
-          badge={
-            homeUnread(store, now) +
-            chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
-          }
+          badge={chatsBadge(store, now)}
         />
         {feedTabShown(store) ? (
           <TabLink

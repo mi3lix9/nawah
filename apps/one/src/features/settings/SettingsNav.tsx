@@ -2,10 +2,10 @@
 // for each.
 import { type AllKey, t } from "../../i18n.ts"
 import type { ServerInfo } from "@nawah/contracts"
-import { isWorkspace, stickerLibrary } from "@nawah/client"
+import { isWorkspace, stickerLibrary, type Store } from "@nawah/client"
 import { Link } from "one"
 import { type ReactNode, type Ref, useEffect, useState } from "react"
-import { settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
+import { navigate, settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -213,16 +213,27 @@ const Marked = ({ words, query }: { words: string; query: string }) => {
   )
 }
 
-const Found = ({ query }: { query: string }) => {
-  const { store } = useSessionState()
-  const found = findSettings(
+/** The settings this account has that match what was typed, here and in the search over the chats. */
+export const settingsFor = (store: Store, query: string) =>
+  findSettings(
     query,
     ({ opens }) =>
-      isSheet(opens)
-        ? true
-        : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
+      isSheet(opens) ||
+      (pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null)),
     t,
   )
+
+/** Where a setting is: its page, or its sheet over the screen I'm on. */
+export const openSetting = ({ opens }: Setting) =>
+  isSheet(opens)
+    ? opens === "Account"
+      ? openAccount()
+      : openSheet({ _tag: opens })
+    : void navigate(settingsHref(opens))
+
+const Found = ({ query }: { query: string }) => {
+  const { store } = useSessionState()
+  const found = settingsFor(store, query)
   if (found.length === 0) return <Empty icon="search" title={t("find.none")} text={t("find.noneTry")} />
   const groups = new Map<AllKey, Array<Setting>>()
   for (const s of found) groups.set(s.under, [...(groups.get(s.under) ?? []), s])

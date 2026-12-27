@@ -2,7 +2,6 @@
 import type { ReactNode } from "react"
 import { AddPerson } from "../features/contacts/AddPerson.tsx"
 import { ChatLevel } from "../features/profile/ChatLevel.tsx"
-import { InvitePerson } from "../features/contacts/InvitePerson.tsx"
 import {
   DeletePost,
   EditPost,
@@ -52,8 +51,6 @@ const draw = (s: Sheet, open: boolean): ReactNode => {
       return <PostEmoji {...o} messageId={s.messageId} />
     case "AddPerson":
       return <AddPerson {...o} {...(s.query ? { query: s.query } : {})} />
-    case "InvitePerson":
-      return <InvitePerson {...o} />
     case "ChatLevel":
       return <ChatLevel {...o} chat={s.chat} name={s.name} />
     case "MyStory":

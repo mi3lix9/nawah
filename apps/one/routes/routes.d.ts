@@ -10,6 +10,7 @@ declare module 'one' {
         | `/`
         | `/contacts`
         | `/feed`
+        | `/inbox`
         | `/kit`
         | `/me`
         | `/settings`

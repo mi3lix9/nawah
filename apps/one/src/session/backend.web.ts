@@ -3,6 +3,7 @@
 // More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
 // (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
 // `&pick` (the app lets me choose the server, as on a phone).
+// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
@@ -54,12 +55,19 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           push: !query.has("nopush"),
           owner: !query.has("guest"),
           blocked: Number(query.get("blocked") ?? 0),
+          ...(query.has("chats") ? { chats: query.get("chats") as "many" } : {}),
           big: query.has("big"),
           member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        // Somebody I don't know asks to chat.
+        if (query.has("asks"))
+          db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
+        const net = query.get("net")
+        if (net === "down") db.trouble.setOnline(false)
+        if (net === "slow" || net === "error") db.trouble.all = net
         for (const tag of query.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
         for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
         if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)

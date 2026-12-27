@@ -64,8 +64,8 @@ export const InviteSheet = ({ open, onClose }: { open: boolean; onClose: () => v
       <Sheet
         open={open}
         onCancel={onClose}
-        label={t("invite.title")}
-        title={t("invite.title")}
+        label={t("me.inviteTitle")}
+        title={t("me.inviteTitle")}
         className="md:max-w-110"
         foot={
           failed ? null : (

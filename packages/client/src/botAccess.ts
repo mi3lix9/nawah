@@ -196,7 +196,7 @@ const mergeActivity = (
 }
 
 /** Who decides an approval card: the server's `deciderId`, else (a server older than that) the Bot's owner. */
-export const approvalDecider = (_store: Store, m: Message, ownerId: string | null): string | null =>
+export const approvalDecider = (_store: Store, m: Pick<Message, "deciderId">, ownerId: string | null): string | null =>
   m.deciderId ?? ownerId
 
 /** The state to show on the Bot's avatar, live events first; null when it isn't loaded. */

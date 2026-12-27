@@ -178,7 +178,10 @@ const ANSWERS: Record<
  *  and nobody should approve what they can't see. */
 const SCROLLS = process.env.ONE_PLATFORM === "web" && "max-h-40 overflow-auto"
 
-export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act: MessageActions }) => {
+/** What the card needs of its message: the Inbox shows an Approval whose message isn't loaded. */
+type CardMessage = Pick<Message, "id" | "ref" | "authorId" | "conversationId" | "createdAt" | "body" | "deciderId">
+
+export const ApprovalCard = ({ m, store, act }: { m: CardMessage; store: Store; act: MessageActions }) => {
   const session = useSession()
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState<Drafts>({})

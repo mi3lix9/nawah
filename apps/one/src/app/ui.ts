@@ -7,7 +7,7 @@ import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/con
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
-import { onForgetAccount } from "../session/account.ts"
+import { onForgetAccount, onForgetPerson } from "../session/account.ts"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
@@ -158,8 +158,6 @@ export type Sheet =
   | { readonly _tag: "PostEmoji"; readonly messageId: string }
   /** Find people, to write to or to add to my Contacts. */
   | { readonly _tag: "AddPerson"; readonly query?: string }
-  /** My own link: whoever opens it lands in a chat with me. */
-  | { readonly _tag: "InvitePerson" }
   /** How much a chat tells me. */
   | { readonly _tag: "ChatLevel"; readonly chat: import("@nawah/contracts").ChatRef; readonly name: string }
   /** My story: add one, look at what shows now, my past ones. `groupId`: one for that Group. */
@@ -234,6 +232,14 @@ export interface Ui {
   readonly threadRename: string | null
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
+  /** Search from every screen, in the chat list's place; null while it is closed. */
+  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  /** What I looked for last, newest first. Kept on this device, and gone with the account. */
+  readonly lastSearches: ReadonlyArray<string>
+  /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
+  readonly picking: ReadonlyArray<string> | null
+  /** Which chats the list shows. */
+  readonly listKind: import("./select.ts").ListKind
   /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
   readonly search: {
     readonly conversationId: string
@@ -358,6 +364,10 @@ let state: Ui = {
   pinsPanel: null,
   threadRename: null,
   startingThread: null,
+  find: null,
+  lastSearches: parseRecent(readPref("searches")),
+  picking: null,
+  listKind: "all",
   search: null,
   botThreadsQuery: "",
   botDrawer: false,
@@ -393,6 +403,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
+  lastSearches: ["searches", (v) => (v.length === 0 ? null : JSON.stringify(v))],
   recentStickers: ["sticker.recent", (v) => JSON.stringify(v)],
   suggestStickers: ["sticker.suggest", (v) => (v ? "1" : "0")],
   panelTab: ["emoji.tab", (v) => v],
@@ -433,6 +444,7 @@ onForgetAccount(() => {
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
   setUi({ ...initial, ...device, joined })
 })
+onForgetPerson(() => setUi({ lastSearches: [] }))
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))

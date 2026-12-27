@@ -9,6 +9,8 @@ export class FakeTrouble {
   readonly fail = new Set<string>()
   /** Calls that take this many ms. */
   readonly slow = new Map<string, number>()
+  /** Every call: no answer yet, or the server broke. */
+  all: "slow" | "error" | null = null
   private isOnline = true
   private readonly listeners = new Set<(online: boolean) => void>()
 
@@ -29,12 +31,13 @@ export class FakeTrouble {
   readonly through = (call: Call): Call =>
     ((tag: ApiTag, payload: never) =>
       Effect.suspend(() => {
-        if (this.hold.has(tag)) return Effect.never
+        if (this.all === "slow" || this.hold.has(tag)) return Effect.never
         // Decided as it leaves, told when it arrives.
-        const fails = !this.isOnline || this.fail.has(tag)
+        const why =
+          !this.isOnline || this.fail.has(tag) ? "fail.offline" : this.all === "error" ? "fail.unexpected" : null
         return Effect.andThen(
           Effect.sleep(this.slow.get(tag) ?? 0),
-          fails ? Effect.fail(new Offline({ message: tClient("fail.offline") })) : call(tag, payload),
+          why ? Effect.fail(new Offline({ message: tClient(why) })) : call(tag, payload),
         )
       })) as Call
 }
