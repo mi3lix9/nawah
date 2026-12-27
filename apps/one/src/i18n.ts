@@ -41,7 +41,7 @@ export const webEn = {
   filterChats: "Filter chats",
   // a workspace: one Group, one list
   "ws.menu": "{name} menu",
-  "ws.pick": "Pick a room, a chat or a Bot.",
+  "ws.pick": "Pick a Room, a Chat or a Bot.",
   "ws.findPeople": "Search people and Bots",
   "ctx.member": "Member actions",
   "ws.noChats": "No chats yet. Pick someone in People.",
