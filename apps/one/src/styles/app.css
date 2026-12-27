@@ -118,7 +118,8 @@ button:not(:disabled) {
 }
 /* More text than fits: what scrolled away fades at the top. */
 .md-editor-more {
-  mask-image: linear-gradient(transparent, var(--ink) 22px);
+  /* The top padding stays empty: it would show the lower half of the line above. */
+  mask-image: linear-gradient(transparent 10px, var(--ink) 20px);
 }
 /* Past what one message holds. */
 .md-over {
@@ -155,6 +156,11 @@ button:not(:disabled) {
   color: var(--mention);
   background: var(--accent-soft);
   border-radius: 4px;
+}
+/* Looks like a mention and names nobody: plain words. Both classes, so it wins over .md-mention. */
+.md-mention.md-unknown {
+  color: inherit;
+  background: none;
 }
 .md-hashtag,
 .md-skill {

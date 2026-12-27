@@ -6,6 +6,9 @@ import {
   channelOfConversation,
   charsLeft,
   directory,
+  groupMentionHandles,
+  highlightMarkdown,
+  rolesOf,
   emojiSuggestions,
   type Format,
   insertAt,
@@ -166,6 +169,29 @@ const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode 
       </div>
     </Rise>
   )
+}
+
+/** The @words of a draft that name nobody, so they aren't drawn as mentions (CM09). */
+const unknownMentions = (
+  store: Store,
+  dir: ReturnType<typeof directory>,
+  conversationId: string | null,
+  text: string,
+) => {
+  if (!text.includes("@")) return []
+  const found = highlightMarkdown(text).filter((s) => s.kind === "mention")
+  if (found.length === 0) return []
+  const groupId = conversationId ? store.conversations[conversationId]?.conversation.groupId : null
+  const known = [
+    ...[...dir.values()].map((w) => w.handle),
+    ...(groupId ? groupMentionHandles(text, rolesOf(store, groupId)) : []),
+    ...(groupId ? (store.groups[groupId]?.rooms.map((r) => r.room.name) ?? []) : []),
+  ].map((h) => h.toLowerCase())
+  // A role of two words is marked by its first one.
+  const names = (word: string) => known.some((k) => k === word || k.startsWith(`${word} `))
+  return found
+    .filter((s) => !names(text.slice(s.from + 1, s.to).toLowerCase()))
+    .map((s) => ({ from: s.from, to: s.to, kind: "unknown" as const }))
 }
 
 /** In place of the composer, where I may not write. */
@@ -380,6 +406,7 @@ const Writing = (p: ComposerProps) => {
   const marks = (text: string): ReadonlyArray<Mark> => [
     ...stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const })),
     ...(overLimit(text) ? [{ from: MAX_BODY, to: text.length, kind: "over" as const }] : []),
+    ...unknownMentions(store, dir, target?.conversationId ?? null, text),
   ]
   const editor = (inFull: boolean) => (
     <LiveEditor

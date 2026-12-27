@@ -2,7 +2,8 @@
 import type { Format, MarkSpan } from "@nawah/client"
 
 /** `over`: past what one message holds. */
-export type Mark = Omit<MarkSpan, "kind"> & { readonly kind: MarkSpan["kind"] | "over" }
+/** `over`: past the limit. `unknown`: an @word that names nobody. */
+export type Mark = Omit<MarkSpan, "kind"> & { readonly kind: MarkSpan["kind"] | "over" | "unknown" }
 
 /** Cuts `text` where its spans start or end; each run carries every kind covering it, outermost first. */
 export const runs = (text: string, spans: ReadonlyArray<Mark>) => {

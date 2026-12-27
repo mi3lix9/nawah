@@ -422,3 +422,30 @@ for (const [width, height] of [
     await comes(() => app.read<boolean>('return document.querySelector("[role=gridcell]") === null'), true)
     await comes(() => app.read<string>("return document.activeElement.ariaLabel"), "Emoji and stickers")
   }, 90_000)
+
+test("an @word that names nobody isn't drawn as a mention; a name is", async () => {
+  const app = await open("/g/g_team", 390, 844)
+  await app.tap("general")
+  await sleep(900)
+  await app.read('pane("main").querySelector("[role=textbox]").focus()')
+  await app.type("hello @zzzz and @hussein")
+  const marked = () =>
+    app.read<string>(
+      'return [...pane("main").querySelectorAll("[role=textbox] .md-mention")].map((e) => e.textContent + (getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)" ? " plain" : " mention")).join()',
+    )
+  await comes(marked, "@zzzz plain,@hussein mention")
+}, 90_000)
+
+test("a long draft shows nothing of the line above its first one in the padding", async () => {
+  const app = await open("/g/g_family", 390, 844)
+  await until("the box", () => app.read<boolean>('return pane("main")?.querySelector("[role=textbox]") != null'))
+  await app.read('document.querySelector("[data-pane=main] [role=textbox]").focus()')
+  await app.type("one two three four five six seven eight nine ten ".repeat(6))
+  await comes(
+    () =>
+      app.read<boolean>(
+        'return getComputedStyle(pane("main").querySelector("[role=textbox]")).maskImage.includes("10px")',
+      ),
+    true,
+  )
+}, 90_000)
