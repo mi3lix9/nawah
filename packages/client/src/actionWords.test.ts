@@ -277,9 +277,9 @@ describe("what an Approval of our own tool says", () => {
 
   it("an id that names nothing for me says so, beside the id, and never a wrong name", () => {
     assert.deepStrictEqual(card("messages_send", { conversationId: "c_gone", body: "x" }), [
-      "Post in a conversation you can't see, or that doesn't exist",
+      "Post in a Chat or Room you can't see, or that doesn't exist",
       "It will say | x",
-      "a conversation you can't see, or that doesn't exist | c_gone",
+      "a Chat or Room you can't see, or that doesn't exist | c_gone",
     ])
     assert.deepStrictEqual(card("groups_removeMember", { groupId: "g_9", memberId: "__proto__" }), [
       "Remove someone you can't see, or who doesn't exist from a Group you can't see, or that doesn't exist",

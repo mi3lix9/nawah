@@ -20,7 +20,7 @@ describe("triggerWords", () => {
     [{ _tag: "event", event: "tag-added", groupId: g, roomId: null, tag: "bug" }, "When #bug is added"],
     [{ _tag: "event", event: "no-reply", groupId: g, roomId: null, idleMinutes: 90 }, "No reply for 1 h 30 min"],
     [{ _tag: "webhook" }, "Webhook"],
-    [{ _tag: "connection", connectionId: "cn_1" as never }, "New outside conversation"],
+    [{ _tag: "connection", connectionId: "cn_1" as never }, "New outside chat"],
   ]
   for (const [when, words] of cases) it(words, () => assert.strictEqual(triggerWords(when), words))
 })

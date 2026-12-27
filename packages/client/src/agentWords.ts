@@ -27,7 +27,7 @@ export const agentEn = {
   "agentWords.tagAddedNamed": "When #{tag} is added",
   "agentWords.noReply": "No reply for {time}",
   "agentWords.webhook": "Webhook",
-  "agentWords.connection": "New outside conversation",
+  "agentWords.connection": "New outside chat",
   "agentWords.inMin": { one: "in 1 min", other: "in {count} min" },
   "agentWords.today": "today {time}",
   "agentWords.tomorrow": "tomorrow {time}",

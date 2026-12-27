@@ -21,9 +21,9 @@ const en = {
   "server.alwaysAllowed": "Always allowed",
   "server.denied": "Denied",
   "server.expired": "Expired",
-  "server.newConversation": "New conversation",
+  "server.newConversation": "New Thread",
   "server.approval": "Approval",
-  "server.askedElsewhere": "Asked in another conversation",
+  "server.askedElsewhere": "Asked in another chat",
   "server.nothingNew": "Nothing new",
   "server.waitingToPost": "Waiting for your Approval to post",
   "server.automationDeleted": "The automation was deleted",
@@ -33,7 +33,7 @@ const en = {
   "server.previousRun": "The previous run hasn't ended",
   "server.busy": "The Bot is busy",
   "server.noRoom": "The Bot's Group has no room you both see",
-  "server.noCard": "It needed your Approval, but there is no conversation left to ask you in",
+  "server.noCard": "It needed your Approval, but there is no chat left to ask you in",
   "server.channelsOff": "Channels are off on this server",
   "server.scheduled": "Scheduled",
   "server.checkIn": "Check-in",
@@ -66,7 +66,7 @@ const ar: Translation<typeof en> = {
   "server.alwaysAllowed": "سُمح به دائمًا",
   "server.denied": "رُفض",
   "server.expired": "انتهت مهلته",
-  "server.newConversation": "محادثة جديدة",
+  "server.newConversation": "سلسلة جديدة",
   "server.approval": "موافقة",
   "server.askedElsewhere": "طُلبت في محادثة أخرى",
   "server.nothingNew": "لا جديد",
@@ -104,8 +104,14 @@ type Key = keyof typeof en
 const LINES = new Map<string, Key>(
   (Object.entries(en) as Array<[Key, string]>).flatMap(([key, text]) => (text.includes("{") ? [] : [[text, key]])),
 )
+/** Lines the server still writes with a word the app no longer uses: shown in today's words, in English too. */
+const REWORDED = new Map<string, Key>([
+  ["New conversation", "server.newConversation"],
+  ["Asked in another conversation", "server.askedElsewhere"],
+  ["It needed your Approval, but there is no conversation left to ask you in", "server.noCard"],
+])
 const line = (s: string): string | null => {
-  const key = LINES.get(s)
+  const key = REWORDED.get(s) ?? LINES.get(s)
   return key ? tServer(key) : null
 }
 const isolate = (s: string) => `\u2068${s}\u2069`
@@ -136,8 +142,14 @@ const knownReason = (s: string): string | null => {
   if (answer) return tServer("server.answer", { answer: line(answer[1]!)!, what: isolate(answer[2]!) })
   return line(s)
 }
-/** English stays as the server wrote it. */
-const shown = (s: string, known: (s: string) => string | null) => (locale() === "en" ? s : (known(s) ?? s))
+/** English stays as the server wrote it, but for a reworded line, alone or after a task's name. */
+const shown = (s: string, known: (s: string) => string | null) => {
+  if (locale() !== "en") return known(s) ?? s
+  const at = s.lastIndexOf(" · ")
+  const tail = at < 0 ? s : s.slice(at + 3)
+  const key = REWORDED.get(tail)
+  return key ? s.slice(0, s.length - tail.length) + tServer(key) : s
+}
 
 export const reasonWords = (reason: string): string => shown(reason, knownReason)
 
@@ -179,6 +191,8 @@ const ENDS = /^(Stopped|Interrupted|Failed|Couldn't start this turn)\b/
 export const bodyWords = (m: Pick<Message, "kind" | "body" | "ref">): string => {
   switch (m.kind) {
     case "bot-reply":
+      // In English it stays whole: nothing a Bot said is reworded.
+      if (locale() === "en") return m.body
       return shown(m.body, (s) => {
         const at = s.lastIndexOf("\n\n")
         const last = at < 0 ? s : s.slice(at + 2)
