@@ -20,7 +20,9 @@ import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/sele
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { reducedMotion } from "../../motion/index.ts"
+import { StoreGate } from "../../session/gate.tsx"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import { sameForChat } from "../../session/rowParts.ts"
 import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
@@ -300,15 +302,17 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                       active={route._tag === "Channel" && route.channelId === item.row.channel.id}
                     />
                   ) : (
-                    <ChatRow
-                      row={item.row}
-                      active={isActive(item.row)}
-                      pinned={item.pinned}
-                      folderId={folderId}
-                      now={now}
-                      touch={!rail}
-                      picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
-                    />
+                    <StoreGate of={item.row} same={sameForChat}>
+                      <ChatRow
+                        row={item.row}
+                        active={isActive(item.row)}
+                        pinned={item.pinned}
+                        folderId={folderId}
+                        now={now}
+                        touch={!rail}
+                        picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
+                      />
+                    </StoreGate>
                   )}
                 </div>
               )}

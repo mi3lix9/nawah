@@ -4,7 +4,9 @@ import { pendingSummary } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { useUi } from "../../app/ui.ts"
+import { StoreGate } from "../../session/gate.tsx"
 import { useSessionState } from "../../session/provider.tsx"
+import { sameForMessage } from "../../session/rowParts.ts"
 import { pendingIn, sentAs } from "./composer/send.ts"
 import { DayLine, UnreadLine } from "./message/lines.tsx"
 import { PendingMessage } from "./message/PendingMessage.tsx"
@@ -49,14 +51,16 @@ export const messageRows = (
       // Made only for the rows on screen.
       get node() {
         return (
-          <MessageRow
-            message={m}
-            conversationId={o.conversationId}
-            context={o.context}
-            previous={p.previous}
-            next={p.next}
-            newest={p.newest}
-          />
+          <StoreGate of={m} same={sameForMessage}>
+            <MessageRow
+              message={m}
+              conversationId={o.conversationId}
+              context={o.context}
+              previous={p.previous}
+              next={p.next}
+              newest={p.newest}
+            />
+          </StoreGate>
         )
       },
     }

@@ -11,7 +11,6 @@ import {
   isFromBlocked,
   isInternal,
   isMessagePinned,
-  latestReadFaces,
   messageReceipt,
   messageText,
   packLinkIn,
@@ -29,12 +28,13 @@ import {
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { memo, type ReactNode, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
+import { readFaces } from "../../session/rowParts.ts"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
@@ -121,15 +121,6 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
 /** A `#tag` searches this chat for it. */
 const searchTag = (conversationId: string) => (tag: string) =>
   setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
-
-/** Who read the last message of mine that anybody has: once for a store, not once for every message on screen. */
-const faces = new WeakMap<Store, Map<string, ReturnType<typeof latestReadFaces>>>()
-const readFaces = (store: Store, conversationId: string) => {
-  const known = faces.get(store) ?? new Map<string, ReturnType<typeof latestReadFaces>>()
-  faces.set(store, known)
-  if (!known.has(conversationId)) known.set(conversationId, latestReadFaces(store, conversationId))
-  return known.get(conversationId) ?? null
-}
 
 // ---- the text ------------------------------------------------------------------------------------------------------
 
@@ -241,14 +232,29 @@ const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   return undefined
 }
 
-export const MessageRow = (props: MessageRowProps) => {
-  const p = { ...props, message: useLiveMessage(props.message) }
-  const { store } = useSessionState()
-  const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
-  if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
-  const line = lineOf(p)
-  return line === undefined ? <Talking {...p} /> : line
-}
+/** Whether it begins its writer's run, and whether it ends it: all that a row shows of the ones next to it. */
+const beginsRun = (p: MessageRowProps) => p.previous === null || !runs(p.previous, p.message)
+const endsRun = (p: MessageRowProps) => !p.next || !runs(p.message, p.next)
+
+/** Drawn again only when something of its own changes: with every message the list hands all rows out anew. */
+export const MessageRow = memo(
+  function MessageRow(props: MessageRowProps) {
+    const p = { ...props, message: useLiveMessage(props.message) }
+    const { store } = useSessionState()
+    const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
+    if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
+    const line = lineOf(p)
+    return line === undefined ? <Talking {...p} /> : line
+  },
+  (a, b) =>
+    a.message === b.message &&
+    a.conversationId === b.conversationId &&
+    a.context === b.context &&
+    a.newest === b.newest &&
+    a.run === b.run &&
+    beginsRun(a) === beginsRun(b) &&
+    endsRun(a) === endsRun(b),
+)
 
 const Talking = (p: MessageRowProps) => {
   const m = p.message
@@ -273,8 +279,8 @@ const Talking = (p: MessageRowProps) => {
   const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
   // Names and photos only where there are several others.
   const named = room && !mine
-  const first = p.previous === null || !runs(p.previous, m)
-  const last = !p.next || !runs(m, p.next)
+  const first = beginsRun(p)
+  const last = endsRun(p)
   const deleted = m.deletedAt !== null
   const card = m.kind === "approval" || m.kind === "bot-html" || (m.kind === "bot-reply" && !m.body && m.streaming)
   const big = m.kind === "text" && !deleted ? bigStickerOf(m) : null

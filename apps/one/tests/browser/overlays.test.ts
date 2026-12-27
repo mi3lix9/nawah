@@ -151,9 +151,13 @@ test(
         'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y + box(e).h < 700); return e ? { x: box(e).x + 20, y: box(e).y + box(e).h - 12 } : null',
       ),
     )
-    for (const type of ["mousePressed", "mouseReleased"])
-      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
-    await comes(() => surfaces(app), 1)
+    // A press before the message listens is lost: then it is pressed again.
+    await until("the menu", async () => {
+      for (const type of ["mousePressed", "mouseReleased"])
+        await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+      for (const end = Date.now() + 2000; Date.now() < end && (await surfaces(app)) === 0;) await sleep(40)
+      return (await surfaces(app)) > 0
+    })
     await sleep(SHEET)
     expect(await app.read<number>('return document.querySelectorAll("[data-lifted]").length')).toBe(1)
     const first = await app.read<string>(`

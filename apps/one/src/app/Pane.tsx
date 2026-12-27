@@ -3,6 +3,7 @@ import { useGesture } from "one/gestures"
 import type { ReactNode } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
+import { Latch } from "../session/gate.tsx"
 import { cn } from "../ui/index.ts"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
@@ -112,7 +113,9 @@ export const Pane = ({
         <div aria-hidden="true" className="pane-ground pointer-events-none absolute inset-0" />
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <OnScreen value={box.shown && !covered}>{children}</OnScreen>
+        <OnScreen value={box.shown && !covered}>
+          <Latch closed={covered}>{children}</Latch>
+        </OnScreen>
       </div>
       {grip ? (
         // While the pane moves, all of it can be caught; at rest, only its edge.

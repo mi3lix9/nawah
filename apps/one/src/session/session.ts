@@ -157,7 +157,10 @@ export const makeSession = (o: {
     state = next
     listeners.forEach((l) => l())
   }
-  const update = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) })
+  const update = (f: (s: Store) => Store) => {
+    const store = f(state.store)
+    if (store !== state.store) set({ ...state, store })
+  }
 
   const withClient = <A, E>(f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
     Effect.gen(function* () {

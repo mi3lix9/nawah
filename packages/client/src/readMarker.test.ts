@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { Message } from "@nawah/contracts"
 import { FakeDb } from "./fake/db.ts"
-import { applyLive } from "./live.ts"
+import { applyLive, markConversationRead } from "./live.ts"
 import { makeReadMarker, streamingKey } from "./readMarker.ts"
 import { emptyStore, type Store } from "./store.ts"
 
@@ -97,5 +97,26 @@ describe("makeReadMarker with the fake server", () => {
     assert.strictEqual(streamingKey(store.threads[rootId]!), "")
     assert.isAbove(updates, 3)
     assert.strictEqual(marks, 1)
+  })
+})
+
+describe("markConversationRead", () => {
+  it("leaves the store as it is when all of it is read already", () => {
+    const conversation = { id: "c", kind: "chat", groupId: null }
+    const row = { type: "conversation", conversation, unread: true, mentioned: false, lastMessage: null }
+    const store = {
+      ...emptyStore,
+      home: [row],
+      conversations: { c: { conversation, members: {}, lastReadSeq: 2, receipts: [] } },
+      messages: { c: [] },
+    } as unknown as Store
+    const read = markConversationRead(store, "c", 5)
+    assert.strictEqual(read.conversations["c"]!.lastReadSeq, 5)
+    assert.isFalse((read.home[0] as { unread: boolean }).unread)
+    assert.strictEqual(markConversationRead(read, "c", 5), read)
+    assert.strictEqual(markConversationRead(read, "c", 3), read)
+    // Unread again, by itself: that is something to change.
+    const again = { ...read, home: store.home }
+    assert.notStrictEqual(markConversationRead(again, "c", 5), again)
   })
 })
