@@ -180,7 +180,7 @@ const startsOf = (store: Store) => {
   ].filter((x) => x !== null)
 }
 
-const body = "flex flex-col gap-3 px-3 pb-4"
+const body = "flex shrink-0 flex-col gap-3 px-3 pb-4"
 
 const NewChat = () => {
   const session = useSession()

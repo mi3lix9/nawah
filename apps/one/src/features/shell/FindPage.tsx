@@ -111,7 +111,7 @@ const Part = ({
   note?: string
   children: ReactNode
 }) => (
-  <section aria-label={title} className="flex flex-col pt-2">
+  <section aria-label={title} className="flex shrink-0 flex-col pt-2">
     <div className="flex min-h-9 items-center px-4">
       <h2 className="m-0 min-w-0 flex-1 text-meta font-semibold text-muted">{title}</h2>
       {end}

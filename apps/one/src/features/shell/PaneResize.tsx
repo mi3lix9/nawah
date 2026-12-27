@@ -104,7 +104,7 @@ export const PaneResize = ({
         />
       </div>
       <Sheet open={picking} onCancel={() => setPicking(false)} label={label} title={label} anchor={box}>
-        <div className="p-3 pt-0">
+        <div className="shrink-0 p-3 pt-0">
           <Segmented
             label={label}
             value={(widths.find(([, w]) => w === width)?.[0] ?? "") as (typeof widths)[number][0]}

@@ -1,4 +1,8 @@
 import { afterAll, expect, test } from "bun:test"
+import { applyBootstrap, bootstrap, type Call, emptyStore, NawahClient, type Store } from "@nawah/client"
+import { FakeDb, layerFake } from "@nawah/client/fake"
+import { Effect, ManagedRuntime } from "effect"
+import { saveStore } from "../../src/session/saved.ts"
 import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
 
 afterAll(stop)
@@ -564,6 +568,55 @@ test(
     await sleep(400)
     await app.read('document.querySelector("[role=alertdialog] button").click()')
     await comes(() => app.has("Book Club"), false)
+  },
+  LONG,
+)
+
+/** What a device keeps of someone who was signed in to `server`. */
+const signedInBefore = (store: Store) => (server: string) => {
+  const kept: Record<string, string> = { "nawah.session": "a token" }
+  saveStore(
+    { read: () => null, write: (k, v) => void (v !== null && (kept[`nawah.${k}`] = v)) },
+    { kind: "real", url: server, name: null },
+    store,
+  )
+  return kept
+}
+const says = (app: App, words: string) =>
+  app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(words)})`)
+
+test(
+  "started without its server, a signed-in person sees their chats, and that they are offline",
+  async () => {
+    const db = new FakeDb()
+    // The demo's "qa" is shorter than a handle may be; a server has none like it.
+    db.bots.set("b_qa", { ...db.bots.get("b_qa")!, handle: "qa_bot" })
+    const rt = ManagedRuntime.make(layerFake(db))
+    const store = (await rt.runPromise(
+      Effect.flatMap(NawahClient, (c) => bootstrap(c.call as Call)).pipe(
+        Effect.map((r) => applyBootstrap(emptyStore, r)),
+      ) as never,
+    )) as Store
+    await rt.dispose()
+    const app = await open("/", 390, 844, signedInBefore(store))
+    for (const name of ["Mama, Pinned", "Hussein Al-Hakim, Unread", "Nawah Team"])
+      await comes(() => app.has(name), true)
+    await until("the word that I'm offline", () => says(app, "You're offline"))
+    expect(await says(app, "Get started")).toBe(false)
+    // Search still finds what is here.
+    await app.key("/")
+    await type(app, "omar")
+    await comes(() => app.has("Omar Haddad"), true)
+  },
+  LONG,
+)
+
+test(
+  "started without its server and without saved chats, it says so, and never that nobody is signed in",
+  async () => {
+    const app = await open("/", 390, 844, () => ({ "nawah.session": "a token" }))
+    await until("why", () => says(app, "Can't reach the server"))
+    expect(await says(app, "Get started")).toBe(false)
   },
   LONG,
 )

@@ -132,7 +132,7 @@ export const RequestsCard = ({ now }: { now: number }) => {
         </button>
       )}
       <Sheet open={open} onCancel={close} label={t("ask.title")} title={t("ask.title")} className="md:w-105">
-        <div className="flex flex-col gap-3 px-3 pb-4">
+        <div className="flex shrink-0 flex-col gap-3 px-3 pb-4">
           <p className="m-0 px-1 text-sub text-ink-2">{t(rows.length === 0 ? "ask.none" : "ask.text")}</p>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {rows.map((r) => (

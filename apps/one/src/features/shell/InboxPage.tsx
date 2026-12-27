@@ -186,7 +186,7 @@ export const InboxPage = () => {
             />
           </div>
         ) : (
-          <ul className="mx-auto flex w-full max-w-column list-none flex-col gap-2.5 p-0">
+          <ul className="mx-auto flex w-full max-w-column shrink-0 list-none flex-col gap-2.5 p-0">
             {all.map((w) =>
               w._tag === "approval" ? (
                 <ApprovalItem key={w.id} approval={w.approval} />

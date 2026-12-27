@@ -77,7 +77,8 @@ export function Row(p: RowProps) {
     </>
   )
   const look = cn(
-    "flex min-h-13 w-full min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start",
+    // Not `flex-1`: Android would count only the smallest height, and the group would cut its last row.
+    "flex min-h-13 w-full min-w-0 flex-auto items-center gap-3 px-3 py-2 text-start",
     color,
     disabled && "opacity-55",
     current && "bg-selected",

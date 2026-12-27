@@ -34,7 +34,7 @@ export const InvitePage = () => {
   const copy = () =>
     void One.Clipboard.setString(link).then((ok) => toast(ok === false ? t("copyFailed") : t("common.copied")))
   return (
-    <div className="flex flex-col gap-3 px-3 pb-4">
+    <div className="flex shrink-0 flex-col gap-3 px-3 pb-4">
       <p className="m-0 px-1 text-sub text-ink-2">{t("invite.lead")}</p>
       <div className="flex flex-col gap-3 rounded-card bg-bubble p-4">
         {code === null ? (
