@@ -131,7 +131,8 @@ const usePosts = (conversationId: string, closed: boolean) => {
     failed: loaded && state.failed,
     /** Older ones are still on the server. */
     more: loaded && state.more && !state.failed,
-    busy: state.busy,
+    /** Another object after every answer. */
+    turn: state,
     retry: () => {
       setState({ key: "", failed: false, more: false, busy: false })
       void load(null)
@@ -162,12 +163,12 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
   const rows = forumPosts(store, conversationId, closed, tag?.id ?? null)
   // A tag looks through the Posts that are here: with few of them it reads on, and says there are none only at the end.
   const reads = posts.more && rows.length < FEW
-  const { busy, loadMore } = posts
+  const { turn, loadMore } = posts
   useEffect(() => {
-    if (reads && !busy) loadMore()
-    // Each part's answer asks for the next.
+    if (reads) loadMore()
+    // Each answer asks for the next part, also one so fast that nothing was drawn while it was on its way.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reads, busy])
+  }, [reads, turn])
   const canPost = can(myConversationPermissions(store, conversationId) ?? [], "SendMessages")
   const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
