@@ -77,3 +77,11 @@ input[type="search"]::-webkit-search-cancel-button {
   padding-right: 1em;
   margin-right: -1em;
 }
+
+/* A text cut to one line or a few is cut at the foot of its last line too, and there Arabic has its dots: "علي" would read
+   "على". Room for them, which the margin takes back, so nothing moves. Not more: the line after a clamped one starts there. */
+.truncate:not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]),
+[class*="line-clamp-"]:not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  padding-bottom: 0.22em;
+  margin-bottom: -0.22em;
+}

@@ -1470,7 +1470,7 @@ export const webAr: Translation<typeof webEn> = {
   setStatus: "اضبط حالتك",
   clearStatus: "امسح الحالة",
   statusSuggestions: "اقتراحات",
-  chooseEmoji: "اختر رمزاً تعبيرياً",
+  chooseEmoji: "اختر رمزًا تعبيريًا",
   statusMeeting: "في اجتماع",
   statusCommuting: "في الطريق",
   statusSick: "مريض",

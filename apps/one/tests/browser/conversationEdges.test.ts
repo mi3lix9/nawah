@@ -453,3 +453,32 @@ test(
   },
   LONG,
 )
+
+test(
+  "a cut text keeps the dots under its Arabic letters, and takes no more room for them",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [dots, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "300px"
+      const words = "لا شيء علي"
+      holder.innerHTML = ["truncate", "line-clamp-2"].map((c) => '<div class="flex flex-col"><span dir="auto" class="' + c + ' text-sub leading-snug">' + words + "</span></div>").join("") + '<div class="flex flex-col"><span dir="auto" class="text-sub leading-snug">' + words + "</span></div>"
+      document.body.append(holder)
+      const [one, two, whole] = [...holder.children]
+      const pen = document.createElement("canvas").getContext("2d")
+      const short = (row) => {
+        const e = row.firstChild, s = getComputedStyle(e)
+        pen.font = s.font
+        const m = pen.measureText(words)
+        const base = (parseFloat(s.lineHeight) - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent
+        return base + m.actualBoundingBoxDescent - e.getBoundingClientRect().height
+      }
+      const tall = (row) => row.getBoundingClientRect().height
+      return [Math.max(short(one), short(two)), Math.max(Math.abs(tall(one) - tall(whole)), Math.abs(tall(two) - tall(whole)))]`)
+    // How much of them is cut: less than a pixel.
+    expect(dots).toBeLessThan(1)
+    expect(moved).toBeLessThan(0.5)
+  },
+  LONG,
+)
