@@ -10,7 +10,7 @@ import { useLayout } from "../../app/layout.ts"
 import { Wallpaper } from "../../app/Pane.tsx"
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
-import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo } from "../../ui/index.ts"
+import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -157,6 +157,8 @@ export const StartPage = (p: StartPageProps) => {
   const card = !inside && size !== "compact" && size !== "short"
   const together = inside && size !== "compact" && size !== "short"
   const title = useRef<HTMLHeadingElement>(null)
+  // Inside the app the shell has the system's Back; before it, it would close the app and lose what was typed.
+  usePageBack(inside ? undefined : p.onBack)
   // A page of words has no field to start in: a keyboard and a screen reader start at its title.
   useEffect(() => {
     if (p.words) title.current?.focus({ preventScroll: true })

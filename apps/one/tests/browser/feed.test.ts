@@ -47,6 +47,25 @@ test(
 )
 
 test(
+  "a Story waits for a reply that isn't sent, also once its field is left",
+  async () => {
+    const app = await open("/", 390, 844)
+    await until("the row", () => app.has("Open Hussein"))
+    await app.tap("Open Hussein")
+    await until("the Story", async () => (await story(app)).includes("1 of 2"))
+    const field = 'document.querySelector("[data-stage] input")'
+    await app.read(`${field}.focus()`)
+    await app.type("Looks great")
+    await app.read(`${field}.blur()`)
+    // Longer than a Story takes.
+    await sleep(7000)
+    expect(await story(app)).toContain("1 of 2")
+    expect(await app.read<string>(`return ${field}.value`)).toBe("Looks great")
+  },
+  LONG,
+)
+
+test(
   "the Feed opens where I left off, and comes back to where I was",
   async () => {
     const app = await open("/feed", 390, 844)

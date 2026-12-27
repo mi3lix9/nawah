@@ -85,6 +85,7 @@
   --color-stage: var(--stage);
   --color-stage-ink: var(--stage-ink);
   --color-stage-ctl: var(--stage-ctl);
+  --color-stage-hint: var(--stage-hint);
   --color-scrim: var(--scrim);
   --color-glass-border: var(--glass-border);
 }

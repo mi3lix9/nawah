@@ -14,7 +14,6 @@ import {
   type Store,
 } from "@nawah/client"
 import { One } from "one"
-import * as UI from "one/ui"
 import { memo, useMemo, useState } from "react"
 import { EDGE } from "../../app/layout.ts"
 import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
@@ -31,6 +30,7 @@ import {
   KeepLive,
   Menu,
   type MenuItem,
+  PageList,
   pressRow,
   StatusDot,
   useToast,
@@ -400,13 +400,12 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
         <h2 className="m-0 min-w-0 flex-1 text-name font-semibold text-ink">{t("members.title")}</h2>
         <IconButton label={t("members.hide")} icon="close" onClick={hide} />
       </header>
-      <UI.VirtualList
+      <PageList
         items={items}
         itemKey={(x) => x.key}
         estimatedRowHeight={54}
         overscan={4}
         initialRowCount={20}
-        style={{ flex: 1 }}
         header={<KeepLive />}
         footer={
           capped ? (

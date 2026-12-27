@@ -11,7 +11,6 @@ import {
 } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
-import * as UI from "one/ui"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useMobile } from "../../app/layout.ts"
 import {
@@ -44,6 +43,7 @@ import {
   KeepLive,
   Menu,
   type MenuItem,
+  PageList,
   SearchPill,
   Skeleton,
   useToast,
@@ -608,14 +608,13 @@ const Rooms = ({ view }: { view: GroupView }) => {
         {items.length === 0 ? (
           <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} />
         ) : (
-          <UI.VirtualList
+          <PageList
             items={items}
             itemKey={(x) => x.key}
             estimatedRowHeight={48}
             overscan={4}
             initialRowCount={24}
             keyboardDismissMode="on-drag"
-            style={{ flex: 1 }}
             renderItem={draw}
             header={<KeepLive />}
             footer={

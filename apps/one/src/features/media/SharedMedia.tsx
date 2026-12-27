@@ -3,7 +3,6 @@
 import { directory, whoOf } from "@nawah/client"
 import { formatDuration, type Message, type SharedKind } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
-import * as UI from "one/ui"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -15,6 +14,7 @@ import {
   Icon,
   type IconName,
   Note,
+  PageList,
   press,
   Segmented,
   Skeleton,
@@ -223,14 +223,13 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
         ) : rows.length === 0 ? (
           <Empty icon={icons[kind]} title={t(`media.none.${kind}`)} text={t(`media.noneText.${kind}`)} />
         ) : (
-          <UI.VirtualList
+          <PageList
             key={kind}
             items={rows}
             itemKey={(r) => r.key}
             renderItem={draw}
             estimatedRowHeight={kind === "photos" ? 116 : 64}
             overscan={4}
-            style={{ flex: 1 }}
             onEndReached={next}
             footer={
               <div className="flex justify-center p-4 text-meta text-muted">

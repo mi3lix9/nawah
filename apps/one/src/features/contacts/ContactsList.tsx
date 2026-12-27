@@ -20,6 +20,7 @@ import {
   Menu,
   type MenuItem,
   Note,
+  PageList,
   press,
   Row,
   RowGroup,
@@ -227,7 +228,7 @@ export const ContactsList = () => {
             }
           />
         ) : (
-          <UI.VirtualList
+          <PageList
             ref={list}
             items={rows}
             itemKey={(r: ContactRow) => r.key}
@@ -244,7 +245,6 @@ export const ContactsList = () => {
             header={top}
             footer={bottom}
             keyboardDismissMode="on-drag"
-            style={{ flex: 1 }}
           />
         )}
       </nav>

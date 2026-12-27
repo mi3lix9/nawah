@@ -1,6 +1,7 @@
 import type { JSX } from "one/jsx"
 import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
+import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
 
 const box =
@@ -39,12 +40,15 @@ export function Field({
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
   const shared = {
+    ...firstField(input),
     id,
     value,
     // Empty, dir=auto is LTR: follow the page until something is typed.
     ...(before || code ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
+    // Android reads the placeholder in the place of a <label>: "name@example.com" for "Email".
+    ...(process.env.ONE_PLATFORM === "android" ? { "aria-label": label } : {}),
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),
   }
   const line = error ? "border-danger" : "border-control"

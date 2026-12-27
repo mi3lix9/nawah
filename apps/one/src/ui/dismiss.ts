@@ -31,3 +31,11 @@ export const useDismiss = (onClose: () => void) => {
   ref.current = onClose
   useEffect(() => pushDismiss(() => ref.current()), [])
 }
+
+/** The system's Back does what the page's own Back button does. Only Android's: on the web Esc is not Back. */
+export const usePageBack = (onBack: (() => void) | undefined) => {
+  const ref = useRef(onBack)
+  ref.current = onBack
+  const has = process.env.ONE_PLATFORM === "android" && onBack !== undefined
+  useEffect(() => (has ? pushDismiss(() => ref.current?.()) : undefined), [has])
+}

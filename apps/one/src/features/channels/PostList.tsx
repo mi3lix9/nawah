@@ -4,6 +4,7 @@ import * as UI from "one/ui"
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
 import { useVisible } from "../../app/visible.ts"
 import { reducedMotion } from "../../motion/index.ts"
+import { PageList } from "../../ui/index.ts"
 
 export interface PostRow {
   readonly key: string
@@ -158,7 +159,7 @@ export const PostList = ({
       className="flex min-h-0 flex-1 flex-col"
       style={{ opacity: settled ? 1 : 0 }}
     >
-      <UI.VirtualList
+      <PageList
         ref={list}
         items={rows}
         itemKey={keyOf}
@@ -171,7 +172,6 @@ export const PostList = ({
         header={<div style={{ paddingTop: top }}>{header}</div>}
         footer={<div style={{ paddingBottom: bottom }}>{footer}</div>}
         keyboardDismissMode="on-drag"
-        style={{ flex: 1 }}
         onViewportLayout={(e) => {
           view.current.height = e.height
           look()

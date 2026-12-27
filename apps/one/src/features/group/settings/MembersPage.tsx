@@ -1,6 +1,5 @@
 // Group settings › Members: everyone, by role and by who is here, found by name; a press opens the one.
 import { type GroupView, knownMembers } from "@nawah/client"
-import * as UI from "one/ui"
 import { memo, useMemo, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
@@ -12,6 +11,7 @@ import {
   Failed,
   Icon,
   KeepLive,
+  PageList,
   Row,
   RowGroup,
   SearchPill,
@@ -121,7 +121,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           {...(invites ? { action: <Button onClick={invite}>{addWords(store)}</Button> } : {})}
         />
       ) : (
-        <UI.VirtualList
+        <PageList
           items={items}
           itemKey={(x) => x.key}
           estimatedRowHeight={58}
@@ -129,7 +129,6 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           initialRowCount={20}
           onEndReached={large ? pages.loadMore : () => {}}
           keyboardDismissMode="on-drag"
-          style={{ flex: 1 }}
           header={<KeepLive />}
           footer={<div className="h-8" />}
           renderItem={(x) => <Item x={x} onOpen={setOpen} />}

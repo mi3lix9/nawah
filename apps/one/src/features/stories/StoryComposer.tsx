@@ -19,14 +19,17 @@ import {
   useRadios,
   useToast,
 } from "../../ui/index.ts"
+import { firstField } from "../../ui/firstField.ts"
 import { Stage, StageBar } from "../profile/Stage.tsx"
 import { setCloseFriend } from "./closeFriends.ts"
 import { closeComposer } from "./data.ts"
-import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
+import { AUDIENCE_ICON, FIELD, HINT, hintOf, StageHint, StoryCard, StoryFrame } from "./frame.tsx"
 import { GroupPicker, PeoplePicker } from "./pickers.tsx"
 import { StoryVideo } from "./StoryVideo"
 import { type Draft, postStory } from "./unsent.ts"
 
+/** Ready to type as it opens. */
+const FIRST = { "data-autofocus": "", ...firstField({ "data-autofocus": "" }) }
 const close = () => setUi({ storyComposer: null })
 const ticked = (ids: Ids, id: string, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id))
 type Tag = StoryAudience["_tag"]
@@ -123,18 +126,21 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
             {draft._tag === "text" ? (
               <Backgrounds value={draft.background} onPick={(background) => setDraft({ ...draft, background })} />
             ) : (
-              <input
-                value={caption}
-                maxLength={STORY_CAPTION_MAX}
-                dir={caption === "" ? undefined : "auto"}
-                aria-label={t("sto.caption")}
-                placeholder={t("sto.caption")}
-                className={cn(
-                  "h-13 w-full min-w-0 rounded-pill px-5 text-body outline-none focus-visible:ring-2 focus-visible:ring-stage-ink",
-                  FIELD,
-                )}
-                onChange={(e) => setCaption(e.currentTarget.value)}
-              />
+              <span className="relative flex items-center">
+                <input
+                  value={caption}
+                  maxLength={STORY_CAPTION_MAX}
+                  dir={caption === "" ? undefined : "auto"}
+                  aria-label={t("sto.caption")}
+                  {...hintOf(t("sto.caption"))}
+                  className={cn(
+                    "h-13 w-full min-w-0 rounded-pill px-5 text-body outline-none focus-visible:ring-2 focus-visible:ring-stage-ink",
+                    FIELD,
+                  )}
+                  onChange={(e) => setCaption(e.currentTarget.value)}
+                />
+                <StageHint words={t("sto.caption")} value={caption} className="start-5 text-body" />
+              </span>
             )}
             <button
               type="button"
@@ -166,17 +172,27 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
               className="flex h-full w-full items-center justify-center px-12"
               style={{ background: storyBackground(draft.background) }}
             >
-              <textarea
-                value={draft.text}
-                maxLength={STORY_TEXT_MAX}
-                rows={5}
-                dir="auto"
-                data-autofocus=""
-                aria-label={t("sto.text")}
-                placeholder={t("sto.type")}
-                className="w-full resize-none bg-transparent text-center! text-page leading-snug font-semibold text-stage-ink outline-none placeholder:text-stage-ink placeholder:opacity-85"
-                onChange={(e) => setDraft({ ...draft, text: e.currentTarget.value })}
-              />
+              <div className="relative flex w-full">
+                <textarea
+                  value={draft.text}
+                  maxLength={STORY_TEXT_MAX}
+                  rows={5}
+                  dir="auto"
+                  {...FIRST}
+                  aria-label={t("sto.text")}
+                  {...hintOf(t("sto.type"))}
+                  className={cn(
+                    "w-full resize-none bg-transparent text-center! text-page leading-snug font-semibold text-stage-ink outline-none",
+                    HINT,
+                  )}
+                  onChange={(e) => setDraft({ ...draft, text: e.currentTarget.value })}
+                />
+                <StageHint
+                  words={t("sto.type")}
+                  value={draft.text}
+                  className="inset-x-0 top-0 text-center text-page leading-snug font-semibold"
+                />
+              </div>
             </div>
           )}
           <StageBar title={title} onClose={close} />

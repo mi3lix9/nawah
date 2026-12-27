@@ -77,7 +77,9 @@ export function Row(p: RowProps) {
     </>
   )
   const look = cn(
-    "flex min-h-13 w-full min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start",
+    "flex min-h-13 w-full min-w-0 items-center gap-3 px-3 py-2 text-start",
+    // Only beside a control: in the column, Android counts a `flex-1` row as `min-h` tall and the card cuts its last line.
+    end != null && "flex-1",
     color,
     disabled && "opacity-55",
     current && "bg-selected",

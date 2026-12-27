@@ -13,14 +13,25 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
-import * as UI from "one/ui"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, press, Segmented, Skeleton } from "../../ui/index.ts"
+import {
+  Button,
+  cn,
+  Empty,
+  Failed,
+  Icon,
+  KeepLive,
+  Menu,
+  PageList,
+  press,
+  Segmented,
+  Skeleton,
+} from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
 
@@ -215,7 +226,7 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
         </div>
       </Column>
       {rows.length > 0 ? (
-        <UI.VirtualList
+        <PageList
           key={`${closed} ${tag?.id}`}
           items={rows}
           itemKey={(p) => p.id}
@@ -223,7 +234,6 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
           overscan={4}
           initialRowCount={8}
           onEndReached={posts.loadMore}
-          style={{ flex: 1 }}
           header={<KeepLive />}
           footer={<div className="h-4" />}
           renderItem={(p) => (

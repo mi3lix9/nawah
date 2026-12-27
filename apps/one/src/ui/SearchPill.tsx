@@ -1,6 +1,7 @@
 import type { JSX } from "one/jsx"
 import { type ReactNode, useRef } from "react"
 import { cn } from "./cn.ts"
+import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
 import { IconButton } from "./IconButton.tsx"
 import { word } from "./words.ts"
@@ -42,6 +43,7 @@ export function SearchPill({
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         {...input}
+        {...firstField(input)}
         onKeyDown={(e) => {
           input.onKeyDown?.(e)
           if (e.key !== "Escape" || value === "" || e.nativeEvent.isComposing) return

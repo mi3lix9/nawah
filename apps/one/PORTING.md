@@ -91,6 +91,12 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 
 - **A scroller is a picture to TalkBack** (Android). One draws a scroller's content into one view when nothing in it is native, and a screen reader finds no rows there. A text field in it keeps it live; else put `<KeepLive />` (`src/ui`) inside the scroller. Every overlay has it; a page with its own `overflow-y-auto` needs it too. Check with `adb shell uiautomator dump --compressed` (close agent-device first): what isn't in there, TalkBack can't reach.
 - **`flex-1` in a box as tall as its content is 0 tall** (Android): its basis is 0, where a browser falls back to the content. Use `flex-auto`.
+  A row that is `flex-1` in a column counts as its `min-h`, and a card with `overflow-hidden` cuts the last rows (`Row`).
+- **A native list takes swipes through what covers it** (Android): a page over a long list, or a sheet, doesn't scroll until
+  that list is at its end. A covered pane waits beside the screen (`Pane.tsx`); a long list on a page is `PageList`
+  (`src/ui`), not `UI.VirtualList`.
+- **A field's placeholder is read in the place of its `<label>`** (Android): give it an `aria-label` too (`Field` does).
+- **The system's Back closes the app where the shell isn't drawn**: a page with its own Back takes it with `usePageBack`.
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.
