@@ -52,6 +52,9 @@ export const cancelEdit = () => {
   focusComposer(e.key)
 }
 
+/** The pack a sticker is from, in its sheet. */
+export const openPack = (sticker: Sticker) => openSheet({ _tag: "StickerPack", packId: sticker.packId, sticker })
+
 export const useMessageActions = () => {
   const session = useSession()
   const toast = useToast()
@@ -75,8 +78,7 @@ export const useMessageActions = () => {
         .call("messages.react", { messageId: messageId as never, emoji: sticker.tags[0]!, on, stickerId: sticker.id })
         .then(upsert, fail)
     },
-    /** The pack a sticker is from, in its sheet. */
-    openSticker: (sticker: Sticker) => openSheet({ _tag: "StickerPack", packId: sticker.packId, sticker }),
+    openSticker: openPack,
     reply: (m: Message, inThread: boolean) => {
       if (getUi().editing) cancelEdit()
       replyTo(composerKey(m, inThread), m.id)

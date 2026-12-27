@@ -7,6 +7,7 @@ import { restsAfter, springAt } from "../src/motion/curve.ts"
 import { type Drag, dragHandlers, type DragRelease } from "../src/motion/dragHandlers.ts"
 import { readerSays, reducedMotion } from "../src/motion/reduced.ts"
 import { fadeOf, spring } from "../src/motion/spring.ts"
+import { steady } from "../src/motion/useRefs.ts"
 import { merge } from "../src/styles/merge.ts"
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(() => done(), ms))
@@ -307,3 +308,30 @@ test("the curve handed to the browser is the one One's springs take, also begun 
         near(springAt(leg, rest).at, 0, 0.4)
       }
   }))
+
+test("an element that is given back at once keeps its gesture; one that goes, or gets another gesture, loses it", async () => {
+  const log: Array<string> = []
+  const gesture = (name: string) => (el: unknown) => {
+    log.push(`${name} on ${String(el)}`)
+    return () => void log.push(`${name} off`)
+  }
+  const box: { current: unknown } = { current: null }
+  const [swipe, press] = [gesture("swipe"), gesture("press")]
+  const keep = steady()
+  let leave = keep(box, swipe)("row")
+  for (let draw = 0; draw < 3; draw++) {
+    leave()
+    leave = keep(box, swipe)("row")
+    await wait(1)
+  }
+  expect(log).toEqual(["swipe on row"])
+  leave()
+  leave = keep(box, press)("row")
+  await wait(1)
+  expect(log).toEqual(["swipe on row", "swipe off", "press on row"])
+  expect(box.current).toBe("row")
+  leave()
+  await wait(1)
+  expect(log.at(-1)).toBe("press off")
+  expect(box.current).toBe(null)
+})

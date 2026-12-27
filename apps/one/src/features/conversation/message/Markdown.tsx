@@ -2,7 +2,7 @@
 import { type Block, type Inline, packLinkIn, templateLinkIn } from "@nawah/client"
 import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
-import type { ReactNode } from "react"
+import { memo, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
 import { cn, Icon, KeepLive } from "../../../ui/index.ts"
 import { InlineSticker } from "../../stickers/Sticker.tsx"
@@ -248,6 +248,27 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
   }
 }
 
+const sameMentioned = (a: Mentioned, b: Mentioned) =>
+  a === b ||
+  (a.size === b.size &&
+    [...a].every(([handle, x]) => {
+      const y = b.get(handle)
+      return x === y || (typeof x === "object" && typeof y === "object" && x?.href === y?.href && x?.room === y?.room)
+    }))
+
+/** One block of the body, drawn again only when it says something else: a Bot's long answer grows at its end. */
+const BlockView = memo(
+  ({ b, ctx }: { b: Block; ctx: Ctx }) => block(b, 0, ctx),
+  (was, now) =>
+    was.b === now.b &&
+    was.ctx.last !== was.b &&
+    now.ctx.last !== now.b &&
+    was.ctx.onHashtag === now.ctx.onHashtag &&
+    was.ctx.onSticker === now.ctx.onSticker &&
+    was.ctx.stickers === now.ctx.stickers &&
+    sameMentioned(was.ctx.mentioned, now.ctx.mentioned),
+)
+
 /** A message body from `parseMarkdown`, as elements. Mentions in `mentioned` are highlighted; tags call `onHashtag`. */
 export const Markdown = ({
   blocks,
@@ -264,4 +285,13 @@ export const Markdown = ({
   onSticker?: (sticker: Sticker) => void
   /** Follows the last word, when the last block is a paragraph. */
   tail?: ReactNode
-}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker, tail, last: blocks.at(-1) }))}</>
+}) => {
+  const ctx = { mentioned, onHashtag, stickers, onSticker, tail, last: blocks.at(-1) }
+  return (
+    <>
+      {blocks.map((b, i) => (
+        <BlockView key={i} b={b} ctx={ctx} />
+      ))}
+    </>
+  )
+}

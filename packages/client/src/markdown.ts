@@ -125,6 +125,9 @@ const add = (out: Inline[], i: Inline) => {
 /** The Group names the body being parsed may mention, longest first (set for one `parseMarkdown` call). */
 let groupNames: ReadonlyArray<string> = []
 
+const namesToFind = (names: ReadonlyArray<string>) =>
+  [...new Set(names.filter((n) => n !== "" && n !== "@everyone"))].sort((a, b) => b.length - a.length)
+
 /** The Group name written at `at` (just after "@"), with the same end rule as `findGroupMentionTokens`. */
 const groupNameAt = (text: string, at: number): string | null => {
   for (const name of groupNames) {
@@ -306,7 +309,7 @@ export const parseMarkdown = (
 ): ReadonlyArray<Block> => {
   const src = withStickerMarks(body, stickers).replace(/\r\n?/g, "\n")
   stickerTexts = stickers.map((s) => body.slice(s.start, s.end))
-  groupNames = [...new Set(names.filter((n) => n !== "" && n !== "@everyone"))].sort((a, b) => b.length - a.length)
+  groupNames = namesToFind(names)
   try {
     return blocks(marked.lexer(src, { gfm: true, breaks: true }))
   } catch {
@@ -314,6 +317,62 @@ export const parseMarkdown = (
   } finally {
     groupNames = []
     stickerTexts = []
+  }
+}
+
+/** `[name]: address` on a line of its own gives an address to `[name]` anywhere, above it too. */
+const DEFINITION = /^[ \t>]*\[[^\]]+\]:/m
+
+/**
+ * `parseMarkdown` for words that come a few at a time: what it gives is the same, and a block that is the same as last
+ * time is the same object, so nobody draws it again. Only the last two blocks are read anew: what comes in can end the last
+ * one ("#", then "#tag") and give its line back to the one before; nothing above them changes.
+ */
+export const growingMarkdown = (): typeof parseMarkdown => {
+  /** `done`: another block came after it. The last is never taken as it was: it may say the same and mean something else. */
+  interface Read {
+    readonly raw: string
+    readonly text: string
+    readonly done: boolean
+    readonly blocks: ReadonlyArray<Block>
+  }
+  let was: ReadonlyArray<Read> = []
+  let known = ""
+  return (body, names = [], stickers = []) => {
+    if (stickers.length > 0 || body.includes("\r") || DEFINITION.test(body)) {
+      was = []
+      return parseMarkdown(body, names, stickers)
+    }
+    if (known !== names.join("\n")) was = []
+    known = names.join("\n")
+    let kept = 0
+    let at = 0
+    // An empty line is a token too: two blocks from the end can be four tokens. And only an empty line parts two blocks
+    // for good: whether "1." right under a paragraph begins a list depends on both.
+    for (let i = 0, end = 0; i < was.length - 4 && body.startsWith(was[i]!.raw, end); i++) {
+      end += was[i]!.raw.length
+      if (body.startsWith("\n\n", end - 2)) [kept, at] = [i + 1, end]
+    }
+    try {
+      const read = marked.lexer(body.slice(at), { gfm: true, breaks: true })
+      const last = read.findLastIndex((tok) => tok.type !== "space")
+      groupNames = namesToFind(names)
+      was = [
+        ...was.slice(0, kept),
+        ...read.map((tok, i): Read => {
+          const old = was[kept + i]
+          const text = "text" in tok ? String(tok.text) : ""
+          if (old?.done && old.raw === tok.raw && old.text === text) return old
+          return { raw: tok.raw, text, done: i < last, blocks: blocks([tok]) }
+        }),
+      ]
+      return was.flatMap((t) => t.blocks)
+    } catch {
+      was = []
+      return parseMarkdown(body, names)
+    } finally {
+      groupNames = []
+    }
   }
 }
 

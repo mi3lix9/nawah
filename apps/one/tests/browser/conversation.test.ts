@@ -411,6 +411,43 @@ test(
 )
 
 test(
+  "while a Bot writes a long answer, what stands already is left alone",
+  async () => {
+    const app = await open("/", 390, 844)
+    await openChat(app, "Hussein Al-Hakim")
+    const seen = await inChat<{ touched: number; kept: boolean; end: string }>(
+      app,
+      `const d = nawahFake
+      const c = [...d.conversations.values()].find((x) => (d.messages.get(x.id) ?? []).some((m) => m.id === all.at(-1).dataset.messageId))
+      const part = (i) => "## Part " + i + "\\n\\nSome **words** about it.\\n\\n- one\\n- two\\n\\n"
+      const text = Array.from({ length: 30 }, (_, i) => part(i)).join("")
+      const m = d.insertMessage({ conversationId: c.id, authorId: [...d.bots.keys()][0], body: text, kind: "bot-reply", botTurnId: "turn_long", streaming: true })
+      d.publish(m)
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+      return (async () => {
+        await wait(1500)
+        const row = main.querySelector('[data-message-id="' + m.id + '"]')
+        const first = row.querySelector("h2")
+        // Its style set again would give every word in it its styles again.
+        let touched = 0
+        const watch = new MutationObserver((all) => (touched += all.length))
+        for (const el of row.querySelectorAll(".talk-row")) watch.observe(el, { attributes: true, attributeFilter: ["style"] })
+        for (let n = 1; n <= 10; n++) {
+          d.replace({ ...m, body: text + "The end comes word by word ".repeat(n), streaming: true })
+          await wait(60)
+        }
+        await wait(300)
+        return { touched, kept: first.isConnected, end: row.textContent.slice(-60) }
+      })()`,
+    )
+    expect(seen.end).toContain("word by word")
+    expect(seen.touched).toBe(0)
+    expect(seen.kept).toBe(true)
+  },
+  LONG,
+)
+
+test(
   "a Bot that asks for an OK moves neither its header nor what I read",
   async () => {
     const app = await open("/", 390, 844)
