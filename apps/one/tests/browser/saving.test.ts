@@ -275,7 +275,9 @@ test(
     const app = await open("/", 390, 844)
     const link = () =>
       app.read<string>('return document.querySelector("[data-surface] bdi.break-all")?.textContent ?? ""')
-    await app.read("navigator.clipboard.writeText = async (x) => void (globalThis.copied = x); return true")
+    await app.read(
+      'navigator.clipboard.write = async ([x]) => void (globalThis.copied = await (await x.getType("text/plain")).text()); return true',
+    )
     await app.tap("My account")
     await app.tap("Invite someone")
     const old = await until("the link", link)

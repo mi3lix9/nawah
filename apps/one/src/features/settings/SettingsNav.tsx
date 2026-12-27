@@ -218,8 +218,9 @@ export const settingsFor = (store: Store, query: string) =>
   findSettings(
     query,
     ({ opens }) =>
-      isSheet(opens) ||
-      (pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null)),
+      isSheet(opens)
+        ? opens !== "MyInvite" || !isWorkspace(store)
+        : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
     t,
   )
 

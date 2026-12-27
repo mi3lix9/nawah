@@ -1,6 +1,6 @@
 // My account: what changes during a day, from any screen. My status, Do not disturb, notifications and the theme, each in
 // one press; everything else is in Settings. My photo opens it over a list, the chat's own menu inside a chat.
-import type { ClearAfter } from "@nawah/client"
+import { type ClearAfter, isWorkspace } from "@nawah/client"
 import { useRef } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -104,12 +104,15 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
           <ThemeRow />
         </Section>
         <RowGroup className="bg-field">
-          <Row
-            icon="userPlus"
-            label={t("invite.row")}
-            sub={t("invite.rowSub")}
-            onClick={() => openSheet({ _tag: "MyInvite" })}
-          />
+          {/* A company's people come by its own invite. */}
+          {isWorkspace(store) ? null : (
+            <Row
+              icon="userPlus"
+              label={t("invite.row")}
+              sub={t("invite.rowSub")}
+              onClick={() => openSheet({ _tag: "MyInvite" })}
+            />
+          )}
           <Row icon="user" label={t("account.profile")} onClick={() => go(settingsHref("profile"))} />
           <Row icon="gear" label={t("account.all")} onClick={() => go(settingsHref())} />
         </RowGroup>
