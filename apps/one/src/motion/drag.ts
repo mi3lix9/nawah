@@ -30,6 +30,7 @@ export const useDrag = (options: Drag): Gesture => {
     axis: _axis,
     limit: _limit,
     onMove: _onMove,
+    onCatch: _onCatch,
     ignore: _ignore,
     onRelease: _onRelease,
     ...pan

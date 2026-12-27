@@ -60,6 +60,8 @@ const LOOK = 150
 const ARRIVE = 700
 /** From when the first unread message is drawn: long enough for the rows around it to be measured. */
 const SETTLE = 500
+/** As near as a list can be put to a place: the browser scrolls by whole pixels. */
+const NEAR = 0.6
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
 /** Space between the bar and the first message, and between the last one and the composer. */
@@ -98,6 +100,8 @@ export const Scroller = ({
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest.
   const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
+  /** The first rows it draws are the ones it opens at, not its last: those would be drawn for nothing. */
+  const [begin] = useState(() => (settled ? null : Math.max(0, rows.findIndex((r) => r.unread) - 2)))
   const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
   latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
@@ -221,7 +225,7 @@ export const Scroller = ({
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
       const now = topOf(index)
-      still = now !== undefined && Math.abs(now - want) <= 1 ? still + 1 : 0
+      still = now !== undefined && Math.abs(now - want) <= NEAR ? still + 1 : 0
       const time = performance.now() - began
       // Rows around it may still be measured after it first stands right.
       if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
@@ -250,7 +254,11 @@ export const Scroller = ({
     }, REST)
   }
   useEffect(() => {
-    if (settled) rest()
+    if (settled) {
+      // Known from the first moment too: a phone may be turned before the list has rested.
+      if (fitting.current === 0) note()
+      rest()
+    }
     return () => clearTimeout(resting.current)
   }, [settled, rows.length])
 
@@ -340,6 +348,7 @@ export const Scroller = ({
               // In screens, not rows: One draws all of them in one go when a scroll ends.
               overscan={web ? 3 : 6}
               initialRowCount={16}
+              {...(begin === null ? {} : { initialIndex: begin })}
               followEnd
               // A Thread reads from its first message down, however short.
               {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}

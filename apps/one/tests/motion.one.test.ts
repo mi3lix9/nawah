@@ -3,6 +3,7 @@ import { Values } from "one/values"
 import type { GestureEvent } from "one/gestures"
 import { bounce, fadeMs, layoutTokens, smooth, snappy } from "@nawah/ui/tokens"
 import { flight } from "../src/motion/box.ts"
+import { restsAfter, springAt } from "../src/motion/curve.ts"
 import { type Drag, dragHandlers, type DragRelease } from "../src/motion/dragHandlers.ts"
 import { readerSays, reducedMotion } from "../src/motion/reduced.ts"
 import { fadeOf, spring } from "../src/motion/spring.ts"
@@ -278,3 +279,30 @@ test("merge knows the token classes: a size and a color stay together, two of a 
   expect(merge("max-w-md max-w-column")).toBe("max-w-column")
   expect(merge("duration-200 duration-snappy ease-out ease-snappy")).toBe("duration-snappy ease-snappy")
 })
+
+test("the curve handed to the browser is the one One's springs take, also begun late or with a finger's speed", () =>
+  withReduced(false, async () => {
+    for (const token of [smooth, snappy])
+      for (const velocity of [0, -2400]) {
+        const leg = { from: 390, to: 0, token, velocity }
+        expect(springAt(leg, 0).at).toBe(390)
+        near(springAt(leg, 0).velocity, velocity, 0.001)
+        near(springAt(leg, 700).at, 0, 0.5)
+        // Taken over after 80 ms by another that starts from there, it goes on the same way.
+        const then = springAt(leg, 80)
+        const late = { ...leg, from: then.at, velocity: then.velocity }
+        for (const ms of [20, 90, 200]) near(springAt(late, ms).at, springAt(leg, 80 + ms).at, 0.001)
+        // One's own, by the same clock.
+        const x = Values.value(390)
+        const began = Date.now()
+        void spring(x, 0, token, velocity)
+        await wait(60)
+        const [before, at, after] = [Date.now(), x.get(), Date.now()]
+        const [a, b] = [springAt(leg, before - began - 1).at, springAt(leg, after - began + 1).at]
+        if (at > Math.max(a, b) + 0.5 || at < Math.min(a, b) - 0.5)
+          throw new Error(`${at} is not between ${a} and ${b}`)
+        x.stopAnimation()
+        const rest = restsAfter(leg, 0.4, 10)
+        near(springAt(leg, rest).at, 0, 0.4)
+      }
+  }))

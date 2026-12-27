@@ -26,6 +26,8 @@ import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { ThreadPanel } from "../features/thread/ThreadPanel.tsx"
 import { ThreadsPanel } from "../features/thread/threads.tsx"
 import { t } from "../i18n.ts"
+import { reducedMotion } from "../motion/index.ts"
+import { fadeMs } from "@nawah/ui/tokens"
 import { useSessionState } from "../session/provider.tsx"
 import { cn } from "../ui/index.ts"
 import { bindBack, bindHistory } from "./bindBack"
@@ -56,9 +58,20 @@ import { usePaneMotion } from "./usePaneMotion.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/** With one pane, a page that opens with a slide is drawn once the slide is there (`smooth` has under 1% left after 450 ms).
- *  The web and Android both run this on the thread that moves the pane: drawn sooner, the page freezes it on its way. */
-const SETTLING = 450
+/** With one pane, a page that opens with a slide. On the web the browser plays the slide by itself (./glide.web.ts), so the page
+ *  is drawn as soon as that has begun; when it only fades, once it is there. Natively both run on the one thread: it is
+ *  drawn when the slide is nearly there (`smooth` is 90% there after 247 ms), or a long task would freeze the movement. */
+const SETTLING = 220
+/** Calls `ready` when the page may be drawn; returns how to call that off. */
+const whenSettled = (ready: () => void) => {
+  if (!web || reducedMotion()) {
+    const timer = setTimeout(ready, web ? fadeMs : SETTLING)
+    return () => clearTimeout(timer)
+  }
+  // The first frame hands the slide over; from the second on the page can take its time.
+  let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(ready)))
+  return () => cancelAnimationFrame(frame)
+}
 
 /** Whether what `key` names may be drawn now; without a key, whether what the closing pane keeps was drawn: a page that
  *  turns back before it was isn't drawn on its way out. */
@@ -68,8 +81,7 @@ const useSettled = (key: string | null, moving: boolean) => {
   useEffect(() => {
     if (ready === key) return
     if (key === null || !moving) return setReady(key)
-    const timer = setTimeout(() => startTransition(() => setReady(key)), SETTLING)
-    return () => clearTimeout(timer)
+    return whenSettled(() => startTransition(() => setReady(key)))
   }, [ready, key, moving])
   if (key !== null) drawn.current = ready === key || !moving
   return drawn.current

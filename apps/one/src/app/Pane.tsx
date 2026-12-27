@@ -67,6 +67,7 @@ export const Pane = ({
     activeOffsetX: [-8, 8],
     failOffsetY: [-14, 14],
     limit: (at) => (dir === "rtl" ? Math.min(0, at) : Math.max(0, at)),
+    onCatch: motion.caught,
     onMove: motion.held,
     onRelease: (release) => motion.released(id, release) && onLeave(),
   })

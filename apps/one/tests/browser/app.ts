@@ -174,5 +174,13 @@ export const open = async (
   await until("the app", () =>
     read<boolean>('return document.querySelector("[data-pane=list], main h1, [role=alert]") !== null'),
   )
+  // One's recognizer of gestures comes in a file of its own, and a finger before that is lost. A page without any has none.
+  for (const end = Date.now() + 1500; Date.now() < end; await sleep(40))
+    if (
+      await read<boolean>(
+        'return performance.getEntriesByType("resource").some((r) => r.name.includes("gestures") && r.responseEnd > 0)',
+      )
+    )
+      break
   return app
 }
