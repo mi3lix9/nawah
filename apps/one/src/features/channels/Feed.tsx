@@ -26,7 +26,7 @@ import {
 } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 import { useHeight } from "../conversation/useHeight.ts"
-import { MyPhoto } from "../shell/AccountMenu.tsx"
+import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 import { TabHeader } from "../shell/TabHeader.tsx"
 import { ChannelListRow } from "./ChannelListRow.tsx"
 import { useChannelActions } from "./data.ts"
@@ -162,7 +162,7 @@ export const FeedList = () => {
       {rail ? null : (
         <TabHeader
           title={t("feed.title")}
-          lead={<MyPhoto />}
+          lead={<MyPhotoButton />}
           action={
             <IconButton
               label={t("channel.new")}

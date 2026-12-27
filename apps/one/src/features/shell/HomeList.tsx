@@ -27,7 +27,7 @@ import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
 import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
-import { MyPhoto } from "./AccountMenu.tsx"
+import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 import { ChatRow } from "./ChatRow.tsx"
 import { Company, RailRooms } from "./Company.tsx"
 import { useHomeGroup } from "./home.ts"
@@ -221,12 +221,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           titled={company}
           title={company && view ? <Company view={view} /> : homeTab(store).label}
           rail={rail}
-          lead={finding || company ? null : <MyPhoto />}
+          lead={finding || company ? null : <MyPhotoButton />}
           action={
             finding ? null : (
               <>
                 <StoryStack shown={short || far > STORY_ROW_HEIGHT} />
-                {company ? <MyPhoto /> : null}
+                {company ? <MyPhotoButton /> : null}
                 <NewButton />
               </>
             )

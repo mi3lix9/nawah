@@ -26,7 +26,7 @@ export const DndBar = () => {
     <div className={`${bar} pe-0`}>
       <Icon name="moon" size={18} />
       <span className="min-w-0 flex-1 truncate">{t("presence.dnd")}</span>
-      <Button variant="ghost" className="text-accent-text" onClick={() => void status.toggleDnd()}>
+      <Button variant="ghost" className="text-accent-text" onClick={() => void status.setDnd(false)}>
         {t("list.dndEnd")}
       </Button>
     </div>

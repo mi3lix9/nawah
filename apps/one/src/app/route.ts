@@ -5,26 +5,28 @@ import type { PrivacyKey } from "@nawah/contracts"
 
 export const SETTINGS_PAGES = [
   "profile",
+  /** Opens Set a status. */
   "status",
-  /** Settings › Status › Status rules, and its Places. */
+  /** My rule sets; `/settings/status-rules/<set>` and `…/<set>/<rule>` are one of them ("new": not saved yet). */
   "status-rules",
+  /** Where rules know I am; `/settings/places/<place>` is one of them. */
   "places",
-  "chat",
-  /** Settings › Chat folders. */
-  "folders",
-  /** Settings › Stickers & emoji. */
-  "stickers",
-  /** Settings › Feed: the Feed tab, where new channels go, mark read on scroll. */
-  "feed",
+  "notifications",
+  "theme",
   "language",
-  "computers",
-  "bots",
-  /** Turn off stories, Close friends, Hidden stories, the Archive. */
+  "folders",
+  "stickers",
   "stories",
-  /** Privacy and Security: the six privacy rows, read receipts, Blocked people, then password and sessions. */
-  "security",
-  "contacts",
+  "feed",
+  "privacy",
   "blocked",
+  "devices",
+  "bots",
+  "server",
+  /** What the server's owner set, read only. */
+  "server-settings",
+  "about",
+  "keys",
   "privacy-lastSeen",
   "privacy-photo",
   "privacy-messages",
@@ -36,12 +38,43 @@ export const SETTINGS_PAGES = [
 ] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 
+/** Pages that moved: their old addresses still open them. */
+const MOVED: Readonly<Record<string, SettingsPage>> = { chat: "theme", security: "privacy", computers: "bots" }
+
+/** One Settings page. `id`: which rule set or place; `rule`: which rule of the set. */
+export interface SettingsAt {
+  readonly page: SettingsPage
+  readonly id?: string
+  readonly rule?: string
+}
+
 /** A privacy page's key ("privacy-photo" → "photo"); null for any other page. */
 export const privacyKeyOf = (page: SettingsPage | null): PrivacyKey | null =>
   page?.startsWith("privacy-") ? (page.slice("privacy-".length) as PrivacyKey) : null
 
-/** Pages under Privacy and Security: Back goes there, and its row stays current beside them. */
-export const underSecurity = (page: SettingsPage | null) => page === "blocked" || privacyKeyOf(page) !== null
+/** The page of the Settings list that `page` is under; `page` itself when it has a row of its own. */
+export const settingsRow = (page: SettingsPage): SettingsPage =>
+  privacyKeyOf(page) !== null
+    ? "privacy"
+    : page === "places"
+      ? "status-rules"
+      : page === "server-settings"
+        ? "server"
+        : page === "keys"
+          ? "about"
+          : page
+
+/** Where Back leads from a Settings page. */
+export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
+  rule !== undefined && id !== undefined
+    ? ruleSetHref(id)
+    : id !== undefined
+      ? settingsHref(page)
+      : page === "blocked"
+        ? settingsHref("privacy")
+        : settingsRow(page) === page
+          ? settingsHref()
+          : settingsHref(settingsRow(page))
 
 /** Group settings' pages, in the order of its list. */
 export const GROUP_PAGES = [
@@ -105,7 +138,7 @@ export type AppRoute =
   /** My stories that ended, and those on my profile. */
   | { readonly _tag: "PastStories" }
   | { readonly _tag: "Settings" }
-  | { readonly _tag: "SettingsPage"; readonly page: SettingsPage }
+  | ({ readonly _tag: "SettingsPage" } & SettingsAt)
   /** The old Me page: shows Settings. */
   | { readonly _tag: "Me" }
   | { readonly _tag: "Join"; readonly code: string }
@@ -133,8 +166,13 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "contacts" && b && p.length === 2) return { _tag: "Person", personId: b }
   if (a === "stories" && p.length === 1) return { _tag: "PastStories" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
-  if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
-    return { _tag: "SettingsPage", page: b as SettingsPage }
+  if (a === "settings" && b === "contacts" && p.length === 2) return { _tag: "Contacts" }
+  if (a === "settings" && b) {
+    const page = MOVED[b] ?? SETTINGS_PAGES.find((x) => x === b)
+    const deep = page === "status-rules" ? 4 : page === "places" ? 3 : 2
+    if (page && p.length <= deep)
+      return { _tag: "SettingsPage", page, ...(c ? { id: c } : {}), ...(d ? { rule: d } : {}) }
+  }
   if (a === "me" && p.length === 1) return { _tag: "Me" }
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
   return { _tag: "NotFound" }
@@ -194,6 +232,12 @@ export const groupSettingsHref = (groupId: string, page?: GroupPage, id?: string
   [`/g/${seg(groupId)}/settings`, page, id === undefined ? undefined : seg(id), part].filter(Boolean).join("/")
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
+/** A rule set; `NEW`: the one being made. */
+export const ruleSetHref = (id: string) => `/settings/status-rules/${seg(id)}`
+export const ruleHref = (setId: string, ruleId: string) => `${ruleSetHref(setId)}/${seg(ruleId)}`
+export const placeHref = (id: string) => `/settings/places/${seg(id)}`
+/** In place of an id: it isn't saved yet. */
+export const NEW = "new"
 export const contactsHref = "/contacts"
 export const inboxHref = "/inbox"
 export const personHref = (personId: string) => `/contacts/${seg(personId)}`

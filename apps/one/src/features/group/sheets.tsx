@@ -85,16 +85,3 @@ export const useConfirm = (f: () => Promise<unknown>) => {
   }
   return { busy, run }
 }
-
-export const ConfirmRevoke = ({ s }: { s: Of<"ConfirmRevoke"> }) => {
-  const session = useSession()
-  const { busy, run } = useConfirm(() =>
-    session.call("connectors.revoke", { connectorId: s.connectorId as never }).then(() =>
-      session
-        .call("connectors.list", {})
-        .then((connectors) => session.update((st) => ({ ...st, connectors })))
-        .catch(() => {}),
-    ),
-  )
-  return <Confirm body={t("me.revokeBody")} action={t("me.revoke")} busy={busy} onConfirm={run} />
-}

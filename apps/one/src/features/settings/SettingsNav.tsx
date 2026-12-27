@@ -1,277 +1,311 @@
-// Port of apps/web/src/features/settings/view.ts (SectionList, SettingsNav): the profile card and the sections.
-// The Settings tab's list.
-import type { PersonWithStatus, ServerInfo } from "@nawah/contracts"
-import { timeLabel } from "@nawah/client"
-import {
-  privacyKeyOf,
-  settingsHref,
-  settingsRoute,
-  type SettingsPage,
-  underSecurity,
-  useAppRoute,
-} from "../../app/nav.ts"
+// The Settings tab: search, my profile, status, and every page with what it is set to now. The order is how often people come
+// for each.
 import { type AllKey, t } from "../../i18n.ts"
-import { customWords } from "../../app/select.ts"
+import type { ServerInfo } from "@nawah/contracts"
+import { isWorkspace, stickerLibrary, type Store } from "@nawah/client"
+import { Link } from "one"
+import { type ReactNode, type Ref, useEffect, useState } from "react"
+import { navigate, settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
-import { useAuth, useSessionState } from "../../session/provider.tsx"
-import { Avatar, cn, Icon, type IconName, StatusDot } from "../../ui/index.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { cn, Empty, type IconName, KeepLive, press, Row, RowGroup, SearchPill, Section } from "../../ui/index.ts"
+import { feedTabShown } from "@nawah/client"
+import { formatNumber, locale } from "@nawah/ui/i18n"
+import { serverLabel } from "../auth/ServerSheet.tsx"
+import { useAuth } from "../../session/provider.tsx"
 import { useDeletedGroups } from "../group/deleted.ts"
-import { useStatusActions } from "../status/actions.ts"
-import { RulesRow } from "../statusRules/RulesRow.tsx"
-import { Chevron, RowLink, Tile } from "./parts.tsx"
-import { usePhoto } from "./photo.ts"
+import { PersonAvatar } from "../shell/avatars.tsx"
+import { plain } from "../shell/find.ts"
 import { useListTop } from "../shell/listTop.ts"
 import { TabHeader } from "../shell/TabHeader.tsx"
+import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
+import { openAccount } from "./AccountSheet.tsx"
+import { pushWord, rulesWord, useThemeWord } from "./now.ts"
+import { OfflineNote, useOffline } from "./pieces.tsx"
+import { useHere, usePush } from "./push.ts"
+import { findSettings, isSheet, type Setting } from "./search.ts"
+import { searchField, skipToPage } from "./skip.ts"
 
-/** The sections of the list, in order. Profile is the account card at the top, not a row. */
-const SECTIONS: ReadonlyArray<
-  readonly [AllKey, ReadonlyArray<readonly [SettingsPage, AllKey, IconName, /** tile color */ string]>]
-> = [
-  [
-    "mySettings.app",
-    [
-      ["chat", "home.chat", "chat", "#3b82f6"],
-      ["folders", "folders.title", "folder", "#0ea5e9"],
-      ["stickers", "stickers.title", "sticker", "#eab308"],
-      ["feed", "feed.title", "megaphone", "#f97316"],
-      ["stories", "story.settingsTitle", "camera", "#ec4899"],
-      ["language", "me.language", "globe", "#8b5cf6"],
-    ],
-  ],
-  [
-    "mySettings.botsSection",
-    [
-      ["computers", "me.computers", "laptop", "#f97316"],
-      ["bots", "me.bots", "bot", "#14b8a6"],
-    ],
-  ],
-  ["mySettings.account", [["security", "privacy.title", "shield", "#64748b"]]],
-]
-
-/** The page exists on this server: its owner didn't turn off what it is about, and a workspace's one list has no folders. */
-export const pageShown = (page: SettingsPage, { rules }: ServerInfo) =>
+/** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
+export const pageShown = (page: SettingsPage, { rules }: ServerInfo, owner: boolean) =>
   page === "stories"
     ? rules.stories
     : page === "feed"
       ? rules.channels
       : page === "folders"
         ? rules.mode !== "workspace"
-        : true
+        : page === "server-settings"
+          ? owner
+          : true
 
-export const titleOf = (page: SettingsPage) => {
-  const key = privacyKeyOf(page)
-  if (key) return t(`privacy.key.${key}`)
-  if (page === "blocked") return t("blocked.title")
-  if (page === "contacts") return t("contacts.title")
-  if (page === "status-rules") return t("rules.title")
-  if (page === "places") return t("rules.places")
-  return t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
+type Item = readonly [page: SettingsPage, icon: IconName, label: AllKey, value?: ReactNode, sub?: string]
+
+const count = (n: number) => (n === 0 ? undefined : formatNumber(n))
+
+/** Every page of the list by section, and what each is set to now. */
+const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyArray<Item>]> => {
+  const { store } = useSessionState()
+  const { server } = useAuth()
+  const push = usePush()
+  const here = useHere()
+  const theme = useThemeWord()
+  const { list: deleted } = useDeletedGroups()
+  const library = store.stickers === null ? null : stickerLibrary(store)
+  const items: ReadonlyArray<readonly [AllKey, ReadonlyArray<Item>]> = [
+    [
+      "set.app",
+      [
+        ["notifications", "bell", "set.push", pushWord(push, here)],
+        ["theme", "palette", "set.theme", theme],
+        ["language", "globe", "me.language", locale() === "ar" ? "العربية" : "English"],
+      ],
+    ],
+    [
+      "set.chats",
+      [
+        ["folders", "folder", "set.folders", count(store.folders.folders.length)],
+        // A server from before stickers has no packs to set up.
+        ...(library
+          ? [
+              [
+                "stickers",
+                "sticker",
+                "set.stickers",
+                library.packs.length ? t("set.packs", { count: library.packs.length }) : undefined,
+              ] as Item,
+            ]
+          : []),
+        [
+          "stories",
+          "camera",
+          "story.settingsTitle",
+          store.stories?.settings ? t(store.stories.settings.enabled ? "set.on" : "set.off") : undefined,
+        ],
+        ["feed", "megaphone", "feed.title", t(feedTabShown(store) ? "set.on" : "set.off")],
+        // Only while there is one that can still come back.
+        ...(deleted?.length ? [["deleted", "trash", "gs.deletedGroups", count(deleted.length)] as Item] : []),
+      ],
+    ],
+    [
+      "set.safety",
+      [
+        ["privacy", "eye", "set.privacy"],
+        ["blocked", "ban", "blocked.title", count(store.blocked.length)],
+        ["devices", "laptop", "set.devices"],
+      ],
+    ],
+    ["set.bots", [["bots", "bot", "set.botsTitle", count(store.bots.length)]]],
+    [
+      "set.nawah",
+      [
+        [
+          "server",
+          "server",
+          isWorkspace(store) ? "set.company" : "set.server",
+          store.server.name ?? serverLabel(server),
+        ],
+        ["about", "info", "set.about"],
+      ],
+    ],
+  ]
+  return items
+    .map(([title, list]) => [title, list.filter(([p]) => pageShown(p, store.server, store.myServer.owner))] as const)
+    .filter(([, list]) => list.length > 0)
 }
 
-/** Which page shows: /settings and /me land on Profile; Status moved to the account menu, its old page opens Profile. */
-export const shownOf = (page: SettingsPage | null): SettingsPage =>
-  page === null || page === "status" ? "profile" : page
-
-const useStatus = (me: PersonWithStatus) => useSessionState().store.presence[me.person.id] ?? me.status
-
-/** My avatar with my status dot. */
-export const MeAvatar = ({ me, size, alt }: { me: PersonWithStatus; size: number; alt?: string }) => {
-  const s = useStatus(me)
-  const photo = usePhoto(me.person)
+const ProfileCard = ({ current }: { current: boolean }) => {
+  const me = useSessionState().store.me?.person
+  const status = useMyStatus()
+  if (!me || !status) return null
+  const href = settingsHref("profile")
   return (
-    <Avatar
-      name={me.person.displayName}
-      color={me.person.avatarColor}
-      size={size}
-      dot={alt ? null : s.dnd ? "dnd" : s.presence}
-      photo={photo}
-      {...(alt ? { alt } : {})}
-    />
+    <Link href={href as never} asChild>
+      <a
+        href={href}
+        aria-current={current ? "page" : undefined}
+        className={cn(
+          "flex min-w-0 items-center gap-4 rounded-card p-3 text-start text-ink",
+          current ? "bg-selected" : "bg-bubble",
+          press,
+        )}
+      >
+        <PersonAvatar person={me} size={64} dot={status.dnd ? "dnd" : status.presence} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <b dir="auto" className="text-title leading-tight font-bold wrap-anywhere">
+            {me.displayName}
+          </b>
+          <bdi dir="ltr" className="self-start text-sub wrap-anywhere text-muted">
+            @{me.handle}
+          </bdi>
+        </span>
+        <span className="shrink-0 text-sub font-semibold text-accent-text">{t("set.edit")}</span>
+      </a>
+    </Link>
   )
 }
 
-/** Status, under my profile: my custom status (tap to set it, ✕ clears it), then Online or Do not disturb. */
-const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
-  const st = useStatus(me)
-  const actions = useStatusActions()
-  const custom = st.custom ? customWords(st.custom) : ""
+const List = ({ current }: { current: SettingsPage | null }) => {
+  const { store } = useSessionState()
+  const sections = useSections()
+  const { single } = useShell()
+  const offline = useOffline()
+  const at = (page: SettingsPage) => ({ current: current === page, href: settingsHref(page) })
   return (
-    <section aria-label={t("me.status")} className="flex flex-col gap-2">
-      <h3 className="px-2 text-xs font-medium text-[var(--muted)] max-md:text-[13px]">{t("me.status")}</h3>
-      <div className="flex items-center gap-1 rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs">
-        <button
-          type="button"
-          onClick={() => openSheet({ _tag: "Status" })}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-[var(--hover)] max-md:min-h-[54px] max-md:px-4 max-md:text-[16px]"
-        >
-          {custom ? (
-            <span className="min-w-0 flex-1">
-              <span dir="auto" className="block truncate font-medium">
-                {custom}
-              </span>
-              {st.custom?.until ? (
-                <span className="block truncate text-xs text-[var(--muted)]">
-                  {t("me.clearsAt", { time: timeLabel(st.custom.until) })}
-                </span>
-              ) : null}
-            </span>
+    <>
+      {single && offline ? <OfflineNote local={false} /> : null}
+      <ProfileCard current={current === "profile"} />
+      <Section title={t("me.status")}>
+        <RowGroup>
+          <StatusRow />
+          <DndRow />
+          <Row
+            icon="clock"
+            label={t("rules.title")}
+            sub={t("set.rulesSub")}
+            value={rulesWord(store, Date.now())}
+            {...at("status-rules")}
+          />
+        </RowGroup>
+      </Section>
+      {sections.map(([title, items]) => (
+        <Section key={title} title={t(title)}>
+          <RowGroup>
+            {items.map(([page, icon, label, value, sub]) => (
+              <Row
+                key={page}
+                icon={icon}
+                label={t(label)}
+                {...at(page)}
+                {...(value === undefined ? {} : { value })}
+                {...(sub ? { sub } : {})}
+              />
+            ))}
+            {title === "set.safety" ? (
+              <Row icon="key" label={t("password")} onClick={() => openSheet({ _tag: "ChangePassword" })} />
+            ) : null}
+          </RowGroup>
+        </Section>
+      ))}
+      <RowGroup className="my-2">
+        <Row
+          icon="logout"
+          tone="danger"
+          label={t("common.signOut")}
+          flat
+          onClick={() => openSheet({ _tag: "SignOut" })}
+        />
+      </RowGroup>
+    </>
+  )
+}
+
+/** The name with what was typed marked in it. */
+const Marked = ({ words, query }: { words: string; query: string }) => {
+  // Marks are found in the words as written; what matched another word of the setting has none.
+  const at = plain(words).length === words.length ? plain(words).indexOf(plain(query.trim())) : -1
+  if (at < 0) return words
+  const end = at + query.trim().length
+  return (
+    <>
+      {words.slice(0, at)}
+      <mark className="rounded-tight bg-accent-soft font-semibold text-accent-text">{words.slice(at, end)}</mark>
+      {words.slice(end)}
+    </>
+  )
+}
+
+/** The settings this account has that match what was typed, here and in the search over the chats. */
+export const settingsFor = (store: Store, query: string) =>
+  findSettings(
+    query,
+    ({ opens }) =>
+      isSheet(opens)
+        ? opens !== "MyInvite" || !isWorkspace(store)
+        : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
+    t,
+  )
+
+/** Where a setting is: its page, or its sheet over the screen I'm on. */
+export const openSetting = ({ opens }: Setting) =>
+  isSheet(opens)
+    ? opens === "Account"
+      ? openAccount()
+      : openSheet({ _tag: opens })
+    : void navigate(settingsHref(opens))
+
+const Found = ({ query }: { query: string }) => {
+  const { store } = useSessionState()
+  const found = settingsFor(store, query)
+  if (found.length === 0) return <Empty icon="search" title={t("find.none")} text={t("find.noneTry")} />
+  const groups = new Map<AllKey, Array<Setting>>()
+  for (const s of found) groups.set(s.under, [...(groups.get(s.under) ?? []), s])
+  return [...groups].map(([under, list]) => (
+    <Section key={under} title={t(under)}>
+      <RowGroup>
+        {list.map((s) => {
+          const label = <Marked words={t(s.label)} query={query} />
+          const { opens } = s
+          return opens === "Account" ? (
+            <Row key={s.label} label={label} onClick={() => openAccount()} />
+          ) : isSheet(opens) ? (
+            <Row key={s.label} label={label} onClick={() => openSheet({ _tag: opens })} />
           ) : (
-            <>
-              <Icon name="smile" size={18} className="text-[var(--muted)]" />
-              <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{t("setStatus")}</span>
-            </>
-          )}
-        </button>
-        {custom ? (
-          <button
-            type="button"
-            aria-label={t("clearStatus")}
-            onClick={() => void actions.clear()}
-            className="me-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--ink)]"
-          >
-            <Icon name="close" size={14} />
-          </button>
-        ) : null}
-      </div>
-      <div
-        role="radiogroup"
-        aria-label={t("me.status")}
-        className="flex gap-1 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-1 shadow-xs"
-      >
-        {([false, true] as const).map((dnd) => {
-          const on = st.dnd === dnd
-          return (
-            <button
-              key={String(dnd)}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => (on ? undefined : void actions.toggleDnd())}
-              className={cn(
-                "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-sm transition-colors max-md:h-11 max-md:text-[15px]",
-                on
-                  ? "bg-[var(--surface-2)] font-semibold text-[var(--ink)] shadow-xs"
-                  : "text-[var(--muted)] hover:bg-[var(--hover)]",
-              )}
-            >
-              <span aria-hidden="true" className="flex">
-                <StatusDot dot={dnd ? "dnd" : "online"} size={8} />
-              </span>
-              {dnd ? t("presence.dnd") : t("presence.online")}
-            </button>
+            <Row key={s.label} label={label} href={settingsHref(opens)} />
           )
         })}
-      </div>
-      <RulesRow current={shown === "status-rules" || shown === "places"} />
-    </section>
-  )
+      </RowGroup>
+    </Section>
+  ))
 }
 
-const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
-  const { list: deleted } = useDeletedGroups()
-  const auth = useAuth()
-  const { server, stickers } = useSessionState().store
-  return (
-    // w-full: a native scroll view sizes its content to the content, not to itself.
-    <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8 max-md:px-4 max-md:pt-1">
-      <RowLink
-        href={settingsHref("profile")}
-        aria-label={t("profileOf", { name: me.person.displayName })}
-        {...(shown === "profile" ? { "aria-current": "page" as const } : {})}
-        className="flex flex-col items-center gap-1 rounded-xl px-3 pt-2 pb-3 text-center transition-colors hover:bg-[var(--hover)]"
-      >
-        <MeAvatar me={me} size={80} />
-        <span dir="auto" className="mt-2 block max-w-full truncate text-lg font-semibold">
-          {me.person.displayName}
-        </span>
-        <span dir="ltr" className="block max-w-full truncate text-xs text-[var(--muted)]">
-          {`@${me.person.handle}`}
-        </span>
-        <span
-          className={cn(
-            "mt-2 rounded-full px-3 py-1 text-xs font-medium text-[var(--accent)]",
-            shown === "profile" ? "bg-[var(--accent-soft)]" : "bg-[var(--surface-2)]",
-          )}
-        >
-          {t("editProfile")}
-        </span>
-      </RowLink>
-      <StatusPicker me={me} shown={shown} />
-      {SECTIONS.map(([section, items]) => (
-        <section key={section} aria-label={t(section)}>
-          <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)] max-md:pb-2 max-md:text-[13px]">
-            {t(section)}
-          </h3>
-          {/* Phone: one card per section, like the Status card above it (Telegram's grouped settings). */}
-          <ul className="flex flex-col gap-0.5 max-md:gap-0 max-md:divide-y max-md:divide-[var(--rule)] max-md:overflow-hidden max-md:rounded-xl max-md:border max-md:border-[var(--rule)] max-md:bg-[var(--bg)] max-md:shadow-xs">
-            {items
-              // A server from before stickers has no packs to set up.
-              .filter(([p]) => pageShown(p, server) && (p !== "stickers" || stickers !== null))
-              .map(([p, title, icon, color]) => {
-                const on = shown === p || (p === "security" && underSecurity(shown))
-                return (
-                  <li key={p}>
-                    <RowLink
-                      href={settingsHref(p)}
-                      {...(on ? { "aria-current": "page" as const } : {})}
-                      className={cn(
-                        "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]",
-                        on && "md:bg-[var(--hover)] md:font-medium",
-                      )}
-                    >
-                      <Tile icon={icon} color={color} size={30} />
-                      <span className="min-w-0 flex-1 truncate">{t(title)}</span>
-                      <Chevron className="md:hidden" />
-                    </RowLink>
-                  </li>
-                )
-              })}
-            {section === "mySettings.account" && deleted?.length ? (
-              <li>
-                <RowLink
-                  href={settingsHref("deleted")}
-                  className="flex h-10 items-center gap-3 rounded-lg px-2 text-sub transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4"
-                >
-                  <Tile icon="trash" color="var(--control)" size={30} />
-                  <span className="min-w-0 flex-1 truncate">{t("gs.deletedGroups")}</span>
-                  <span className="text-muted">{deleted.length}</span>
-                  <Chevron className="md:hidden" />
-                </RowLink>
-              </li>
-            ) : null}
-            {section === "mySettings.account" ? (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => void auth.signOut()}
-                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-start text-sm text-[var(--danger)] transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]"
-                >
-                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md bg-[var(--danger-soft)]">
-                    <Icon name="logout" size={15} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{t("common.signOut")}</span>
-                </button>
-              </li>
-            ) : null}
-          </ul>
-        </section>
-      ))}
-    </div>
-  )
-}
-
-/** The section list. The page beside it is current (Profile at /settings). */
 export const SettingsNav = () => {
   const top = useListTop("settings")
-  const me = useSessionState().store.me
+  const { single } = useShell()
+  const [query, setQuery] = useState("")
   const route = settingsRoute(useAppRoute())
-  const shown = route ? shownOf(route.page) : null
+  // Beside the list, plain /settings shows Profile.
+  const current = route && !single ? settingsRow(shownOf(route.page)) : null
+  // A page opened from a link or from My account: its row comes into view.
+  useEffect(() => {
+    const row = top.current?.querySelector?.('[aria-current="page"]')
+    row?.scrollIntoView?.({ block: "nearest" })
+  }, [top, current])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TabHeader titled title={t("tabs.settings")} />
+      {/* No photo of mine beside the search: my card is right under it. */}
+      <TabHeader
+        title={t("tabs.settings")}
+        lead={
+          single ? null : (
+            <button
+              type="button"
+              className="sr-only focus:not-sr-only focus:min-h-hit focus:shrink-0 focus:px-3 focus:text-sub focus:font-semibold focus:text-accent-text"
+              onClick={skipToPage}
+            >
+              {t("set.skip")}
+            </button>
+          )
+        }
+      >
+        <SearchPill
+          ref={searchField as Ref<HTMLInputElement>}
+          label={t("set.search")}
+          value={query}
+          onChange={setQuery}
+          className="flex-1"
+        />
+      </TabHeader>
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
-        {me ? <SectionList me={me} shown={shown} /> : null}
+        <KeepLive />
+        <div className="flex w-full flex-col gap-1 px-3 pb-3">
+          {query.trim() ? <Found query={query} /> : <List current={current} />}
+        </div>
       </nav>
     </div>
   )
 }
+
+/** Which page shows: /settings and /me land on Profile, and so does the old Status page, under Set a status. */
+export const shownOf = (page: SettingsPage | null): SettingsPage =>
+  page === null || page === "status" ? "profile" : page

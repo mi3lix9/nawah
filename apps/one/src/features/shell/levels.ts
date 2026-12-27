@@ -4,6 +4,22 @@ import { type ChatRef, chatRefKey, type HomeRow, type NotifyLevel, type RoomWith
 
 export const LEVELS: ReadonlyArray<NotifyLevel> = ["all", "mentions", "nothing"]
 
+type GroupRow = Extract<HomeRow, { type: "group" }>
+type RoomNotify = GroupRow["roomNotify"][number]
+/** The Room is in this Group, as far as is known: from the open Group, or because it has an answer of its own. */
+const hasRoom = (store: Store, row: HomeRow, chat: ChatRef): row is GroupRow =>
+  row.type === "group" &&
+  chat._tag === "Conversation" &&
+  (row.roomNotify.some((r) => r.conversationId === chat.id) ||
+    (store.groups[row.group.id]?.rooms.some((r) => r.room.conversationId === chat.id) ?? false))
+/** A Room is listed in its Group's row while it has a level or a mute of its own. */
+const withRoom = (list: ReadonlyArray<RoomNotify>, chat: ChatRef, room: Partial<RoomNotify>) => {
+  const was = list.find((r) => r.conversationId === chat.id)
+  const now = { conversationId: chat.id, level: null, mutedUntil: null, ...was, ...room } as RoomNotify
+  const others = was ? list.map((r) => (r === was ? now : r)) : [...list, now]
+  return others.filter((r) => r !== now || now.level !== null || now.mutedUntil !== null)
+}
+
 /** `change` on the row of `chat`, or on the Room it is. */
 const changed = (
   store: Store,
@@ -15,7 +31,11 @@ const changed = (
   return {
     ...store,
     home: store.home.map((r) =>
-      (r.type === "group" ? `g:${r.group.id}` : `c:${r.conversation.id}`) === key ? ({ ...r, ...row } as HomeRow) : r,
+      (r.type === "group" ? `g:${r.group.id}` : `c:${r.conversation.id}`) === key
+        ? ({ ...r, ...row } as HomeRow)
+        : hasRoom(store, r, chat)
+          ? { ...r, roomNotify: withRoom(r.roomNotify, chat, room) }
+          : r,
     ),
     groups:
       chat._tag === "Group"
@@ -45,12 +65,14 @@ export const withLevel = (store: Store, chat: ChatRef, level: NotifyLevel | null
 export const withMute = (store: Store, chat: ChatRef, until: number | null): Store =>
   changed(store, chat, { mutedUntil: until }, { mutedUntil: until })
 
+export const isRow = (store: Store, chat: ChatRef) => rowOf(store, chat) !== undefined
 const rowOf = (store: Store, chat: ChatRef) =>
   store.home.find((r) => (r.type === "group" ? `g:${r.group.id}` : `c:${r.conversation.id}`) === chatRefKey(chat))
 const roomOf = (store: Store, chat: ChatRef) =>
   Object.values(store.groups)
     .flatMap((g) => g.rooms)
-    .find((r) => r.room.conversationId === chat.id)
+    .find((r) => r.room.conversationId === chat.id) ??
+  store.home.flatMap((r) => (r.type === "group" ? r.roomNotify : [])).find((r) => r.conversationId === chat.id)
 
 export const levelOf = (store: Store, chat: ChatRef): NotifyLevel | null =>
   rowOf(store, chat)?.level ?? roomOf(store, chat)?.level ?? null

@@ -86,6 +86,29 @@ describe("fake status rules", () => {
     assert.strictEqual(me().presence, "dnd")
   })
 
+  it("Do not disturb I turned on outlasts the rules until its end, or until I turn it off", () => {
+    const { db, me, at } = fresh()
+    const evening = rule({
+      when: { _tag: "schedule", days: ALL, start: "17:00", end: "18:00" },
+      set: { emoji: "🌙", text: "Off work", dnd: false, away: false },
+    })
+    at("16:30")
+    db.statusRules.saveGroup(null, group([evening]))
+    db.setStatus(null, true, Date.UTC(2026, 11, 21, 17, 30))
+    at("17:01")
+    db.statusRules.evaluate()
+    assert.deepStrictEqual([me().custom?.text, me().dnd], ["Off work", true])
+    at("17:31")
+    db.statusRules.evaluate()
+    assert.deepStrictEqual([me().custom?.text, me().dnd], ["Off work", false])
+    db.setStatus(me().custom, true, null)
+    at("18:01")
+    db.statusRules.evaluate()
+    assert.deepStrictEqual([me().custom, me().dnd], [null, true])
+    db.setStatus(null, false)
+    assert.isFalse(me().dnd)
+  })
+
   it("with nothing matching, my status goes back to what I set with no rule active", () => {
     const { db, me, at } = fresh()
     at("08:00")

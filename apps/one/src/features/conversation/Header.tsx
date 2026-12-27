@@ -9,6 +9,7 @@ import {
   shownName,
   statusWords,
 } from "@nawah/client"
+import { useRef } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { closeSide, openGroupSettings, openSide, useAddress } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
@@ -19,6 +20,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { IconButton, Menu, type MenuItem } from "../../ui/index.ts"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
+import { openAccount } from "../settings/AccountSheet.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
 import { findRoot } from "../thread/load.ts"
@@ -68,6 +70,8 @@ const ChatMenu = ({
   const fresh = useFreshThreads(c.id)
   const folders = useFolderActions()
   const members = useMembersToggle()
+  const { listShown } = useShell()
+  const box = useRef<HTMLSpanElement>(null)
   const room = c.kind === "room"
   const group = c.groupId ? store.groups[c.groupId] : undefined
   const forum = group?.rooms.find((r) => r.room.conversationId === c.id)?.room.kind === "forum"
@@ -98,11 +102,13 @@ const ChatMenu = ({
       { value: "search", label: t("search.chat"), icon: "search" },
       ...(row ? chatFolderItems(store, row, null, now).map((i, n) => (n === 0 ? { ...i, separated: true } : i)) : []),
       { ...settings, separated: true },
+      // My photo leads there wherever it is on screen.
+      listShown ? null : { value: "account", label: t("account.title"), icon: "user" },
       !room && other ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
   return (
-    <span className="relative inline-flex">
+    <span ref={box} className="relative inline-flex">
       <Menu
         label={t("talk.chatMenu")}
         items={items}
@@ -119,6 +125,8 @@ const ChatMenu = ({
               return setUi({ selecting: { pane: "main", where: c.id, ids: [] } })
             case "search":
               return openSearch(c.id)
+            case "account":
+              return openAccount(box.current)
             case "block":
               return other
                 ? openSheet({

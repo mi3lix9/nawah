@@ -29,6 +29,7 @@ import { useOpenThreadName } from "../conversation/Header.tsx"
 import { BotAvatar } from "../shell/avatars.tsx"
 import { loadThreads } from "../thread/actions.ts"
 import { findRoot } from "../thread/load.ts"
+import { ChatMoreButton } from "../settings/AccountSheet.tsx"
 import { ThreadPanel } from "../thread/ThreadPanel.tsx"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
 import { PinLine } from "../conversation/pins/Pins.tsx"
@@ -413,12 +414,11 @@ export const BotChatHeader = ({
       // A single-chat Bot's main flow has pins; a threads-mode chat's pins belong to each thread.
       pin={b.bot.chatMode === "single" ? <PinLine conversationId={conversationId} threadRootId={null} /> : undefined}
       actions={
-        first || stop ? (
-          <>
-            {first}
-            {stop}
-          </>
-        ) : null
+        <>
+          {first}
+          {stop}
+          <ChatMoreButton />
+        </>
       }
       end={drawer ? <DrawerButton /> : undefined}
     />
@@ -476,6 +476,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
         <>
           <div className="flex max-md:hidden">{root ? <ThreadMenuButton root={root} /> : null}</div>
           {stop}
+          <ChatMoreButton />
         </>
       }
       end={<DrawerButton />}

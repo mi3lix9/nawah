@@ -7,6 +7,7 @@ import {
   manualHolds,
   Millis,
   nextRulesChange,
+  PAUSE_FOREVER,
   ruleCustom,
   Status,
   type Presence as PresenceState,
@@ -27,7 +28,7 @@ export const SWEEP_EVERY = "5 seconds"
 export const Presence = Entity.make("Presence", [
   Rpc.make("Heartbeat", { payload: { clientId: Schema.String, idle: Schema.Boolean } }),
   Rpc.make("Disconnect", { payload: { clientId: Schema.String } }),
-  /** `dndUntil` left out: an end already set stays while `dnd` stays on. */
+  /** `dndUntil` left out: an end already set stays while `dnd` stays on, and a rule's `dnd` stays the rule's. */
   Rpc.make("SetStatus", {
     payload: {
       custom: Schema.NullOr(CustomStatus),
@@ -51,12 +52,19 @@ interface Client {
   idle: boolean
 }
 
-/** What I set by hand: it holds until `custom.until`, or (with none) until the rule that was active then changes. */
+/**
+ * What I set by hand. The text holds until `custom.until`, or (with none) until the rule that was active then changes.
+ * Do not disturb that I turned on myself holds until its own end, or until I turn it off, whatever the rules do.
+ */
 interface Manual {
   readonly custom: CustomStatus | null
   readonly dnd: boolean
-  /** When `dnd` ends by itself; null: when I end it, or the rules take over. */
+  /** When `dnd` ends by itself; null: when I end it, or (not by hand) the rules take over. */
   readonly dndUntil: number | null
+  /** I turned `dnd` on myself; false: a rule did, and I only changed the text over it. */
+  readonly dndByHand: boolean
+  /** The rules took the text over: only `dnd` still holds. */
+  readonly textOver: boolean
   readonly heldRule: string | null
   /** Made by Pause from a status a rule set: it ends with the pause. */
   readonly frozen: boolean
@@ -93,11 +101,14 @@ export const PresenceEntityLayer = Presence.toLayer(
       manualCustom: CustomStatus | null
       manualDnd: boolean
       manualDndUntil: number | null
+      manualDndByHand: boolean
+      manualTextOver: boolean
       manualHeldRule: string | null
       manualFrozen: boolean
       nextChangeAt: number | null
     }>`
-      SELECT has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_held_rule, manual_frozen, next_change_at
+      SELECT has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_dnd_by_hand, manual_text_over, manual_held_rule,
+        manual_frozen, next_change_at
       FROM person_rules WHERE person_id = ${personId}`.pipe(Effect.orDie)
     const clients = new Map<string, Client>()
     /** The status I set by hand; it wins until it ends (see `manualHolds`). */
@@ -106,6 +117,8 @@ export const PresenceEntityLayer = Presence.toLayer(
           custom: rulesRow.manualCustom,
           dnd: rulesRow.manualDnd,
           dndUntil: rulesRow.manualDndUntil,
+          dndByHand: rulesRow.manualDndByHand,
+          textOver: rulesRow.manualTextOver,
           heldRule: rulesRow.manualHeldRule,
           frozen: rulesRow.manualFrozen,
         }
@@ -139,17 +152,19 @@ export const PresenceEntityLayer = Presence.toLayer(
       if (manual) {
         if (manual.frozen && !isPaused(rules.pausedUntil, t)) manual = null
         else {
-          // The clear-after time ends only the custom text: Do not disturb stays until the rules take over.
+          // The clear-after time ends only the custom text: Do not disturb stays.
           if (manual.custom?.until !== undefined && manual.custom.until <= t) manual = { ...manual, custom: null }
           // Do not disturb ends at its time and leaves the text; with no text there is nothing left to hold.
           if (manual.dnd && manual.dndUntil !== null && manual.dndUntil <= t)
             manual = manual.custom === null ? null : { ...manual, dnd: false, dndUntil: null }
-          if (manual && !manualHolds(manual, active, t)) manual = null
+          // The rules go on; Do not disturb that I turned on myself stays over them.
+          if (manual && !manual.textOver && !manualHolds(manual, active, t))
+            manual = manual.dnd && manual.dndByHand ? { ...manual, custom: null, textOver: true } : null
         }
       }
       away = false
       dndUntil = null
-      if (manual) {
+      if (manual && !manual.textOver) {
         custom = manual.custom
         dnd = manual.dnd
         dndUntil = manual.dnd ? manual.dndUntil : null
@@ -161,6 +176,10 @@ export const PresenceEntityLayer = Presence.toLayer(
       } else {
         custom = null
         dnd = false
+      }
+      if (manual?.textOver) {
+        dnd = true
+        dndUntil = manual.dndUntil
       }
     }
 
@@ -237,11 +256,14 @@ export const PresenceEntityLayer = Presence.toLayer(
           storedManual = manualKey
           storedNext = next
           yield* sql`
-            INSERT INTO person_rules (person_id, has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_held_rule, manual_frozen, next_change_at)
+            INSERT INTO person_rules (person_id, has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_dnd_by_hand,
+              manual_text_over, manual_held_rule, manual_frozen, next_change_at)
             VALUES (${personId}, ${manual !== null}, ${manual?.custom ? JSON.stringify(manual.custom) : null}::jsonb,
-              ${manual?.dnd ?? false}, ${manual?.dndUntil ?? null}, ${manual?.heldRule ?? null}, ${manual?.frozen ?? false}, ${next})
+              ${manual?.dnd ?? false}, ${manual?.dndUntil ?? null}, ${manual?.dndByHand ?? false},
+              ${manual?.textOver ?? false}, ${manual?.heldRule ?? null}, ${manual?.frozen ?? false}, ${next})
             ON CONFLICT (person_id) DO UPDATE SET has_manual = EXCLUDED.has_manual, manual_custom = EXCLUDED.manual_custom,
-              manual_dnd = EXCLUDED.manual_dnd, manual_dnd_until = EXCLUDED.manual_dnd_until, manual_held_rule = EXCLUDED.manual_held_rule,
+              manual_dnd = EXCLUDED.manual_dnd, manual_dnd_until = EXCLUDED.manual_dnd_until,
+              manual_dnd_by_hand = EXCLUDED.manual_dnd_by_hand, manual_text_over = EXCLUDED.manual_text_over, manual_held_rule = EXCLUDED.manual_held_rule,
               manual_frozen = EXCLUDED.manual_frozen, next_change_at = EXCLUDED.next_change_at`
         }
         // Only I get to know which rule is behind my status.
@@ -308,6 +330,9 @@ export const PresenceEntityLayer = Presence.toLayer(
               custom: payload.custom,
               dnd: payload.dnd,
               dndUntil: payload.dnd ? dndUntil : null,
+              // On already because of a rule, and nothing said of an end: it is still the rule's.
+              dndByHand: payload.dnd && (payload.dndUntil !== undefined || !dnd || (manual?.dndByHand ?? false)),
+              textOver: false,
               heldRule: active?.ruleId ?? null,
               frozen: false,
             }
@@ -320,9 +345,20 @@ export const PresenceEntityLayer = Presence.toLayer(
               if (payload.freezeUntil !== null) {
                 // Pause: the status as it is now, under the rules as they were, becomes one nothing is behind.
                 evaluate(t)
-                manual = manual
-                  ? { ...manual, heldRule: null }
-                  : { custom, dnd, dndUntil: null, heldRule: null, frozen: true }
+                manual = !manual
+                  ? { custom, dnd, dndUntil: null, dndByHand: false, textOver: false, heldRule: null, frozen: true }
+                  : manual.textOver
+                    ? {
+                        ...manual,
+                        // The rule's text, which goes with the pause.
+                        custom:
+                          custom && payload.freezeUntil !== PAUSE_FOREVER
+                            ? { ...custom, until: payload.freezeUntil }
+                            : custom,
+                        textOver: false,
+                        heldRule: null,
+                      }
+                    : { ...manual, heldRule: null }
                 yield* sql`
                 INSERT INTO person_rules (person_id, paused_until) VALUES (${personId}, ${payload.freezeUntil})
                 ON CONFLICT (person_id) DO UPDATE SET paused_until = EXCLUDED.paused_until`.pipe(Effect.orDie)

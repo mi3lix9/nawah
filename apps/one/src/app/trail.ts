@@ -7,9 +7,8 @@ import {
   groupHref,
   groupSettingsHref,
   homeHref,
-  settingsHref,
+  settingsAbove,
   type Side,
-  underSecurity,
   withSide,
 } from "./route.ts"
 
@@ -56,11 +55,7 @@ export const parentOf = (
     case "Person":
       return contactsHref
     case "SettingsPage":
-      return underSecurity(route.page)
-        ? settingsHref("security")
-        : route.page === "places"
-          ? settingsHref("status-rules")
-          : settingsHref()
+      return settingsAbove(route)
     default:
       return homeHref
   }
