@@ -44,6 +44,7 @@ import { RoleTag } from "../group/RoleTag.tsx"
 import { useRoles } from "../group/useRoles.ts"
 import { BOT_COLOR, GroupAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
+import { SideHead } from "./SidePage.tsx"
 
 const roomOf = (store: Store, conversationId: string) => {
   const view = store.conversations[conversationId]
@@ -213,7 +214,7 @@ const Card = ({
           <div className="mt-3 flex flex-col gap-1.5 border-t border-rule pt-3 text-sub">
             {common.length > 0 ? (
               <p className="m-0 flex items-center gap-2">
-                <span className="flex shrink-0 -space-x-1.5">
+                <span className="flex shrink-0 -space-x-1.5 rtl:space-x-reverse">
                   {common.slice(0, 3).map((g) => (
                     <span key={g.group.id} className="rounded-tight border-2 border-bg">
                       <GroupAvatar group={g.group} size={18} />
@@ -311,7 +312,7 @@ const MemberRow = ({
           aria-expanded={open}
           data-member={m.id}
           className={cn(
-            "flex min-h-13 w-full items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink",
+            "flex min-h-13 w-full items-center gap-3 rounded-control py-1.5 ps-2 pe-12 text-start text-ink",
             pressRow,
             open && "bg-selected",
           )}
@@ -333,7 +334,7 @@ const MemberRow = ({
           </span>
         </button>
       </ContextMenu>
-      <div className="absolute end-2 top-1 hidden items-center rounded-control bg-bg md:group-focus-within/row:flex md:group-hover/row:flex">
+      <div className="absolute end-2 top-1 flex items-center">
         <Menu label={label} items={items} onPick={pick} trigger={<IconButton label={label} icon="more" size={20} />} />
       </div>
       {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel, out of the list's clip. */}
@@ -390,16 +391,16 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
     [room?.members, inGroup, paged, capped, roles, store.presence],
   )
   if (!room) return null
+  const { rooms, group } = (groupId && store.groups[groupId]) || {}
+  const name =
+    rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
   const hide = () => {
     setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
     if (side !== null) closeSide()
   }
   return (
     <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex min-h-bar shrink-0 items-center gap-2 border-b border-rule ps-4 pe-1">
-        <h2 className="m-0 min-w-0 flex-1 text-name font-semibold text-ink">{t("members.title")}</h2>
-        <IconButton label={t("members.hide")} icon="close" onClick={hide} />
-      </header>
+      <SideHead title={t("members.title")} sub={name} closeLabel={t("members.hide")} onClose={hide} />
       <UI.VirtualList
         items={items}
         itemKey={(x) => x.key}

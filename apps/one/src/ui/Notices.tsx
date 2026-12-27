@@ -19,11 +19,13 @@ export function Notices({
   className,
   latest,
   minHeight,
+  bottom,
 }: {
   id?: string
   className: string
   latest?: boolean
   minHeight?: number
+  bottom?: number
 }) {
   const all = useNotices()
   // Little room (a phone on its side with the keyboard up): the last one, and the others when it has gone.
@@ -48,7 +50,7 @@ export function Notices({
       aria-live="polite"
       aria-label={word("notices")}
       className={cn("pointer-events-none flex animate-none! flex-col items-center justify-end gap-2", className)}
-      style={minHeight ? { minHeight } : {}}
+      style={{ ...(minHeight ? { minHeight } : {}), ...(bottom === undefined ? {} : { bottom }) }}
     >
       {shown.map((t) => (
         <div

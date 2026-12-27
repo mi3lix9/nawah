@@ -1,94 +1,90 @@
-// Port of the message parts of apps/web/src/features/conversation/view.ts, markdown.ts and features/bot/{view,page}.ts.
-// Contract: one message (bubble, body, reactions, receipts, Bot steps/todos/approval, menus). Used by the conversation
-// and thread screens.
-import { RequestNotice } from "../bot/access.tsx"
+// One message: its bubble with everything in it, who wrote it, and the ways to answer it. In a chat, a Room and a Thread.
 import {
+  bigStickerOf,
+  bodyWords,
+  botDot,
   canIn,
+  channelOfConversation,
+  directory,
+  groupMentionHandles,
+  groupMentionNames,
   isFromBlocked,
   isInternal,
   isMessagePinned,
-  groupMentionHandles,
-  rolesOf,
-  approvalClosed,
-  bodyWords,
-  bigStickerOf,
-  packLinkIn,
-  templateLinkIn,
-  botDot,
-  channelOfConversation,
-  deletedGone,
-  directory,
   latestReadFaces,
   messageReceipt,
+  messageText,
+  packLinkIn,
   parseMarkdown,
   QUICK_REACTIONS,
   reactedWith,
+  rolesOf,
   sameDay,
   sameId,
   selectable,
   type Store,
+  templateLinkIn,
   timeLabel,
-  type Who,
   whoOf,
-  groupMentionNames,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { nameColor } from "@nawah/ui/theme"
+import { dirOf, locale } from "@nawah/ui/i18n"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
-import { setUi, useUi } from "../../app/ui.ts"
+import { useShell } from "../../app/shellContext.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useAuth, useSessionState } from "../../session/provider.tsx"
-import { appOrigin } from "../group/origin"
-import { useRef } from "react"
-import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
-import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
+import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
+import { cn, Icon, type IconName, press } from "../../ui/index.ts"
+import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
+import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
+import { RequestNotice } from "../bot/access.tsx"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
-import { type MessageActions, useMessageActions } from "./message/actions.ts"
-import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
-import { MessageContent } from "./message/Content.tsx"
-import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
-import { MessageMenu } from "./message/MessageMenu.tsx"
-import { CheckCircle } from "./select.tsx"
-import {
-  bubbleClass,
-  EditForm,
-  ForwardedFrom,
-  Meta,
-  NewConversationDivider,
-  Quote,
-  Reactions,
-  Replies,
-  SenderButton,
-  ThreadQuote,
-  UnreadDivider,
-  WhoAvatar,
-} from "./message/parts.tsx"
-import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
+import { WhoAvatar } from "../shell/avatars.tsx"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
-import { useSwipeReply } from "./SwipeReply"
+import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { type MessageActions, type Pane, useMessageActions } from "./message/actions.ts"
+import { bubbleClass, runsRtl } from "./message/bubble.ts"
+import { MessageContent } from "./message/Content.tsx"
+import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
+import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
 import { LinkCard } from "./message/LinkCard.tsx"
+import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
+import { MessageMenu } from "./message/MessageMenu.tsx"
+import { Meta } from "./message/Meta.tsx"
+import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
+import { reach } from "./message/reach.ts"
+import { Reactions } from "./message/Reactions.tsx"
+import { SenderButton, SenderLine } from "./message/Sender.tsx"
+import { setTabStop, useTabStop } from "./message/tabStop.ts"
+import { useArrival } from "./message/useArrival.ts"
+import { useSwipe } from "./message/useSwipe.tsx"
+import { sentAs } from "./composer/send.ts"
+import { useFlashed } from "./reveal.ts"
 
 export interface MessageRowProps {
   readonly message: Message
   readonly conversationId: string
-  /** "main": the conversation's flow (shows the replies row); "thread": inside a thread; "root": a thread's root. */
+  /** "main": the conversation's flow; "thread": inside a Thread; "root": a Thread's first message. */
   readonly context: "main" | "thread" | "root"
-  /** The previous message in the list, for grouping (same sender within a few minutes, same day). */
+  /** The message right above and right below with nothing between them, for a run's corners, name and photo. */
   readonly previous: Message | null
-  /** The next message in the list: the last of a run gets the avatar and the bubble's tail. Omitted: every row is last. */
   readonly next?: Message | null
-  /** An automation run's line, when this is what it posted, shown in the chat itself: the way to its Thread. */
+  /** The last message here: its buttons always show. */
+  readonly newest?: boolean
+  /** An automation's line, when this is what it posted, shown in the chat itself: the way to its Thread. */
   readonly run?: Message
-  /** "N new messages" above this row (after its day divider); it also starts a new run. */
-  readonly unread?: number | null
 }
 
-/** `b` continues `a`'s run: same author, same day, within 5 minutes, plain messages. */
+const web = process.env.ONE_PLATFORM === "web"
+
+/** `b` continues `a`'s run: the same person, the same day, within 5 minutes, plain messages. */
 const runs = (a: Message, b: Message) =>
   a.authorId === b.authorId &&
   sameDay(a.createdAt, b.createdAt) &&
@@ -96,12 +92,10 @@ const runs = (a: Message, b: Message) =>
   a.kind === "text" &&
   b.kind === "text"
 
-/** Steps show folded under their reply, closed approvals and gone deletions not at all. */
-/** The Rooms of a Group I can see, as `@name` links. */
 const groupRooms = (store: Store, groupId: string) => store.groups[groupId]?.rooms.map((r) => r.room) ?? []
 
-/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`: then its Rooms' names. */
-const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+/** The Group's names a message in a Room may mention, for `parseMarkdown`, then its Rooms' names. */
+const bodyNames = (store: Store, m: Message): ReadonlyArray<string> => {
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
   return groupId
     ? [...groupMentionNames(rolesOf(store, groupId)), ...groupRooms(store, groupId).map((r) => r.name)]
@@ -124,499 +118,494 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
   return people
 }
 
-/** A `#tag` searches this chat for it, as Telegram does. */
+/** A `#tag` searches this chat for it. */
 const searchTag = (conversationId: string) => (tag: string) =>
   setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
 
-export const shownInList = (store: Store, m: Message) =>
-  !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
+/** Who read the last message of mine that anybody has: once for a store, not once for every message on screen. */
+const faces = new WeakMap<Store, Map<string, ReturnType<typeof latestReadFaces>>>()
+const readFaces = (store: Store, conversationId: string) => {
+  const known = faces.get(store) ?? new Map<string, ReturnType<typeof latestReadFaces>>()
+  faces.set(store, known)
+  if (!known.has(conversationId)) known.set(conversationId, latestReadFaces(store, conversationId))
+  return known.get(conversationId) ?? null
+}
 
-/** Whether Body draws a text bubble, which then holds the reactions and the replies footer. */
-const inBubble = (m: Message, editing: boolean) =>
-  m.deletedAt === null &&
-  !editing &&
-  !(m.kind === "approval" && m.ref) &&
-  m.kind !== "bot-html" &&
-  !(m.kind === "bot-reply" && m.body === "" && m.streaming)
+// ---- the text ------------------------------------------------------------------------------------------------------
 
-/** The first line inside the first bubble of a run in a Room: the sender in their own color, and a role tag. */
-const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store; act: MessageActions }) => {
-  const groupId = store.conversations[m.conversationId]?.conversation.groupId
-  const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
+/** Longer than this, a person's message starts folded. */
+const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.body.split("\n").length > 16)
+const unfolded = new Set<string>()
+/** Letters that surely leave room for the time after them, on a narrow phone too. */
+const SHORT = 20
+
+/** The words, with the small print on their last line when both run the same way, else under them. */
+const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
+  const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
+  const blocks = parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)
+  const tucked =
+    !folded &&
+    blocks.at(-1)?.type === "paragraph" &&
+    runsRtl(m.body) === (dirOf(locale()) === "rtl") &&
+    // Android counts one line too few for a bubble whose last line the time doesn't fit on, and it falls out below.
+    (web || (m.body.length <= SHORT && !m.body.includes("\n")))
   return (
-    <div
-      data-sender=""
-      dir="auto"
-      className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold max-md:text-[14.5px] max-md:leading-6"
-    >
-      <span className="truncate" style={who.bot ? undefined : { color: nameColor(who.color) }}>
-        <SenderButton who={who} act={act} className={cn("truncate hover:underline", who.bot && "text-[var(--bot)]")}>
-          {who.name}
-        </SenderButton>
-      </span>
-      {who.bot ? (
-        <span className="ms-auto flex">
-          <BotBadge />
-        </span>
-      ) : role && role !== "member" ? (
-        <span className="ms-auto ps-2 text-xs font-normal text-[var(--muted)]">{t(`role.${role}`)}</span>
+    <>
+      <div className={cn("relative min-w-0", folded && "max-h-60 overflow-hidden")}>
+        <div className={cn("flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text", m.streaming && "caret")}>
+          <Markdown
+            blocks={blocks}
+            stickers={m.stickers}
+            onSticker={act.openSticker}
+            mentioned={bodyMentions(store, m)}
+            onHashtag={searchTag(m.conversationId)}
+            // Holds the small print's place at the end of the last line; it is drawn over it, in the corner.
+            tail={
+              tucked ? (
+                <span aria-hidden="true" className="invisible ms-3 inline-flex h-0 overflow-hidden align-bottom">
+                  {meta}
+                </span>
+              ) : null
+            }
+          />
+        </div>
+        {tucked ? <span className="absolute end-0 -bottom-0.75 flex">{meta}</span> : null}
+      </div>
+      {folded ? (
+        <button
+          type="button"
+          className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
+          onClick={() => {
+            unfolded.add(m.id)
+            setFolded(false)
+          }}
+        >
+          {t("talk.readMore")}
+        </button>
       ) : null}
-    </div>
+      {tucked ? null : <span className="-mt-0.5 flex justify-end">{meta}</span>}
+    </>
   )
 }
 
-/** A message from someone I blocked, folded (Telegram): one quiet line and Show. */
-const BlockedRow = ({ id }: { id: string }) => (
-  <li data-message-id={id} data-blocked="" className="flex justify-center px-4 py-1">
-    <span className="inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] px-3 py-1 text-xs text-[var(--muted)] shadow-xs backdrop-blur-sm">
-      <Icon name="ban" size={13} />
-      {t("blocked.message")}
-      <button
-        type="button"
-        className="font-medium text-[var(--accent)] hover:underline"
-        onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
-      >
-        {t("blocked.show")}
-      </button>
-    </span>
-  </li>
+// ---- the visible buttons -------------------------------------------------------------------------------------------
+
+const Beside = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: (from: unknown) => void }) => (
+  <button
+    type="button"
+    aria-label={label}
+    aria-haspopup="menu"
+    {...(web ? { title: label } : {})}
+    className={cn(
+      "talk-pill relative mx-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-pill text-ink-2",
+      reach,
+      press,
+    )}
+    onClick={(e) => onClick(e.currentTarget)}
+  >
+    <Icon name={icon} size={19} />
+  </button>
 )
 
-/** The web: a mouse and a browser. Native has the long press; double click and hover don't exist there. */
-const web = process.env.ONE_PLATFORM === "web"
+// ---- the row -------------------------------------------------------------------------------------------------------
 
-/**
- * Telegram desktop: resting the mouse on a message shows a small reaction button beside it; resting on that opens the
- * quick reactions over it. One click reacts, or takes my reaction back. Mouse only: touch has the long press, and the
- * menu (right click, Shift+F10) has the same reactions for the keyboard and screen readers.
- * The bar sits over the button and grows toward the bubble, but never past the column's start, so it stays on screen.
- */
-const HoverReact = ({ m, store, mine, act }: { m: Message; store: Store; mine: boolean; act: MessageActions }) => (
-  <>
-    <button
-      type="button"
-      aria-hidden="true"
-      tabIndex={-1}
-      data-hover-react=""
-      className={cn(
-        // On the side facing the middle: after others' bubbles, before mine.
-        mine ? "end-[calc(100%+6px)]" : "start-[calc(100%+6px)]",
-        "peer/react pointer-events-none absolute bottom-0 z-10 flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-2)] opacity-0 transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:text-[var(--ink)] [@media(pointer:coarse)]:hidden",
-        frosted,
-      )}
-    >
-      <Icon name="smile" size={16} />
-    </button>
-    <div
-      role="group"
-      aria-label={t("quickReactions")}
-      aria-hidden="true"
-      data-quick-reactions=""
-      className="pointer-events-none absolute bottom-7 z-20 w-max translate-y-1 pb-1 opacity-0 transition-[opacity,translate] duration-150 peer-hover/react:pointer-events-auto peer-hover/react:translate-y-0 peer-hover/react:opacity-100 hover:pointer-events-auto hover:translate-y-0 hover:opacity-100 [@media(pointer:coarse)]:hidden"
-      // 100% is the column; the bar is 7 × 36px + its padding and gaps (272px); 34px reaches the button's far edge.
-      style={{ [mine ? "insetInlineEnd" : "insetInlineStart"]: "max(0px, calc(100% + 34px - 272px))" }}
-    >
-      <div className={cn("flex items-center gap-0.5 rounded-full p-1", frosted)}>
-        {QUICK_REACTIONS.map((e) => {
-          const on = reactedWith(store, m, e)
-          return (
-            <button
-              key={e}
-              type="button"
-              tabIndex={-1}
-              aria-label={t("body.react", { emoji: e })}
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-full text-xl outline-none transition-transform duration-100 hover:scale-115 hover:bg-[var(--hover)]",
-                on && "bg-[var(--selected)]",
-              )}
-              onClick={() => act.react(m.id, e, !on)}
-            >
-              {e}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  </>
-)
+/** What stands in the list in a message's place, for the kinds that aren't somebody talking; undefined: it is a message. */
+const lineOf = (p: MessageRowProps): ReactNode | undefined => {
+  const m = p.message
+  if (m.kind === "system" && m.ref === "new-conversation") return <NewConversationLine />
+  if (m.kind === "bot-request") return <RequestNotice message={m} />
+  if (isAutomationPill(m))
+    return (
+      <AutomationPill
+        m={m}
+        post={
+          p.context === "main"
+            ? (reply) => (
+                <MessageRow
+                  message={reply}
+                  conversationId={p.conversationId}
+                  context="thread"
+                  previous={null}
+                  run={m}
+                />
+              )
+            : null
+        }
+      />
+    )
+  if (m.kind === "system" && m.ref === GROUP_EVENT_REF) {
+    // Nothing for a kind this app doesn't know yet.
+    const event = groupEventOf(m)
+    return event ? <GroupNotice message={m} event={event} /> : null
+  }
+  return undefined
+}
 
-export const MessageRow = (p: MessageRowProps) => {
+export const MessageRow = (props: MessageRowProps) => {
+  const p = { ...props, message: useLiveMessage(props.message) }
+  const { store } = useSessionState()
+  const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
+  if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
+  const line = lineOf(p)
+  return line === undefined ? <Talking {...p} /> : line
+}
+
+const Talking = (p: MessageRowProps) => {
+  const m = p.message
   const { store } = useSessionState()
   const act = useMessageActions()
   const { server } = useAuth()
-  // Where this server's links point; the demo's samples link anywhere.
-  const packServers = server?.kind === "real" ? [server.url, appOrigin()] : null
-  const m = p.message
-  const editingNow = useUi((u) => (u.editing?.messageId === m.id ? u.editing : null))
-  const editingBody = editingNow?.body ?? null
-  const threadRootId = useUi((u) => u.threadRootId)
+  const { narrow } = useShell()
   const selecting = useUi((u) => u.selecting)
-  const revealed = useUi((u) => u.shownBlocked.includes(m.id))
-  // The pointer that pressed last: a double click replies, a double tap reacts.
-  const pointer = useRef("")
-  /** A run's post is answered in its Thread, so that opens first. */
-  const reply = () => {
-    if (p.run) act.openThread(p.run.id)
-    act.reply(m, p.context !== "main")
-  }
-  // Native: swipe toward the start to reply, further for more. Hooks first: rows below return early for notices.
-  const swipe = useSwipeReply(
-    m.deletedAt === null && selecting === null && editingBody === null && m.kind !== "approval",
-    [
-      { icon: "reply", label: t("body.reply"), run: () => reply() },
-      ...(selectable(m) ? [{ icon: "send" as const, label: t("select.forward"), run: () => act.forward([m.id]) }] : []),
-      ...(m.body !== "" ? [{ icon: "copy" as const, label: t("ctx.copyText"), run: () => void act.copy(m.body) }] : []),
-      ...(selectable(m) && !p.run
-        ? [
-            {
-              icon: "check" as const,
-              label: t("select.select"),
-              run: () => act.select(m, p.context !== "main" ? "thread" : "main"),
-            },
-          ]
-        : []),
-    ],
-    // A double tap reacts with the first quick reaction (again: takes it back), as on the web's touch screens.
-    canIn(store, m.conversationId, "React")
-      ? () => act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
-      : undefined,
-  )
-  if (!shownInList(store, m)) return null
-  if (isFromBlocked(store, m) && !revealed) return <BlockedRow id={m.id} />
-  const inThread = p.context !== "main"
-  const pane = inThread ? "thread" : "main"
-  const prev = p.previous
-  const unread = p.unread ? <UnreadDivider count={p.unread} /> : null
-  // A "single" Bot chat started over here.
-  if (m.kind === "system" && m.ref === "new-conversation")
-    return (
-      <>
-        {unread}
-        <NewConversationDivider />
-      </>
-    )
-  // Someone asked to use a Bot: a compact system row.
-  if (m.kind === "bot-request")
-    return (
-      <>
-        {unread}
-        <RequestNotice message={m} />
-      </>
-    )
-  // An automation ran here (its reply threads under it), or ran and stayed quiet.
-  if (isAutomationPill(m))
-    return (
-      <>
-        {unread}
-        <AutomationPill
-          m={m}
-          post={
-            p.context === "main"
-              ? (reply) => (
-                  <MessageRow
-                    message={reply}
-                    conversationId={p.conversationId}
-                    context="thread"
-                    previous={null}
-                    run={m}
-                  />
-                )
-              : null
-          }
-        />
-      </>
-    )
-  // A Group notice: a pill, or nothing for a kind this app doesn't know yet.
-  if (m.kind === "system" && m.ref === GROUP_EVENT_REF) {
-    const event = groupEventOf(m)
-    return event ? (
-      <>
-        {unread}
-        <GroupNotice message={m} event={event} act={act} />
-      </>
-    ) : null
-  }
-  const grouped = prev !== null && !p.unread && runs(prev, m)
-  const last = !p.next || !runs(m, p.next)
+  const editing = useUi((u) => u.editing?.messageId === m.id)
+  const threadOpen = useUi((u) => u.threadRootId === m.id)
+  const flashed = useFlashed(m.id)
+  const arrival = useArrival(sentAs(m.id) ?? m.id, m.createdAt)
 
-  const dir = directory(store)
-  const who = whoOf(dir, m.authorId)
-  const bot = store.bots.find((b) => sameId(b.bot.id, m.authorId))
+  const inThread = p.context !== "main"
+  const pane: Pane = inThread ? "thread" : "main"
+  const stop = useTabStop(pane, m.id)
+  const who = whoOf(directory(store), m.authorId)
   const mine = sameId(m.authorId, store.me?.person.id)
-  // A channel's comments name their authors like a room's messages do.
+  const bot = store.bots.find((b) => sameId(b.bot.id, m.authorId))
+  // A channel's Comments name their authors like a Room's messages do.
   const channel = channelOfConversation(store, m.conversationId) !== null
   const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
-  const faces = inThread || !room || channel ? null : latestReadFaces(store, m.conversationId)
-  const editing = editingBody !== null
-  // Every bubble carries its own time and edited mark (mine, in the main flow, the checks too).
+  // Names and photos only where there are several others.
+  const named = room && !mine
+  const first = p.previous === null || !runs(p.previous, m)
+  const last = !p.next || !runs(m, p.next)
+  const deleted = m.deletedAt !== null
+  const card = m.kind === "approval" || m.kind === "bot-html" || (m.kind === "bot-reply" && !m.body && m.streaming)
+  const big = m.kind === "text" && !deleted ? bigStickerOf(m) : null
+  const bubbled = !card && !deleted && big === null
+
+  // Choosing messages here: the whole row is a checkbox.
+  const choosing =
+    selecting?.pane === pane && selecting.where === (inThread ? (m.threadRootId ?? m.id) : p.conversationId)
+  const pickable = choosing && selectable(m)
+  const picked = pickable && selecting.ids.includes(m.id)
+  const alive = !deleted && m.kind !== "approval" && !choosing
+
+  /** What an automation posted is answered in its Thread, so that opens first. */
+  const reply = () => {
+    if (p.run) act.openThread(p.run.id)
+    act.reply(m, inThread)
+  }
+  const heart = () => act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
+  // Nobody answers a Chat request before it is accepted.
+  const asked = store.conversations[m.conversationId]?.conversation.request != null
+  const mayReact = canIn(store, m.conversationId, "React") && !asked
+  const goneItems = useUi((u) => u.goneItems)
+  const content =
+    m.content?._tag === "media" && goneItems.length > 0
+      ? { ...m.content, items: m.content.items.filter((i) => !goneItems.includes(i.id)) }
+      : m.content
+  const swipe = useSwipe(alive && !editing && !asked, [
+    { icon: "reply", label: t("body.reply"), run: reply },
+    ...(selectable(m)
+      ? [{ icon: "forward" as const, label: t("select.forward"), run: () => act.forward([m.id]) }]
+      : []),
+    ...(m.body !== "" ? [{ icon: "copy" as const, label: t("talk.copy"), run: () => void act.copy(m.body) }] : []),
+    ...(selectable(m) && !p.run
+      ? [{ icon: "check" as const, label: t("select.select"), run: () => act.select(m, pane) }]
+      : []),
+  ])
+
+  const bubble = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (flashed) bubble.current?.focus?.({ preventScroll: true })
+  }, [flashed])
+
   const meta = (
     <Meta
-      store={store}
       time={timeLabel(m.createdAt)}
       state={mine && !inThread ? messageReceipt(store, m.conversationId, m) : null}
-      room={mine && room && !inThread}
-      faces={mine && faces?.messageId === m.id ? faces : null}
       edited={m.editedAt !== null}
       pinned={isMessagePinned(store, m)}
-      receipt={mine}
-      className="ms-auto"
     />
   )
-  // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
-  const named = room && !mine
-  const bubbled = inBubble(m, editing)
-  const big = m.kind === "text" ? bigStickerOf(m) : null
-  // Selecting in this flow: no menu, and a click anywhere on the row picks it (Telegram).
-  const selectingHere = selecting?.pane === pane ? selecting : null
-  const pickable = selectingHere !== null && selectable(m)
-  const picked = pickable && selectingHere.ids.includes(m.id)
-  const current = !inThread && threadRootId === m.id
+  const above = (
+    <>
+      {named && first ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
+      <MessageTags m={m} store={store} />
+      {m.forwardedFrom ? (
+        <SenderButton
+          who={whoOf(directory(store), m.forwardedFrom)}
+          act={act}
+          className="flex min-w-0 items-center gap-1 text-start text-meta opacity-80"
+        >
+          <Icon name="forward" size={14} />
+          <span className="truncate">
+            {t("talk.forwarded", { name: whoOf(directory(store), m.forwardedFrom).name })}
+          </span>
+        </SenderButton>
+      ) : null}
+      {m.alsoSentToRoom && m.threadRootId && !inThread ? (
+        <ThreadQuote rootId={m.threadRootId} store={store} act={act} mine={mine} />
+      ) : null}
+      {m.story ? <StoryQuote quote={m.story} store={store} mine={mine} /> : null}
+      {m.replyTo ? (
+        <Quote q={m.replyTo} conversationId={m.conversationId} store={store} pane={pane} act={act} mine={mine} />
+      ) : null}
+    </>
+  )
+  const answers = p.run ?? (m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" ? m : null)
+  const replies = answers ? <Replies m={answers} store={store} mine={mine && bubbled} act={act} /> : null
 
-  const body = (() => {
-    if (m.deletedAt !== null)
+  const body = (onAdd?: (from: unknown) => void) => {
+    const reactions = <Reactions m={m} store={store} act={act} onAdd={onAdd} className="mt-1.5" />
+    if (deleted)
       return (
-        <p className="rounded-xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic">
-          {t("message.deleted")}
-        </p>
+        <p className="talk-pill m-0 rounded-bubble px-3.25 py-2 text-sub text-muted italic">{t("message.deleted")}</p>
       )
-    if (editingNow) return <EditForm body={editingNow.body} picks={editingNow.picks} store={store} act={act} />
-    if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} act={act} />
-    if (m.kind === "bot-html") return <PageCard m={m} act={act} />
-    if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
-    const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
-    // One sticker alone: big, without a bubble; its time and reactions are chips under it.
-    if (big) {
-      const internal = isInternal(m)
+    if (card)
+      return (
+        <div className="flex w-full min-w-0 flex-col items-start gap-1">
+          {named && first ? (
+            <div className="talk-pill rounded-pill px-2.5">
+              <SenderLine m={m} who={who} store={store} act={act} />
+            </div>
+          ) : null}
+          {m.kind === "approval" && m.ref ? (
+            <ApprovalCard m={m} store={store} act={act} />
+          ) : m.kind === "bot-html" ? (
+            <PageCard m={m} act={act} />
+          ) : (
+            <div className="talk-pill rounded-bubble px-2">
+              <WorkingRow m={m} store={store} />
+            </div>
+          )}
+          {reactions}
+          {replies ? <div className="rounded-bubble bg-bubble px-3.25 pb-1.75">{replies}</div> : null}
+        </div>
+      )
+    if (big)
       return (
         <div
           data-sticker-message=""
           className={cn("flex max-w-full flex-col gap-1", mine ? "items-end" : "items-start")}
         >
-          {(named && !grouped) ||
-          hasTags(m) ||
-          m.forwardedFrom ||
-          m.replyTo ||
-          (m.alsoSentToRoom && m.threadRootId && !inThread) ? (
-            <div
-              dir="auto"
-              data-internal={internal ? "" : undefined}
-              className={cn(bubbleClass(mine, false), "max-w-72 gap-2")}
-              style={internal ? internalStyle : undefined}
-            >
-              {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
-              <MessageTags m={m} store={store} />
-              {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
-              {m.alsoSentToRoom && m.threadRootId && !inThread ? (
-                <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
-              ) : null}
-              {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} mine={mine} /> : null}
-            </div>
+          {(named && first) || hasTags(m) || m.forwardedFrom || m.replyTo || (m.alsoSentToRoom && !inThread) ? (
+            <div className={cn(bubbleClass(mine, true, true), "max-w-72")}>{above}</div>
           ) : null}
           <BigSticker sticker={big} onOpen={() => act.openSticker(big)} />
-          <div
-            data-meta-row=""
-            className={cn(
-              "flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl px-2 py-0.5",
-              mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
-            )}
-            style={internal ? internalStyle : undefined}
-          >
-            {reactions}
-            {meta}
-          </div>
-          {m.replyCount > 0 && p.context === "main" ? (
-            <div className={cn("rounded-xl px-3 pb-1.5", mine ? "bubble-me" : "bg-[var(--surface-2)]")}>
-              <Replies m={m} mine={mine} act={act} />
-            </div>
-          ) : null}
+          <span className="talk-pill flex rounded-pill px-2.5 py-0.5 text-ink-2">{meta}</span>
+          {m.reactions.length > 0 ? <div className="talk-pill rounded-bubble p-1">{reactions}</div> : null}
+          {replies ? <div className="rounded-bubble bg-bubble px-3.25 pb-1.75">{replies}</div> : null}
         </div>
       )
-    }
-    // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
-    // A content message's body is its caption, under the content; it may be empty.
-    const text =
-      m.body === "" && (m.content || m.story) ? (
-        <span className="flex-1" />
-      ) : (
-        <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown
-            blocks={parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)}
-            stickers={m.stickers}
-            onSticker={act.openSticker}
-            mentioned={bodyMentions(store, m)}
-            onHashtag={searchTag(m.conversationId)}
-          />
-        </div>
-      )
-    // The link preview goes under the text, so the time drops to its own line below the card.
-    // The link of a pack or a Bot template on this server shows that instead.
-    const packId = m.content ? null : packLinkIn(m.body, packServers)
+    // The link of a pack or a Bot template on this server shows that in place of a page's preview.
+    const servers = server?.kind === "real" ? [server.url, appOrigin()] : null
+    const pack = m.content ? null : packLinkIn(m.body, servers)
+    const template = m.content || pack ? null : templateLinkIn(m.body, servers)
     const preview = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
-    const templateId = m.content || packId ? null : templateLinkIn(m.body, packServers)
-    const card = packId ? (
-      <PackCard key={packId} packId={packId} otherwise={preview} />
-    ) : templateId ? (
-      <TemplateCard key={templateId} id={templateId} otherwise={preview} />
+    const linked = pack ? (
+      <PackCard key={pack} packId={pack} otherwise={preview} />
+    ) : template ? (
+      <TemplateCard key={template} id={template} otherwise={preview} />
     ) : (
       preview
     )
-    // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
+    const internal = isInternal(m)
     return (
       <div
         data-bubble=""
-        data-internal={isInternal(m) ? "" : undefined}
-        dir="auto"
-        className={cn(bubbleClass(mine, last), m.streaming && "caret")}
-        style={isInternal(m) ? internalStyle : undefined}
+        data-internal={internal ? "" : undefined}
+        className={cn(bubbleClass(mine, first, last), flashed && "talk-flash")}
+        style={internal ? internalStyle : undefined}
       >
-        {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
-        <MessageTags m={m} store={store} />
-        {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
-        {m.alsoSentToRoom && m.threadRootId && !inThread ? (
-          <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
-        ) : null}
-        {m.story ? <StoryQuote quote={m.story} store={store} mine={mine} /> : null}
-        {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} mine={mine} /> : null}
-        {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
-        {m.reactions.length > 0 || card ? (
-          <>
-            {text}
-            {card}
-            <div data-meta-row="" className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
-              {m.reactions.length > 0 ? reactions : null}
-              {meta}
-            </div>
-          </>
+        {above}
+        {content ? <MessageContent m={m} content={content} act={act} mine={mine} /> : null}
+        {m.body === "" ? (
+          <span className="flex justify-end">{meta}</span>
         ) : (
-          <div data-meta-row="" className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
-            {text}
-            {meta}
-          </div>
+          <Text m={m} store={store} act={act} meta={meta} />
         )}
-        {p.run ? <Replies m={p.run} mine={mine} act={act} /> : null}
-        {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" ? (
-          <Replies m={m} mine={mine} act={act} />
-        ) : null}
+        {linked ? <div className="mt-1.5 flex min-w-0 flex-col">{linked}</div> : null}
+        {reactions}
+        {replies}
       </div>
     )
-  })()
+  }
+  /** In a Thread, or in a Bot chat without Threads: what it did, folded under its reply. */
+  const steps =
+    m.kind === "bot-reply" && !p.run && (inThread || m.botTurnId !== null) ? <StepsDetails m={m} store={store} /> : null
 
-  const columnClass = cn(
-    // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
-    "relative flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
-    mine ? "items-end" : "items-start",
-    m.kind === "approval" && "w-full",
-  )
-  const menu = m.deletedAt === null && m.kind !== "approval" && selectingHere === null && !editing
-  const column = (
-    <>
-      {/* Only rows with no bubble (cards, deleted, editing) keep the name and time above. */}
-      {grouped || bubbled || (mine && m.deletedAt === null) ? null : (
-        <div className="flex items-baseline gap-2 px-1 pb-0.5">
-          {named ? (
-            <SenderButton
-              who={who}
-              act={act}
-              dir="auto"
-              className={cn("text-[13px] font-semibold hover:underline", who.bot && "text-[var(--bot)]")}
-            >
-              {who.name}
-            </SenderButton>
-          ) : null}
-          {named && who.bot ? <BotBadge /> : null}
-          <time className="text-xs text-[var(--muted)]">{timeLabel(m.createdAt)}</time>
-        </div>
-      )}
-      {body}
-      {bubbled ? null : <Reactions m={m} store={store} act={act} />}
-      {/* In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply. */}
-      {m.kind === "bot-reply" && !p.run && (inThread || m.botTurnId !== null) ? (
-        <StepsDetails m={m} store={store} />
-      ) : null}
-      {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" && !bubbled ? (
-        <div className="mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5">
-          <Replies m={m} mine={false} act={act} />
-        </div>
-      ) : null}
-      {web && menu && canIn(store, m.conversationId, "React") ? (
-        <HoverReact m={m} store={store} mine={mine} act={act} />
-      ) : null}
-    </>
-  )
+  const receipts = !inThread && mine && room && !channel ? readFaces(store, m.conversationId) : null
+  const readBy =
+    receipts?.messageId === m.id && !choosing ? (
+      <ReadByPill store={store} m={m} memberIds={receipts.memberIds} more={receipts.more} />
+    ) : null
+  const said = `${mine ? t("talk.you") : who.name}: ${messageText(m)}, ${[
+    timeLabel(m.createdAt),
+    m.editedAt !== null ? t("message.edited") : null,
+  ]
+    .filter(Boolean)
+    .join(", ")}`
 
-  return (
-    <>
-      {unread}
-      <li
-        aria-label={`${who.name}, ${timeLabel(m.createdAt)}`}
-        aria-current={current ? "true" : undefined}
-        aria-selected={pickable ? picked : undefined}
-        data-side={mine ? "me" : "other"}
-        // Its own row is in the Thread: a jump to the message goes there.
-        data-message-id={p.run ? undefined : m.id}
-        ref={swipe.ref}
-        motion={swipe.motion}
-        className={cn(
-          "group relative flex gap-2 px-4",
-          swipe.raised && "z-20",
-          mine && "flex-row-reverse",
-          grouped ? "py-0.5" : "pt-2.5 pb-0.5",
-          current && "bg-[var(--selected)]",
-          selectingHere && "ps-12 transition-[padding,background-color] duration-150",
-          pickable && "cursor-pointer select-none [&>*:not([data-check])]:pointer-events-none",
-          picked && "bg-[var(--selected)]",
-        )}
-        onClick={
-          pickable
-            ? (e) => {
-                // A click inside a portal (the menu's Select) bubbles here through React too: only the row's own count.
-                const row = e.currentTarget as unknown as { contains?: (n: unknown) => boolean }
-                if (!row.contains || row.contains(e.target)) act.toggleSelected(m.id)
+  if (choosing)
+    return (
+      <div className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75")}>
+        <div
+          {...(pickable
+            ? {
+                role: "checkbox" as const,
+                "aria-checked": picked,
+                "aria-label": said,
+                tabIndex: 0,
+                onClick: () => act.toggleSelected(m.id),
+                onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+                  if (e.key !== " " && e.key !== "Enter") return
+                  e.preventDefault()
+                  act.toggleSelected(m.id)
+                },
               }
-            : undefined
-        }
+            : {})}
+          data-message-id={m.id}
+          className={cn(
+            "flex min-h-hit items-center gap-2 rounded-bubble px-1",
+            pickable && "cursor-pointer select-none",
+            picked && "talk-picked",
+          )}
+        >
+          <span className="flex w-7 shrink-0">{pickable ? <Tick round on={picked} /> : null}</span>
+          <div
+            inert
+            className={cn("flex max-w-[min(78%,520px)] min-w-0 flex-col", mine ? "ms-auto items-end" : "items-start")}
+          >
+            {body()}
+          </div>
+        </div>
+      </div>
+    )
+
+  const stay = p.newest === true
+  return (
+    <div
+      data-side={mine ? "me" : "other"}
+      // Its own row is in the Thread: a jump to the message goes there.
+      data-message-id={p.run ? undefined : m.id}
+      className={cn("mx-auto w-full max-w-column px-3", first ? "pt-2" : "pt-0.75")}
+    >
+      <div
+        ref={swipe.ref}
+        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse", swipe.still)}
+        motion={swipe.motion}
       >
-        {swipe.arrow}
-        {pickable ? <CheckCircle on={picked} /> : null}
-        {/* Telegram: the avatar sits beside the run's last bubble, at its bottom. */}
+        {swipe.mark}
         {named ? (
-          <div data-avatar-slot="" className="w-8 shrink-0 self-end">
+          <div className="me-2 w-8 shrink-0">
             {last ? (
-              <SenderButton who={who} act={act} className="block rounded-full">
+              <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
                 <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
               </SenderButton>
             ) : null}
           </div>
         ) : null}
-        {menu ? (
-          // The menu's trigger box is the row's flex item, so it is the column (a wrapper around it would let the
-          // column's % width limit resolve against its own text).
-          <MessageMenu m={m} store={store} pane={pane} mine={mine} act={act} className={columnClass}>
-            {web ? (
-              <div
-                className={cn("flex w-full min-w-0 flex-col", mine ? "items-end" : "items-start")}
-                onPointerDown={(e) => {
-                  pointer.current = e.pointerType
-                }}
-                // Telegram desktop: a double click replies; a double tap on a touch screen reacts with the first quick one.
-                onDoubleClick={() => {
-                  if (pointer.current === "touch") {
-                    if (!canIn(store, m.conversationId, "React")) return
-                    return act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
-                  }
-                  reply()
-                }}
+        {alive ? (
+          <MessageMenu
+            m={m}
+            store={store}
+            pane={pane}
+            mine={mine}
+            act={act}
+            className={cn(
+              "flex max-w-[min(88%,600px)] min-w-0 flex-col [@media(pointer:coarse)]:select-none",
+              mine ? "items-end" : "items-start",
+              card && "w-full",
+            )}
+            onDouble={(touch) => (touch ? mayReact && heart() : asked || reply())}
+            beside={(open) => (
+              <span
+                data-beside=""
+                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse", !stay && "talk-beside")}
               >
-                {column}
+                {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
+                {(narrow || inThread) && !asked ? null : (
+                  <Beside icon="more" label={t("body.actions")} onClick={open} />
+                )}
+              </span>
+            )}
+          >
+            {(open) => (
+              <div
+                ref={bubble}
+                role="article"
+                aria-label={said}
+                aria-current={threadOpen && !inThread ? "true" : undefined}
+                data-stop=""
+                tabIndex={stop ? 0 : -1}
+                className={cn(
+                  "flex max-w-full min-w-0 scroll-mt-32 scroll-mb-24 flex-col rounded-bubble",
+                  mine ? "items-end" : "items-start",
+                  card && "w-full",
+                  arrival.still,
+                )}
+                style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
+                motion={arrival.motion}
+                onFocus={() => setTabStop(pane, m.id)}
+                onKeyDown={walk}
+              >
+                {body(open)}
+                {steps}
               </div>
-            ) : (
-              column
             )}
           </MessageMenu>
         ) : (
-          <div className={columnClass}>{column}</div>
+          <div className={cn("flex max-w-[min(88%,600px)] min-w-0 flex-col items-start", card && "w-full")}>
+            {body()}
+          </div>
         )}
-      </li>
-    </>
+      </div>
+      {readBy}
+    </div>
+  )
+}
+
+/** The arrow keys go from message to message. */
+const walk = (e: { key: string; target: unknown; currentTarget: unknown; preventDefault: () => void }) => {
+  if (e.target !== e.currentTarget || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return
+  const here = e.currentTarget as HTMLElement
+  const all = [...(here.closest("[role=log]")?.querySelectorAll("[data-stop]") ?? [])] as Array<HTMLElement>
+  const to = all[all.indexOf(here) + (e.key === "ArrowUp" ? -1 : 1)]
+  if (!to) return
+  e.preventDefault()
+  to.focus()
+}
+
+/** Under the last message of mine that somebody read: their photos and how many; a press says who and when. */
+const ReadByPill = ({
+  store,
+  m,
+  memberIds,
+  more,
+}: {
+  store: Store
+  m: Message
+  memberIds: ReadonlyArray<string>
+  more: number
+}) => {
+  const dir = directory(store)
+  return (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        data-read-by=""
+        className={cn("flex min-h-hit items-center rounded-pill text-meta text-ink", press)}
+        onClick={() => openSheet({ _tag: "ReadBy", messageId: m.id })}
+      >
+        <span className="talk-pill flex items-center gap-1.5 rounded-pill py-0.75 ps-1 pe-2.5">
+          <span aria-hidden="true" className="flex">
+            {memberIds.map((id, i) => (
+              <span key={id} className={i > 0 ? "-ms-2" : undefined}>
+                <WhoAvatar who={whoOf(dir, id)} size={22} />
+              </span>
+            ))}
+          </span>
+          {t("talk.readBy", { count: memberIds.length + more })}
+        </span>
+      </button>
+    </div>
   )
 }

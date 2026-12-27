@@ -1,12 +1,12 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect } from "bun:test"
 import { applyBootstrap, bootstrap, type Call, emptyStore, NawahClient, type Store } from "@nawah/client"
 import { FakeDb, layerFake } from "@nawah/client/fake"
 import { Effect, ManagedRuntime } from "effect"
 import { saveStore } from "../../src/session/saved.ts"
-import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 const openRoom = async (app: App) => {
@@ -98,7 +98,7 @@ test(
   async () => {
     const app = await open("/", 1440, 900)
     await openRoom(app)
-    await app.tap("1 reply· Standup time")
+    await app.tap("1 reply · Standup time")
     await sleep(SLIDE)
     await comes(async () => (await app.box("side")).w, 360)
     const side = await app.box("side")
@@ -121,11 +121,13 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await openRoom(app)
+    await until("the message", () => app.has("1 reply"))
     // Its menu, by the right button.
     await app.read(
-      'const m = named("1 reply").closest("li").querySelector("div[class*=rounded-xl]"); const r = box(m); m.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 20, clientY: r.y + 20 }))',
+      'const m = named("1 reply").closest("[data-bubble]"); const r = box(m); m.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 20, clientY: r.y + 20 }))',
     )
-    await app.tap("Select")
+    await app.pick("More")
+    await app.pick("Select")
     await until("the selection", () => app.has("Cancel selection"))
     const path = await app.path()
     await app.key("Escape")
@@ -147,14 +149,16 @@ test(
     await app.read(
       'window.moves = []; for (const k of ["pushState", "replaceState"]) { const f = history[k]; history[k] = function (s, t, u) { moves.push(k + " " + u); return f.apply(this, arguments) } } addEventListener("click", (e) => moves.push("click " + (e.target.closest("button, a")?.getAttribute("aria-label") ?? e.target.tagName)), true); return 1',
     )
-    await app.tap("Members, 8")
+    await app.tap("More about this chat")
+    await app.pick("Members, 8")
     await sleep(SLIDE)
     await until("Members", async () => (await app.path()).includes("side=members")).catch(async () => {
       throw new Error(`Members didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
     })
     await app.resize(1440, 900)
     await sleep(400)
-    await app.tap("Members, 8")
+    await app.tap("More about this chat")
+    await app.pick("Members, 8")
     await sleep(SLIDE)
     await comes(async () => (await app.path()).includes("side="), false)
     await comes(() => app.has("Hide members"), false)

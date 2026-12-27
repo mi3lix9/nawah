@@ -26,8 +26,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, cn, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
-import { loadUntil } from "../conversation/load.ts"
-import { revealMessage } from "../conversation/reveal"
+import { showMessage } from "../conversation/jump.ts"
 import { snippet, splitHits } from "../conversation/Search.tsx"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { openSetting, settingsFor } from "../settings/SettingsNav.tsx"
@@ -164,11 +163,7 @@ export const FindPage = ({ now }: { now: number }) => {
     const { conversationId: id, threadRootId: root } = m
     const inThread = root !== null && !m.alsoSentToRoom
     go(withSide(conversationHref(id), inThread ? { _tag: "thread", rootId: root, pins: false } : null))
-    // An old message is loaded first, page by page.
-    const here = session.getState().store.messages[id]?.some((x) => x.id === m.id)
-    void (inThread || here ? Promise.resolve() : loadUntil(session, id, m.seq)).then(() =>
-      revealMessage(m.id, inThread ? "thread" : "main"),
-    )
+    void showMessage(session, { ...m, threadRootId: inThread ? root : null })
   }
   const chatLine = (c: FoundChat) =>
     c._tag === "person" ? (

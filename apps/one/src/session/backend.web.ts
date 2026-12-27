@@ -6,6 +6,7 @@
 // `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
+// `&long=10000`: a Chat of that many messages.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -52,6 +53,7 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          longChat: Number(query.get("long")) || 0,
           push: !query.has("nopush"),
           owner: !query.has("guest"),
           blocked: Number(query.get("blocked") ?? 0),

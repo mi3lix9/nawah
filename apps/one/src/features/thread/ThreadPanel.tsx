@@ -1,44 +1,55 @@
-// A Thread: the root, its replies and a composer, in the side pane, or full width in a threads-mode Bot chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
-import { botOwnerId, channelById, deletedGone, makeReadMarker, sameId, streamingKey } from "@nawah/client"
+// A Thread: the first message, its replies and a composer, in the side pane, or as the page itself in a Bot chat with
+// Threads (`full`). A Bot answers here: each reply carries what it did, and Approvals sit in place.
+import { botOwnerId, channelById, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { type ReactNode, useEffect, useRef, useState } from "react"
-import { useMobile } from "../../app/layout.ts"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { closeSide } from "../../app/nav.ts"
-import { setUi, useUi } from "../../app/ui.ts"
+import { useShell } from "../../app/shellContext.ts"
+import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { useVisible } from "../../app/visible.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, IconButton, useToast } from "../../ui/index.ts"
-import { Composer } from "../conversation/Composer.tsx"
-import { DayDivider } from "../conversation/message/parts.tsx"
-import { messageRows, useTailRows } from "../conversation/MessageList.tsx"
-import { MessageRow } from "../conversation/MessageRow.tsx"
-import { Scroller } from "../conversation/Scroller.tsx"
-import { SelectBar, useSelected } from "../conversation/select.tsx"
-import { botOfChat, isBotThreads } from "../bot/mode.ts"
-import { PostCard } from "../channels/PostCard.tsx"
-import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
-import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
-import { PostTagsBar } from "../forum/Forum.tsx"
-import { PinCapsule, PinsList } from "../conversation/pins/Pins.tsx"
+import { Button, Failed, IconButton, useToast } from "../../ui/index.ts"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
+import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { Composer } from "../conversation/Composer.tsx"
+import { CountLine } from "../conversation/message/lines.tsx"
+import { messageRows, useSentCount, useTailRows } from "../conversation/MessageList.tsx"
+import { MessageRow } from "../conversation/MessageRow.tsx"
+import { readTo, shownMessages, shownRoot } from "../conversation/onScreen.ts"
+import { PinLine, PinsList, placeName } from "../conversation/pins/Pins.tsx"
+import { Scroller } from "../conversation/Scroller.tsx"
+import { SelectBar, SelectTools, useSelected } from "../conversation/select.tsx"
+import { Talk, TalkSpace } from "../conversation/Talk.tsx"
+import { TalkSkeleton } from "../conversation/TalkSkeleton.tsx"
+import { BarGlass, TopBar } from "../conversation/topbar.tsx"
+import { PostCard } from "../channels/PostCard.tsx"
+import { PostTagsBar } from "../forum/Forum.tsx"
+import { markThreadRead, useThreadActions } from "./actions.ts"
+import { findRoot, loadOlderReplies, loadThread, REPLIES } from "./load.ts"
+import { ClosedBanner, ThreadMenuButton, ThreadMutedMark } from "./threads.tsx"
 
-/** Loads the thread on open, and keeps it read while it's open and visible, a Bot's reply again once it finishes. */
+/** Loads the thread on open, and keeps it read while its newest reply is on screen, a Bot's reply again once it finishes. */
 const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   // Opened by its link, its conversation may arrive after it: then the root has a list to go into.
   const waiting = root ? null : Object.keys(store.messages).join()
   useEffect(() => {
-    loadThread(session, rootId).catch((e: Error) => toast(e.message))
+    setFailed(false)
+    loadThread(session, rootId).catch(() => setFailed(true))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, rootId, waiting])
+  }, [session, rootId, waiting, tries])
   const visible = useVisible()
   const shouldMark = useRef(makeReadMarker())
+  /** The newest reply on screen now; null: the list isn't. */
+  const newest = useRef<number | null>(null)
   useEffect(() => {
     shouldMark.current = makeReadMarker()
+    newest.current = null
   }, [session, rootId])
   const unread = store.threadUnread[rootId] === true
   const replies = store.threads[rootId]
@@ -46,44 +57,93 @@ const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
   const messages = [...(root ? [root] : []), ...(replies ?? [])]
   const writing = streamingKey(messages)
   const loaded = replies !== undefined
-  useEffect(() => {
-    if (loaded && shouldMark.current({ messages, visible, unread })) markThreadRead(session, rootId)
-    // `writing` stands for the messages: it moves when a reply starts or finishes, not as its text arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, rootId, unread, loaded, writing, visible])
+  const look = useRef(() => {})
+  look.current = () => {
+    const { store } = session.getState()
+    const list = store.threads[rootId]
+    if (!list) return
+    if (visible) {
+      const { goneIds } = getUi()
+      const shows = (m: ChatMessage) => shownMessages(store, [m], goneIds).length > 0
+      // The server only knows a Thread as read to its end.
+      if (newest.current === null || readTo(list, newest.current, shows) < (list.at(-1)?.seq ?? 0)) return
+    }
+    const now = findRoot(store, rootId)
+    if (
+      shouldMark.current({
+        messages: [...(now ? [now] : []), ...list],
+        visible,
+        unread: store.threadUnread[rootId] === true,
+      })
+    )
+      markThreadRead(session, rootId)
+  }
+  // `writing` stands for the messages: it moves when a reply starts or finishes, not as its text arrives.
+  useEffect(() => look.current(), [session, rootId, unread, loaded, writing, visible])
+  const onSeen = useCallback((seq: number | null) => {
+    newest.current = seq
+    if (seq !== null) look.current()
+  }, [])
+
+  // Older replies come as the reader nears the first one here.
+  const older = useRef({ busy: false })
+  const [whole, setWhole] = useState(false)
+  const count = replies?.length ?? 0
+  // Fewer than a page: they all came at once.
+  const complete = whole || count < REPLIES
+  const onTop = () => {
+    if (older.current.busy || complete) return
+    older.current.busy = true
+    loadOlderReplies(session, rootId)
+      .then(
+        (n) => n === 0 && setWhole(true),
+        () => {},
+      )
+      .finally(() => (older.current.busy = false))
+  }
+  return { failed: failed && !loaded, retry: () => setTries((n) => n + 1), onSeen, onTop, complete }
 }
 
-/** The rename field, in place of the thread's title. */
-export const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
+/** The name's field, in its place in the bar. */
+const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
   const act = useThreadActions()
   // The current name starts selected, so typing replaces it.
   const ref = useRef<HTMLInputElement | null>(null)
   useEffect(() => ref.current?.select?.(), [])
   return (
-    <form
-      className="flex min-w-0 flex-1 items-center gap-1"
-      onSubmit={(e) => {
-        e.preventDefault()
-        act.submitRename(rootId)
-      }}
-    >
-      <input
-        ref={ref}
-        aria-label={t("thread.name")}
-        maxLength={120}
-        dir="auto"
-        autoFocus
-        className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--rule-strong)] bg-[var(--bg)] px-2 text-[15px] outline-none focus:border-[var(--accent)]"
-        value={value}
-        onChange={(e) => setUi({ threadRename: e.currentTarget.value })}
-        onKeyDown={(k) => k.key === "Escape" && setUi({ threadRename: null })}
-      />
-      <IconButton label={t("settings.saveName")} icon="check" type="submit" disabled={value.trim().length > 120} />
-    </form>
+    <BarGlass>
+      <form
+        className="flex min-w-0 flex-1 items-center gap-1 ps-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          act.submitRename(rootId)
+        }}
+      >
+        <input
+          ref={ref}
+          aria-label={t("thread.name")}
+          maxLength={120}
+          dir="auto"
+          // oxlint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          className="h-hit min-w-0 flex-1 rounded-control border border-control bg-bubble px-3 text-name text-ink outline-none focus:border-accent"
+          value={value}
+          onChange={(e) => setUi({ threadRename: e.currentTarget.value })}
+          onKeyDown={(k) => {
+            if (k.key !== "Escape") return
+            k.preventDefault()
+            k.stopPropagation()
+            setUi({ threadRename: null })
+          }}
+        />
+        <IconButton label={t("common.cancel")} icon="close" onClick={() => setUi({ threadRename: null })} />
+        <IconButton label={t("settings.saveName")} icon="check" type="submit" className="text-accent-text" />
+      </form>
+    </BarGlass>
   )
 }
 
-/** Stop: the newest reply still streaming here from a Bot I own. */
+/** Stop: the newest reply still being written here by a Bot of mine. */
 const StopButton = ({ root, talk }: { root: ChatMessage | undefined; talk: ReadonlyArray<ChatMessage> }) => {
   const session = useSession()
   const { store } = useSessionState()
@@ -102,9 +162,8 @@ const StopButton = ({ root, talk }: { root: ChatMessage | undefined; talk: Reado
   if (!running || !turnId) return null
   return (
     <Button
-      variant="danger"
-      className="h-8 px-3"
-      disabled={busy === turnId}
+      className="px-3 text-danger"
+      busy={busy === turnId}
       onClick={() => {
         setBusy(turnId)
         session
@@ -113,7 +172,7 @@ const StopButton = ({ root, talk }: { root: ChatMessage | undefined; talk: Reado
           .finally(() => setBusy(null))
       }}
     >
-      <span className="h-2.5 w-2.5 rounded-sm bg-[var(--danger)]" />
+      <span aria-hidden="true" className="h-3 w-3 rounded-xs bg-current" />
       {t("header.stop")}
     </Button>
   )
@@ -124,164 +183,166 @@ export const ThreadPanel = ({
   full,
 }: {
   rootId: string
-  /** A threads-mode Bot chat: the thread is the page, full width under its own header, centred like a chat. */
+  /** A Bot chat with Threads: the Thread is the page, under the Bot's own bar. */
   full?: { readonly header: ReactNode; readonly below?: ReactNode }
 }) => {
   const { store } = useSessionState()
+  const { single } = useShell()
   const renaming = useUi((u) => u.threadRename)
-  // The thread's Pinned list opens inside its panel: the panel is already this side's one sheet.
+  const gone = useUi((u) => u.goneIds)
+  // Its Pinned list and its team run open inside this pane.
   const pinsHere = useUi((u) => u.pinsPanel?.threadRootId === rootId)
   const runHere = useTeamRunOpen(rootId)
-  const mobile = useMobile()
   const selected = useSelected("thread", rootId)
-  const root = findRoot(store, rootId)
-  // A threads-mode Bot chat shows its thread as its page; the side panel stays out of it.
+  const kept = findRoot(store, rootId)
+  const root = useMemo(() => kept && shownRoot(kept, gone), [kept, gone])
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
-  useOpenThread(rootId, root)
+  const { failed, retry, onSeen, onTop, complete } = useOpenThread(rootId, root)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
+  const sent = useSentCount(root?.conversationId ?? "", rootId)
+  const me = store.me?.person.id ?? null
+  const { approvals } = store
+  const talk = useMemo(() => shownMessages(store, replies ?? [], gone), [replies, gone, approvals])
+  const rows = useMemo(() => {
+    if (!root) return []
+    return messageRows(full ? [root, ...talk] : talk, {
+      conversationId: root.conversationId,
+      context: "thread",
+      me,
+      ...(full ? {} : { after: root }),
+    })
+  }, [root, talk, me, full !== undefined])
+  // A Bot chat with Threads shows this as its page; the side pane stays out of it.
   if (botPage && !full) return null
+  if (!full && runHere && root) return <TeamRunSheet rootId={rootId} />
+  if (!full && pinsHere && root) return <PinsList conversationId={root.conversationId} threadRootId={rootId} />
+
+  const isTask = root?.kind === "bot-reply"
   // Under a Channel's post they are its comments.
   const channel = root ? channelById(store, root.channelId) : null
-  const isTask = root?.kind === "bot-reply"
-  const talk = (replies ?? []).filter((m) => m.kind !== "bot-step" && !deletedGone(m))
-  const column = full ? "mx-auto w-full max-w-3xl" : null
   const label = channel ? t("post.comments") : isTask ? t("thread.task") : t("title.thread")
-  const renameForm = renaming !== null && root ? <RenameForm rootId={rootId} value={renaming} /> : null
-
-  const header = selected ? (
-    <SelectBar list={selected} glass={full !== undefined} />
+  const place = root ? placeName(store, root.conversationId) : null
+  const bar = selected ? (
+    <SelectBar count={selected.length} />
+  ) : renaming !== null && root ? (
+    <RenameForm rootId={rootId} value={renaming} />
   ) : full ? (
-    renameForm ? (
-      <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5">{renameForm}</header>
-    ) : (
-      full.header
-    )
+    full.header
   ) : (
-    <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
-      {/* With one pane Back is where every page has it; beside the conversation it closes at its end. */}
-      {mobile ? (
-        <IconButton label={t("common.back")} icon="back" className="-ms-2 h-11 w-11" onClick={closeSide} />
-      ) : null}
-      {renameForm ?? (
+    <TopBar
+      back={
+        <IconButton
+          label={single ? t("common.back") : isTask ? t("closeTask") : t("closeThread")}
+          icon={single ? "back" : "close"}
+          className="text-ink"
+          onClick={closeSide}
+        />
+      }
+      title={
+        <div className="flex min-w-0 flex-1 flex-col px-1">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <h2 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+              {(root && !channel && threadName(root)) || label}
+            </h2>
+            <ThreadMutedMark rootId={rootId} />
+          </span>
+          <span dir="auto" className="truncate text-meta leading-tight text-ink-2">
+            {channel ? channel.name : place ? t("talk.threadIn", { name: place }) : label}
+          </span>
+        </div>
+      }
+      pin={root ? <PinLine conversationId={root.conversationId} threadRootId={rootId} /> : undefined}
+      actions={
         <>
-          <h2 dir="auto" className="min-w-0 flex-1 truncate text-[17px] font-semibold">
-            {(root && !channel && threadName(root)) || label}
-          </h2>
+          <StopButton root={root} talk={talk} />
           {root ? <ThreadMenuButton root={root} /> : null}
         </>
-      )}
-      <StopButton root={root} talk={talk} />
-      {mobile ? null : (
-        <IconButton label={isTask ? t("closeTask") : t("closeThread")} icon="close" onClick={closeSide} />
-      )}
-    </header>
+      }
+    />
   )
-
-  const body =
-    !root || !replies ? (
-      <p role="status" className="p-6 text-sm text-[var(--muted)]">
-        {t("common.loading")}
-      </p>
-    ) : full ? (
-      // A full-width Bot thread reads as one chat: one list.
-      <Scroller
-        glass
-        label={t("body.messages")}
-        listClassName={cn("pt-3 pb-2", column)}
-        rows={[
-          ...messageRows(store, [root, ...talk], { conversationId: root.conversationId, context: "thread" }),
-          ...tail,
-        ]}
-      />
-    ) : (
-      <Scroller
-        glass={false}
-        label={t("repliesList")}
-        listClassName="pt-1 pb-2"
-        head={
-          <>
-            {channel ? (
-              <div className="p-3">
-                <PostCard m={root} channel={channel} quote />
-              </div>
-            ) : (
-              <ol aria-label={t("rootMessage")}>
-                <MessageRow message={root} conversationId={root.conversationId} context="root" previous={null} />
-              </ol>
-            )}
-            {/* "2 replies" as a chip on a rule. */}
-            <ol>
-              <DayDivider
-                label={
-                  channel
-                    ? talk.length === 0
-                      ? t("post.noComments")
-                      : t("channel.comments", { count: talk.length })
-                    : t("replies.count", { count: talk.length })
-                }
-              />
-            </ol>
-          </>
-        }
-        rows={[
-          ...messageRows(store, talk, { conversationId: root.conversationId, context: "thread", after: root }),
-          ...tail,
-        ]}
-      />
-    )
-
-  const composer = root ? (
-    <div className={column ?? "contents"}>
-      <Composer
-        conversationId={root.conversationId}
-        threadRootId={rootId}
-        // A Bot's thread is the conversation: no "Reply in thread".
-        placeholder={
-          botPage
-            ? t("placeholder.botThread", { name: botOfChat(store, root.conversationId)?.bot.displayName ?? "" })
-            : channel
-              ? t("post.writeComment")
-              : undefined
-        }
-      />
-    </div>
-  ) : null
-
-  if (full)
-    return (
-      <section
-        aria-label={label}
-        data-thread="full"
-        className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        {header}
-        {full.below}
-        {root ? <TeamRunCapsule root={root} /> : null}
-        <PostTagsBar root={root} />
-        <ClosedBanner root={root} />
-        {body}
-        {composer}
-      </section>
-    )
   return (
-    <section aria-label={label} className="relative flex min-h-0 flex-1 flex-col">
-      {runHere && root ? (
-        <TeamRunSheet rootId={rootId} />
-      ) : pinsHere && root ? (
-        <PinsList conversationId={root.conversationId} threadRootId={rootId} />
-      ) : (
+    <Talk
+      label={label}
+      {...(full ? { "data-thread": "full" } : {})}
+      head={
         <>
-          {header}
-          {root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} standalone /> : null}
-          {root ? <OwnerBar root={root} /> : null}
+          {bar}
+          {full?.below}
+          {root && !full ? <OwnerBar root={root} /> : null}
           {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
           <ClosedBanner root={root} />
-          {body}
-          {composer}
         </>
-      )}
-    </section>
+      }
+      foot={
+        selected ? (
+          <SelectTools list={selected} />
+        ) : root ? (
+          <Composer
+            conversationId={root.conversationId}
+            threadRootId={rootId}
+            // A Bot's Thread is the conversation: no "Reply in Thread".
+            {...(botPage
+              ? {
+                  placeholder: t("placeholder.botThread", {
+                    name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
+                  }),
+                }
+              : channel
+                ? { placeholder: t("post.writeComment") }
+                : {})}
+          />
+        ) : null
+      }
+    >
+      {(insets) =>
+        failed ? (
+          <TalkSpace insets={insets}>
+            <div className="glass m-auto rounded-sheet">
+              <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={retry} />
+            </div>
+          </TalkSpace>
+        ) : !root || !replies ? (
+          <TalkSkeleton insets={insets} />
+        ) : (
+          <Scroller
+            pane="thread"
+            insets={insets}
+            label={t(full ? "body.messages" : "repliesList")}
+            sent={sent}
+            onSeen={onSeen}
+            onTop={onTop}
+            rows={[...rows, ...tail]}
+            head={
+              full ? null : (
+                <>
+                  {channel ? (
+                    <PostCard m={root} channel={channel} quote />
+                  ) : (
+                    <div className="-mx-3">
+                      <MessageRow
+                        message={root}
+                        conversationId={root.conversationId}
+                        context="root"
+                        previous={null}
+                        newest={talk.length === 0}
+                      />
+                    </div>
+                  )}
+                  <CountLine>
+                    {channel && talk.length === 0
+                      ? t("post.noComments")
+                      : t(channel ? "channel.comments" : "replies.count", {
+                          count: complete ? talk.length : Math.max(talk.length, root.replyCount),
+                        })}
+                  </CountLine>
+                </>
+              )
+            }
+          />
+        )
+      }
+    </Talk>
   )
 }

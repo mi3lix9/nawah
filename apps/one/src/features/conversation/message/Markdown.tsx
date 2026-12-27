@@ -1,9 +1,10 @@
-// Port of apps/web/src/features/conversation/markdown.ts: a body from `parseMarkdown` as elements, same classes.
+// A message's words, from `parseMarkdown`, as elements.
 import { type Block, type Inline, packLinkIn, templateLinkIn } from "@nawah/client"
 import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
-import { cn } from "../../../ui/index.ts"
+import { t } from "../../../i18n.ts"
+import { cn, Icon, KeepLive } from "../../../ui/index.ts"
 import { InlineSticker } from "../../stickers/Sticker.tsx"
 import { MentionButton } from "./MentionButton.tsx"
 
@@ -20,6 +21,9 @@ type Ctx = {
   /** The spans `parseMarkdown` was given; a tap on one opens its pack. */
   readonly stickers?: ReadonlyArray<MessageSticker> | undefined
   readonly onSticker?: ((sticker: Sticker) => void) | undefined
+  /** Goes at the end of `last`'s words. */
+  readonly tail?: ReactNode
+  readonly last?: Block | undefined
 }
 
 /** Handles the server resolved as mentions: `@handle` at each span of the body, to the member it names. */
@@ -60,7 +64,7 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
         )
       case "code":
         return (
-          <code key={i} className="rounded bg-current/10 px-1 py-px font-mono text-[0.9em] [overflow-wrap:anywhere]">
+          <code key={i} className="rounded bg-current/10 px-1 py-px font-mono text-sub wrap-anywhere">
             {n.text}
           </code>
         )
@@ -85,17 +89,13 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
               key={i}
               href={id.href as never}
               dir="auto"
-              className="mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)] hover:underline"
+              className="mention font-semibold text-mention hover:underline"
             >
               @{n.text ?? id.room}
             </Link>
           )
         return ctx.mentioned.has(n.handle) ? (
-          <span
-            key={i}
-            dir="ltr"
-            className="mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)]"
-          >
+          <span key={i} dir="ltr" className="mention font-semibold text-mention">
             @{n.text ?? n.handle}
           </span>
         ) : (
@@ -108,7 +108,7 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
             key={i}
             type="button"
             dir="auto"
-            className="hashtag inline cursor-pointer text-[var(--mention)] hover:underline"
+            className="hashtag inline cursor-pointer text-mention hover:underline"
             onClick={() => ctx.onHashtag!(n.tag)}
           >
             #{n.tag}
@@ -137,6 +137,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
       return (
         <p key={key} dir="auto">
           {inlines(b.children, ctx)}
+          {ctx.last === b ? ctx.tail : null}
         </p>
       )
     case "heading": {
@@ -157,8 +158,13 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
           key={key}
           data-lang={b.lang ?? undefined}
           dir="ltr"
-          className="overflow-x-auto rounded-lg bg-current/10 px-3 py-2 font-mono text-[13px] leading-5"
+          // It scrolls sideways, so the keyboard has to reach it.
+          tabIndex={0}
+          role="region"
+          aria-label={t("format.codeblock")}
+          className="overflow-x-auto rounded-tight bg-current/10 px-3 py-2 font-mono text-meta"
         >
+          <KeepLive />
           <code>{b.text}</code>
         </pre>
       )
@@ -171,36 +177,39 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
     case "list": {
       const L = b.ordered ? "ol" : "ul"
       return (
+        // The numbers are drawn here: Android starts every list at 1.
         <L
           key={key}
+          dir="auto"
           {...(b.ordered && b.start !== 1 ? ({ start: b.start } as object) : {})}
-          className={cn(
-            b.ordered ? "list-decimal ps-6" : "list-disc ps-5",
-            b.items.some((i) => i.checked !== null) && "ps-1",
-          )}
+          className="flex list-none flex-col"
         >
-          {b.items.map((item, n) =>
-            item.checked === null ? (
-              <li key={n} className="[&>p]:inline">
-                {item.children.map((c, i) => block(c, i, ctx))}
-              </li>
-            ) : (
-              // A task: a read-only checkbox whose label is the item's text.
-              <li key={n} className="flex list-none items-start gap-2">
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1 accent-current" checked={item.checked} disabled readOnly />
-                  <span>{item.children.map((c, i) => block(c, i, ctx))}</span>
-                </label>
-              </li>
-            ),
-          )}
+          {b.items.map((item, n) => (
+            <li key={n} className="flex items-start gap-2">
+              {item.checked === null ? (
+                <span aria-hidden="true" className="shrink-0">
+                  {b.ordered ? `${b.start + n}.` : "•"}
+                </span>
+              ) : (
+                <span
+                  role="img"
+                  aria-label={t(item.checked ? "todo.done" : "todo.open")}
+                  className="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-tight border border-current"
+                >
+                  {item.checked ? <Icon name="check" size={12} /> : null}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">{item.children.map((c, i) => block(c, i, ctx))}</div>
+            </li>
+          ))}
         </L>
       )
     }
     case "table":
       // Wide tables scroll inside the bubble instead of stretching it.
       return (
-        <div key={key} className="max-w-full overflow-x-auto">
+        <div key={key} tabIndex={0} role="region" aria-label={t("talk.table")} className="max-w-full overflow-x-auto">
+          <KeepLive />
           <table className="border-collapse text-sm">
             <thead>
               <tr>
@@ -246,10 +255,13 @@ export const Markdown = ({
   onHashtag,
   stickers,
   onSticker,
+  tail,
 }: {
   blocks: ReadonlyArray<Block>
   mentioned: Mentioned
   onHashtag?: (tag: string) => void
   stickers?: ReadonlyArray<MessageSticker>
   onSticker?: (sticker: Sticker) => void
-}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker }))}</>
+  /** Follows the last word, when the last block is a paragraph. */
+  tail?: ReactNode
+}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker, tail, last: blocks.at(-1) }))}</>

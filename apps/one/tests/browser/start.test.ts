@@ -1,11 +1,11 @@
 // Signing up and in with the keyboard alone, and the errors on the way. Fake accounts: an email that starts with ali or
 // sami exists, and a password that starts with "wrong" is wrong (packages/client/src/fake/backend.ts).
-import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
-import { comes, open, stop, until } from "./app.ts"
+import { afterAll, expect, setDefaultTimeout } from "bun:test"
+import { comes, open, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 // The first one builds the app.
-setDefaultTimeout(30_000)
+setDefaultTimeout(150_000)
 
 const PHONE = [390, 844] as const
 const start = (path: string) => open(path, ...PHONE)
@@ -38,7 +38,6 @@ test("signs up with the keyboard alone and lands on the first chats", async () =
       'return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent.includes("Lina"))',
     ),
   )
-  await app.view.close?.()
 })
 
 test("a new person makes a Group and gets its invite link, offered in one place", async () => {
@@ -61,7 +60,6 @@ test("a new person makes a Group and gets its invite link, offered in one place"
   expect(await app.has("Invite people")).toBe(false)
   await app.tap("Send an invite link")
   await until("the link", () => app.read<boolean>('return document.body.textContent.includes("/join/")'))
-  await app.view.close?.()
 })
 
 test("the same door signs in an account that exists", async () => {
@@ -73,7 +71,6 @@ test("the same door signs in an account that exists", async () => {
   await app.type("a good password")
   await app.key("Enter")
   await until("the chats", () => app.read<boolean>('return pane("list") !== null'))
-  await app.view.close?.()
 })
 
 test("a known email with another password ends at sign-in, with its email kept and the reason", async () => {
@@ -91,13 +88,16 @@ test("a known email with another password ends at sign-in, with its email kept a
   expect(await alert(app)).toContain("already has an account")
   await comes(() => focused(app), "password")
   expect(await app.read<string>("return document.querySelector('[name=email]').value")).toBe("sami@example.com")
-  await app.view.close?.()
 })
 
 test("an invite shows its Group first and is joined by signing up, with no second Join", async () => {
   const app = await start("/join/welcome?signedout")
   await until("the Group", () => app.has("Join Group"))
   expect(await title(app)).toBe("Nawah Team")
+  // A Room where much has been said.
+  await app.read(
+    'const d = nawahFake; const c = [...d.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId; for (let k = 0; k < 100; k++) d.insertMessage({ conversationId: c, authorId: "p_hussein", body: "Note " + k + " long".repeat(k % 23) })',
+  )
   await app.tap("Join Group")
   await comes(() => focused(app), "email")
   await app.type("lina@example.com")
@@ -109,8 +109,11 @@ test("an invite shows its Group first and is joined by signing up, with no secon
   await app.key("Enter")
   await until("the first Room", async () => (await app.path()).includes("/r/"))
   await app.tap("Say hi")
-  await until("the message", () => app.read<boolean>('return pane("main").textContent.includes("Hi everyone")'))
-  await app.view.close?.()
+  await until("my message, in view above the composer", () =>
+    app.read<boolean>(
+      'const m = [...pane("main").querySelectorAll("[data-message-id]")].find((e) => e.textContent.includes("Hi everyone"))?.getBoundingClientRect(); return m !== undefined && m.top > 0 && m.bottom <= pane("main").querySelector(".talk-foot").getBoundingClientRect().top',
+    ),
+  )
 })
 
 test("a person's link shows who they are, and signing up opens the Chat with them", async () => {
@@ -129,13 +132,11 @@ test("a person's link shows who they are, and signing up opens the Chat with the
   await until("the Chat", async () => (await app.path()).startsWith("/c/"))
   await app.tap("Say hi")
   await until("the message", () => app.read<boolean>('return pane("main").textContent.includes("Hi!")'))
-  await app.view.close?.()
 })
 
 test("a stopped link says it was stopped", async () => {
   const app = await start("/join/stopped-one?signedout")
   await comes(() => title(app), "This link was stopped")
-  await app.view.close?.()
 })
 
 test("a dead invite says so before anyone signs up", async () => {
@@ -144,13 +145,11 @@ test("a dead invite says so before anyone signs up", async () => {
   await app.tap("Continue without an invite")
   await until("the welcome", () => app.has("Get started"))
   expect(await app.path()).not.toContain("join")
-  await app.view.close?.()
 })
 
 test("a silent server is said before anything is asked for", async () => {
   const app = await start("/?signedout&down")
   await comes(() => title(app), "Can't reach the server")
-  await app.view.close?.()
 })
 
 test("a mistyped email says which new account it makes, and leads back to signing in", async () => {
@@ -170,7 +169,6 @@ test("a mistyped email says which new account it makes, and leads back to signin
     () => app.read<string>(`return document.querySelector('[name="email"]')?.value ?? ""`),
     "samy@example.com",
   )
-  await app.view.close?.()
 })
 
 test("someone with an account who comes too late hears that the invite is used up", async () => {
@@ -186,7 +184,6 @@ test("someone with an account who comes too late hears that the invite is used u
   await app.key("Enter")
   await until("why", () => app.read<boolean>('return document.body.textContent.includes("used")'))
   expect(await app.path()).toContain("/join/welcome")
-  await app.view.close?.()
 })
 
 test("signing out ends this browser's notifications, whatever the server says", async () => {
@@ -204,5 +201,4 @@ test("signing out ends this browser's notifications, whatever the server says", 
     ),
   )
   await comes(() => app.read<number>("return window.ended"), 1)
-  await app.view.close?.()
 })

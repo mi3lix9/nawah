@@ -132,6 +132,7 @@ export const Shell = () => {
   const listOpen = useUi((u) => u.listOpen)
   const membersOpen = useUi((u) => u.membersOpen)
   const gone = useUi((u) => u.missing)
+  const teamRun = useUi((u) => u.teamRunPanel !== null)
 
   // Search stands in the list's place: with one pane the list comes back over what is open, which stays as it is.
   const finding = useUi((u) => u.find !== null)
@@ -341,7 +342,8 @@ export const Shell = () => {
           <Pane
             {...pane("side")}
             label={sideLabel(sideKept)}
-            ground="glass"
+            // A Thread is a chat: over the wallpaper, like the one it is in.
+            ground={sideKept?._tag === "thread" && !sideKept.pins && !teamRun ? "none" : "glass"}
             grip={single && boxes.side.shown && top === "side"}
           >
             {sideKept && (shownSide === null || sideReady) ? (

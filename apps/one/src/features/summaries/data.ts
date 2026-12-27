@@ -14,8 +14,8 @@ import {
 import type { GroupSummaries, MySummaries } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
-import { loadUntil } from "../conversation/load.ts"
-import { jumpToMessage } from "../conversation/pins/actions.ts"
+import { loadUntil } from "../conversation/pages.ts"
+import { jumpToMessage } from "../conversation/jump.ts"
 
 type Toast = (text: string) => void
 
@@ -47,7 +47,7 @@ export const loadPrivate = (session: Session, conversationId: string): Promise<b
 export const jumpToSource = async (session: Session, conversationId: string, source: Source, toast: Toast) => {
   const place = () => sourcePlace(session.getState().store, conversationId, source)
   try {
-    if (place() === "older") await loadUntil(session, conversationId, source.seq)
+    if (place() === "older") await loadUntil(session, conversationId, (m) => m.seq <= source.seq)
   } catch (e) {
     return toast((e as Error).message)
   }

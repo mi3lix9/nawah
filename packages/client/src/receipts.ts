@@ -123,14 +123,17 @@ export const UNREAD_PAGES = 3
 
 export const newMessagesLabel = (n: number) => tClient("receipt.newMessages", { count: n })
 
-/** A conversation and its newest page, loaded or preloaded; older pages already loaded stay, the page wins on overlap. */
+/** A conversation and its newest page, loaded or preloaded; the page wins on overlap. Older pages already loaded stay when
+ *  it reaches them: past a hole, what is missing could never load. */
 export const withLoaded = (
   store: Store,
   conversationId: string,
   view: ConversationView,
   messages: ReadonlyArray<Message>,
 ): Store => {
-  const loaded = (store.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
+  const known = store.messages[conversationId] ?? []
+  const first = messages[0]?.seq ?? 0
+  const loaded = (known.at(-1)?.seq ?? 0) >= first ? known.filter((m) => m.seq < (first || Infinity)) : []
   return {
     ...store,
     conversations: { ...store.conversations, [conversationId]: view },

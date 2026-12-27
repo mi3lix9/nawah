@@ -49,7 +49,7 @@ export const TeamRunCapsule = ({ root }: { root: Message }) => {
   if (!run) return null
   const limit = run.state === "limit"
   return (
-    <div data-team-run="" className="pin-capsule pin-capsule-line flex min-w-0 items-center gap-2 ps-3 pe-1.5">
+    <div data-team-run="" className="glass mx-2 flex min-h-12 min-w-0 rounded-card items-center gap-2 ps-3 pe-1.5">
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch py-1.5 text-start"
@@ -201,7 +201,7 @@ export const OwnerBar = ({ root }: { root: Message }) => {
         (e: Error) => toast(e.message),
       )
   return (
-    <div data-owner="" className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-1.5 text-[13px]">
+    <div data-owner="" className="glass mx-2 flex items-center gap-2 rounded-card px-4 py-1.5 text-[13px]">
       <span className="text-[var(--muted)]">{t("ag.owner")}</span>
       <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[var(--surface-2)] px-2 py-0.5 font-medium">
         {owner?.bot ? <Icon name="bot" size={13} /> : <Icon name="user" size={13} />}

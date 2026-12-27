@@ -5,7 +5,7 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { getUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Row, RowGroup, Sheet, useToast } from "../../ui/index.ts"
+import { Button, Row, RowGroup, Sheet } from "../../ui/index.ts"
 import { retrySend } from "../conversation/composer/send.ts"
 import { ChatAvatar } from "../folders/parts.tsx"
 import { Lead, useOffline } from "./pieces.tsx"
@@ -27,7 +27,6 @@ export const SignOutSheet = ({ open, onClose }: { open: boolean; onClose: () => 
   const { signOut } = useAuth()
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
   const offline = useOffline()
   const pending = useUi((u) => u.pending)
   const unsent = Object.values(pending)
@@ -40,7 +39,7 @@ export const SignOutSheet = ({ open, onClose }: { open: boolean; onClose: () => 
   const send = async () => {
     setSending(true)
     setFailed(false)
-    for (const p of unsent) if (p.failed) retrySend(session, p.clientId, toast)
+    for (const p of unsent) if (p.failed) retrySend(session, p.clientId)
     const left = await allSent()
     setSending(false)
     if (left) setFailed(true)

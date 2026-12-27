@@ -32,3 +32,25 @@ export const useNoticesHeld = (): boolean =>
     () => open.length > 0,
     () => false,
   )
+
+/** What stands at the bottom of each pane on screen (a chat's composer, or what is in its place), by its height. */
+let feet: ReadonlyMap<string, number> = new Map()
+const setFeet = (next: ReadonlyMap<string, number>) => {
+  feet = next
+  for (const f of listeners) f()
+}
+/** Notices over the page stand clear of a foot this high; 0: there is none. */
+export const useNoticeFoot = (height: number) => {
+  const id = useId()
+  useLayoutEffect(() => {
+    if (height === 0) return
+    setFeet(new Map(feet).set(id, height))
+    return () => setFeet(new Map([...feet].filter(([k]) => k !== id)))
+  }, [height, id])
+}
+export const useHighestFoot = (): number =>
+  useSyncExternalStore(
+    subscribe,
+    () => Math.max(0, ...feet.values()),
+    () => 0,
+  )

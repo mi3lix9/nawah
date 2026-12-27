@@ -1,16 +1,13 @@
-// Pinned messages (SPEC decision 15): loading a flow's pins, pinning and unpinning, jumping to a pinned message.
+// Pinned messages (SPEC decision 15): loading a flow's pins, pinning and unpinning.
 import { pinFlowKey, withPins } from "@nawah/client"
 import type { Message, PinnedMessage } from "@nawah/contracts"
 import { useEffect } from "react"
-import { back, closeSide, openSide, openThread, sideNow } from "../../../app/nav.ts"
-import { getUi, openSheet, setUi } from "../../../app/ui.ts"
+import { back, closeSide, openSide, sideNow } from "../../../app/nav.ts"
+import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import type { Session } from "../../../session/session.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
-import { isBotThreads } from "../../bot/mode.ts"
-import { loadUntil } from "../load.ts"
-import { revealMessage } from "../reveal.ts"
 
 const store =
   (session: Session, conversationId: string, threadRootId: string | null) => (pins: ReadonlyArray<PinnedMessage>) =>
@@ -39,35 +36,6 @@ export const togglePins = (threadRootId: string | null) => {
 }
 /** Closes the Pinned list: a Thread's leads back to the Thread. */
 export const closePins = () => back()
-
-/**
- * Shows a pinned message: a thread's reply opens its thread, a main-flow message loads older pages until it's there;
- * then it scrolls into view and flashes, as a reply quote's jump and search do.
- */
-export const jumpToMessage = (
-  session: Session,
-  m: {
-    readonly id: string
-    readonly conversationId: string
-    readonly seq: number
-    readonly threadRootId: string | null
-  },
-) => {
-  const s = session.getState().store
-  if (m.threadRootId !== null) {
-    const botPage = isBotThreads(s, m.conversationId)
-    if (getUi().threadRootId !== m.threadRootId) {
-      if (botPage) setUi({ threadRootId: m.threadRootId, threadRename: null, botDrawer: false })
-      else openThread(m.threadRootId)
-    }
-    void revealMessage(m.id, botPage ? "main" : "thread")
-    return
-  }
-  const loaded = (s.messages[m.conversationId] ?? []).some((x) => x.id === m.id)
-  void (loaded ? Promise.resolve() : loadUntil(session, m.conversationId, m.seq)).then(() =>
-    revealMessage(m.id, "main"),
-  )
-}
 
 export const usePinActions = () => {
   const session = useSession()
