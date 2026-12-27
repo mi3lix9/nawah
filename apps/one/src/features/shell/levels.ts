@@ -1,31 +1,8 @@
-// How much a chat, a Group or a Room tells me: a mute with a time, and a level. The same items in every menu, and what
-// they change here at once. Pure.
-import { roomLevel, type Store } from "@nawah/client"
-import {
-  type ChatRef,
-  chatRefKey,
-  countsUnread,
-  type HomeRow,
-  isMuted,
-  type NotifyLevel,
-  type RoomWithUnread,
-} from "@nawah/contracts"
+// How much a chat, a Group or a Room tells me: a mute with a time, and a level. What a change does here at once. Pure.
+import type { Store } from "@nawah/client"
+import { type ChatRef, chatRefKey, type HomeRow, type NotifyLevel, type RoomWithUnread } from "@nawah/contracts"
 
 export const LEVELS: ReadonlyArray<NotifyLevel> = ["all", "mentions", "nothing"]
-
-const roomRef = (id: string): ChatRef => ({ _tag: "Conversation", id: id as never })
-export const refOfRoom = (r: RoomWithUnread) => roomRef(r.room.conversationId)
-
-/** The level of a Room's Group, from its row in the list. */
-export const groupLevel = (store: Store, groupId: string): NotifyLevel =>
-  store.home.find((r): r is Extract<HomeRow, { type: "group" }> => r.type === "group" && r.group.id === groupId)
-    ?.level ?? "all"
-
-/** Whether a Room's unread mark is loud: it counts at its level and isn't muted. */
-export const roomCounts = (store: Store, groupId: string, r: RoomWithUnread, now: number): boolean =>
-  countsUnread(r, roomLevel(r.level, groupLevel(store, groupId)), r.mutedUntil, now)
-
-export const roomIsMuted = (r: RoomWithUnread, now: number) => isMuted(r.mutedUntil, now)
 
 /** `change` on the row of `chat`, or on the Room it is. */
 const changed = (

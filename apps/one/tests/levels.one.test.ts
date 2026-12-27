@@ -12,7 +12,7 @@ import {
 import { FakeDb, layerFake } from "@nawah/client/fake"
 import { Effect, ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
-import { refOfRoom, roomCounts, withLevel, withMute } from "../src/features/shell/levels.ts"
+import { withLevel, withMute } from "../src/features/shell/levels.ts"
 import { acceptedHere, asksMe, requestsOf, withoutChat } from "../src/features/shell/requests.ts"
 
 const load = async (db: FakeDb): Promise<Store> => {
@@ -46,19 +46,13 @@ test("a Group on Nothing or muted keeps its unread, quietly: it doesn't count", 
 
 test("a Room has a level of its own, and follows its Group again when that goes", async () => {
   const s = await store
-  const rooms = (x: Store) => x.groups["g_team"]!.rooms
-  const at = rooms(s).findIndex((r) => r.unread && !r.mentioned)
-  const ref = refOfRoom(rooms(s)[at]!)
-  const row = team(s) as Parameters<typeof countedRooms>[1]
-  const before = countedRooms(s, row, now)
+  const room = s.groups["g_team"]!.rooms.find((r) => r.unread && !r.mentioned)!
+  const ref = { _tag: "Conversation", id: room.room.conversationId } as const
+  const count = (x: Store) => countedRooms(x, team(x) as Parameters<typeof countedRooms>[1], now)
   const quiet = withLevel(s, ref, "mentions")
-  expect(roomCounts(quiet, "g_team", rooms(quiet)[at]!, now)).toBe(false)
-  expect(countedRooms(quiet, row, now)).toBe(before - 1)
-  const back = withLevel(quiet, ref, null)
-  expect(roomCounts(back, "g_team", rooms(back)[at]!, now)).toBe(true)
-  expect(roomCounts(withMute(s, ref, now + 60_000), "g_team", rooms(withMute(s, ref, now + 60_000))[at]!, now)).toBe(
-    false,
-  )
+  expect(count(quiet)).toBe(count(s) - 1)
+  expect(count(withLevel(quiet, ref, null))).toBe(count(s))
+  expect(count(withMute(s, ref, now + 60_000))).toBe(count(s) - 1)
 })
 
 test("who asks to chat waits apart from my chats, until I accept or delete", async () => {

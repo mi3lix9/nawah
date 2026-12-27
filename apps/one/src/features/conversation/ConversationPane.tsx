@@ -16,7 +16,9 @@ import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
+import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
+import { GroupStart, newGroupOf } from "../group/GroupStart.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
 
@@ -97,6 +99,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         <PostsList conversationId={conversationId} />
       </section>
     )
+  const starting = newGroupOf(store, conversationId) !== null
   const blockedWith = blockedPartner(store, view.conversation.kind, view.members.people)
   const header = selected ? (
     <SelectBar list={selected} glass />
@@ -117,7 +120,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         listClassName="pt-4 pb-2"
         onTop={onTop}
         empty={
-          list.length === 0 ? (
+          list.length === 0 && !starting ? (
             <li className="px-6 py-16 text-center text-sm text-[var(--muted)]">
               <span className="rounded-md bg-[var(--bg)] px-3 py-1">{t("body.empty")}</span>
             </li>
@@ -132,6 +135,18 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
           }),
           ...own.end,
           ...tail,
+          ...(starting
+            ? [
+                {
+                  key: "start",
+                  node: (
+                    <li className="px-3">
+                      <GroupStart conversationId={conversationId} />
+                    </li>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
@@ -140,7 +155,10 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       ) : blockedWith ? (
         <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
       ) : (
-        <Composer conversationId={conversationId} threadRootId={null} />
+        <>
+          <FirstBar conversationId={conversationId} />
+          <Composer conversationId={conversationId} threadRootId={null} />
+        </>
       )}
     </section>
   )

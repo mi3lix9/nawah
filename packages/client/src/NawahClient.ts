@@ -1,4 +1,5 @@
 import { failureWords } from "./failureWords.ts"
+import { thingWords } from "./groupRefusals.ts"
 import { tClient } from "./messages.ts"
 import {
   type AgentRpcs,
@@ -13,6 +14,7 @@ import {
   type NawahRpcs,
   type PageMeta,
   type Person,
+  type PushRpcs,
   type ServerInfo,
   type SummaryEvent,
   SummaryRpcs,
@@ -20,11 +22,12 @@ import {
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
-/** NawahRpcs, AgentRpcs, SummaryRpcs and ChatRpcs are groups (one would pass TypeScript's depth limit) on one socket. */
+/** Five groups (one would pass TypeScript's depth limit) on one socket. */
 type Rpcs =
   | RpcGroup.Rpcs<typeof NawahRpcs>
   | RpcGroup.Rpcs<typeof AgentRpcs>
   | RpcGroup.Rpcs<typeof SummaryRpcs>
+  | RpcGroup.Rpcs<typeof PushRpcs>
   | RpcGroup.Rpcs<typeof ChatRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
 export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
@@ -48,9 +51,21 @@ export const SignUpField = Schema.Literals([
 export type SignUpField = typeof SignUpField.Type
 
 /** Sign in or sign up failed; `message` is shown as is, under `field` when the server named one. */
+/** What the auth screens act on; every other failure is only its words. */
+export const AuthCode = Schema.Literals([
+  "wrong-password",
+  "email-taken",
+  "handle-taken",
+  "needs-invite",
+  "unreachable",
+])
+export type AuthCode = typeof AuthCode.Type
+
+/** `message` is in the app's language (`authFailed` in authWords.ts makes it). */
 export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", {
   message: Schema.String,
   field: Schema.optional(SignUpField),
+  code: Schema.optional(AuthCode),
 }) {}
 
 /**
@@ -145,6 +160,8 @@ export interface NawahClientShape {
   }) => Effect.Effect<Person, AuthFailed>
   /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
   readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
+  /** The Channel an invite code opens, before sign-in; null when the invite doesn't work. */
+  readonly channelInvitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   /** Whose personal invite link a code is, before sign-in: their name, and their photo when everyone may see it. */
   readonly personInvitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   /**
@@ -194,6 +211,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     resetPassword: () => missing,
     invitePreview: () => missing,
     personInvitePreview: () => missing,
+    channelInvitePreview: () => missing,
     inviteCard: () => missing,
     signOut: missing,
     call: () => missing,
@@ -218,7 +236,7 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "AuthFailed":
       return e.message
     case "NotFound":
-      return tClient("fail.notFound", { what: e.what })
+      return tClient("fail.notFound", { what: thingWords(e.what) })
     case "RateLimited":
       return e.retryAfterMs < 60_000
         ? tClient("fail.rateLimited")

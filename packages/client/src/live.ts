@@ -18,6 +18,7 @@ import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChann
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { roomLevel } from "./notify.ts"
 import { refreshPinned } from "./pins.ts"
+import { isCapped } from "./roles.ts"
 import { forgetFollowUps, forgetGroupSummaries, forgetSummaries } from "./summaries.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
 
@@ -342,9 +343,11 @@ export const forgetGroup = (store: Store, groupId: string): Store => {
       .map((c) => c.conversation.id as string),
   ])
   const { [groupId]: _gone, ...groups } = store.groups
+  const { [groupId]: _members, ...pageMembers } = store.pageMembers
   return [...rooms].reduce(forgetConversation, {
     ...store,
     groups,
+    pageMembers,
     summaries: forgetGroupSummaries(store.summaries, groupId),
     home: store.home.filter((row) =>
       row.type === "group" ? row.group.id !== groupId : !rooms.has(row.conversation.id),
@@ -496,11 +499,20 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       const view = store.groups[event.member.groupId]
       if (!view) return store
       const others = view.members.filter((m) => m.memberId !== event.member.memberId)
+      const { [event.member.memberId]: _was, ...paged } = store.pageMembers[view.group.id] ?? {}
       return {
         ...store,
+        pageMembers: {
+          ...store.pageMembers,
+          [view.group.id]: event.removed ? paged : { ...paged, [event.member.memberId]: event.member },
+        },
         groups: {
           ...store.groups,
-          [view.group.id]: { ...view, members: event.removed ? others : [...others, event.member] },
+          [view.group.id]: {
+            ...view,
+            capped: isCapped(view),
+            members: event.removed ? others : [...others, event.member],
+          },
         },
       }
     }

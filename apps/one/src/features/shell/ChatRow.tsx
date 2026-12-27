@@ -18,8 +18,8 @@ import type { HomeRow } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link } from "one"
 import { memo, useState } from "react"
-import { conversationHref, groupHref } from "../../app/nav.ts"
-import { openSheet, setUi } from "../../app/ui.ts"
+import { conversationHref, groupHref, openGroupSettings } from "../../app/nav.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, Badge, BotTag, cn, Confirm, ContextMenu, type ContextMenuItem, Icon } from "../../ui/index.ts"
@@ -91,7 +91,11 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
   const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
   /** It counts: unread at the level I chose, and not muted. */
   const loud = rowCounts(store, row, now)
-  const said = splitAuthor(preview.text)
+  const chat = row.type === "group" ? row.singleRoomConversationId : row.conversation.id
+  /** What I began to write there and didn't send. An Approval that waits comes first. */
+  const draft = useUi((u) => (chat === null ? "" : (u.drafts[chat] ?? "").trim()))
+  const drafted = draft !== "" && preview.tone !== "warn"
+  const said = drafted ? { by: `${t("list.draft")} `, words: draft } : splitAuthor(preview.text)
   return (
     <span className="rail-fade flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1.5">
@@ -111,7 +115,7 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
         </span>
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-sub">
-        {line ? (
+        {line && !drafted ? (
           // A Bot's words about the chat: plain text, marked ✦.
           <span data-now-line="" className="flex min-w-0 flex-1 items-center gap-1 text-ink">
             <span aria-hidden="true" className="shrink-0 text-bot">
@@ -134,7 +138,9 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
                     : "text-muted",
             )}
           >
-            {said.by ? <span className="shrink-0 whitespace-pre">{said.by}</span> : null}
+            {said.by ? (
+              <span className={cn("shrink-0 whitespace-pre", drafted && "font-semibold text-danger")}>{said.by}</span>
+            ) : null}
             <span
               // "Atlas waits for your OK" is our sentence, not the name's: the page's direction. What someone wrote has
               // its own, so it is cut at its end and never at its start.
@@ -267,7 +273,7 @@ export const ChatRow = memo(function ChatRow({
     if (v === "read") act.markRead([row])
     else if (v === "copy") act.copyLink(href)
     else if (v === "select") act.select(row)
-    else if (v === "settings") openSheet({ _tag: "GroupSettings", groupId: id })
+    else if (v === "settings") openGroupSettings(id)
     else if (v === "summaries") openSheet({ _tag: "MySummaries", groupId: id })
     else if (v === "leave") setLeaving(true)
   }

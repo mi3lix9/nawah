@@ -1,570 +1,651 @@
-// A Group's Rooms: its name and what can be done with it at the top; then its Sections, each folding by its name, its
-// Rooms and Channels with what is unread, and under a Room the open Threads I follow. Every row's menu is on its button,
-// a right click and a long press.
+// An open Group's Rooms: its name on top, then its Sections with their Rooms, the Channels linked into it, and under
+// each Room the Threads I follow there. Every row has its menu on a right click, a long press and a button.
+import { can, type GroupView, isCapped, loadThreadList, myRoomPermissions, sameId, threadIsUnread } from "@nawah/client"
 import {
-  applyGroupGet,
-  can,
-  type GroupView,
-  loadThreadList,
-  markConversationRead,
-  markThreadReadLocal,
-  myRoomPermissions,
-  orderedRooms,
-  roomLevel,
-  sameId,
-  setThreadSubscribed,
-  threadIsUnread,
-} from "@nawah/client"
-import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
-import { Link } from "one"
-import { type ReactNode, useEffect, useState } from "react"
+  type ChannelLink,
+  countsUnread,
+  isMuted,
+  isBotMember,
+  type Message as ChatMessage,
+  type RoomWithUnread,
+} from "@nawah/contracts"
+import { formatNumber } from "@nawah/ui/i18n"
+import { Link, One } from "one"
+import * as UI from "one/ui"
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
 import {
   back,
   groupChannelHref,
+  groupSettingsHref,
   navigate,
   openConversationId,
+  openGroupSettings,
   openThread,
+  replace,
   roomHref,
   useAppRoute,
   withSide,
 } from "../../app/nav.ts"
+import { groupHref } from "../../app/route.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Badge,
   cn,
   Confirm,
   ContextMenu,
-  type ContextMenuItem,
+  Empty,
   Icon,
   IconButton,
-  Menu,
-  useToast,
   KeepLive,
+  Menu,
+  type MenuItem,
+  SearchPill,
+  Skeleton,
+  useToast,
 } from "../../ui/index.ts"
-import { pressRow, ringInside } from "../../ui/press.ts"
-import { RoomGlyph } from "../group/header.tsx"
+import { reloadGroup } from "../group/data.ts"
+import { appOrigin } from "../group/origin"
+import { markRoomsRead, useRoomActions } from "../group/roomActions.ts"
+import { RoomGlyph } from "../group/RoomIcon.tsx"
+import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
+import { useMemberTotal } from "../group/members.ts"
+import { addWords, memberCount } from "../group/say.ts"
+import { Offline } from "../group/settings/Page.tsx"
+import { SectionSheet } from "../group/SectionSheet.tsx"
+import { useThreadActions } from "../thread/actions.ts"
 import { GroupAvatar } from "./avatars.tsx"
 import { openFind } from "./findState.ts"
-import { useRowActions } from "./rowActions.ts"
-import { groupLevel, refOfRoom, roomCounts, roomIsMuted } from "./levels.ts"
-import { notifyItems, pickNotify } from "./notifyMenu.ts"
-import { RowDots } from "./RowDots.tsx"
-import { Said } from "./Said.tsx"
 import { SearchButton } from "./SearchButton.tsx"
+import { foldedAtFirst, MANY_ROOMS, type RoomItem, roomItems, UNREAD } from "./roomItems.ts"
 
+/** Threads shown under a Room; the rest are one press away, in the Room. */
 const THREADS = 5
-/** The page per Room: enough to say "N more" exactly up to 20. */
-const THREADS_PAGE = THREADS + 21
+/** Enough to say "N more" exactly up to 20. */
+const THREADS_LOAD = THREADS + 21
 
-/** Loads the followed open Threads of each Room. */
-const loadThreads = (session: Session, view: GroupView) =>
-  Promise.all(
-    view.rooms.map((r) =>
-      session
-        .call("threads.inConversation", {
-          conversationId: r.room.conversationId as never,
-          closed: false,
-          subscribed: true,
-          before: null,
-          limit: THREADS_PAGE,
-        })
-        .then((page) => session.update((s) => loadThreadList(s, r.room.conversationId, page)))
-        .catch(() => {}),
-    ),
-  )
+const loadThreads = (session: Session, conversationId: string) =>
+  session
+    .call("threads.inConversation", {
+      conversationId: conversationId as never,
+      closed: false,
+      subscribed: true,
+      before: null,
+      limit: THREADS_LOAD,
+    })
+    .then((page) => session.update((s) => loadThreadList(s, conversationId, page)))
+    .catch(() => {})
 
-const items = (all: ReadonlyArray<ContextMenuItem | null>) => all.filter((i) => i !== null)
+const keep = (items: ReadonlyArray<MenuItem | null | false>): ReadonlyArray<MenuItem> =>
+  items.filter((x): x is MenuItem => x !== null && x !== false)
 
-/** A row with its menu: the button for a pointer and the keyboard, a right click and a long press on the row. */
+/** A row and its menu. The button shows on hover and focus, over the row's end; a finger holds the row. */
 const WithMenu = ({
-  label,
-  of,
-  all,
+  name,
+  items,
   onPick,
   children,
 }: {
-  label: string
-  /** Whose menu it is. */
-  of: string
-  all: ReadonlyArray<ContextMenuItem>
+  name: string
+  items: ReadonlyArray<MenuItem>
   onPick: (value: string) => void
   children: ReactNode
 }) => {
-  if (all.length === 0) return <>{children}</>
+  const [open, setOpen] = useState(false)
+  if (items.length === 0) return <div className="px-2">{children}</div>
+  const label = t("gs.optionsFor", { name })
   return (
-    <div className="group/row relative">
-      <ContextMenu label={label} items={all} className="outline-none" onPick={onPick}>
+    <div className="group/row relative px-2">
+      <ContextMenu label={label} items={items} onPick={onPick}>
         {children}
       </ContextMenu>
-      <RowDots label={label} of={of} items={() => all} onPick={onPick} />
+      <div
+        className={cn(
+          "absolute inset-y-0 end-2 hidden items-center rounded-control bg-bg md:group-focus-within/row:flex md:group-hover/row:flex",
+          open && "md:flex",
+        )}
+      >
+        <Menu
+          label={label}
+          items={items}
+          onPick={onPick}
+          open={open}
+          onOpenChange={setOpen}
+          trigger={<IconButton label={label} icon="more" size={20} />}
+        />
+      </div>
     </div>
   )
 }
 
-const line = (active: boolean) =>
+const ROW =
+  "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name transition-colors duration-snappy max-md:min-h-13"
+const look = (active: boolean, unread: boolean) =>
   cn(
-    "mx-2 flex min-h-hit w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 text-start text-name",
+    ROW,
     active ? "bg-selected" : "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-    ringInside,
+    unread ? "font-semibold text-ink" : "text-ink-2",
   )
-const slot = "flex w-6 shrink-0 items-center justify-center text-ink-2"
 
-const RoomThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; here: boolean }) => {
-  const { store } = useSessionState()
+/** What is new: "@" when someone means me, else a dot. Said in words too. */
+const News = ({
+  unread,
+  mentioned = false,
+  quiet = false,
+}: {
+  unread: boolean
+  mentioned?: boolean
+  /** Muted, or below its level: grey. */
+  quiet?: boolean
+}) =>
+  mentioned ? (
+    <Badge mention label={t("common.mentionsYou")} />
+  ) : unread ? (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn("h-2.5 w-2.5 shrink-0 rounded-pill", quiet ? "bg-control" : "bg-accent")}
+      />
+      <span className="sr-only">{t("common.unread")}</span>
+    </>
+  ) : null
+
+const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
   const session = useSession()
   const toast = useToast()
+  const act = useRoomActions(view.group.id)
+  const [deleting, setDeleting] = useState(false)
+  /** null: not opened yet, so a long list holds no sheet per Room. */
+  const [muting, setMuting] = useState<boolean | null>(null)
+  const { room } = r
+  const notify = useNotify(view.group.id, r)
+  const muted = notify?.muted === true
+  /** New, but at this level, or while it is muted, it doesn't call for me. */
+  const calls = countsUnread(r, notify?.level ?? notify?.groupLevel ?? "all", r.mutedUntil, Date.now())
+  const href = roomHref(view.group.id, room.id)
+  const manage = can(view.myPermissions, "ManageRooms")
+  const roles = can(view.myPermissions, "ManageRoles")
+  const items = keep([
+    r.unread && { value: "read", label: t("gs.markRead"), icon: "check" },
+    { value: "copy", label: t("gs.copyLink"), icon: "link" },
+    notify && { value: "mute", label: t(muted ? "gs.unmute" : "gs.mute"), icon: muted ? "bell" : "bellOff" },
+    (manage || roles) && { value: "settings", label: t("gs.roomSettings"), icon: "gear", separated: true },
+    roles && { value: "can", label: t("gs.roomCan"), icon: "shield" },
+    manage && view.rooms.length > 1 && { value: "order", label: t("gs.orderRooms"), icon: "bullets" },
+    manage &&
+      view.rooms.length > 1 && {
+        value: "delete",
+        label: t("gs.deleteRoom"),
+        icon: "trash",
+        danger: true,
+        separated: true,
+      },
+  ])
+  const pick = (v: string) => {
+    if (v === "read") markRoomsRead(session, [r])
+    else if (v === "mute") {
+      if (muted) notify?.mute(null)
+      else setMuting(true)
+    } else if (v === "copy")
+      void One.Clipboard.setString(`${appOrigin()}${href}`).then(
+        () => toast(t("gs.linkCopied")),
+        () => toast(t("copyFailed")),
+      )
+    else if (v === "settings") openGroupSettings(view.group.id, "rooms", room.id)
+    else if (v === "can") openGroupSettings(view.group.id, "rooms", room.id, "can")
+    else if (v === "order") openGroupSettings(view.group.id, "rooms")
+    else if (v === "delete") setDeleting(true)
+  }
+  return (
+    <>
+      <WithMenu name={room.name} items={items} onPick={pick}>
+        <Link href={href as never} asChild>
+          <a
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={look(active, calls)}
+            // Open already: it stays where it is.
+            onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
+          >
+            <span className="flex w-6 shrink-0 justify-center">
+              <RoomGlyph icon={room.icon} kind={room.kind} size={19} />
+            </span>
+            <span dir="auto" className="min-w-0 flex-1 truncate">
+              {room.name}
+            </span>
+            {muted ? (
+              <>
+                <Icon name="bellOff" size={16} className="text-muted" />
+                <span className="sr-only">{t("gs.muted")}</span>
+              </>
+            ) : null}
+            <News unread={r.unread} mentioned={r.mentioned} quiet={!calls} />
+          </a>
+        </Link>
+      </WithMenu>
+      {muting === null ? null : (
+        <MuteSheet groupId={view.group.id} room={r} open={muting} onClose={() => setMuting(false)} />
+      )}
+      <Confirm
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={t("gs.deleteRoomTitle", { name: room.name })}
+        text={t("gs.deleteRoomText")}
+        action={t("gs.deleteRoom")}
+        onConfirm={() => {
+          if (active) void replace(groupHref(view.group.id))
+          void act.deleteRoom(room.id)
+        }}
+      />
+    </>
+  )
+})
+
+/** The open Threads I follow in a Room, under it. They load as the Room comes near the screen. */
+const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const act = useThreadActions()
   const current = useUi((u) => u.threadRootId)
-  const all = (store.threadLists[r.room.conversationId] ?? []).filter(
+  const conversationId = r.room.conversationId as string
+  useEffect(() => void loadThreads(session, conversationId), [session, conversationId])
+  const all = (store.threadLists[conversationId] ?? []).filter(
     (m) => m.threadClosedAt === null && store.threadSubscribed[m.id] === true,
   )
   if (all.length === 0) return null
-  const rest = all.length - THREADS
-  const markRead = (rootId: string) => {
-    session.update((s) => markThreadReadLocal(s, rootId))
-    session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
-  }
-  // In another Room: that Room, with the Thread beside (or over) it.
+  const rest = all.length - Math.min(all.length, THREADS)
+  const moderates = can(myRoomPermissions(store, r.room.id), "ManageThreads")
   const open = (m: ChatMessage) => {
-    markRead(m.id)
-    if (here) openThread(m.id)
+    act.markRead(m.id)
+    if (active) openThread(m.id)
+    // In another Room: that Room, with the Thread beside or over it.
     else void navigate(withSide(roomHref(view.group.id, r.room.id), { _tag: "thread", rootId: m.id, pins: false }))
   }
-  const fail = (e: Error) => toast(e.message)
-  const pick = (m: ChatMessage) => (v: string) => {
-    if (v === "open") open(m)
-    else if (v === "read") markRead(m.id)
-    else if (v === "leave")
-      session
-        .call("threads.subscribe", { rootMessageId: m.id as never, on: false })
-        .then(() => session.update((s) => setThreadSubscribed(s, m.id, false)))
-        .catch(fail)
-    else if (v === "close")
-      session
-        .call("threads.close", { rootMessageId: m.id as never })
-        .then((msg) =>
-          session.update((s) => ({
-            ...s,
-            threadLists: {
-              ...s.threadLists,
-              [msg.conversationId]: (s.threadLists[msg.conversationId] ?? []).map((x) =>
-                x.id === msg.id ? { ...x, threadClosedAt: msg.threadClosedAt } : x,
-              ),
-            },
-          })),
-        )
-        .catch(fail)
-    else if (v === "delete") openSheet({ _tag: "DeleteThread", rootId: m.id })
-  }
-  const mine = (m: ChatMessage) =>
-    sameId(m.authorId, store.me?.person.id) || can(myRoomPermissions(store, r.room.id), "ManageThreads")
   return (
-    <ul aria-label={t("threads.of", { room: r.room.name })} className="m-0 flex list-none flex-col p-0">
+    <ul aria-label={t("threads.of", { room: r.room.name })} className="m-0 list-none p-0">
       {all.slice(0, THREADS).map((m) => {
         const fresh = threadIsUnread(store, m.id)
-        const name = threadName(m) || t("title.thread")
+        const mine = moderates || sameId(m.authorId, store.me?.person.id)
+        const items = keep([
+          fresh && { value: "read", label: t("gs.markRead"), icon: "check" },
+          { value: "leave", label: t("gs.unfollow"), icon: "bellOff" },
+          mine && { value: "close", label: t("gs.closeThread"), icon: "lock", separated: true },
+          mine && { value: "delete", label: t("gs.deleteThread"), icon: "trash", danger: true },
+        ])
         return (
           <li key={m.id}>
             <WithMenu
-              label={t("threads.menu")}
-              of={name}
-              all={items([
-                { value: "open", label: t("ctx.open"), icon: "thread" },
-                fresh ? { value: "read", label: t("ctx.markRead"), icon: "checkCheck" } : null,
-                { value: "leave", label: t("threads.unfollow"), icon: "bell" },
-                mine(m) ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
-                mine(m) ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
-              ])}
-              onPick={pick(m)}
+              name={act.name(m)}
+              items={items}
+              onPick={(v) => {
+                if (v === "read") act.markRead(m.id)
+                else if (v === "leave") void act.follow(m.id, false)
+                else if (v === "close") void act.setClosed(m.id, true)
+                else if (v === "delete") act.askDelete(m.id)
+              }}
             >
               <button
                 type="button"
                 aria-current={current === m.id ? "true" : undefined}
-                className={cn(line(current === m.id), "ps-11 text-sub", fresh ? "font-semibold" : "text-ink-2")}
+                className={cn(look(current === m.id, fresh), "ps-12 text-sub")}
                 onClick={() => open(m)}
               >
-                <Icon name="thread" size={18} className="shrink-0" />
-                <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
-                  {name}
+                <Icon name="thread" size={16} />
+                <span dir="auto" className="min-w-0 flex-1 truncate">
+                  {threadName(m) || t("title.thread")}
                 </span>
-                <Said words={[fresh && t("common.unread")]} />
-                {fresh ? <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-accent" /> : null}
+                <News unread={fresh} quiet={isMuted(r.mutedUntil, Date.now())} />
               </button>
             </WithMenu>
           </li>
         )
       })}
       {rest > 0 ? (
-        <li>
-          {/* The Room's own list of Threads has them all. */}
+        <li className="px-2">
           <button
             type="button"
-            className={cn(line(false), "ps-11 text-sub text-muted")}
+            className={cn(look(false, false), "ps-12 text-sub")}
             onClick={() => void navigate(withSide(roomHref(view.group.id, r.room.id), { _tag: "threads" }))}
           >
-            {t("threads.more", { count: all.length >= THREADS_PAGE ? `${rest}+` : rest })}
+            {t("threads.more", { count: all.length >= THREADS_LOAD ? `${rest}+` : rest })}
           </button>
         </li>
       ) : null}
     </ul>
   )
-}
+})
 
-const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
-  const session = useSession()
-  const act = useRowActions()
-  const href = roomHref(view.group.id, r.room.id)
-  const admin = can(view.myPermissions, "ManageRooms")
-  const { name, kind, icon } = r.room
-  const { store } = useSessionState()
-  const now = Date.now()
-  const silenced = roomIsMuted(r, now)
-  const quiet = silenced || roomLevel(r.level, groupLevel(store, view.group.id)) === "nothing"
-  const loud = roomCounts(store, view.group.id, r, now)
-  const markRead = () => {
-    const id = r.room.conversationId
-    session.update((st) =>
-      markConversationRead(st, id, Math.max(st.conversations[id]?.lastReadSeq ?? 0, st.messages[id]?.at(-1)?.seq ?? 0)),
-    )
-    session.call("conversations.markRead", { conversationId: id as never, seq: 2_147_483_647 }).catch(() => {})
-  }
-  const settings = { _tag: "RoomSettings", groupId: view.group.id, roomId: r.room.id, fromGroup: false } as const
-  return (
-    <li>
-      <WithMenu
-        label={t("ctx.room")}
-        of={name}
-        all={items([
-          { value: "open", label: t("ctx.open"), icon: "hash", href },
-          r.unread ? { value: "read", label: t("ctx.markRead"), icon: "checkCheck" } : null,
-          ...notifyItems({ muted: silenced, level: r.level, room: true }),
-          { value: "copy", label: t("ctx.copyLink"), icon: "link" },
-          admin ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
-          can(view.myPermissions, "ManageRoles")
-            ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield", separated: !admin }
-            : null,
-          admin && view.rooms.length > 1
-            ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true }
-            : null,
-        ])}
-        onPick={(v) => {
-          if (pickNotify(v, refOfRoom(r), { mute: act.muteOne, level: act.level })) return
-          if (v === "read") markRead()
-          else if (v === "copy") act.copyLink(href)
-          else if (v === "settings") openSheet(settings)
-          else if (v === "permissions") openSheet({ ...settings, tab: "permissions" })
-          else if (v === "delete") openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: r.room.id, name })
-        }}
-      >
-        <Link href={href as never} asChild>
-          <a
-            href={href}
-            aria-current={active ? "page" : undefined}
-            // Already open (its Group's address shows its first Room): it stays, with its "new messages" line.
-            onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
-            className={cn(line(active), loud && "font-bold")}
-          >
-            <span className={slot}>
-              <RoomGlyph icon={icon} kind={kind} size={20} />
-            </span>
-            <span dir="auto" className="min-w-0 flex-1 truncate rtl:text-right ltr:text-left">
-              {name}
-            </span>
-            {quiet ? <Icon name="bellOff" size={16} className="shrink-0 text-muted" /> : null}
-            <Said
-              words={[quiet && t("mute.muted"), r.mentioned && t("common.mentionsYou"), r.unread && t("common.unread")]}
-            />
-            {r.unread || r.mentioned ? (
-              <Badge
-                mention={r.mentioned}
-                {...(r.unread ? { count: 1 } : {})}
-                tone={loud ? "accent" : "muted"}
-                label=""
-              />
-            ) : null}
-          </a>
-        </Link>
-      </WithMenu>
-      <RoomThreads view={view} r={r} here={active} />
-    </li>
-  )
-}
-
-/** A Channel linked into the Group: it opens inside the Group. */
-const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: ChannelLink; active: boolean }) => {
+/** A Channel linked into the Group: it opens inside it. */
+const ChannelRow = ({ view, link, active }: { view: GroupView; link: ChannelLink; active: boolean }) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()
   const href = groupChannelHref(view.group.id, link.channelId)
   const unread = (store.channels[link.channelId]?.unreadPosts ?? 0) > 0
-  const { name } = link.channel
+  const items = keep([
+    can(view.myPermissions, "ManageRooms") && {
+      value: "unlink",
+      label: t("gs.removeChannel"),
+      icon: "minus",
+      danger: true,
+    },
+  ])
   return (
-    <li data-channel-link={link.channelId}>
+    <div data-channel-link={link.channelId}>
       <WithMenu
-        label={t("ctx.room")}
-        of={name}
-        all={items([
-          { value: "open", label: t("ctx.open"), icon: "megaphone", href },
-          can(view.myPermissions, "ManageRooms")
-            ? { value: "unlink", label: t("channel.unlinkHere"), icon: "close", danger: true, separated: true }
-            : null,
-        ])}
-        onPick={(v) =>
-          v === "unlink"
-            ? void session
-                .call("channels.unlink", { channelId: link.channelId, groupId: view.group.id })
-                .then(() => session.call("groups.get", { groupId: view.group.id }))
-                .then((g) => session.update((st) => applyGroupGet(st, g)))
-                .catch((e: Error) => toast(e.message))
-            : undefined
+        name={link.channel.name}
+        items={items}
+        onPick={() =>
+          void session.call("channels.unlink", { channelId: link.channelId, groupId: view.group.id }).then(
+            () => reloadGroup(session, view.group.id),
+            (e: Error) => toast(e.message),
+          )
         }
       >
         <Link href={href as never} asChild>
-          <a href={href} aria-current={active ? "page" : undefined} className={cn(line(active), unread && "font-bold")}>
-            <span className={slot}>
-              <Icon name="megaphone" size={20} />
+          <a href={href} aria-current={active ? "page" : undefined} className={look(active, unread)}>
+            <span className="flex w-6 shrink-0 justify-center">
+              <Icon name="megaphone" size={19} />
             </span>
             <span dir="auto" className="min-w-0 truncate">
-              {name}
+              {link.channel.name}
             </span>
-            <span className="shrink-0 text-meta font-normal text-muted">{t("channel.badge")}</span>
-            <Said words={[unread && t("common.unread")]} />
+            <span className="min-w-0 flex-1 truncate text-meta font-normal text-muted">{t("gs.channel")}</span>
+            <News unread={unread} />
           </a>
         </Link>
       </WithMenu>
-    </li>
+    </div>
   )
 }
 
 /** A heading that folds what is under it. */
-export const FoldHead = ({ name, folded, toggle }: { name: string; folded: boolean; toggle: () => void }) => (
+export const FoldHead = ({
+  name,
+  folded,
+  toggle,
+  unread = false,
+}: {
+  name: string
+  folded: boolean
+  toggle: () => void
+  /** Something under it is new while it is folded. */
+  unread?: boolean
+}) => (
   <button
     type="button"
     aria-expanded={!folded}
     onClick={toggle}
-    className={cn(
-      "mx-2 flex min-h-hit w-[calc(100%-16px)] items-center gap-1.5 rounded-control px-2 pt-1 text-start text-meta font-semibold text-muted",
-      pressRow,
-      ringInside,
-    )}
+    className="flex min-h-hit w-full items-center gap-1 rounded-control px-2 text-start text-meta font-semibold text-muted hover:text-ink"
   >
-    <Icon name="chevronDown" size={16} className={folded ? "-rotate-90 rtl:rotate-90" : ""} />
-    <span dir="auto" className="min-w-0 truncate">
+    <Icon
+      name="chevronDown"
+      size={16}
+      className={cn("transition-transform duration-snappy ease-snappy", folded && "-rotate-90 rtl:rotate-90")}
+    />
+    <span dir="auto" className="min-w-0 flex-1 truncate">
       {name}
     </span>
+    <News unread={unread} />
   </button>
 )
 
-/** A Section's name: it folds its Rooms; its menu is for those who may change it. */
 const SectionHead = ({
   view,
-  s,
-  collapsed,
+  item,
   toggle,
+  change,
 }: {
   view: GroupView
-  s: GroupView["sections"][number]
-  collapsed: boolean
+  item: Extract<RoomItem, { kind: "head" }>
   toggle: () => void
+  change: (sectionId: string) => void
 }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [deleting, setDeleting] = useState(false)
-  const admin = can(view.myPermissions, "ManageRooms")
-  const settings = { _tag: "SectionSettings", groupId: view.group.id, sectionId: s.id, fromGroup: false } as const
-  const remove = () =>
-    void session
-      .call("groups.deleteSection", { sectionId: s.id as never })
-      .then(() => session.call("groups.get", { groupId: view.group.id }))
-      .then((g) => session.update((st) => applyGroupGet(st, g)))
-      .catch((e: Error) => toast(e.message))
+  const { section } = item
+  const head = (
+    <FoldHead name={section?.name ?? t("gs.unreadRooms")} folded={item.folded} toggle={toggle} unread={item.unread} />
+  )
+  if (section === null) return <div className="px-2 pt-2">{head}</div>
+  const roles = can(view.myPermissions, "ManageRoles")
+  const manage = can(view.myPermissions, "ManageRooms")
+  const items = keep([
+    manage && { value: "change", label: t("gs.sectionOptions", { name: section.name }), icon: "edit" },
+    roles && { value: "can", label: t("gs.roomCan"), icon: "shield" },
+  ])
+  return (
+    <div className="pt-2">
+      <WithMenu
+        name={section.name}
+        items={items}
+        onPick={(v) => (v === "change" ? change(section.id) : openGroupSettings(view.group.id, "sections", section.id))}
+      >
+        {head}
+      </WithMenu>
+    </div>
+  )
+}
+
+/** One item of the list, whichever list it is in. */
+const useRoomItem = (view: GroupView, toggle: (key: string) => void) => {
+  const { store } = useSessionState()
+  const route = useAppRoute()
+  const open = openConversationId(route, store, useMobile())
+  const [changing, setChanging] = useState<string | null>(null)
+  const draw = (x: RoomItem) =>
+    x.kind === "head" ? (
+      <SectionHead view={view} item={x} toggle={() => toggle(x.section?.id ?? UNREAD)} change={setChanging} />
+    ) : x.kind === "channel" ? (
+      <ChannelRow
+        view={view}
+        link={x.link}
+        active={route._tag === "GroupChannel" && route.channelId === x.link.channelId}
+      />
+    ) : (
+      <>
+        <RoomRow view={view} r={x.r} active={open === x.r.room.conversationId} />
+        {x.key.startsWith(`${UNREAD}:`) ? null : (
+          <RoomThreads view={view} r={x.r} active={open === x.r.room.conversationId} />
+        )}
+      </>
+    )
+  return { draw, sheet: <SectionSheet view={view} asked={changing} onClose={() => setChanging(null)} /> }
+}
+
+const useFolds = (view: GroupView) => {
+  const [folded, setFolded] = useState(() => foldedAtFirst(view))
+  const toggle = (key: string) => setFolded((f) => new Set(f.has(key) ? [...f].filter((x) => x !== key) : [...f, key]))
+  return { folded, toggle }
+}
+
+/** A Group's Rooms inside a longer list: a company server's Home. `find` keeps those whose name has it. */
+export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string }) => {
+  const { store } = useSessionState()
+  const { folded, toggle } = useFolds(view)
+  const { draw, sheet } = useRoomItem(view, toggle)
   return (
     <>
-      <WithMenu
-        label={t("ctx.section")}
-        of={s.name}
-        all={items([
-          admin ? { value: "edit", label: t("ctx.editSection"), icon: "edit" } : null,
-          can(view.myPermissions, "ManageRoles")
-            ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield" }
-            : null,
-          admin ? { value: "delete", label: t("deleteSection"), icon: "trash", danger: true, separated: true } : null,
-        ])}
-        onPick={(v) => {
-          if (v === "edit") openSheet(settings)
-          else if (v === "permissions") openSheet({ ...settings, tab: "permissions" })
-          else if (v === "delete") setDeleting(true)
-        }}
-      >
-        <FoldHead name={s.name} folded={collapsed} toggle={toggle} />
-      </WithMenu>
-      <Confirm
-        open={deleting}
-        onClose={() => setDeleting(false)}
-        title={t("list.deleteSection", { name: s.name })}
-        text={t("list.deleteSectionText")}
-        action={t("deleteSection")}
-        onConfirm={remove}
-      />
+      {roomItems(view, { folded, find, channels: store.server.rules.channels }).map((x) => (
+        <div key={x.key}>{draw(x)}</div>
+      ))}
+      {sheet}
     </>
   )
 }
 
-const memberCount = (people: number, bots: number) =>
-  bots > 0
-    ? `${t("group.members", { count: people })} · ${t("group.bots", { count: bots })}`
-    : t("group.members", { count: people })
-
-/** The top of the Rooms: Back with one pane, the Group's name (its settings), search, and what else can be done. */
+/** The top: Back with one pane, the Group's name (its settings), and what I can do here. */
 const GroupHead = ({ view }: { view: GroupView }) => {
-  const people = view.members.filter((m) => !isBotMember(m.memberId)).length
+  const session = useSession()
+  const toast = useToast()
+  const single = useMobile()
   const { store } = useSessionState()
-  const act = useRowActions()
-  const id = view.group.id
-  const row = store.home.find((r) => r.type === "group" && r.group.id === id)
-  const settings = () => openSheet({ _tag: "GroupSettings", groupId: id })
-  const { panes, listWidth } = useLayout()
+  const [adding, setAdding] = useState(false)
+  const [muting, setMuting] = useState(false)
+  const notify = useNotify(view.group.id)
+  const people = view.members.filter((m) => !isBotMember(m.memberId)).length
+  const total = useMemberTotal(view)
+  const manage = can(view.myPermissions, "ManageRooms")
+  const invites = can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots")
+  const unread = view.rooms.filter((r) => r.unread)
+  const groupId = view.group.id
   /** Too narrow for the name and two buttons: Search is in the menu. */
-  const slim = panes > 1 && listWidth < 340
+  const { listWidth } = useLayout()
+  const slim = !single && listWidth < 340
+  const items = keep([
+    slim && { value: "search", label: t("list.search"), icon: "search" },
+    invites && { value: "invite", label: addWords(store), icon: "userPlus" },
+    unread.length > 0 && { value: "read", label: t("gs.markAllRead"), icon: "checkCheck" },
+    notify && {
+      value: "mute",
+      label: t(notify.muted ? "gs.unmute" : "gs.muteTitle"),
+      icon: notify.muted ? "bell" : "bellOff",
+    },
+    { value: "settings", label: t("gs.settings"), icon: "gear" },
+    manage && { value: "room", label: t("gs.addRoom"), icon: "plus", separated: true },
+    manage && { value: "section", label: t("gs.addSection"), icon: "bullets" },
+    manage && view.rooms.length > 1 && { value: "order", label: t("gs.orderRooms"), icon: "arrowUpDown" },
+  ])
+  const pick = (v: string) => {
+    if (v === "search") openFind()
+    else if (v === "invite") openSheet({ _tag: "AddMembers", groupId })
+    else if (v === "read") {
+      markRoomsRead(session, unread)
+      toast(t("gs.allRead"))
+    } else if (v === "mute") {
+      if (notify?.muted) notify.mute(null)
+      else setMuting(true)
+    } else if (v === "settings") openGroupSettings(groupId)
+    else if (v === "room") openSheet({ _tag: "AddRoom", groupId })
+    else if (v === "section") setAdding(true)
+    else if (v === "order") openGroupSettings(groupId, "rooms")
+  }
+  const settings = groupSettingsHref(groupId)
   return (
-    <header className="flex shrink-0 items-center gap-1 px-2 pt-3 pb-2 short:pt-1.5 short:pb-0.5">
+    <header className="flex shrink-0 items-center gap-1 px-2 py-2">
       {/* Beside a conversation the way back is the strip's, or the list is there too. */}
-      {useMobile() ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
-      <button
-        type="button"
-        className={cn(
-          "flex min-h-hit min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-start",
-          pressRow,
-          ringInside,
-        )}
-        onClick={settings}
-      >
-        <GroupAvatar group={view.group} size={36} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-center gap-1 text-name leading-tight font-bold">
-            <span dir="auto" className="truncate">
-              {view.group.name}
+      {single ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
+      <Link href={settings as never} asChild>
+        <a
+          href={settings}
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-control px-1 text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]"
+        >
+          <GroupAvatar group={view.group} size={40} />
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-0.5">
+              <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+                {view.group.name}
+              </h1>
+              <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
             </span>
-            <Icon name="chevronRight" size={16} className="shrink-0 rtl:-scale-x-100" />
+            <span className="block truncate text-meta text-muted">
+              {total === null
+                ? ""
+                : isCapped(view)
+                  ? memberCount(total, 0)
+                  : memberCount(people, view.members.length - people)}
+            </span>
           </span>
-          <span className="truncate text-meta text-muted">{memberCount(people, view.members.length - people)}</span>
-          <Said words={[t("settings.title")]} />
-        </span>
-      </button>
+          <span className="sr-only">, {t("gs.settings")}</span>
+        </a>
+      </Link>
       {slim ? null : <SearchButton />}
       <Menu
-        label={t("list.menuOf", { name: view.group.name })}
-        items={items([
-          slim ? { value: "search", label: t("list.search"), icon: "search" } : null,
-          { value: "settings", label: t("settings.title"), icon: "gear", separated: slim },
-          can(view.myPermissions, "CreateInvites")
-            ? { value: "invite", label: t("group.invite"), icon: "userPlus" }
-            : null,
-          store.summaries.mine[id] ? { value: "summaries", label: t("sum.title"), icon: "bot" } : null,
-          row?.type === "group" && row.unreadRooms > 0
-            ? { value: "read", label: t("folders.markAllRead"), icon: "checkCheck", separated: true }
-            : null,
-        ])}
-        onPick={(v) => {
-          if (v === "search") openFind()
-          else if (v === "settings") settings()
-          else if (v === "invite") openSheet({ _tag: "AddMembers", groupId: id })
-          else if (v === "summaries") openSheet({ _tag: "MySummaries", groupId: id })
-          else if (v === "read" && row) act.markRead([row])
-        }}
-        trigger={<IconButton label={t("list.menuOf", { name: view.group.name })} icon="more" />}
+        label={t("gs.more")}
+        items={items}
+        onPick={pick}
+        trigger={<IconButton label={t("gs.more")} icon="more" />}
       />
+      <SectionSheet view={view} asked={adding ? "new" : null} onClose={() => setAdding(false)} />
+      <MuteSheet groupId={groupId} open={muting} onClose={() => setMuting(false)} />
     </header>
   )
 }
 
-/** A Group's Sections and their Rooms, Threads and Channels. `find` keeps the Rooms and Channels whose name has it. */
-export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string }) => {
-  const { store } = useSessionState()
-  const session = useSession()
-  const route = useAppRoute()
-  const single = useMobile()
-  const [collapsed, setCollapsed] = useState<ReadonlyArray<string>>([])
-  const groupId = view.group.id
-  const roomIds = view.rooms.map((r) => r.room.id).join(",")
-  useEffect(() => {
-    const v = session.getState().store.groups[groupId]
-    if (v) void loadThreads(session, v)
-  }, [session, groupId, roomIds])
-  const open = openConversationId(route, store, single)
-  const rooms = orderedRooms(view).filter((r) => r.room.name.toLowerCase().includes(find))
-  const links = store.server.rules.channels
-    ? view.channelLinks.filter((l) => l.channel.name.toLowerCase().includes(find))
-    : []
-  const inSection = (sectionId: string | null) => [
-    ...rooms
-      .filter((r) => r.room.sectionId === sectionId)
-      .map((r) => <RoomRow key={r.room.id} view={view} r={r} active={open === r.room.conversationId} />),
-    ...links
-      .filter((l) => l.sectionId === sectionId)
-      .map((l) => (
-        <ChannelLinkRow
-          key={`ch-${l.channelId}`}
-          view={view}
-          link={l}
-          active={route._tag === "GroupChannel" && route.channelId === l.channelId}
-        />
-      )),
-  ]
-  const list = "m-0 flex list-none flex-col p-0"
-  const loose = inSection(null)
-  return (
-    <>
-      {loose.length ? <ul className={list}>{loose}</ul> : null}
-      {view.sections.map((s) => {
-        // A search opens every Section and leaves out the ones without a match.
-        const folded = find === "" && collapsed.includes(s.id)
-        const rows = inSection(s.id)
-        return find !== "" && rows.length === 0 ? null : (
-          <section key={s.id} aria-label={s.name} className="pt-1">
-            <SectionHead
-              view={view}
-              s={s}
-              collapsed={folded}
-              toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
-            />
-            {folded ? null : <ul className={list}>{rows}</ul>}
-          </section>
-        )
-      })}
-      {find === "" && can(view.myPermissions, "ManageRooms") ? (
-        <button
-          type="button"
-          className={cn(line(false), "mt-1 text-accent-text")}
-          onClick={() => openSheet({ _tag: "AddRoom", groupId })}
-        >
-          <span className="flex w-6 shrink-0 justify-center">
-            <Icon name="plus" size={20} />
-          </span>
-          {t("list.addRoom")}
-        </button>
-      ) : null}
-    </>
-  )
-}
+const RoomsBack = () =>
+  useMobile() ? <IconButton label={t("common.backToChats")} icon="back" className="-m-2" onClick={back} /> : null
+
+const WIDTHS = ["w-1/2", "w-2/3", "w-2/5", "w-3/5"]
 
 export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   const view = useSessionState().store.groups[groupId]
-  if (!view) return null
+  if (view) return <Rooms key={groupId} view={view} />
+  return (
+    <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
+      <RoomsBack />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
+      ))}
+    </div>
+  )
+}
+
+const Rooms = ({ view }: { view: GroupView }) => {
+  const { store } = useSessionState()
+  const [find, setFind] = useState("")
+  const { folded, toggle } = useFolds(view)
+  const { draw, sheet } = useRoomItem(view, toggle)
+  const { channels } = store.server.rules
+  const items = useMemo(() => roomItems(view, { folded, find, channels }), [view, folded, find, channels])
+  const adds = can(view.myPermissions, "ManageRooms") && find === ""
+  const single = useMobile()
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
+      {single ? (
+        <div className="px-3 pb-1">
+          <Offline />
+        </div>
+      ) : null}
+      {view.rooms.length >= MANY_ROOMS ? (
+        <div className="px-3 pb-2">
+          <SearchPill
+            label={t("gs.findRoom")}
+            placeholder={`${t("gs.findRoom")} (${formatNumber(view.rooms.length)})`}
+            value={find}
+            onChange={setFind}
+          />
+        </div>
+      ) : null}
       <nav
         aria-label={t("group.roomsIn", { name: view.group.name })}
-        className="min-h-0 flex-1 overflow-y-auto pb-6 max-md:pb-[max(24px,env(safe-area-inset-bottom))]"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <KeepLive />
-        <GroupRooms view={view} />
+        {items.length === 0 ? (
+          <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} />
+        ) : (
+          <UI.VirtualList
+            items={items}
+            itemKey={(x) => x.key}
+            estimatedRowHeight={48}
+            overscan={4}
+            initialRowCount={24}
+            keyboardDismissMode="on-drag"
+            style={{ flex: 1, scrollbarWidth: single ? "none" : "thin" }}
+            renderItem={draw}
+            header={<KeepLive />}
+            footer={
+              <div className="px-2 pt-2 pb-6">
+                {adds ? (
+                  <button
+                    type="button"
+                    className={cn(ROW, "font-semibold text-accent-text")}
+                    onClick={() => openSheet({ _tag: "AddRoom", groupId: view.group.id })}
+                  >
+                    <span className="flex w-6 shrink-0 justify-center">
+                      <Icon name="plus" size={19} />
+                    </span>
+                    {t("gs.addRoom")}
+                  </button>
+                ) : null}
+              </div>
+            }
+          />
+        )}
       </nav>
+      {sheet}
     </div>
   )
 }

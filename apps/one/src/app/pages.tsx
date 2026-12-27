@@ -6,26 +6,29 @@ import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
 import { ChannelPane } from "../features/channels/ChannelPane.tsx"
 import { FeedPane } from "../features/channels/Feed.tsx"
-import { ChannelInvitePane } from "../features/channels/sheets.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
-import { SearchButton } from "../features/shell/SearchButton.tsx"
+import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
 import { InboxPage } from "../features/shell/InboxPage.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
+import { PersonJoin } from "../features/join/PersonJoin.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
+import { DeletedPage } from "../features/group/DeletedPage.tsx"
+import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
+import { GroupPages } from "../features/group/settings/GroupPages.tsx"
 import { SettingsView } from "../features/settings/SettingsView.tsx"
 import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
 import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
-import { PageHeader } from "../ui/index.ts"
 import { NotFoundPane } from "./NotFoundPane.tsx"
-import { type AppRoute, back, conversationHref, replace, withSide } from "./nav.ts"
+import { type AppRoute, conversationHref, replace, withSide } from "./nav.ts"
 
 export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
-  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card. */
-  readonly kind: "chat" | "card" | "empty"
+  /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card;
+   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards. */
+  readonly kind: "chat" | "card" | "pane" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -42,6 +45,7 @@ const titleOf = (store: Store, conversationId: string): string => {
 }
 
 const card = (key: string, node: ReactNode): Page => ({ key, kind: "card", node })
+const pane = (key: string, node: ReactNode): Page => ({ key, kind: "pane", node })
 
 /** The page for `route`; null when its pane is closed (with one pane, a tab is its list alone). */
 export const pageOf = (
@@ -49,7 +53,7 @@ export const pageOf = (
   store: Store,
   o: { readonly single: boolean; readonly conversationId: string | null; readonly missing: boolean },
 ): Page | null => {
-  if (o.missing) return card("missing", <NotFoundPane />)
+  if (o.missing) return "groupId" in route ? pane("missing", <GroupGone />) : card("missing", <NotFoundPane />)
   if (o.conversationId !== null)
     return {
       key: `c:${o.conversationId}`,
@@ -63,8 +67,13 @@ export const pageOf = (
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
       return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }
-    // A Room or a conversation still loading.
-    case "Room":
+    case "Room": {
+      const view = store.groups[route.groupId]
+      return view && !view.rooms.some((r) => r.room.id === route.roomId)
+        ? pane(`r:${route.roomId}`, <RoomClosed view={view} />)
+        : { key: "loading", kind: "chat", node: <Loading /> }
+    }
+    // Still loading.
     case "Conversation":
       return { key: "loading", kind: "chat", node: <Loading /> }
     case "Thread":
@@ -79,16 +88,21 @@ export const pageOf = (
         node: gated(<ChannelPane channelId={route.channelId} />),
       }
     case "ChannelInvite":
-      return card(`cj:${route.code}`, invited(o.single, gated(<ChannelInvitePane code={route.code} />)))
+      return card(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
+    case "PersonInvite":
+      return card(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
     case "Inbox":
       return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)
     case "SettingsPage":
+      if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return card("settings", <SettingsView key={route.page} page={route.page} />)
     case "Join":
-      return card(`join:${route.code}`, invited(o.single, <JoinView code={route.code} />))
+      return card(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
+    case "GroupSettings":
+      return pane(`gs:${route.groupId}`, <GroupPages key={pageKey(route)} route={route} />)
     case "StickerPack":
       return card(`pack:${route.packId}`, <StickerPackRoute packId={route.packId} />)
     case "BotTemplate":
@@ -98,15 +112,10 @@ export const pageOf = (
   }
 }
 
-const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
+/** Each page starts at its top; the one before it is gone. */
+const pageKey = (r: Extract<AppRoute, { _tag: "GroupSettings" }>) => [r.page, r.id, r.part].join("/")
 
-/** An invite's page has no top bar of its own: with one pane it needs the way back. */
-const invited = (single: boolean, node: ReactNode) => (
-  <>
-    {single ? <PageHeader title="" onBack={back} end={<SearchButton />} /> : null}
-    {node}
-  </>
-)
+const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 
 const Loading = () => (
   <div role="status" className="flex flex-1 items-center justify-center text-sub text-muted">

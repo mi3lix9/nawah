@@ -15,13 +15,12 @@ import {
 } from "@nawah/client"
 import type { BotWithStatus, PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
-import { useMobile } from "../../app/layout.ts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, ContextMenu, IconButton, useToast, SearchPill, KeepLive } from "../../ui/index.ts"
-import { RoleTag } from "../group/GroupSettings.tsx"
+import { RoleTag } from "../group/RoleTag.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useListTop } from "./listTop.ts"
@@ -130,7 +129,6 @@ const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode
 export const PeopleList = () => {
   const top = useListTop("contacts")
   const { store } = useSessionState()
-  const mobile = useMobile()
   const view = useHomeGroup()
   const members = useGroupMembers(view)
   const [query, setQuery] = useState("")

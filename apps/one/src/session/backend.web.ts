@@ -1,6 +1,8 @@
-// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
+// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
+// of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
-// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks`.
+// `&fresh` (an account made a moment ago), `&down` (no answer),
+// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -49,6 +51,13 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           needsSetup: query.has("setup"),
           ...(query.has("chats") ? { chats: query.get("chats") as "many" } : {}),
           ...(query.has("net") ? { network: query.get("net") as "down" } : {}),
+          big: query.has("big"),
+          member: query.get("as") === "member",
+          offline: query.has("offline"),
+          fail: query.get("fail")?.split(",") ?? [],
+          wait: query.get("wait")?.split(",") ?? [],
+          fresh: query.has("fresh"),
+          down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // Somebody I don't know asks to chat.

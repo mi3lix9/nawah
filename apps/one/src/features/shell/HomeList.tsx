@@ -22,6 +22,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, SkeletonRows } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
+import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
 import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 import { AccountButton } from "./AccountMenu.tsx"
@@ -100,6 +101,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const picking = useUi((u) => u.picking)
   const kind = useUi((u) => u.listKind)
   const picked = useUi((u) => u.folderId)
+  const firstRun = useUi((u) => u.firstRun)
   /** How far down the list is: past the stories their stack stands in the header, and much further a way back up. */
   const [far, setFar] = useState(0)
   const tick = useNow()
@@ -121,7 +123,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
 
   const top = plain ? (
     <>
-      {short ? null : <StoryRow folded={false} />}
+      {short || store.home.length === 0 ? null : <StoryRow folded={false} />}
       {short ? null : <NeedCard />}
       <RequestsCard now={now} />
       {few ? null : (
@@ -150,16 +152,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
     chats === "failed" ? (
       <Failed title={t("list.failed")} text={t("list.failedText")} onRetry={session.reload} />
     ) : store.home.length === 0 ? (
-      <Empty
-        icon="chat"
-        title={t("list.emptyTitle")}
-        text={t("list.emptyText")}
-        action={
-          <Button variant="main" onClick={() => setUi({ newOpen: true })}>
-            {t("newChat")}
-          </Button>
-        }
-      />
+      // With one pane the ways to someone are here; beside a list they are the page.
+      single && me ? (
+        <FirstChats />
+      ) : (
+        <p className="m-0 px-6 py-10 text-center text-sub text-muted">{t("first.here")}</p>
+      )
     ) : (
       <Empty
         icon="filter"
@@ -225,7 +223,9 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               }
               empty={empty}
               footer={
-                few && store.home.length === 1 ? (
+                plain && kind === "all" && folderId === null && firstRun !== null && firstRun === me?.person.id ? (
+                  <MoreChats />
+                ) : few && store.home.length === 1 ? (
                   <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
                     {t("list.oneHint")}
                     <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>

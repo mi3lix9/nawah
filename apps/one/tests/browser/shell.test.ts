@@ -219,6 +219,8 @@ test(
 const draft = (app: App) =>
   app.read<string>('return pane("main").querySelector("[contenteditable], textarea")?.textContent ?? ""')
 const type = (app: App, text: string) => app.view.type(text)
+const says = (app: App, words: string) =>
+  app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(words)})`)
 const focused = (app: App) => app.read<string>('return document.activeElement?.getAttribute("aria-label") ?? ""')
 
 test(
@@ -499,7 +501,7 @@ test(
 )
 
 test(
-  "a Group on Nothing stops counting on the tab, and a Room can have its own level",
+  "a Group on Nothing stops counting on the tab, and keeps its unread, quietly",
   async () => {
     const app = await open("/", 1440, 900)
     const count = () => app.read<number>('return Number(/([0-9]+) unread/.exec(said(named("Chats")))?.[1] ?? 0)')
@@ -521,38 +523,33 @@ test(
     await app.tap("Nothing")
     await comes(count, before - 1)
     await comes(() => app.has("Book Club, Group, Muted"), true)
-    await app.tap("Nawah Team")
-    await sleep(SLIDE)
-    await openMenu("design")
-    await app.tap("Tell me about")
-    await sleep(300)
-    await app.tap("Mentions and replies")
-    await sleep(SLIDE)
-    await openMenu("design")
-    await app.tap("Tell me about")
-    await sleep(300)
-    await comes(
-      () =>
-        app.read<string>('return document.querySelector("[role=menuitemradio][aria-checked=true]")?.textContent ?? ""'),
-      "Mentions and replies",
-    )
   },
   LONG,
 )
 
 test(
-  "my invite link is in New Chat, and a new one takes its place",
+  "my invite link is one press into New Chat",
   async () => {
     const app = await open("/", 390, 844)
     await app.tap("New Chat, Group or Bot")
     await app.tap("Invite someone")
-    const link = () => app.read<string>(`return document.querySelector('[aria-label="Your link"]')?.textContent ?? ""`)
-    const first = await until("the link", link)
-    expect(first).toContain("/u/")
-    await app.tap("Make a new link")
-    await sleep(500)
-    await app.read('[...document.querySelectorAll("[role=alertdialog] button")][0].click()')
-    await comes(async () => (await link()) !== first, true)
+    await until("the link", () => app.read<boolean>('return document.body.innerText.includes("/u/")'))
+  },
+  LONG,
+)
+
+test(
+  "a chat with unsent text says so in the list, until it is sent or gone",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[contenteditable], textarea").focus()')
+    await type(app, "half a thought")
+    await comes(() => draft(app), "half a thought")
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await comes(async () => (await says(app, "Draft:")) && (await says(app, "half a thought")), true)
   },
   LONG,
 )
@@ -582,8 +579,6 @@ const signedInBefore = (store: Store) => (server: string) => {
   )
   return kept
 }
-const says = (app: App, words: string) =>
-  app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(words)})`)
 
 test(
   "started without its server, a signed-in person sees their chats, and that they are offline",

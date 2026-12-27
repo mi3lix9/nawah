@@ -5,7 +5,7 @@ import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { cn } from "../../ui/index.ts"
 import { draftTarget } from "../conversation/composer/send.ts"
-import { connectionEmoji } from "./ConnectionsTab.tsx"
+import { connectionEmoji } from "./connectionEmoji.ts"
 import { loadConnections, loadContacts, useLoad } from "./data.ts"
 
 export const VisibilityStrip = ({ draftKey, store }: { draftKey: string; store: Store }) => {

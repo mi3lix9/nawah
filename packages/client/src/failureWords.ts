@@ -1,6 +1,7 @@
-// The server's known failures (contracts `FAILURES`) in the app's language. A failure without a code, or with one from a
-// newer server, keeps the server's own words.
+// The server's known failures (contracts `FAILURES`) in the app's language. One without a code may be known by its
+// text (groupRefusals.ts); otherwise, and with a code from a newer server, it keeps the server's own words.
 import { type FailureCode, FAILURES } from "@nawah/contracts"
+import { groupRefusal } from "./groupRefusals.ts"
 import { makeT, type Translation } from "@nawah/ui/i18n"
 
 const ar: Translation<typeof FAILURES> = {
@@ -31,4 +32,6 @@ export const failureAr = ar
 const tFailure = makeT(FAILURES, ar)
 
 export const failureWords = (e: { readonly message: string; readonly code?: string | undefined }): string =>
-  e.code !== undefined && Object.hasOwn(FAILURES, e.code) ? tFailure(e.code as FailureCode) : e.message
+  e.code !== undefined && Object.hasOwn(FAILURES, e.code)
+    ? tFailure(e.code as FailureCode)
+    : (groupRefusal(e.message) ?? e.message)

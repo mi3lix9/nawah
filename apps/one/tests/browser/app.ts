@@ -58,9 +58,9 @@ export const comes = async <A extends string | number | boolean>(f: () => Promis
 /** What the tests read in the page: the visible things by name, and the panes. */
 const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
-  // What is hidden from a screen reader (a photo's initials) is no part of a name.
+  // With or without what is hidden from a screen reader: a photo's initials, a Room's icon.
   const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
-  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? said(e)).startsWith(name))
+  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
@@ -120,6 +120,11 @@ export const open = async (
     key: async (key: string) => {
       await view.press(key as never)
       await sleep(60)
+    },
+    /** Types into what has the focus. */
+    type: async (text: string) => {
+      await view.cdp("Input.insertText", { text })
+      await sleep(30)
     },
     has: (name: string) => read<boolean>(`return named(${JSON.stringify(name)}) !== undefined`),
     box: (id: string) => read<{ x: number; y: number; w: number; h: number }>(`return box(pane("${id}"))`),

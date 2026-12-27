@@ -181,17 +181,10 @@ export class FakeGroupLife {
         after === null || m.joinedAt > after.joinedAt || (m.joinedAt === after.joinedAt && m.memberId > after.memberId),
     )
     const members = rest.slice(0, limit)
-    const shown = new Set<string>(members.map((m) => m.memberId))
-    const everyone = this.db.groupMembers(groupId)
     const last = members.at(-1)
     return {
       members,
-      profiles: {
-        people: everyone.people.filter((p) => shown.has(p.person.id)),
-        bots: everyone.bots.filter((b) => shown.has(b.bot.id)),
-        guests: [],
-        former: [],
-      },
+      profiles: this.db.profiles(members.map((m) => m.memberId)),
       total: matches.length,
       next: rest.length > limit && last ? { joinedAt: last.joinedAt, memberId: last.memberId } : null,
     }

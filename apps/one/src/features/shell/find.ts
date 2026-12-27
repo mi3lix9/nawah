@@ -1,7 +1,6 @@
 // Search from every screen: my chats, Groups and Channels, people in my Contacts, Rooms, and the messages this device
 // has, which stand in for the server's (./useSearchAll.ts) until it answers. Pure.
 import {
-  directory,
   homeRowActivity,
   homeRowTitle,
   isMainFlow,
@@ -140,4 +139,3 @@ export const addSearch = (last: ReadonlyArray<string>, query: string): ReadonlyA
   const q = query.trim()
   return q.length < 2 ? last : [q, ...last.filter((x) => plain(x) !== plain(q))].slice(0, RECENT)
 }
-export const authorName = (store: Store, m: Message) => directory(store).get(m.authorId)?.name ?? ""
