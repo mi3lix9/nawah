@@ -5,6 +5,7 @@ import { navigate, pastStoriesHref } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, IconButton, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
+import { word } from "../../ui/words.ts"
 import { pickGallery, takePhoto } from "../conversation/attach/pick.ts"
 import type { Picked } from "../conversation/attach/picked.ts"
 import { GroupAvatar } from "../shell/avatars.tsx"
@@ -78,7 +79,7 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
                   .finally(() => setPosting(false))
               }}
             >
-              {t("offline.retry")}
+              {word("tryAgain")}
             </Button>
             <IconButton label={t("sto.discard")} icon="trash" disabled={posting} onClick={() => setUnsent(null)} />
           </div>

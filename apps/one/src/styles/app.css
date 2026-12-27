@@ -508,3 +508,16 @@ dialog[open],
 .post-fade {
   mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
+
+/* The welcome: the bar of the scene on screen fills while it plays; how long that takes comes from the scene. */
+@keyframes start-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+.start-fill {
+  animation: start-fill var(--fade-time) steps(100) both;
+}

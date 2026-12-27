@@ -18,6 +18,7 @@ import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Empty, Failed, Icon, press } from "../../ui/index.ts"
+import { word } from "../../ui/words.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { loadFeed, loadSaved } from "./data.ts"
@@ -303,7 +304,7 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
           state === "moreFailed" ? (
             <div className="flex flex-col items-center gap-2 p-4 text-center text-meta text-ink-2">
               <span role="alert">{t("feed.olderFailed")}</span>
-              <Button onClick={() => load(true)}>{t("offline.retry")}</Button>
+              <Button onClick={() => load(true)}>{word("tryAgain")}</Button>
             </div>
           ) : (
             <End card={card}>

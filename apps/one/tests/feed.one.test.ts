@@ -1,7 +1,6 @@
 import type { ChannelTopic, Message, PersonWithStatus, StoryRing } from "@nawah/contracts"
 import { expect, test } from "one/test"
 import { added, badTopics, moved } from "../src/features/channels/topicList.ts"
-import { inviteIn } from "../src/features/contacts/links.ts"
 import { contactRows, contactsNamed } from "../src/features/contacts/rows.ts"
 import { sharedRows } from "../src/features/media/shared.ts"
 import { step, tapped, thrown, toOwner } from "../src/features/stories/play.ts"
@@ -63,14 +62,6 @@ test("a contact is found by my name for them, by their own and by their @handle"
   expect(ids("hadd")).toEqual(["omar"])
   expect(ids("@sar")).toEqual(["sara"])
   expect(ids(" ").length).toBe(3)
-})
-
-test("a personal invite link is told from a name", () => {
-  expect(inviteIn("https://chat.example/u/k7m2")).toBe("k7m2")
-  expect(inviteIn(" /u/k7m2/?from=x ")).toBe("k7m2")
-  expect(inviteIn("https://chat.example/join/k7m2")).toBe(null)
-  expect(inviteIn("ulla")).toBe(null)
-  expect(inviteIn("https://chat.example/u/%E0%A4%A")).toBe(null)
 })
 
 // ---- Topics -----------------------------------------------------------------------------------------------

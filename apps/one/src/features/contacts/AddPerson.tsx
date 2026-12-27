@@ -1,5 +1,5 @@
 // Find people on this server: a tap opens the chat, Add puts them in my Contacts.
-import { isContact, shownName } from "@nawah/client"
+import { inviteOf, isContact, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
@@ -10,7 +10,6 @@ import { ringInside } from "../../ui/press.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { usePersonActions } from "./actions.ts"
 import { LinkedPerson } from "./LinkedPerson.tsx"
-import { inviteIn } from "./links.ts"
 
 /** Long enough that a name isn't asked for letter by letter. */
 const PAUSE = 250
@@ -33,7 +32,8 @@ export const AddPerson = ({
   const [tries, setTries] = useState(0)
   const [adding, setAdding] = useState<string | null>(null)
   const offline = connection === "offline"
-  const code = inviteIn(query)
+  const invite = inviteOf(query)
+  const code = invite?.kind === "person" ? invite.code : null
   const q = code === null ? query.trim().replace(/^@/, "") : ""
   useEffect(() => {
     if (q.length < 2 || offline) return setFound(null)

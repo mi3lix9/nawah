@@ -1,5 +1,6 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
-// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
+// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
+// `&fresh` (an account made a moment ago), `&down` (no answer).
 // Its troubles: `&offline` (the connection drops after a moment), `&hold=me.sessions` and `&fail=push.settings,…` (calls that
 // never answer, or always fail). `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
@@ -49,6 +50,8 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          fresh: query.has("fresh"),
+          down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         for (const tag of query.get("hold")?.split(",") ?? []) db.trouble.hold.add(tag)

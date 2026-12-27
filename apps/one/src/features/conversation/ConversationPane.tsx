@@ -16,6 +16,7 @@ import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
+import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { usePrivateRows } from "../summaries/PrivateMessages.tsx"
@@ -140,7 +141,10 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       ) : blockedWith ? (
         <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
       ) : (
-        <Composer conversationId={conversationId} threadRootId={null} />
+        <>
+          <FirstBar conversationId={conversationId} />
+          <Composer conversationId={conversationId} threadRootId={null} />
+        </>
       )}
     </section>
   )

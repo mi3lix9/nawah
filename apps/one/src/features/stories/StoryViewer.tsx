@@ -26,6 +26,7 @@ import {
   Sheet,
   useToast,
 } from "../../ui/index.ts"
+import { word } from "../../ui/words.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
@@ -133,7 +134,7 @@ const Instead = ({
     <p className="m-0 text-sub">{text}</p>
     {onRetry ? (
       <Button className="mt-3 bg-stage-ctl text-stage-ink" onClick={onRetry}>
-        {t("offline.retry")}
+        {word("tryAgain")}
       </Button>
     ) : null}
   </div>
@@ -357,7 +358,7 @@ const Playing = ({
     ...(saves ? [{ value: "save", label: t("sto.saveDevice"), icon: "download" as const }] : []),
     ...(mine
       ? [{ value: "delete", label: t("story.delete"), icon: "trash" as const, danger: true, separated: true }]
-      : [{ value: "hide", label: t("sto.hide"), icon: "eye" as const }]),
+      : [{ value: "hide", label: t("sto.hide"), icon: "eyeOff" as const }]),
   ]
   const pick = (v: string) => {
     switch (v) {

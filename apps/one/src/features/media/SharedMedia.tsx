@@ -20,6 +20,7 @@ import {
   Skeleton,
   SkeletonRows,
 } from "../../ui/index.ts"
+import { word } from "../../ui/words.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { MessageContent } from "../conversation/message/Content.tsx"
@@ -234,7 +235,7 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
             footer={
               <div className="flex justify-center p-4 text-meta text-muted">
                 {state === "moreFailed" ? (
-                  <Button onClick={again}>{t("offline.retry")}</Button>
+                  <Button onClick={again}>{word("tryAgain")}</Button>
                 ) : state === "loading" ? (
                   <span role="status">{t("common.loading")}</span>
                 ) : null}

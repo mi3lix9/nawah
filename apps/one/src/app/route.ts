@@ -54,6 +54,8 @@ export type AppRoute =
   | { readonly _tag: "GroupChannel"; readonly groupId: string; readonly channelId: string }
   /** A channel's invite link: its preview with Join. */
   | { readonly _tag: "ChannelInvite"; readonly code: string }
+  /** A person's own invite link: opens a Chat with them. */
+  | { readonly _tag: "PersonInvite"; readonly code: string }
   /** A sticker pack's link: opens its sheet. */
   | { readonly _tag: "StickerPack"; readonly packId: string }
   /** A Bot template's link: opens its preview. */
@@ -84,6 +86,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
   if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }
+  if (a === "u" && b && p.length === 2) return { _tag: "PersonInvite", code: b }
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
