@@ -261,8 +261,25 @@ export function LiveEditor(p: EditorProps) {
       writeSel(node, { start: n, end: n })
     }
     go()
-    const frame = requestAnimationFrame(go)
-    return () => cancelAnimationFrame(frame)
+    // On a slow page that frame comes late: whoever has gone on with a key or a press by then isn't called back.
+    let gone = false
+    const leave = () => {
+      gone = true
+    }
+    addEventListener("keydown", leave, true)
+    addEventListener("pointerdown", leave, true)
+    const stop = () => {
+      removeEventListener("keydown", leave, true)
+      removeEventListener("pointerdown", leave, true)
+    }
+    const frame = requestAnimationFrame(() => {
+      stop()
+      if (!gone) go()
+    })
+    return () => {
+      stop()
+      cancelAnimationFrame(frame)
+    }
   }, [p.focus])
 
   return (

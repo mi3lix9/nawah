@@ -17,6 +17,7 @@ import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
 import { editKey, focusComposer, reloadStickers, replyTo, threadKey } from "../composer/send.ts"
+import { leftComposer } from "../composer/touch" // no extension: the platform file wins
 import { usedSticker } from "../../stickers/actions.ts"
 import { jumpToQuoted } from "../jump.ts"
 import type { Where } from "../reveal.ts"
@@ -40,7 +41,7 @@ export const startEdit = (m: Message, key: string) => {
   focusComposer(edit)
 }
 
-/** Ends an edit; the composer goes back to what was being written. */
+/** Ends an edit; the composer goes back to what was being written, and takes the focus unless I went on elsewhere. */
 export const cancelEdit = () => {
   const e = getUi().editing
   if (!e) return
@@ -49,7 +50,7 @@ export const cancelEdit = () => {
     const { [editKey(e.messageId)]: _picks, ...stickerPicks } = u.stickerPicks
     return { editing: null, drafts, stickerPicks }
   })
-  focusComposer(e.key)
+  if (!leftComposer()) focusComposer(e.key)
 }
 
 export const useMessageActions = () => {

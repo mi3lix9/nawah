@@ -6,3 +6,5 @@ export const busyElsewhere = () =>
   document.querySelector("[data-surface]") !== null
 /** Nothing has the keyboard: what had it was taken away. */
 export const focusLost = () => document.activeElement === null || document.activeElement === document.body
+/** The keyboard has gone from the composer to something else on the page. */
+export const leftComposer = () => !focusLost() && document.activeElement?.closest("[data-composer]") == null

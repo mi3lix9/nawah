@@ -295,3 +295,33 @@ test(
   },
   LONG,
 )
+
+test(
+  "a change that is saved late leaves the focus where I went meanwhile",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await openChat(app, "Hussein Al-Hakim")
+    // A slow server, then a slow page: the frame in which the composer takes the focus again comes late.
+    for (const late of [
+      'nawahFake.trouble.slow.set("messages.edit", 1200)',
+      "nawahFake.trouble.slow.clear(); const next = requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => next(f), 400)",
+    ]) {
+      await app.read('pane("main").querySelector("[contenteditable]").focus()')
+      await app.key("ArrowUp")
+      await until("the edit", async () => /^composer:./.test(await focus(app)))
+      await type(app, " x")
+      await app.read(late)
+      await app.key("Enter")
+      if (late.includes("next")) await comes(() => focus(app), "composer:")
+      await app.key("Tab")
+      await shiftTab(app)
+      await app.read('document.querySelector("[data-stop]").focus()')
+      await app.key("ArrowDown")
+      const there = await focus(app)
+      expect(there).not.toContain("composer:")
+      await sleep(1600)
+      expect(await focus(app)).toBe(there)
+    }
+  },
+  LONG,
+)
