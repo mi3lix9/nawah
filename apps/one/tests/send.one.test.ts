@@ -10,7 +10,7 @@ const getUi = () => ui
 const setUi = (patch: Partial<Ui> | ((u: Ui) => Partial<Ui>)) =>
   void (ui = { ...ui, ...(typeof patch === "function" ? patch(ui) : patch) })
 let opened: Promise<unknown> = Promise.resolve()
-const { submitDraft, sendSticker, sendContent, retrySend, discardSend, editSend } = makeSender({
+const { submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend, editSend } = makeSender({
   get: getUi,
   set: setUi,
   focus: () => {},
@@ -89,9 +89,10 @@ test("an internal note stays one, whatever it carries", async () => {
   sendSticker(s.session, CHAT, { id: "s_1", name: "ok", tags: ["🙂"], packId: "k_1" } as never)
   setUi({ drafts: { [CHAT]: "words" } })
   submitDraft(s.session, CHAT)
+  sendText(s.session, CHAT, "Yes, do it")
   await wait(80)
-  expect(s.got.length).toBe(4)
-  expect(s.got.map((p) => p.visibility)).toEqual(["internal", "internal", "internal", "internal"])
+  expect(s.got.length).toBe(5)
+  expect(s.got.every((p) => p.visibility === "internal")).toBe(true)
 })
 
 test("cancelled while its photo goes up, it is never sent, also when it is put back meanwhile", async () => {

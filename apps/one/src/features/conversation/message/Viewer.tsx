@@ -12,17 +12,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../../app/layout.ts"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
-import { type Box, boxOf, flight, reducedMotion, smooth, snappy, spring } from "../../../motion/index.ts"
+import { type Box, boxOf, flight, reducedMotion, smooth, snappy, speedometer, spring } from "../../../motion/index.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Confirm, Icon, IconButton, type IconName, Layer, press, useToast } from "../../../ui/index.ts"
-import { enter } from "../../../ui/behind"
+import { enter, focused } from "../../../ui/behind"
 import { pushDismiss } from "../../../ui/dismiss.ts"
+import { useNoticePlace } from "../../../ui/noticePlace.ts"
+import { Notices, useNotices } from "../../../ui/Notices.tsx"
 import type { MessageActions } from "./actions.ts"
 import { openUrl } from "./open"
 import { canShare, shareMedia } from "./share"
 import { useMedia, useMediaUrl } from "./useMediaUrl.ts"
 import { VideoStage, VideoThumb } from "./Video"
 
+export interface ViewerPhoto {
+  readonly m: Message
+  readonly media: Media
+}
+
+/** Small pictures on each side of the open one: a chat may have thousands. */
+const AROUND = 9
 const web = process.env.ONE_PLATFORM === "web"
 const ZOOM = 2.5
 const MOST = 5
@@ -95,20 +104,22 @@ const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; fl
 )
 
 export const Viewer = ({
-  message: m,
-  items,
+  photos,
   start,
   from,
   act,
+  onChanged,
   onAt,
   onClose,
 }: {
-  message: Message
-  items: ReadonlyArray<Media>
+  /** In the order they are swiped through, each with the message it is in: one message's, or all of a chat's. */
+  photos: ReadonlyArray<ViewerPhoto>
   start: number
   /** Where the item at an index stands in the bubble, to fly out of and back into; null when it is off the screen. */
   from: (index: number) => Box | null
   act: MessageActions
+  /** A message as it is with one of its photos deleted. */
+  onChanged?: (message: Message) => void
   /** Which one is open: its place in the bubble is empty meanwhile. */
   onAt: (index: number) => void
   onClose: () => void
@@ -123,12 +134,19 @@ export const Viewer = ({
   const [at, setAt] = useState(start)
   const [zoomed, setZoomed] = useState(false)
   // One deleted here or elsewhere leaves the row while I look at it.
-  const item = items[at] ?? items.at(-1)!
+  const { m, media: item } = photos[at] ?? photos.at(-1)!
+  const items = photos.map((x) => x.media)
+  const keyOf = (i: number) => `${photos[i]!.m.id} ${photos[i]!.media.id}`
+  /** How many of them its message has. */
+  const own = photos.filter((x) => x.m.id === m.id).length
   const url = useMediaUrl(item.id)
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const closing = useRef(false)
+  const had = useRef(focused())
+  const holds = useNoticePlace(true)
+  const notices = useNotices().length
 
   /** The row of pictures, dragged sideways; the open one, pulled down; how far it has flown; the dark behind it. */
   const row = useValue(0)
@@ -188,7 +206,7 @@ export const Viewer = ({
   const close = (then?: () => void) => {
     if (closing.current) return
     closing.current = true
-    const f = items[at]!.kind === "video" ? null : away(at)
+    const f = item.kind === "video" ? null : away(at)
     const done = () => {
       onClose()
       then?.()
@@ -203,7 +221,7 @@ export const Viewer = ({
   }
   const live = useRef(close)
   live.current = close
-  useLayoutEffect(() => enter(box.current), [])
+  useLayoutEffect(() => enter(box.current, null, had.current), [])
   useEffect(() => pushDismiss(() => live.current()), [])
 
   const rest = () => {
@@ -232,8 +250,10 @@ export const Viewer = ({
     })
   }
 
+  const [speed] = useState(() => speedometer())
   const held = useRef({ x: 0, y: 0, axis: null as "x" | "y" | null })
   const drag = Gestures.pan({
+    onBegin: speed.start,
     onStart: () => {
       for (const v of [row, pull, pan.x, pan.y]) v.stopAnimation()
       held.current = zoomed
@@ -242,6 +262,7 @@ export const Viewer = ({
     },
     onChange: (e) => {
       const h = held.current
+      speed.move(e.translation)
       if (zoomed) {
         const most = (v: number, room: number) => Math.max(-room, Math.min(room, v))
         pan.x.set(most(h.x + e.translation.x, (win.width * (zoom.get() - 1)) / 2))
@@ -254,16 +275,17 @@ export const Viewer = ({
       // Past the first and the last it gives, and comes back.
       row.set(items[at + (to * side > 0 ? 1 : -1)] ? to : to / 3)
     },
-    onFinalize: (e) => {
+    onFinalize: (e, ok) => {
       if (zoomed || held.current.axis === null) return
+      const v = ok ? speed.release(e.translation) : { x: 0, y: 0 }
       if (held.current.axis === "y") {
-        if (Math.abs(pull.get()) > 110 || Math.abs(e.velocity.y) > 900) return live.current()
-        return void spring(pull, 0, snappy, e.velocity.y)
+        if (Math.abs(pull.get()) > 110 || Math.abs(v.y) > 900) return live.current()
+        return void spring(pull, 0, snappy, v.y)
       }
-      const far = Math.abs(row.get()) > win.width / 4 || Math.abs(e.velocity.x) > 500
+      const far = Math.abs(row.get()) > win.width / 4 || Math.abs(v.x) > 500
       const d = row.get() * side > 0 ? 1 : -1
-      if (far) go(d, e.velocity.x)
-      else void spring(row, 0, snappy, e.velocity.x)
+      if (far) go(d, v.x)
+      else void spring(row, 0, snappy, v.x)
     },
   })
   const pinched = useRef(1)
@@ -287,6 +309,10 @@ export const Viewer = ({
   const touch = useGesture(video ? drag : Gestures.simultaneous(drag, pinch, twice))
 
   useEffect(() => onAt(at), [at])
+  const thumb = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    thumb.current?.scrollIntoView?.({ inline: "center", block: "nearest" })
+  }, [at])
   useEffect(() => {
     if (!items[at]) setAt(Math.max(0, items.length - 1))
   }, [items.length])
@@ -294,10 +320,12 @@ export const Viewer = ({
   /** One of several goes alone, for everyone; the last one is the message itself, which has its own question. */
   const remove = () =>
     session.call("messages.deleteItem", { messageId: m.id, mediaId: item.id }).then(
-      (message) =>
+      (message) => {
         session.update((s) =>
           applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
-        ),
+        )
+        onChanged?.(message)
+      },
       () => toast(t("talk.notDeleted")),
     )
 
@@ -360,7 +388,7 @@ export const Viewer = ({
               {[at - 1, at, at + 1].map((i) =>
                 items[i] ? (
                   <div
-                    key={items[i].id}
+                    key={keyOf(i)}
                     aria-hidden={i !== at}
                     inert={i !== at}
                     className="absolute inset-0"
@@ -397,6 +425,10 @@ export const Viewer = ({
             )}
           </div>
 
+          {/* Between the photo and its buttons, where they cover neither. */}
+          {holds ? (
+            <Notices latest={size === "short"} className={cn("z-10 shrink-0 px-3", notices > 0 && "py-2")} />
+          ) : null}
           <div className="z-10 flex shrink-0 flex-col pb-2" motion={{ opacity: dark }}>
             {m.body !== "" && size !== "short" ? (
               <p className="m-0 max-h-24 overflow-y-auto px-5 pt-2 pb-1 text-center wrap-anywhere">
@@ -404,25 +436,33 @@ export const Viewer = ({
               </p>
             ) : null}
             {several && size !== "short" ? (
-              <div className="flex justify-center gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none]">
-                {items.map((x, i) => (
-                  <button
-                    key={x.id}
-                    type="button"
-                    aria-label={t(x.kind === "video" ? "see.video" : "see.photo", { n: i + 1, total: items.length })}
-                    aria-current={i === at}
-                    className={cn(
-                      "h-hit w-hit shrink-0 overflow-hidden rounded-tight focus-visible:-outline-offset-2",
-                      i === at ? "ring-2 ring-stage-ink" : "opacity-55",
-                    )}
-                    onClick={() => {
-                      if (zoomed) rest()
-                      setAt(i)
-                    }}
-                  >
-                    <Thumb m={x} />
-                  </button>
-                ))}
+              <div className="flex overflow-x-auto py-1.5 [scrollbar-width:none]">
+                <div className="mx-auto flex gap-1 px-2">
+                  {items.map((x, i) =>
+                    Math.abs(i - at) > AROUND ? null : (
+                      <button
+                        key={keyOf(i)}
+                        ref={i === at ? thumb : undefined}
+                        type="button"
+                        aria-label={t(x.kind === "video" ? "see.video" : "see.photo", {
+                          n: i + 1,
+                          total: items.length,
+                        })}
+                        aria-current={i === at}
+                        className={cn(
+                          "h-hit w-hit shrink-0 overflow-hidden rounded-tight focus-visible:-outline-offset-2",
+                          i === at ? "ring-2 ring-stage-ink" : "opacity-55",
+                        )}
+                        onClick={() => {
+                          if (zoomed) rest()
+                          setAt(i)
+                        }}
+                      >
+                        <Thumb m={x} />
+                      </button>
+                    ),
+                  )}
+                </div>
               </div>
             ) : null}
             <div className="flex justify-center gap-1 px-2 pt-1">
@@ -460,7 +500,7 @@ export const Viewer = ({
                   icon="trash"
                   label={t("talk.delete")}
                   onClick={() =>
-                    several ? setAsking(true) : close(() => openSheet({ _tag: "DeleteMessages", ids: [m.id] }))
+                    own > 1 ? setAsking(true) : close(() => openSheet({ _tag: "DeleteMessages", ids: [m.id] }))
                   }
                 />
               ) : null}
@@ -472,7 +512,7 @@ export const Viewer = ({
         open={asking}
         onClose={() => setAsking(false)}
         title={t(video ? "see.deleteVideo" : "see.deletePhoto")}
-        text={t("see.deleteText", { count: items.length - 1 })}
+        text={t("see.deleteText", { count: own - 1 })}
         action={t("talk.delete")}
         onConfirm={() => void remove()}
       />

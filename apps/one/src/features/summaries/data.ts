@@ -14,7 +14,7 @@ import {
 import type { GroupSummaries, MySummaries } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
-import { loadUntil } from "../conversation/load.ts"
+import { loadUntil } from "../conversation/pages.ts"
 import { jumpToMessage } from "../conversation/jump.ts"
 
 type Toast = (text: string) => void

@@ -402,7 +402,9 @@ const Writing = (p: ComposerProps) => {
       onKey={(key) => {
         if (list.length === 0) {
           const last =
-            key === "ArrowUp" && target ? lastEditable(store, target.conversationId, target.threadRootId) : null
+            key === "ArrowUp" && target
+              ? lastEditable(store, target.conversationId, target.threadRootId, getUi().goneIds)
+              : null
           if (last && draft === "" && editing === null) startEdit(last, placeKey)
           return
         }

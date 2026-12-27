@@ -27,11 +27,17 @@ test(
   "a long press opens the menu, letting go picks nothing, and it closes",
   async () => {
     const app = await open("/kit", 390, 844)
-    const at = await middle(app, "Right click me")
-    await touch(app, "touchStart", at.x, at.y)
+    // The page draws its buttons a moment before it listens to a finger on them.
     await sleep(SHEET)
-    await touch(app, "touchEnd")
-    await sleep(200)
+    const at = await middle(app, "Right click me")
+    // One's recognizer starts a moment after the page shows, and a press before that is lost: then it is pressed again.
+    await until("the menu", async () => {
+      await touch(app, "touchStart", at.x, at.y)
+      for (const end = Date.now() + 2000; Date.now() < end && (await surfaces(app)) === 0;) await sleep(40)
+      await touch(app, "touchEnd")
+      return (await surfaces(app)) > 0
+    })
+    await sleep(SHEET)
     expect(await surfaces(app)).toBe(1)
     await comes(() => app.read<string>('return document.querySelector("[data-last]").dataset.last'), "—")
     await app.key("Escape")
@@ -45,15 +51,24 @@ test(
   async () => {
     const app = await open("/kit", 390, 844)
     await app.tap("Long sheet")
+    await comes(() => surfaces(app), 1)
     await sleep(SHEET)
     const rest = await top(app)
     await touch(app, "touchStart", 195, 500)
-    for (let y = 510; y <= 600; y += 10) await touch(app, "touchMove", 195, y)
+    // Slowly: a flick would close it, and the speed is remembered for a moment after the finger rests.
+    for (let y = 510; y <= 600; y += 10) {
+      await touch(app, "touchMove", 195, y)
+      await sleep(40)
+    }
     await sleep(100)
     expect(await top(app)).toBeGreaterThan(rest + 40)
     await app.resize(394, 844)
     await sleep(100)
-    await touch(app, "touchMove", 195, 604)
+    // At rest before it lifts, so that it is no flick, which would close the sheet.
+    for (const y of [604, 602, 600]) {
+      await touch(app, "touchMove", 195, y)
+      await sleep(60)
+    }
     await touch(app, "touchEnd")
     await comes(() => top(app), rest)
   },

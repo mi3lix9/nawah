@@ -34,7 +34,7 @@ import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useAuth, useSessionState } from "../../session/provider.tsx"
+import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
@@ -136,12 +136,19 @@ const readFaces = (store: Store, conversationId: string) => {
 /** Longer than this, a person's message starts folded. */
 const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.body.split("\n").length > 16)
 const unfolded = new Set<string>()
+/** Letters that surely leave room for the time after them, on a narrow phone too. */
+const SHORT = 20
 
 /** The words, with the small print on their last line when both run the same way, else under them. */
 const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
   const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
   const blocks = parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)
-  const tucked = !folded && blocks.at(-1)?.type === "paragraph" && runsRtl(m.body) === (dirOf(locale()) === "rtl")
+  const tucked =
+    !folded &&
+    blocks.at(-1)?.type === "paragraph" &&
+    runsRtl(m.body) === (dirOf(locale()) === "rtl") &&
+    // Android counts one line too few for a bubble whose last line the time doesn't fit on, and it falls out below.
+    (web || (m.body.length <= SHORT && !m.body.includes("\n")))
   return (
     <>
       <div className={cn("relative min-w-0", folded && "max-h-60 overflow-hidden")}>
@@ -234,7 +241,8 @@ const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   return undefined
 }
 
-export const MessageRow = (p: MessageRowProps) => {
+export const MessageRow = (props: MessageRowProps) => {
+  const p = { ...props, message: useLiveMessage(props.message) }
   const { store } = useSessionState()
   const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
   if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />

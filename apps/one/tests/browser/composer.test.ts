@@ -23,7 +23,10 @@ const type = async (app: App, text: string) => {
 const draft = (app: App) => app.read<string>(`return document.querySelector("${EDITOR}").textContent`)
 const height = (app: App) =>
   app.read<number>('return Math.round(document.querySelector(".write-pill").getBoundingClientRect().height)')
-const net = (app: App, state: object) => app.read(`nawahFake.net.set(${JSON.stringify(state)})`)
+const net = (app: App, state: object) =>
+  app.read(
+    `const { offline, ...rest } = ${JSON.stringify(state)}; Object.assign(nawahFake.trouble, rest); if (offline !== undefined) nawahFake.trouble.setOnline(!offline)`,
+  )
 const bubbles = (app: App, text: string) =>
   app.read<number>(
     `return [...document.querySelectorAll("[data-bubble]")].filter((e) => e.textContent.includes(${JSON.stringify(text)})).length`,

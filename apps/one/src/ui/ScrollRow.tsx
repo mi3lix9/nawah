@@ -1,0 +1,67 @@
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react"
+import { reducedMotion } from "../motion/index.ts"
+import { cn } from "./cn.ts"
+import { Icon } from "./Icon.tsx"
+
+const web = process.env.ONE_PLATFORM === "web"
+
+/** Things side by side that may be more than fit: a finger swipes them, a mouse has an arrow at the edge there is more. */
+export const ScrollRow = ({
+  className,
+  children,
+  ...a11y
+}: {
+  className?: string
+  children: ReactNode
+  role?: "group" | "list"
+  "aria-label"?: string
+}) => {
+  const row = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState({ left: false, right: false })
+  const read = () => {
+    const el = row.current
+    if (!web || !el) return
+    // Right to left it counts down from 0.
+    const at = Math.abs(el.scrollLeft)
+    const rest = el.scrollWidth - el.clientWidth - at
+    const rtl = getComputedStyle(el).direction === "rtl"
+    const next = { left: rtl ? rest > 4 : at > 4, right: rtl ? at > 4 : rest > 4 }
+    setMore((was) => (was.left === next.left && was.right === next.right ? was : next))
+  }
+  useLayoutEffect(() => {
+    if (!web || !row.current) return
+    const seen = new ResizeObserver(read)
+    seen.observe(row.current)
+    return () => seen.disconnect()
+  }, [])
+  useLayoutEffect(read)
+  const go = (by: 1 | -1) => {
+    const el = row.current
+    el?.scrollBy({ left: by * el.clientWidth * 0.7, behavior: reducedMotion() ? "auto" : "smooth" })
+  }
+  const arrow = (side: "left" | "right") =>
+    more[side] ? (
+      // The keyboard goes through the things themselves, which come into view.
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        className={cn(
+          "absolute top-1/2 -mt-4 hidden h-8 w-8 items-center justify-center rounded-pill bg-bg text-ink shadow-(--shadow) [@media(hover:hover)]:flex",
+          side === "left" ? "left-1" : "right-1",
+        )}
+        onClick={() => go(side === "left" ? -1 : 1)}
+      >
+        <Icon name={side === "left" ? "chevronLeft" : "chevronRight"} size={18} />
+      </button>
+    ) : null
+  return (
+    <div className="relative min-w-0 flex-1">
+      <div ref={row} {...a11y} className={cn("flex overflow-x-auto [scrollbar-width:none]", className)} onScroll={read}>
+        {children}
+      </div>
+      {arrow("left")}
+      {arrow("right")}
+    </div>
+  )
+}

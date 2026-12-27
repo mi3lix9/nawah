@@ -16,6 +16,9 @@ const freePort = () => {
   return port
 }
 const serve = async () => {
+  // A build that is served already, to run the tests again and again.
+  const given = process.env["APP_URL"]
+  if (given) return { url: given, stop: () => {} }
   const out = mkdtempSync(join(tmpdir(), "nawah-shell-"))
   const url = `http://localhost:${freePort()}`
   if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
@@ -55,15 +58,27 @@ export const comes = async <A extends string | number | boolean>(f: () => Promis
 /** What the tests read in the page: the visible things by name, and the panes. */
 const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
-  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? e.textContent).startsWith(name))
+  // With or without what is hidden from a screen reader: a photo's initials, a Room's icon.
+  const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
+  const named = (name) => [...document.querySelectorAll("a, button, [role]:not([role=list], [role=listitem])")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
 
-/** Every page starts as on a new device, and keeps what it saves to itself, also over a reload. */
-const OWN_STORAGE = `Object.defineProperty(window, "localStorage", { value: sessionStorage })`
+/** Every page starts as on a new device, or with `kept` on it, and keeps what it saves to itself, also over a reload. */
+const ownStorage = (kept: Readonly<Record<string, string>>) => `
+  if (sessionStorage.getItem("started") === null)
+    for (const [k, v] of Object.entries({ started: "1", ...${JSON.stringify(kept)} })) sessionStorage.setItem(k, v)
+  Object.defineProperty(window, "localStorage", { value: sessionStorage })
+`
 
-export const open = async (path: string, width: number, height: number) => {
+/** With `device`, what this device has kept: the app then talks to a real server, and there is none at this address. */
+export const open = async (
+  path: string,
+  width: number,
+  height: number,
+  device?: (server: string) => Readonly<Record<string, string>>,
+) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
   const resize = (w: number, h: number) =>
@@ -113,6 +128,11 @@ export const open = async (path: string, width: number, height: number) => {
       await view.press(key as never)
       await sleep(60)
     },
+    /** Types into what has the focus. */
+    type: async (text: string) => {
+      await view.cdp("Input.insertText", { text })
+      await sleep(30)
+    },
     has: (name: string) => read<boolean>(`return named(${JSON.stringify(name)}) !== undefined`),
     box: (id: string) => read<{ x: number; y: number; w: number; h: number }>(`return box(pane("${id}"))`),
     path: () => read<string>("return location.pathname + location.search"),
@@ -122,8 +142,10 @@ export const open = async (path: string, width: number, height: number) => {
   // Several run side by side: each page behaves as the one in front.
   await view.cdp("Emulation.setFocusEmulationEnabled", { enabled: true })
   await until("the server", async () => (await fetch(url)).ok)
-  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: OWN_STORAGE })
-  await view.navigate(`${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
-  await until("the app", () => read<boolean>('return document.querySelector("[data-pane=list], main h1") !== null'))
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? {}) })
+  await view.navigate(device ? `${url}${path}` : `${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
+  await until("the app", () =>
+    read<boolean>('return document.querySelector("[data-pane=list], main h1, [role=alert]") !== null'),
+  )
   return app
 }

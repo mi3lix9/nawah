@@ -18,8 +18,18 @@ import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChann
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { roomLevel } from "./notify.ts"
 import { refreshPinned } from "./pins.ts"
+import { firstUnread } from "./receipts.ts"
+import { isCapped } from "./roles.ts"
 import { forgetFollowUps, forgetGroupSummaries, forgetSummaries } from "./summaries.ts"
-import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
+import {
+  type GroupView,
+  groupOfConversation,
+  joinsFlow,
+  type Store,
+  upsertHomeRow,
+  upsertMessage,
+  withBotCopy,
+} from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
 export interface LiveContext {
@@ -57,9 +67,22 @@ const setRoomUnread = (view: GroupView, conversationId: string, unread: boolean,
   ),
 })
 
-/** Marks a conversation read on this device: its row and its room badge clear. */
+/** Whether something somebody else said after `seq` is loaded: I read only up to there. */
+const unreadAfter = (store: Store, conversationId: string, seq: number): boolean => {
+  const row = store.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+  const last = row?.type === "conversation" ? row.lastMessage : null
+  const known = store.messages[conversationId] ?? (last ? [last] : [])
+  return firstUnread(known, seq, store.me?.person.id ?? null) !== null
+}
+
+/** Marks a conversation read up to `seq` on this device. Its row and its room badge clear once nothing newer is left. */
 export const markConversationRead = (store: Store, conversationId: string, seq: number): Store => {
-  let next: Store = store
+  const conv = store.conversations[conversationId]
+  const conversations = conv
+    ? { ...store.conversations, [conversationId]: { ...conv, lastReadSeq: Math.max(conv.lastReadSeq, seq) } }
+    : store.conversations
+  if (unreadAfter(store, conversationId, seq)) return { ...store, conversations }
+  let next: Store = { ...store, conversations }
   const inGroup = groupOfConversation(store, conversationId)
   if (inGroup) {
     const view = setRoomUnread(inGroup.view, conversationId, false, false)
@@ -72,14 +95,7 @@ export const markConversationRead = (store: Store, conversationId: string, seq: 
         ? { ...row, unreadRooms: 0, badgeRooms: row.badgeRooms === null ? null : 0, mentioned: false }
         : row,
   )
-  const conv = next.conversations[conversationId]
-  return {
-    ...next,
-    home,
-    conversations: conv
-      ? { ...next.conversations, [conversationId]: { ...conv, lastReadSeq: Math.max(conv.lastReadSeq, seq) } }
-      : next.conversations,
-  }
+  return { ...next, home }
 }
 
 /** Newest reply first; the id breaks ties like the server's cursor. */
@@ -160,7 +176,8 @@ const forgetConversation = (store: Store, conversationId: string): Store => {
     messages: without(store.messages, (k) => k === conversationId),
     threadLists: without(store.threadLists, (k) => k === conversationId),
     pins: without(store.pins, (k) => k === conversationId || roots.has(k)),
-    threads: without(store.threads, gone),
+    threads: without(store.threads, (k) => gone(k) || store.roots[k]?.conversationId === conversationId),
+    roots: without(store.roots, (k) => store.roots[k]!.conversationId === conversationId),
     threadUnread: without(store.threadUnread, gone),
     threadSubscribed: without(store.threadSubscribed, gone),
     threadMuted: without(store.threadMuted, gone),
@@ -236,7 +253,8 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     const { [message.id]: _, ...todos } = store.todos
     next = { ...next, todos }
   }
-  if (isMainFlow(message) && loaded) {
+  if (next.roots[message.id]) next = { ...next, roots: { ...next.roots, [message.id]: message } }
+  if (isMainFlow(message) && loaded && joinsFlow(loaded, message)) {
     next = { ...next, messages: { ...next.messages, [conversationId]: upsertMessage(loaded, message) } }
   }
   if (message.threadRootId !== null) {
@@ -342,9 +360,11 @@ export const forgetGroup = (store: Store, groupId: string): Store => {
       .map((c) => c.conversation.id as string),
   ])
   const { [groupId]: _gone, ...groups } = store.groups
+  const { [groupId]: _members, ...pageMembers } = store.pageMembers
   return [...rooms].reduce(forgetConversation, {
     ...store,
     groups,
+    pageMembers,
     summaries: forgetGroupSummaries(store.summaries, groupId),
     home: store.home.filter((row) =>
       row.type === "group" ? row.group.id !== groupId : !rooms.has(row.conversation.id),
@@ -363,6 +383,7 @@ export const forgetMessage = (store: Store, message: Pick<Message, "id" | "conve
     messages: flow ? { ...store.messages, [conversationId]: others(flow) } : store.messages,
     threads: Object.fromEntries(Object.entries(store.threads).map(([root, replies]) => [root, others(replies)])),
     threadLists: roots ? { ...store.threadLists, [conversationId]: others(roots) } : store.threadLists,
+    roots: Object.fromEntries(Object.entries(store.roots).filter(([id]) => id !== message.id)),
     pins: Object.fromEntries(
       Object.entries(store.pins).map(([k, f]) => [
         k,
@@ -496,11 +517,20 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       const view = store.groups[event.member.groupId]
       if (!view) return store
       const others = view.members.filter((m) => m.memberId !== event.member.memberId)
+      const { [event.member.memberId]: _was, ...paged } = store.pageMembers[view.group.id] ?? {}
       return {
         ...store,
+        pageMembers: {
+          ...store.pageMembers,
+          [view.group.id]: event.removed ? paged : { ...paged, [event.member.memberId]: event.member },
+        },
         groups: {
           ...store.groups,
-          [view.group.id]: { ...view, members: event.removed ? others : [...others, event.member] },
+          [view.group.id]: {
+            ...view,
+            capped: isCapped(view),
+            members: event.removed ? others : [...others, event.member],
+          },
         },
       }
     }

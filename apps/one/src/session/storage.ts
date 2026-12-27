@@ -30,7 +30,7 @@ const set = (key: string, value: string | null): boolean => {
 }
 
 export const readToken = () => get(TOKEN)
-export const writeToken = (token: string | null) => set(TOKEN, token)
+export const writeToken = (token: string | null): void => void set(TOKEN, token)
 
 /** Small device preferences (theme, list width, …), under `nawah.<key>`. */
 export const readPref = (key: string) => get(`nawah.${key}`)

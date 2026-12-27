@@ -74,7 +74,7 @@ export const AskComposer = ({ bot }: { bot: AskedBot }) => {
           <Button
             variant="ghost"
             aria-label={t("sum.stopAsking")}
-            className="h-9 shrink-0 rounded-full px-3 text-[13px] max-md:h-11"
+            className="h-hit shrink-0 rounded-full px-3 text-[13px]"
             onClick={stop}
           >
             {t("common.cancel")}
@@ -153,7 +153,7 @@ export const AskClosed = ({ bot, why }: { bot: AskedBot; why: AskProblem }) => {
           ) : null}
         </span>
         {draft ? (
-          <Button variant="ghost" className="h-9 shrink-0 rounded-full px-3 text-[13px] max-md:h-11" onClick={copy}>
+          <Button variant="ghost" className="h-hit shrink-0 rounded-full px-3 text-[13px]" onClick={copy}>
             {t("ctx.copyText")}
           </Button>
         ) : null}
@@ -161,7 +161,7 @@ export const AskClosed = ({ bot, why }: { bot: AskedBot; why: AskProblem }) => {
           icon="close"
           size={16}
           label={t("common.close")}
-          className="h-9 w-9 shrink-0 rounded-full max-md:h-11 max-md:w-11"
+          className="h-hit w-hit shrink-0 rounded-full"
           onClick={() => session.update(dismissAskClosed)}
         />
       </div>

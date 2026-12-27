@@ -72,7 +72,10 @@ export const GroupView = Schema.Struct({
   group: Group,
   sections: Schema.Array(Section),
   rooms: Schema.Array(RoomWithUnread),
+  /** The first `MEMBER_CAP` who joined: who isn't here may still be in the Group. See `memberOf` and `isCapped`. */
   members: Schema.Array(GroupMember),
+  /** Set once someone joined or left live, when the number of `members` no longer tells. */
+  capped: Schema.optionalKey(Schema.Boolean),
   me: GroupMember,
   /** What I may do in the Group; see `can` and `myGroupPermissions`. */
   myPermissions: MyPermissions,
@@ -188,6 +191,8 @@ export const Store = Schema.Struct({
   conversations: Schema.Record(Schema.String, ConversationView),
   /** Main flow per conversation, sorted by seq. Present only once loaded. */
   messages: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** A Thread's first message by its id, when it is older than what is loaded of its conversation. */
+  roots: Schema.Record(Schema.String, Message),
   /** Replies per thread root, sorted by seq. Present only once loaded. */
   threads: Schema.Record(Schema.String, Schema.Array(Message)),
   /** `pinFlowKey` (a thread root id, or the conversation id for its main flow) → its pins. Present once loaded. */
@@ -230,6 +235,8 @@ export const Store = Schema.Struct({
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
   /** groupId → its roles, `@everyone` first then by position. From `roles.list`, when the Roles tab opens. */
   roles: Schema.Record(Schema.String, Schema.Array(Role)),
+  /** Group → members read a page at a time (`groups.memberPage`), by id: those `GroupView.members` leaves out. */
+  pageMembers: Schema.Record(Schema.String, Schema.Record(Schema.String, GroupMember)),
   /** `overwriteKey(scope)` → the overwrites of that Section or room. From `overwrites.get`. */
   overwrites: Schema.Record(Schema.String, Schema.Array(Overwrite)),
   /** groupId → its bans, newest first, as many pages as were loaded. From `groups.bans`. */
@@ -293,6 +300,7 @@ export const emptyStore: Store = {
   conversations: {},
   messages: {},
   threads: {},
+  roots: {},
   threadLists: {},
   pins: {},
   threadUnread: {},
@@ -317,6 +325,7 @@ export const emptyStore: Store = {
   projects: {},
   models: {},
   roles: {},
+  pageMembers: {},
   overwrites: {},
   bans: {},
   contacts: [],
@@ -346,6 +355,10 @@ export const emptyStore: Store = {
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
+/** Whether `m` stands among a conversation's loaded messages. An older one alone before them would hide the pages between:
+ *  older ones load from the first. */
+export const joinsFlow = (flow: ReadonlyArray<Message>, m: Message) => flow.length === 0 || m.seq >= flow[0]!.seq
+
 export const upsertMessage = (list: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> => {
   const at = list.findIndex((m) => m.id === message.id)
   if (at >= 0) return list.map((m, i) => (i === at ? message : m))

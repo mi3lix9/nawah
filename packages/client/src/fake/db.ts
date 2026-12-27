@@ -116,14 +116,16 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
     image: null,
   }
 }
+import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
+import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
-import { FakeNet } from "./net.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
+import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
@@ -198,7 +200,8 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
 export class FakeDb {
-  readonly meId: string = "p_ali"
+  /** Who is signed in: Ali, or the account `newAccount` made. */
+  meId: string = "p_ali"
   private seq = 0
   private readonly listeners = new Set<(e: LiveEvent) => void>()
   readonly people = new Map<string, Person>()
@@ -291,9 +294,9 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
-  readonly net: FakeNet = new FakeNet()
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
@@ -329,23 +332,40 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** How full the chat list is: `many` adds 1,200 chats, `long` one with a very long name, `one` and `none` leave that. */
+      readonly chats?: "many" | "long" | "one" | "none"
+      /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
+      readonly big?: boolean
+      /** My Groups belong to someone else, and I hold no role in them. */
+      readonly member?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
       /** A Chat with Zahraa of this many messages, the last 40 unread. */
       readonly longChat?: number
+      /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
+      readonly fresh?: boolean
+      /** The server doesn't answer: every call before sign-in fails. */
+      readonly down?: boolean
     } = {},
   ) {
     this.seed()
     if (options.longChat) this.seedLongChat(options.longChat)
+    if (options.big) seedBigGroup(this)
+    if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
-    // An invite to try the signed-out screens with: /join/welcome.
-    if (options.signedOut)
-      this.invites.set("welcome", {
-        ...this.createInvite([...this.groups.keys()][0]!, 7 * 86_400_000, null),
-        code: "welcome",
-      })
+    // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
+    if (options.signedOut || options.fresh) {
+      const invite = this.createInvite([...this.groups.keys()][0]!, 7 * DAY, null)
+      this.invites.set("welcome", { ...invite, code: "welcome" })
+      this.invites.set("ended-one", { ...invite, code: "ended-one", expiresAt: now() - DAY })
+      this.invites.set("used-up", { ...invite, code: "used-up", maxUses: 1, uses: 1 })
+      this.invites.set("stopped-one", { ...invite, code: "stopped-one" })
+      this.groupLife.stopInvite(invite.groupId, "stopped-one")
+    }
     this.channels.seed()
     this.seedFolders()
+    if (options.chats === "many") this.seedMany(1200)
+    if (options.chats === "long") this.seedLong()
     this.agents.seed()
     this.templates.seed()
     this.summaries = new FakeSummaries(this)
@@ -353,6 +373,34 @@ export class FakeDb {
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
+    if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
+  }
+
+  /** Someone signs up: from now on "me" is them, with nothing of Ali's. The people, Groups and invites are still there. */
+  newAccount(o: { readonly displayName: string; readonly handle?: string }): Person {
+    const person: Person = {
+      ...this.people.get(this.meId)!,
+      id: id("p_new"),
+      handle: (o.handle ?? "lina_h") as Person["handle"],
+      displayName: o.displayName,
+      photoUpdatedAt: null,
+    }
+    this.meId = person.id
+    this.people.set(person.id, person)
+    this.status.set(person.id, {
+      personId: person.id,
+      presence: "online",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
+    this.contacts.clear()
+    this.blocked.clear()
+    this.inbox.length = 0
+    this.approvals.clear()
+    Object.assign(this.folders, { folders: [], pinned: [] })
+    return person
   }
 
   /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
@@ -484,17 +532,18 @@ export class FakeDb {
   }
 
   private membersOf(conversationId: string): ConversationMembers {
-    const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const all = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const ids = all.length > MEMBER_CAP ? all.sort().slice(0, MEMBER_CAP) : all
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
       // Bots that wrote here without being members: guests.
       guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => this.bots.has(m) && !ids.includes(m))
+        .filter((m) => this.bots.has(m) && !all.includes(m))
         .map((m) => this.botWithStatus(m)),
       // People who wrote here and have since left or been removed.
       former: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => m.startsWith("p_") && !ids.includes(m) && this.people.has(m))
+        .filter((m) => m.startsWith("p_") && !all.includes(m) && this.people.has(m))
         .map((m) => this.personWithStatus(m)),
     }
   }
@@ -539,7 +588,8 @@ export class FakeDb {
       if (!this.members.some((m) => m.groupId === g.id && m.memberId === this.meId)) continue
       rows.push(this.groupRow(g))
     }
-    return rows.sort((a, b) => activity(b) - activity(a))
+    const sorted = rows.sort((a, b) => activity(b) - activity(a))
+    return this.options.chats === "none" ? [] : this.options.chats === "one" ? sorted.slice(0, 1) : sorted
   }
 
   private groupRow(g: Group): HomeRow {
@@ -568,6 +618,39 @@ export class FakeDb {
       const g = this.groups.get(chat.id)
       if (g) this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(g) })
     } else this.emitHomeFor(chat.id)
+  }
+
+  /** A person I have a chat with, whose last message is this old. */
+  private addChat(key: string, name: string, body: string, minutes: number) {
+    const color = ["#2a7cab", "#c04a68", "#1c8274", "#b0602a", "#6a5fdb"][key.length % 5]!
+    const like = this.people.get("p_hussein")!
+    this.people.set(key, { ...like, id: id(key), handle: key, displayName: name, avatarColor: color })
+    this.status.set(key, this.status.get("p_hussein")!)
+    // Not through `openChat`: it tells the whole list of each new chat, and asks a stranger first.
+    const chat = this.addConversation("chat")
+    this.participants.get(chat.id)!.set(this.meId, 0).set(key, 0)
+    this.insertMessage({ conversationId: chat.id, authorId: key, body, createdAt: this.now() - minutes * 60_000 })
+    // Old news: read.
+    if (minutes % 9 !== 0) this.participants.get(chat.id)?.set(this.meId, Number.MAX_SAFE_INTEGER)
+  }
+  private seedMany(count: number) {
+    const said = [
+      "See you there 👍",
+      "Found it, thanks",
+      "Who brings the tent?",
+      "شكرًا، بقراها الليلة",
+      "The numbers are in",
+    ]
+    for (let i = 0; i < count; i++)
+      this.addChat(`p_many_${i}`, `Person ${i + 1}`, said[i % said.length]!, 2000 + i * 37)
+  }
+  private seedLong() {
+    this.addChat(
+      "p_long",
+      "Abdulrahman Alexander Konstantinopoulos-Featherstonehaugh of the Saturday Book Club",
+      "https://example.com/a/very/long/address/that/does/not/break/anywhere/at/all?with=many&other=parts",
+      1,
+    )
   }
 
   /** Two folders, a pin and a muted Group, so fake mode shows the folder bar. */
@@ -1522,14 +1605,15 @@ export class FakeDb {
       .map((m) => this.read(m))
   }
 
-  thread(rootId: string) {
+  thread(rootId: string, beforeSeq: number | null = null, limit = 100) {
     const root = this.find(rootId)
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
     return {
       root: this.hidden.has(root.id) ? this.tombstone(root) : this.read(root),
       replies: (this.messages.get(root.conversationId) ?? [])
-        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id))
+        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id) && (beforeSeq === null || m.seq < beforeSeq))
+        .slice(-limit)
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
       mutedUntil: this.chats.threadMutedUntil(rootId),
@@ -1686,7 +1770,7 @@ export class FakeDb {
           level: this.chats.roomNotify(room.conversationId).level,
           mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
-      members: this.members.filter((m) => m.groupId === groupId),
+      members: this.firstMembers(groupId),
       me,
       myPermissions,
       channelLinks: this.channels.linksOf(groupId),
@@ -1720,9 +1804,20 @@ export class FakeDb {
     )
   }
 
+  /** As many as the server gives in one answer: the first who joined. */
+  private firstMembers(groupId: string) {
+    return this.members
+      .filter((m) => m.groupId === groupId)
+      .sort((a, b) => a.joinedAt - b.joinedAt || (a.memberId < b.memberId ? -1 : 1))
+      .slice(0, MEMBER_CAP)
+  }
+
   groupMembers(groupId: string): ConversationMembers {
     this.groupInfo(groupId)
-    const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
+    return this.profiles(this.firstMembers(groupId).map((m) => m.memberId))
+  }
+
+  profiles(ids: ReadonlyArray<string>): ConversationMembers {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
@@ -2037,7 +2132,11 @@ export class FakeDb {
 
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
-    if (m.authorId !== this.meId) {
+    const channel = this.channels.byConversation(c.id)
+    if (m.authorId !== this.meId && channel) {
+      if (!this.channels.amAdmin(channel.id))
+        throw new FakeError("Forbidden", "Only the author can delete a message here")
+    } else if (m.authorId !== this.meId) {
       const groupId = this.groupOf(c)
       const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
       if (role !== "owner" && role !== "admin")
@@ -2574,8 +2673,12 @@ export class FakeDb {
 
   previewInvite(code: string) {
     const invite = this.invites.get(code)
-    if (!invite || this.groupLife.whyDead(code) !== null)
-      throw new FakeError("NotFound", "This invite link is expired or used up")
+    // In the server's words (GroupService).
+    const why = this.groupLife.whyDead(code)
+    if (!invite || why === "unknown") throw new FakeError("NotFound", "invite")
+    if (why === "stopped") throw new FakeError("Invalid", "This invite was stopped")
+    if (why === "ended") throw new FakeError("Invalid", "This invite has expired")
+    if (why === "used-up") throw new FakeError("Invalid", "This invite has been used up")
     const group = this.groups.get(invite.groupId)!
     return {
       group,
@@ -3063,6 +3166,67 @@ export class FakeDb {
     if (!existing) throw new FakeError("NotFound", "contact")
     this.contacts.set(personId, { ...existing, name })
     return this.personWithStatus(personId)
+  }
+
+  /** The people I know best, in my Contacts, and one I blocked. */
+  friends() {
+    for (const who of ["hussein", "zahraa", "mama", "hassan", "omar"])
+      this.contacts.set(`p_${who}`, { name: null, createdAt: this.now() })
+    this.blocked.set("p_mahdi", this.now())
+  }
+
+  /** What a chat holds: `n` photos and a video, files, links and voice messages in my chat with Hussein. */
+  shareMedia(n: number) {
+    const chat = this.openChat("p_hussein").id
+    const now = this.now()
+    const add = (at: number, body: string, item: Partial<Media> | null, url = "") => {
+      const mediaId = id<Media["id"]>(this.nextId("md"))
+      const media = { contentType: "", name: "", size: 0, width: 800, height: 600, durationMs: null, waveform: null }
+      if (item) this.media.set(mediaId, { media: { ...media, id: mediaId, ...item } as Media, url })
+      this.insertMessage({
+        conversationId: chat,
+        authorId: at % 2 ? "p_hussein" : this.meId,
+        body,
+        createdAt: now - (n + 8 - at) * 0.9 * 86_400_000,
+        content: item ? { _tag: "media", items: [this.media.get(mediaId)!.media] } : null,
+      })
+    }
+    const scene = (hue: number) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="hsl(${hue} 70% 78%)"/><circle cx="600" cy="160" r="70" fill="hsl(${hue + 40} 90% 88%)"/><path d="M0 420 L220 240 L420 420 L560 300 L800 460 V600 H0 Z" fill="hsl(${hue} 45% 38%)"/></svg>`)}`
+    for (let i = 0; i < n; i++)
+      add(i, "", { kind: "image", contentType: "image/svg+xml", name: `photo-${i + 1}.svg` }, scene((i * 47) % 360))
+    add(n, "", { kind: "video", contentType: "video/mp4", name: "walk.mp4", durationMs: 24_000 })
+    add(n + 1, "", {
+      kind: "file",
+      contentType: "application/pdf",
+      name: "Quarterly report with the final numbers.pdf",
+      size: 2_516_582,
+    })
+    add(n + 2, "", { kind: "file", contentType: "text/csv", name: "Packing list.csv", size: 49_152 })
+    const waveform = Array.from({ length: 48 }, (_, i) => Math.round(16 + 15 * Math.sin(i * 0.9)))
+    add(n + 3, "", { kind: "voice", contentType: "audio/webm", name: "voice.webm", durationMs: 18_000, waveform })
+    add(n + 4, "", { kind: "voice", contentType: "audio/webm", name: "voice.webm", durationMs: 42_000, waveform })
+    add(n + 5, "The camp I told you about: https://camps.example/quiet-valley", null)
+    add(n + 6, "https://kitchen.example/kabsa-for-eight-people and https://city.example/what-to-see-at-night", null)
+  }
+
+  /** For long lists: `n` more people in my Contacts, and `n` more posts in Tech Daily, all read. */
+  crowd(n: number) {
+    const base = this.people.get("p_mahdi")!
+    const first = ["Amal", "Basim", "Dana", "Faris", "Huda", "Jana", "Karim", "Lina", "Majid", "Nada", "Rami", "Sara"]
+    const last = ["Aziz", "Darwish", "Fahad", "Habib", "Issa", "Jaber", "Khalil", "Nasser", "Qasim", "Salem"]
+    for (let i = 0; i < n; i++) {
+      const personId = id<Person["id"]>(`p_crowd${i}`)
+      const displayName = `${first[i % first.length]} ${last[Math.floor(i / first.length) % last.length]} ${i + 1}`
+      this.people.set(personId, { ...base, id: personId, handle: `crowd_${i + 1}`, displayName, photoUpdatedAt: null })
+      this.status.set(personId, {
+        ...this.status.get("p_mahdi")!,
+        personId,
+        presence: i % 9 === 0 ? "online" : "offline",
+      })
+      this.contacts.set(personId, { name: null, createdAt: this.now() })
+    }
+    this.channels.crowd("ch_tech", n)
   }
 
   setPrivacy(key: PrivacyKey, rule: PrivacyRule): PrivacySettings {

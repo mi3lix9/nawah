@@ -8,13 +8,17 @@ import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, u
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
+import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
+import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
+import { chatWith } from "../features/profile/chat.ts"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
-import { useListShortcut } from "../features/shell/platform.ts"
+import { useFindShortcut, useListShortcut } from "../features/shell/platform.ts"
+import { closeFind, openFind } from "../features/shell/findState.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
 import { tabLabel, tabOf } from "../features/shell/TabBar.tsx"
 import { StoryHost } from "../features/stories/StoryHost.tsx"
@@ -78,6 +82,16 @@ const useKept = <A,>(now: A | null, moving: boolean): A | null => {
 /** Under this, a top bar joins its title and actions, and the pinned message takes a line of its own. */
 const NARROW = 600
 
+/** Ends what is only on this screen, not in the address. False when there is nothing to end. */
+const endLocal = () => {
+  const { selecting, picking, find } = getUi()
+  if (selecting) setUi({ selecting: null })
+  else if (picking) setUi({ picking: null })
+  else if (find) closeFind()
+  else return false
+  return true
+}
+
 const sideKey = (side: Side) => (side._tag === "thread" ? `thread:${side.rootId}` : side._tag)
 
 /** Loads the Group in the address and leaves it when it is gone. Nothing to draw. */
@@ -86,7 +100,15 @@ const GroupLoad = ({ groupId, roomId }: { groupId: string; roomId: string | unde
   return null
 }
 
-const SidePane = ({ side, conversationId }: { side: Side; conversationId: string | null }) => {
+const SidePane = ({
+  side,
+  conversationId,
+  channelId,
+}: {
+  side: Side
+  conversationId: string | null
+  channelId: string | null
+}) => {
   switch (side._tag) {
     case "thread":
       return <ThreadPanel key={side.rootId} rootId={side.rootId} />
@@ -96,6 +118,10 @@ const SidePane = ({ side, conversationId }: { side: Side; conversationId: string
       return conversationId ? <PinsPanel /> : null
     case "members":
       return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+    case "media":
+      return conversationId ? <SharedMediaPage key={conversationId} conversationId={conversationId} /> : null
+    case "channel":
+      return channelId ? <ChannelSide key={channelId} channelId={channelId} page={side.page} /> : null
   }
 }
 
@@ -108,6 +134,8 @@ export const Shell = () => {
   const gone = useUi((u) => u.missing)
   const teamRun = useUi((u) => u.teamRunPanel !== null)
 
+  // Search stands in the list's place: with one pane the list comes back over what is open, which stays as it is.
+  const finding = useUi((u) => u.find !== null)
   const single = layout.panes === 1
   const groupId = groupOf(route)
   const home = groupId !== null && isWorkspace(store) && homeGroupId(store) === groupId
@@ -119,12 +147,15 @@ export const Shell = () => {
 
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
-  const canHide = page?.kind === "chat" && route._tag !== "Feed"
-  const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  const canHide = page?.kind === "chat"
+  // Beside its page, the list of Group settings takes the whole list pane; with one pane the Rooms stay under it.
+  const settings = route._tag === "GroupSettings" && !missing
+  const address = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  const open = finding ? { rooms: false, main: address.main && !single, side: address.side && !single } : address
   // A Bot chat's Threads stand where a Group's Rooms do; with one pane they are in the chat itself.
-  const want = { ...open, rooms: open.rooms || (bot && !single) }
+  const want = { ...open, rooms: (open.rooms && !(settings && !single)) || (bot && !single && !finding) }
   const dock = isRoom && membersOpen
-  const hidden = !listOpen && canHide
+  const hidden = !listOpen && canHide && !finding
   const placed = useMemo(
     () => placePanes(layout, want, { dock, hidden }),
     [layout, want.rooms, want.main, want.side, dock, hidden],
@@ -200,11 +231,11 @@ export const Shell = () => {
 
   // ── Back ──
   const parent = parentOf(route, side, path, rooms)
-  const selecting = useUi((u) => u.selecting !== null)
+  const selecting = useUi((u) => u.selecting !== null || u.picking !== null || u.find !== null)
   const goesBack = selecting || (web ? (single ? top !== "list" : side !== null) : parent !== null)
   useEffect(
-    // Escape and the system's Back end a selection first.
-    () => (goesBack ? bindBack(() => (getUi().selecting ? setUi({ selecting: null }) : back())) : undefined),
+    // Escape and the system's Back end a selection, then the search, first.
+    () => (goesBack ? bindBack(() => endLocal() || back()) : undefined),
     [goesBack],
   )
   useEffect(() => {
@@ -220,6 +251,7 @@ export const Shell = () => {
     setUi({ listOpen: displaced || !getUi().listOpen })
   }
   useListShortcut(toggleList)
+  useFindShortcut(openFind)
 
   // ── what each pane holds ──
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
@@ -227,12 +259,12 @@ export const Shell = () => {
   const sideKept = useKept<Side>(shownSide, moving)
   const roomsNow = useMemo(
     () =>
-      open.rooms && groupId !== null
+      want.rooms && open.rooms && groupId !== null
         ? { group: groupId, chat: null }
         : bot && !single
           ? { group: null, chat: conversationId }
           : null,
-    [open.rooms, groupId, bot, single, conversationId],
+    [want.rooms, open.rooms, groupId, bot, single, conversationId],
   )
   const roomsKept = useKept(roomsNow, moving)
   const pageReady = useSettled(page?.key ?? null, moving && single)
@@ -246,7 +278,7 @@ export const Shell = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [single, listShown, canDock, narrow, sideWidth, displaced],
   )
-  const tab = tabOf(route)
+  const tab = finding ? "chats" : tabOf(route)
   const roomsLabel = roomsKept?.group
     ? t("groupRooms", { name: store.groups[roomsKept.group]?.group.name ?? "" })
     : t("botChat.threadsOf", {
@@ -265,7 +297,13 @@ export const Shell = () => {
         ) : null}
         <div className="relative min-h-0 flex-1">
           <Pane {...pane("list")} label={tabLabel(tab, store)} ground="glass" grip={false}>
-            <ListPane tab={tab} strip={strip} closed={closed} width={layout.listWidth} />
+            <ListPane
+              tab={tab}
+              strip={strip}
+              closed={closed}
+              width={layout.listWidth}
+              settingsOf={settings && !single ? groupId : null}
+            />
           </Pane>
           <Pane
             {...pane("rooms")}
@@ -279,11 +317,17 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={pageKept?.kind === "card" ? "page" : "none"}
+            ground={
+              pageKept?.kind === "glass" || (pageKept?.kind === "pane" && single)
+                ? "glass"
+                : onCard(pageKept)
+                  ? "page"
+                  : "none"
+            }
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (
-              <PageFrame key={pageKept.key} card={pageKept.kind === "card"}>
+              <PageFrame key={pageKept.key} card={onCard(pageKept) && !(pageKept.kind === "pane" && single)}>
                 {pageKept.node}
               </PageFrame>
             ) : page?.kind === "chat" ? (
@@ -303,7 +347,11 @@ export const Shell = () => {
             grip={single && boxes.side.shown && top === "side"}
           >
             {sideKept && (shownSide === null || sideReady) ? (
-              <SidePane side={sideKept} conversationId={conversationId} />
+              <SidePane
+                side={sideKept}
+                conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}
+                channelId={"channelId" in route ? route.channelId : null}
+              />
             ) : null}
           </Pane>
           {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
@@ -341,13 +389,19 @@ export const Shell = () => {
 }
 
 const sideLabel = (side: Side | null) =>
-  side?._tag === "members"
-    ? t("members.title")
-    : side?._tag === "pins"
-      ? t("pins.titleBare")
-      : side?._tag === "threads"
-        ? t("threads.title")
-        : t("title.thread")
+  side?._tag === "channel"
+    ? t("channel.one")
+    : side?._tag === "media"
+      ? t("media.shared")
+      : side?._tag === "members"
+        ? t("members.title")
+        : side?._tag === "pins"
+          ? t("pins.titleBare")
+          : side?._tag === "threads"
+            ? t("threads.title")
+            : t("title.thread")
+
+const onCard = (page: Page | null) => page?.kind === "card" || page?.kind === "pane"
 
 const PageFrame = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", card && "page-card")}>{children}</div>

@@ -1,6 +1,6 @@
 // The rows of a conversation or a Thread: its days, the "N new messages" line, the messages, then my sends on their way
 // and who is typing.
-import { approvalClosed, deletedGone, pendingSummary, type Store } from "@nawah/client"
+import { pendingSummary } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { useUi } from "../../app/ui.ts"
@@ -29,10 +29,6 @@ export interface Row {
   /** Somebody else's, and new since I opened the chat. */
   readonly fresh?: boolean
 }
-
-/** What a list shows: no closed approvals, no Bot steps (they fold under their reply), nothing deleted. */
-export const shownMessages = (store: Store, list: ReadonlyArray<ChatMessage>, gone: ReadonlyArray<string>) =>
-  list.filter((m) => !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m) && !gone.includes(m.id))
 
 export const messageRows = (
   shown: ReadonlyArray<ChatMessage>,

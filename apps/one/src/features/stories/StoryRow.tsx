@@ -1,125 +1,90 @@
-// The story row above the folder tabs ("My story" first), and the stack of three rings it folds into beside the
-// search pill once the chat list scrolls (Telegram's). Both open the viewer; "My story"'s + opens the composer.
+// The Stories over the chat list, mine first, and the little stack they fold into beside the search once the list scrolls.
 import { firstUnseenOwner, liveRing, ringState, rowRings, stackRings, storiesOn } from "@nawah/client"
 import { storyOwnerKey } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
+import { cn, Icon, press, ScrollRow } from "../../ui/index.ts"
 import { openComposer, openStories, ownerView, useNow } from "./data.ts"
 import { OwnerAvatar, Ringed } from "./parts.tsx"
 
 const SIZE = 58
-/** The open row's height: ring, label, padding. The chat list folds the row only when it scrolls further than this. */
+/** The open row's height: ring, name, padding. The chat list folds the row only when it scrolls further than this. */
 export const STORY_ROW_HEIGHT = 92
 
 const firstName = (name: string) => name.split(" ")[0] ?? name
 
+/** The photo and the name under it are one button. */
+const item = cn("flex w-16 shrink-0 flex-col items-center gap-1 rounded-control pt-1 pb-1 text-tiny", press)
+
 export const StoryRow = ({ folded }: { folded: boolean }) => {
   const { store } = useSessionState()
   const now = useNow()
-  if (!storiesOn(store) || !store.me) return null
+  if (!storiesOn(store) || !store.me || folded) return null
   const rings = rowRings(store, now)
   const mine = liveRing(store.stories!.mine, now)
   const me = ownerView(store, store.me.person.id)
   return (
-    <div
-      aria-hidden={folded}
-      inert={folded}
-      className={cn(
-        "grid shrink-0 transition-[grid-template-rows,opacity] duration-[var(--dur-2)] ease-[var(--ease-out)]",
-        folded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">
-        <ul
-          aria-label={t("story.row")}
-          className="no-scrollbar flex gap-3 overflow-x-auto px-3 pt-1 pb-2"
-          style={{ scrollbarWidth: "none" }}
-        >
-          <li className="flex w-16 shrink-0 flex-col items-center gap-1">
-            <span className="relative">
-              <button
-                type="button"
-                aria-label={mine ? t("story.openMine") : t("story.add")}
-                className="rounded-full"
-                onClick={() => (mine ? openStories(me.key, { only: true }) : openComposer())}
-              >
-                <Ringed tone={mine ? "unseen" : null} size={SIZE} render={(s) => <OwnerAvatar owner={me} size={s} />} />
-              </button>
-              <button
-                type="button"
-                aria-label={t("story.add")}
-                onClick={() => openComposer()}
-                className="absolute -end-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] ring-2 ring-[var(--bg)]"
-              >
-                <Icon name="plus" size={13} />
-              </button>
+    <div className="flex shrink-0 pb-1">
+      <ScrollRow role="list" aria-label={t("story.row")} className="gap-1 px-2">
+        <div role="listitem">
+          <button type="button" data-my-story="" className={item} onClick={() => openComposer()}>
+            <span aria-hidden="true" className="relative flex">
+              <Ringed tone={mine ? "seen" : null} size={SIZE} render={(s) => <OwnerAvatar owner={me} size={s} />} />
+              <span className="absolute -end-0.5 -bottom-0.5 flex h-5.5 w-5.5 items-center justify-center rounded-pill border-2 border-bg bg-accent text-accent-ink">
+                <Icon name="plus" size={14} />
+              </span>
             </span>
-            <span className="w-full truncate text-center text-[11px] font-medium max-md:text-[12.5px]">
-              {t("story.mine")}
-            </span>
-          </li>
-          {rings.map((ring) => {
-            const owner = ownerView(store, ring.owner)
-            const tone = ringState(ring)
-            return (
-              <li key={owner.key} className="flex w-16 shrink-0 flex-col items-center gap-1">
-                <button
-                  type="button"
-                  aria-label={t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}
-                  className="rounded-full"
-                  onClick={() => openStories(owner.key)}
-                >
-                  <Ringed
-                    tone={tone}
-                    size={SIZE}
-                    square={owner.kind === "group"}
-                    render={(s) => <OwnerAvatar owner={owner} size={s} />}
-                  />
-                </button>
+            <span className="w-full truncate text-center font-medium text-ink">{t("story.mine")}</span>
+          </button>
+        </div>
+        {rings.map((ring) => {
+          const owner = ownerView(store, ring.owner)
+          return (
+            <div key={owner.key} role="listitem">
+              <button type="button" className={item} onClick={() => openStories(owner.key)}>
+                <span className="sr-only">{t(ring.unseen ? "story.openNew" : "story.open", { name: owner.name })}</span>
+                <Ringed
+                  tone={ringState(ring)}
+                  size={SIZE}
+                  square={owner.kind === "group"}
+                  render={(s) => <OwnerAvatar owner={owner} size={s} />}
+                />
                 <span
+                  aria-hidden="true"
                   dir="auto"
-                  className={cn(
-                    "w-full truncate text-center text-[11px] max-md:text-[12.5px]",
-                    ring.unseen ? "font-medium text-[var(--ink)]" : "text-[var(--muted)]",
-                  )}
+                  className={cn("w-full truncate text-center!", ring.unseen ? "font-semibold text-ink" : "text-muted")}
                 >
                   {firstName(owner.name)}
                 </span>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
+              </button>
+            </div>
+          )
+        })}
+      </ScrollRow>
     </div>
   )
 }
 
-/** The folded row: up to three overlapping rings. Tapping it opens the first unseen story. */
+/** The folded row: up to three rings over each other. It opens the first Story I haven't seen. */
 export const StoryStack = ({ shown }: { shown: boolean }) => {
   const { store } = useSessionState()
   const now = useNow()
   const rings = stackRings(store, now)
-  if (rings.length === 0) return null
+  if (rings.length === 0 || !shown) return null
   const first = firstUnseenOwner(store, now)
   return (
     <button
       type="button"
       aria-label={t("story.stack", { count: rings.length })}
-      aria-hidden={!shown}
-      tabIndex={shown ? 0 : -1}
+      className={cn("flex min-h-hit min-w-hit shrink-0 items-center justify-center rounded-pill", press)}
       onClick={() => first && openStories(first)}
-      className={cn(
-        "flex shrink-0 items-center rounded-full transition-[opacity,transform,width] duration-[var(--dur-2)] ease-[var(--ease-out)]",
-        shown ? "scale-100 opacity-100" : "pointer-events-none w-0 scale-75 opacity-0",
-      )}
     >
       {rings.map((ring, i) => {
         const owner = ownerView(store, ring.owner)
         return (
           <span
             key={storyOwnerKey(ring.owner)}
-            className={cn("rounded-full bg-[var(--bg)]", i > 0 && "-ms-3")}
+            className={cn("relative rounded-pill bg-bg", i > 0 && "-ms-4")}
             style={{ zIndex: rings.length - i }}
           >
             <Ringed

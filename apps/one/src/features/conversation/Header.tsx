@@ -10,7 +10,7 @@ import {
   statusWords,
 } from "@nawah/client"
 import { useLayout } from "../../app/layout.ts"
-import { closeSide, openSide, useAddress } from "../../app/nav.ts"
+import { closeSide, openGroupSettings, openSide, useAddress } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -21,7 +21,7 @@ import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
-import { findRoot } from "../thread/actions.ts"
+import { findRoot } from "../thread/load.ts"
 import { useFreshThreads } from "../thread/threads.tsx"
 import { useTypingWords } from "./message/typing.ts"
 import { PinLine } from "./pins/Pins.tsx"
@@ -162,12 +162,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
     // A Room's name opens its settings (admins) or the Group's (members); one alone is its Group.
     const ofRoom = room && !single && mayRoom
     const open = () =>
-      group &&
-      openSheet(
-        ofRoom
-          ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
-          : { _tag: "GroupSettings", groupId: group.group.id },
-      )
+      group && (ofRoom ? openGroupSettings(group.group.id, "rooms", room.id) : openGroupSettings(group.group.id))
     const label = ofRoom ? t("roomSettings") : t("settings.title")
     const name = single && group ? group.group.name : (room?.name ?? t("room"))
     return (

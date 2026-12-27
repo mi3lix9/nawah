@@ -1,130 +1,74 @@
-// Who is in a Room, in the side pane: people by role and presence, Bots with what they do now, and a menu for each. And the
-// card of one of them: from the list, or from a message's sender while the mouse rests on them.
+// Who is in a Room, in the shell's side pane: people by role and by who is here, then its Bots. Each has a card and a
+// menu. And the card a message's photo or name shows on hover (`hoverSender` / `leaveSender`).
 import {
   botDot,
   botStateWords,
-  canActOn,
   customOf,
-  hoistedBlocks,
-  presenceOf,
-  rolesOf,
+  knownMembers,
   mayOpenBotChat,
+  MEMBER_CAP,
+  memberOf as memberIn,
+  presenceOf,
   sameId,
-  shownName,
   statusWords,
   type Store,
 } from "@nawah/client"
-import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { One } from "one"
+import * as UI from "one/ui"
+import { memo, useMemo, useState } from "react"
 import { EDGE } from "../../app/layout.ts"
 import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
+import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotTag, Button, cn, IconButton, Menu, type MenuItem, StatusDot, useToast } from "../../ui/index.ts"
-import { pressRow, ringInside } from "../../ui/press.ts"
+import {
+  BotTag,
+  Button,
+  cn,
+  ContextMenu,
+  IconButton,
+  KeepLive,
+  Menu,
+  type MenuItem,
+  pressRow,
+  StatusDot,
+  useToast,
+} from "../../ui/index.ts"
+import { useEscape } from "../../ui/escape.ts"
 import { homePlace } from "../bot/home.ts"
-import { useEscape } from "../auth/story.ts"
-import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { AskMember, type Asked, useCanAct } from "../group/MemberActions.tsx"
+import { headWords, MemberFace, useMemberLine } from "../group/MemberFace.tsx"
+import { type Member, type MemberItem, memberItems, memberRows } from "../group/memberList.ts"
+import { RoleTag } from "../group/RoleTag.tsx"
+import { useRoles } from "../group/useRoles.ts"
+import { BOT_COLOR, GroupAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
-import { SidePage } from "./SidePage.tsx"
-
-type MemberRow =
-  | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
-  | { readonly kind: "bot"; readonly b: BotWithStatus }
-type Section = {
-  readonly key: "owner" | "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
-  /** A hoisted role's block: its name (the other keys have their own words). */
-  readonly title?: string
-  readonly rows: ReadonlyArray<MemberRow>
-}
+import { SideHead } from "./SidePage.tsx"
 
 const roomOf = (store: Store, conversationId: string) => {
   const view = store.conversations[conversationId]
   return view?.conversation.kind === "room" ? view : undefined
 }
 
-/**
- * Discord's grouping, by role then presence: among those who are here, the owner, the admins, then each role shown
- * separately (highest first, under a member's highest one); everyone else as Online (Do not disturb included: they
- * are at their desk), Away and Offline, then Bots. Empty sections are left out; names sort within one.
- */
-const memberSections = (store: Store, conversationId: string): ReadonlyArray<Section> => {
-  const view = store.conversations[conversationId]
-  if (!view) return []
-  const roles = view.conversation.groupId ? (store.groups[view.conversation.groupId]?.members ?? []) : []
-  const roleOf = (id: string): GroupRole => roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
-  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" })
-  const people = view.members.people
-    .map((p): MemberRow & { kind: "person" } => ({
-      kind: "person",
-      p,
-      role: roleOf(p.person.id),
-      presence: presenceOf(store, p),
-    }))
-    .sort((a, b) => byName(shownName(a.p.person), shownName(b.p.person)))
-  const here = people.filter((r) => r.presence !== "offline")
-  const groupId = view.conversation.groupId
-  const hoisted = groupId
-    ? hoistedBlocks(
-        rolesOf(store, groupId),
-        here
-          .filter((r) => r.role === "member")
-          .map((r) => ({ row: r, roleIds: roles.find((m) => sameId(m.memberId, r.p.person.id))?.roleIds ?? [] })),
-      ).blocks
-    : []
-  const lead: Array<Section> = [
-    { key: "owner", rows: here.filter((r) => r.role === "owner") },
-    { key: "admins", rows: here.filter((r) => r.role === "admin") },
-    ...hoisted.map((b) => ({
-      key: `role:${b.role.id}` as const,
-      title: b.role.name,
-      rows: b.members.map((m) => m.row),
-    })),
-  ]
-  const placed = new Set(lead.flatMap((x) => x.rows))
-  const rest = people.filter((r) => !placed.has(r))
-  const sections: Array<Section> = [
-    ...lead,
-    { key: "online", rows: rest.filter((r) => r.presence === "online" || r.presence === "dnd") },
-    { key: "away", rows: rest.filter((r) => r.presence === "away") },
-    { key: "offline", rows: rest.filter((r) => r.presence === "offline") },
-    {
-      key: "bots",
-      rows: [...view.members.bots]
-        .sort((a, b) => byName(a.bot.displayName, b.bot.displayName))
-        .map((b) => ({ kind: "bot", b })),
-    },
-  ]
-  return sections.filter((s) => s.rows.length > 0)
-}
-
-/** A member of this Room (or any loaded conversation, or my Bots) by id; the role is this Room's Group's. */
-const memberRow = (store: Store, conversationId: string, id: string): MemberRow | null => {
+/** A member of this Room (or any loaded conversation, or my Bots) by id, with their role in this Room's Group. */
+const memberOf = (store: Store, conversationId: string, id: string): Member | null => {
   const room = roomOf(store, conversationId)
   const groupId = room?.conversation.groupId
-  const roles = groupId ? (store.groups[groupId]?.members ?? []) : []
-  for (const view of [...(room ? [room] : []), ...Object.values(store.conversations)]) {
-    const p = view.members.people.find((m) => sameId(m.person.id, id))
-    if (p) {
-      const role = roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
-      return { kind: "person", p, role, presence: presenceOf(store, p) }
-    }
-    const b = view.members.bots.find((m) => sameId(m.bot.id, id))
-    if (b) return { kind: "bot", b }
+  for (const { members } of [
+    ...(room ? [room] : []),
+    ...Object.values(store.conversations),
+    { members: { people: [], bots: store.bots } },
+  ]) {
+    const people = members.people.filter((m) => sameId(m.person.id, id))
+    const bots = members.bots.filter((m) => sameId(m.bot.id, id))
+    if (people.length + bots.length === 0) continue
+    const [m] = memberRows(memberItems(store, { people, bots }, [], []))
+    const role = (groupId ? memberIn(store, groupId, id)?.role : undefined) ?? "member"
+    return m?.kind === "person" ? { ...m, role } : (m ?? null)
   }
-  const b = store.bots.find((m) => sameId(m.bot.id, id))
-  return b ? { kind: "bot", b } : null
+  return null
 }
-
-/** RemoveMembers, and their top role below mine; never the owner or me (server: GroupService). */
-const canRemoveMember = (store: Store, groupId: string, memberId: string) =>
-  canActOn(store, groupId, memberId, "RemoveMembers")
-
-const idOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.id : row.b.bot.id)
-const nameOf = (row: MemberRow) => (row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName)
-const handleOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.handle : row.b.bot.handle)
 
 // ---- the sender hover card: a delay before it shows and before it hides, so the pointer can reach it ----------
 
@@ -145,7 +89,7 @@ const enterCard = () => void ++hoverToken
 const closeCard = () => setUi({ memberCard: null })
 
 /** "Message": a chat with a person who isn't me, or with a Bot I own; null otherwise. */
-const useMessage = (store: Store, row: MemberRow) => {
+const useMessage = (store: Store, row: Member) => {
   const session = useSession()
   const toast = useToast()
   const me = store.me?.person.id
@@ -181,12 +125,12 @@ const Card = ({
 }: {
   store: Store
   conversationId: string
-  row: MemberRow
+  row: Member
   over: boolean
 }) => {
   const at = useUi((u) => u.memberCard)
   const hover = at?.x !== undefined
-  const name = nameOf(row)
+  const name = row.name
   const person = row.kind === "person" ? row.p : null
   const bot = row.kind === "bot" ? row.b : null
   const custom = person ? customOf(store, person) : null
@@ -197,8 +141,8 @@ const Card = ({
     person && !sameId(person.person.id, me)
       ? Object.values(store.groups).filter((g) => g.members.some((m) => sameId(m.memberId, person.person.id)))
       : []
-  const ownerRow = bot ? memberRow(store, conversationId, bot.bot.ownerId) : null
-  const owner = ownerRow ? nameOf(ownerRow) : null
+  const ownerRow = bot ? memberOf(store, conversationId, bot.bot.ownerId) : null
+  const owner = ownerRow?.name ?? null
   const tint = person ? person.person.avatarColor : BOT_COLOR
   const band = `linear-gradient(120deg, ${tint}, color-mix(in srgb, ${tint} 55%, var(--bot)))`
   const { sideWidth } = useShell()
@@ -209,8 +153,8 @@ const Card = ({
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 overflow-hidden rounded-card bg-bg text-ink shadow-(--shadow)",
-        over ? "mx-3 mt-1 mb-2" : "fixed",
+        "enter-rise z-40 w-72 overflow-hidden rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
+        over ? "mt-1" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
       style={
@@ -235,33 +179,25 @@ const Card = ({
         {/* Photo and name open the full profile. */}
         <button
           type="button"
-          aria-label={t("members.profileOf", { name })}
-          className="-mx-1 -mt-8 flex max-w-[calc(100%+8px)] flex-col items-start rounded-control p-1 text-start"
-          onClick={() => openMemberProfile(idOf(row))}
+          className={cn("-mx-1 -mt-8 flex max-w-full flex-col items-start rounded-control p-1 text-start", pressRow)}
+          onClick={() => openMemberProfile(row.id)}
         >
-          <span className="rounded-pill border-3 border-bg bg-bg">
-            {person ? (
-              <PersonAvatar person={person.person} size={56} dot={dot} />
-            ) : (
-              <BotAvatar bot={bot!.bot} size={56} dot={dot} />
-            )}
+          <span className="rounded-pill border-2 border-bg bg-bg">
+            <MemberFace m={row} size={56} />
           </span>
           <span className="mt-1.5 flex max-w-full min-w-0 items-center gap-1.5">
             <span dir="auto" className="truncate text-name font-semibold">
               {name}
             </span>
             {bot ? <BotTag /> : null}
-            {row.kind === "person" && row.role !== "member" ? (
-              <span className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny font-semibold text-warn">
-                {t(`role.${row.role}`)}
-              </span>
-            ) : null}
+            {row.kind === "person" && row.role !== "member" ? <RoleTag role={row.role} /> : null}
           </span>
-          <span dir="ltr" className="max-w-full truncate text-sub text-mention">
-            @{handleOf(row)}
+          <span dir="ltr" className="max-w-full truncate text-sub text-muted">
+            @{row.handle}
           </span>
+          <span className="sr-only">, {t("members.profile")}</span>
         </button>
-        <p className="mt-2 flex items-center gap-2 text-sub text-ink-2">
+        <p className="m-0 mt-2 flex items-center gap-2 text-sub text-ink-2">
           <StatusDot dot={dot} size={8} />
           <span className="min-w-0 truncate">
             {person
@@ -270,17 +206,17 @@ const Card = ({
           </span>
         </p>
         {custom ? (
-          <p dir="auto" className="mt-1 truncate text-sub text-ink-2">
+          <p dir="auto" className="m-0 mt-1 truncate text-sub text-ink-2">
             {`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}
           </p>
         ) : null}
         {common.length > 0 || bot ? (
-          <div className="mt-3 space-y-1.5 border-t border-glass-border pt-3 text-sub">
+          <div className="mt-3 flex flex-col gap-1.5 border-t border-rule pt-3 text-sub">
             {common.length > 0 ? (
-              <p className="flex items-center gap-2">
+              <p className="m-0 flex items-center gap-2">
                 <span className="flex shrink-0 -space-x-1.5 rtl:space-x-reverse">
                   {common.slice(0, 3).map((g) => (
-                    <span key={g.group.id} className="rounded-pill border-2 border-bg">
+                    <span key={g.group.id} className="rounded-tight border-2 border-bg">
                       <GroupAvatar group={g.group} size={18} />
                     </span>
                   ))}
@@ -288,31 +224,17 @@ const Card = ({
                 <span className="text-muted">{`${t("profile.groups")} · ${common.length.toLocaleString()}`}</span>
               </p>
             ) : null}
-            {owner ? (
-              <p className="flex gap-2">
-                <span className="text-muted">{t("profile.owner")}</span>
-                <span dir="auto" className="min-w-0 truncate">
-                  {owner}
-                </span>
-              </p>
-            ) : null}
-            {bot ? (
-              <p className="flex gap-2">
-                <span className="text-muted">{t("bs.runsOn")}</span>
-                <span dir="auto" className="min-w-0 truncate">
-                  {homePlace(store, bot.bot)}
-                </span>
-              </p>
-            ) : null}
+            {owner ? <CardLine label={t("profile.owner")} value={owner} /> : null}
+            {bot ? <CardLine label={t("bs.runsOn")} value={homePlace(store, bot.bot)} /> : null}
           </div>
         ) : null}
         <div className="mt-3 flex gap-2">
           {message ? (
-            <Button variant="main" className="flex-1 px-3" onClick={message}>
+            <Button variant="main" className="flex-1" onClick={message}>
               {t(bot ? "botProfile.openChat" : "members.message")}
             </Button>
           ) : null}
-          <Button className="flex-1 px-3" onClick={() => openMemberProfile(idOf(row))}>
+          <Button className="flex-1" onClick={() => openMemberProfile(row.id)}>
             {t("members.profile")}
           </Button>
         </div>
@@ -321,107 +243,103 @@ const Card = ({
   )
 }
 
-const MemberLine = ({
+const CardLine = ({ label, value }: { label: string; value: string }) => (
+  <p className="m-0 flex gap-2">
+    <span className="text-muted">{label}</span>
+    <span dir="auto" className="min-w-0 truncate">
+      {value}
+    </span>
+  </p>
+)
+
+const MemberRow = ({
   store,
   conversationId,
-  row,
+  m,
   over,
+  ask,
 }: {
   store: Store
   conversationId: string
-  row: MemberRow
+  m: Member
   over: boolean
+  ask: (a: Asked) => void
 }) => {
   const toast = useToast()
   const { canDock } = useShell()
-  const id = idOf(row)
-  const open = useUi((u) => u.memberCard?.id === id && u.memberCard.x === undefined)
-  const dim = row.kind === "person" ? row.presence === "offline" : botDot(store, row.b) === "off"
-  const name = nameOf(row)
-  const handle = handleOf(row)
-  const custom = row.kind === "person" ? customOf(store, row.p) : null
-  const sub =
-    row.kind === "bot"
-      ? botStateWords(botDot(store, row.b), (store.botStatus[row.b.bot.id] ?? row.b.status).detail)
-      : custom
-        ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()
-        : null
-  const message = useMessage(store, row)
+  const line = useMemberLine()
+  const open = useUi((u) => u.memberCard?.id === m.id && u.memberCard.x === undefined)
+  const custom = m.kind === "person" ? customOf(store, m.p) : null
+  const sub = custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : line(m)
+  const message = useMessage(store, m)
   const groupId = roomOf(store, conversationId)?.conversation.groupId
+  const may = useCanAct(groupId ?? "")
   const items = (
     [
       { value: "profile", label: t("members.profile"), icon: "user" },
       message ? { value: "message", label: t("members.message"), icon: "chat" } : null,
       { value: "mention", label: t("members.mention"), icon: "compose" },
       { value: "copy", label: t("members.copyHandle"), icon: "copy", separated: true },
-      groupId && canRemoveMember(store, groupId, id)
-        ? { value: "remove", label: t("members.remove"), icon: "logout", danger: true, separated: true }
+      groupId && may.remove(m.id)
+        ? { value: "remove", label: t("gs.removeMember"), icon: "userMinus", danger: true, separated: true }
         : null,
+      groupId && may.ban(m.id) ? { value: "ban", label: t("gs.ban"), icon: "ban", danger: true } : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
   const pick = (v: string) => {
-    if (v === "profile") openMemberProfile(id)
+    if (v === "profile") openMemberProfile(m.id)
     else if (v === "message") message?.()
     else if (v === "mention") {
       setUi({ memberCard: null })
       if (!canDock) closeSide()
-      mentionInDraft(conversationId, handle)
+      mentionInDraft(conversationId, m.handle)
     } else if (v === "copy")
-      void One.Clipboard.setString(`@${handle}`).then(
+      void One.Clipboard.setString(`@${m.handle}`).then(
         () => toast(t("common.copied")),
         () => toast(t("copyFailed")),
       )
-    else if (v === "remove" && groupId) {
+    else if (v === "remove" || v === "ban") {
       setUi({ memberCard: null })
-      openSheet({ _tag: "RemoveMember", groupId, memberId: id, name })
+      ask({ what: v, id: m.id, name: m.name })
     }
   }
+  const label = t("gs.optionsFor", { name: m.name })
   return (
-    <li className="flex flex-col">
-      <div className="flex items-center gap-1 pe-2">
+    <div className="group/row relative px-2">
+      <ContextMenu label={label} items={items} onPick={pick}>
         <button
           type="button"
           aria-expanded={open}
-          data-member={id}
+          data-member={m.id}
           className={cn(
-            "flex min-h-13 min-w-0 flex-1 items-center gap-3 px-3 py-1.5 text-start text-ink",
+            "flex min-h-13 w-full items-center gap-3 rounded-control py-1.5 ps-2 pe-12 text-start text-ink",
             pressRow,
-            ringInside,
-            open && "bg-hover",
+            open && "bg-selected",
           )}
-          onClick={(e) => setUi({ memberCard: open ? null : { id, y: (e as unknown as { clientY: number }).clientY } })}
+          onClick={(e) =>
+            setUi({ memberCard: open ? null : { id: m.id, y: (e as unknown as { clientY: number }).clientY } })
+          }
         >
-          <span className={dim ? "opacity-60" : undefined}>
-            {row.kind === "person" ? (
-              <PersonAvatar person={row.p.person} size={36} dot={row.presence} />
-            ) : (
-              <BotAvatar bot={row.b.bot} size={36} dot={botDot(store, row.b)} />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
+          <MemberFace m={m} size={36} />
+          <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span dir="auto" className={cn("truncate text-body leading-snug", dim && "text-ink-2")}>
-                {name}
+              <span dir="auto" className="truncate text-sub font-medium">
+                {m.name}
               </span>
-              {row.kind === "bot" ? <BotTag /> : null}
+              {m.kind === "bot" ? <BotTag /> : null}
             </span>
-            {sub ? (
-              <span dir="auto" className="truncate text-meta text-muted">
-                {sub}
-              </span>
-            ) : null}
+            <span dir="auto" className="block truncate text-meta text-muted">
+              {sub}
+            </span>
           </span>
         </button>
-        <Menu
-          label={t("members.actions")}
-          items={items}
-          onPick={pick}
-          trigger={<IconButton label={`${t("members.actions")}: ${name}`} icon="more" size={20} />}
-        />
+      </ContextMenu>
+      <div className="absolute end-2 top-1 flex items-center">
+        <Menu label={label} items={items} onPick={pick} trigger={<IconButton label={label} icon="more" size={20} />} />
       </div>
-      {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel. */}
-      {open && over ? <Card store={store} conversationId={conversationId} row={row} over /> : null}
-    </li>
+      {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel, out of the list's clip. */}
+      {open && over ? <Card store={store} conversationId={conversationId} row={m} over /> : null}
+    </div>
   )
 }
 
@@ -432,7 +350,7 @@ export const MemberCard = ({ conversationId }: { conversationId: string }) => {
   const { canDock } = useShell()
   const at = useUi((u) => u.memberCard)
   if (!at || (at.x === undefined && !canDock)) return null
-  const row = memberRow(store, conversationId, at.id)
+  const row = memberOf(store, conversationId, at.id)
   if (!row) return null
   return (
     <>
@@ -442,37 +360,67 @@ export const MemberCard = ({ conversationId }: { conversationId: string }) => {
   )
 }
 
+const PanelItem = memo(({ x, ...o }: { x: MemberItem } & Omit<Parameters<typeof MemberRow>[0], "m">) =>
+  x.kind === "head" ? (
+    <h3 dir="auto" className="m-0 px-4 pt-4 pb-1 text-meta font-semibold text-muted">
+      {headWords(x)}
+    </h3>
+  ) : (
+    <MemberRow {...o} m={x.m} />
+  ),
+)
+
 /** A Room's members, in the side pane. */
 export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
   const { canDock } = useShell()
   const { side } = useAddress()
+  const [asked, setAsked] = useState<Asked | null>(null)
   const room = roomOf(store, conversationId)
+  const groupId = room?.conversation.groupId ?? null
+  const roles = useRoles(groupId)
+  const inGroup = groupId ? store.groups[groupId]?.members : undefined
+  const paged = groupId ? store.pageMembers[groupId] : undefined
+  // The server gives as many here; a Room can have more.
+  const capped = room !== undefined && room.members.people.length + room.members.bots.length >= MEMBER_CAP
+  const items = useMemo(
+    () =>
+      room ? memberItems(store, room.members, groupId ? knownMembers(store, groupId) : [], roles, "", capped) : [],
+    // Of the store it reads only who is here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room?.members, inGroup, paged, capped, roles, store.presence],
+  )
   if (!room) return null
+  const { rooms, group } = (groupId && store.groups[groupId]) || {}
+  const name =
+    rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
   const hide = () => {
     setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
     if (side !== null) closeSide()
   }
-  const { rooms, group } = (room.conversation.groupId && store.groups[room.conversation.groupId]) || {}
-  const name =
-    rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
   return (
-    <SidePage title={t("members.title")} sub={name} onClose={hide}>
-      <div data-members-panel="" className="flex flex-col pb-4">
-        {memberSections(store, room.conversation.id).map((s) => {
-          const title = s.title ?? t(`members.${s.key as "admins"}`)
-          return (
-            <section key={s.key} aria-label={title}>
-              <h3 className="m-0 px-3 pt-4 pb-1 text-meta font-semibold text-muted">{`${title} · ${s.rows.length}`}</h3>
-              <ul className="m-0 flex list-none flex-col p-0">
-                {s.rows.map((r) => (
-                  <MemberLine key={idOf(r)} store={store} conversationId={conversationId} row={r} over={!canDock} />
-                ))}
-              </ul>
-            </section>
+    <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
+      <SideHead title={t("members.title")} sub={name} closeLabel={t("members.hide")} onClose={hide} />
+      <UI.VirtualList
+        items={items}
+        itemKey={(x) => x.key}
+        estimatedRowHeight={54}
+        overscan={4}
+        initialRowCount={20}
+        style={{ flex: 1 }}
+        header={<KeepLive />}
+        footer={
+          capped ? (
+            <p className="m-0 p-4 text-meta text-muted">{t("gs.firstMembers", { count: MEMBER_CAP })}</p>
+          ) : (
+            <div className="h-4" />
           )
-        })}
-      </div>
-    </SidePage>
+        }
+        renderItem={(x) => (
+          <PanelItem x={x} store={store} conversationId={conversationId} over={!canDock} ask={setAsked} />
+        )}
+      />
+      {groupId ? <AskMember groupId={groupId} asked={asked} onClose={() => setAsked(null)} /> : null}
+    </div>
   )
 }

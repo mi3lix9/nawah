@@ -11,8 +11,6 @@ import {
   setThreadMuted,
   setThreadSubscribed,
   type Store,
-  unknownApprovals,
-  upsertMessage,
   can,
   myConversationPermissions,
 } from "@nawah/client"
@@ -26,8 +24,8 @@ import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
 import { isBotThreads } from "../bot/mode.ts"
 import { botPlace } from "../bot/place.ts"
-import { loadApprovals } from "../conversation/load.ts"
 import { reloadGroup } from "../group/data.ts"
+import { loadThread } from "./load.ts"
 
 /** One page of the header's Threads list (the server's cap). */
 export const THREADS_PAGE = 100
@@ -46,45 +44,6 @@ export const canModerateThread = (store: Store, root: ChatMessage): boolean => {
   const set = myConversationPermissions(store, root.conversationId)
   return set !== null && can(set, "ManageThreads")
 }
-
-/** A root message by id, wherever it's loaded (a main flow or a threads list). */
-export const findRoot = (store: Store, rootId: string): ChatMessage | undefined =>
-  Object.values(store.messages)
-    .flat()
-    .find((m) => m.id === rootId) ??
-  Object.values(store.threadLists)
-    .flat()
-    .find((m) => m.id === rootId) ??
-  // A channel post opened from the Feed.
-  Object.values(store.feed)
-    .flat()
-    .find((m) => m.id === rootId)
-
-/** Loads a thread's root and replies into the store; live replies that arrived meanwhile stay. */
-export const loadThread = (session: Session, rootId: string) =>
-  session
-    .call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 })
-    .then(({ root, replies, subscribed, mutedUntil }) => {
-      session.update((s) => {
-        const live = (s.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
-        return setThreadMuted(
-          setThreadSubscribed(
-            {
-              ...s,
-              threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
-              messages: s.messages[root.conversationId]
-                ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
-                : s.messages,
-            },
-            root.id,
-            subscribed,
-          ),
-          root.id,
-          mutedUntil,
-        )
-      })
-      if (unknownApprovals(session.getState().store, replies).length) loadApprovals(session, replies)
-    })
 
 /** A conversation's open or closed threads, into its threads list. */
 export const loadThreads = (session: Session, conversationId: string, closed: boolean, limit = THREADS_PAGE) =>

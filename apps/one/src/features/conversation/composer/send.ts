@@ -97,15 +97,16 @@ const sent = (session: Session, message: Message, clientId: string, draftKey: st
   else openThread(message.id)
 }
 
-export const { resolveDraft, submitDraft, sendSticker, sendContent, retrySend, discardSend, editSend } = makeSender({
-  get: getUi,
-  set: setUi,
-  focus: focusComposer,
-  usedSticker,
-  sent,
-  opened: filesOpened,
-  release,
-})
+export const { resolveDraft, submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend, editSend } =
+  makeSender({
+    get: getUi,
+    set: setUi,
+    focus: focusComposer,
+    usedSticker,
+    sent,
+    opened: filesOpened,
+    release,
+  })
 
 /** The composer's ×: the draft under `key` sends `url` without its preview. */
 export const dismissLink = (key: string, url: string) =>

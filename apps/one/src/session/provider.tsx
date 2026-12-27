@@ -1,20 +1,35 @@
 // One account per device, like apps/web: restore the stored session, else the auth screen; sign-in starts the
 // live session. The client runtime lives as long as the app (the fake keeps its signed-in flag in it).
-import { type AuthFailed, NawahClient, type NawahClientShape, type SignIn, type SignUp } from "@nawah/client"
-import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
+import {
+  type AuthFailed,
+  type Invite,
+  type InviteView,
+  lookUpInvite,
+  NawahClient,
+  type NawahClientShape,
+  type SignIn,
+  type SignUp,
+} from "@nawah/client"
+import type { EmailCodePurpose, Message, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
+import { One } from "one"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { dropPush } from "../app/push" // no extension: the platform file wins
 import { isVisible } from "../app/visible.ts"
+import type { Store } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
-import { enterAccount, leaveAccount } from "./account.ts"
+import { enterAccount, forgetPerson, keepOn, lastPerson, leaveAccount, onForgetPerson } from "./account.ts"
+import { calmState, liveMessage } from "./calm.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
 import { applyServerLook, followServerLanguage } from "./serverLook.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
 import { restoreAccount } from "./restore.ts"
-import { readPref, writePref, writeToken } from "./storage.ts"
+import { keeper } from "./keeper.ts"
+import { forgetStore, readStore, saveStore } from "./saved.ts"
+import { readPref, readToken, writePref, writeToken } from "./storage.ts"
 
 type Runtime = ManagedRuntime.ManagedRuntime<never, never>
 /** `unreachable`: somebody may be signed in, but the server doesn't answer. */
@@ -22,8 +37,10 @@ export type Boot = "checking" | "unreachable" | "signed-out" | "signed-in"
 
 export interface Auth {
   readonly boot: Boot
-  /** While `unreachable`: asks the server again now, not in a moment. */
+  /** While the server doesn't answer: asks it again now, not in a moment. */
   readonly retry: () => void
+  /** Signed out: false while the server doesn't answer. It is asked again every few seconds. */
+  readonly reached: boolean
   /** Why the last session ended ("Your session ended…"), for the auth screen; null after a sign-in or sign-out. */
   readonly ended: string | null
   /** The server's name and rules, signed in or out: the last known ones until it answers. Signed in, `store.server` is the same. */
@@ -37,8 +54,8 @@ export interface Auth {
     readonly password: string
   }) => Promise<Person>
   readonly signUp: (input: SignUp) => Promise<Person>
-  /** The Group an invite code opens, before sign-in; null when the invite doesn't work. */
-  readonly invitePreview: (code: string) => Promise<PageMeta | null>
+  /** What an invite opens, or why it doesn't. Works signed out. */
+  readonly inviteView: (invite: Pick<Invite, "kind" | "code">) => Promise<InviteView>
   readonly signOut: () => Promise<void>
   /** The server in use; null until the person picks one (native without a saved choice or build default). */
   readonly server: Server | null
@@ -50,6 +67,7 @@ export interface Auth {
 
 type State = {
   readonly boot: Boot
+  readonly reached: boolean
   readonly session: Session | null
   readonly ended: string | null
   readonly server: Server | null
@@ -84,6 +102,33 @@ const PAUSE_MS = 5000
 /** How long a first visit waits for the server's rules before the auth screens show without them. */
 const FIRST_ANSWER_MS = 2000
 
+const prefs = { read: readPref, write: writePref }
+keepOn(prefs)
+onForgetPerson(() => forgetStore(prefs))
+
+/** Writing the list takes a few milliseconds: once things rest, but while they never do, still this often. */
+const REST_MS = 2000
+const MOST_MS = 15_000
+/** Keeps the session's chats for the next start, and when the app is left. */
+const keepStore = (session: Session, of: Server | null) => {
+  let kept = session.getState().store
+  const { changed, flush } = keeper({
+    rest: REST_MS,
+    most: MOST_MS,
+    save: () => {
+      const { store, chats } = session.getState()
+      if (session.ended() || store === kept || chats !== "ready" || !session.confirmed()) return
+      kept = store
+      saveStore(prefs, of, store)
+    },
+  })
+  session.subscribe(changed)
+  const left = One.AppState.subscribe((s) => {
+    if (session.ended()) left()
+    else if (s === "background") flush()
+  })
+}
+
 // One client per server, shared by every provider mount (StrictMode mounts twice); changeServer replaces it.
 let server = savedServer()
 let runtime: Promise<Runtime> | null = null
@@ -95,6 +140,7 @@ const getRuntime = () =>
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState<State>({
     boot: "checking",
+    reached: true,
     session: null,
     ended: null,
     server,
@@ -107,6 +153,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
       toasts.forget()
+      forgetPerson()
+      dropPush()
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -123,12 +171,15 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         .then((rt) => run(rt, (c) => c.info))
         .then((info) => {
           if (server !== asked) return
+          setState((s) => (s.reached ? s : { ...s, reached: true }))
           learned(info)
           followServerLanguage(asked)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (server === asked && server !== null) setState((s) => (s.reached ? { ...s, reached: false } : s))
+        })
     }
-    const start = (rt: Runtime, person: Person) => {
+    const start = (rt: Runtime, person: Person, seed?: Store) => {
       if (current.current) return
       enterAccount(person.id)
       const session = makeSession({
@@ -138,24 +189,36 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         visible: isVisible,
         info: knownInfo(server),
         onInfo: learned,
-        prefs: { read: readPref, write: writePref },
+        prefs,
+        ...(seed ? { seed } : {}),
       })
       current.current = session
+      keepStore(session, server)
       setState((s) => ({ ...s, boot: "signed-in", session, ended: null }))
     }
     const enter = async (f: (c: NawahClientShape) => Effect.Effect<Person, AuthFailed>) => {
       const rt = await getRuntime()
       const person = await run(rt, f)
+      // Whoever signs in starts with what the server says, not with a copy.
+      forgetStore(prefs)
       start(rt, person)
       return person
     }
+    /** Ends the session on screen without signing out. */
+    const drop = () => {
+      forgetPerson()
+      void current.current?.dispose()
+      current.current = null
+    }
     return {
       start,
+      drop,
       learn,
       signedOut,
       signIn: (input: SignIn) => enter((c) => c.signIn(input)),
       signUp: (input: SignUp) => enter((c) => c.signUp(input)),
-      invitePreview: async (code: string) => run(await getRuntime(), (c) => c.invitePreview(code)),
+      inviteView: async (invite: Pick<Invite, "kind" | "code">) =>
+        run(await getRuntime(), (c) => lookUpInvite(c, invite)),
       emailCode: async (input: { readonly email: string; readonly purpose: EmailCodePurpose }) =>
         run(await getRuntime(), (c) => c.emailCode(input)),
       resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
@@ -174,6 +237,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         // "session ended" notice its closing socket would raise.
         if (current.current && old) {
           await settleUndo()
+          dropPush()
           void current.current.dispose()
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
@@ -184,7 +248,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         saveServer(next)
         writeToken(null)
         void old?.then((rt) => rt.dispose())
-        setState({ boot: "signed-out", session: null, ended: null, server: next, info: knownInfo(next) })
+        setState({ boot: "signed-out", reached: true, session: null, ended: null, server: next, info: knownInfo(next) })
         applyServerLook(knownInfo(next))
         void learn()
       },
@@ -199,10 +263,25 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       return
     }
     const settled = (boot: Boot) => live && setState((s) => (s.boot === "signed-in" ? s : { ...s, boot }))
+    // Who was here last opens at once, with the chats of that visit. The server still says whether their session holds.
+    const seed = readToken() === null ? null : readStore(prefs, server, lastPerson())
+    if (seed?.me) {
+      const { person } = seed.me
+      void getRuntime().then((rt) => live && actions.start(rt, person, seed))
+    }
     const restore = restoreAccount({
       ask: () => getRuntime().then((rt) => run(rt, (c) => c.restore)),
-      found: (person) => void getRuntime().then((rt) => live && actions.start(rt, person)),
+      found: (person) =>
+        void getRuntime().then((rt) => {
+          if (!live) return
+          // The session is somebody else's than the copy: nothing of it stays.
+          if (seed && seed.me?.person.id !== person.id) actions.drop()
+          actions.start(rt, person)
+        }),
       none: () => {
+        // Also a session that ended while the app was closed.
+        dropPush()
+        if (current.current) return actions.signedOut(t("fail.session"))
         // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
         if (savedInfo(server)) settled("signed-out")
         else
@@ -221,26 +300,36 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [actions])
 
+  // Signed out and the server is silent: ask until it answers, so the pages come by themselves.
+  const silent = state.boot === "signed-out" && !state.reached
+  useEffect(() => {
+    if (!silent) return
+    const timer = setInterval(() => void actions.learn(), PAUSE_MS)
+    return () => clearInterval(timer)
+  }, [silent, actions])
+
   const auth = useMemo(
     (): Auth => ({
       boot: state.boot,
+      reached: state.reached,
       retry: () => {
         setState((s) => (s.boot === "unreachable" ? { ...s, boot: "checking" } : s))
         restoring.current?.again()
+        if (silent) void actions.learn()
       },
       ended: state.ended,
       info: state.info,
       signIn: actions.signIn,
       emailCode: actions.emailCode,
       resetPassword: actions.resetPassword,
-      invitePreview: actions.invitePreview,
+      inviteView: actions.inviteView,
       signUp: actions.signUp,
       signOut: actions.signOut,
       server: state.server,
       pickable,
       changeServer: actions.changeServer,
     }),
-    [actions, state.boot, state.ended, state.server, state.info],
+    [actions, silent, state.boot, state.reached, state.ended, state.server, state.info],
   )
   return (
     <AuthCtx value={auth}>
@@ -263,8 +352,14 @@ export const useSession = (): Session => {
   return s
 }
 
-/** The session's store and connection; re-renders when either changes. */
+/** The session's store and connection; re-renders when either changes, but not as a Bot's reply grows (./calm.ts). */
 export const useSessionState = (): SessionState => {
   const s = useSession()
-  return useSyncExternalStore(s.subscribe, s.getState)
+  return useSyncExternalStore(s.subscribe, () => calmState(s))
+}
+
+/** A message with the words it has by now, while a Bot is still writing it. */
+export const useLiveMessage = (m: Message): Message => {
+  const s = useSession()
+  return useSyncExternalStore(s.subscribe, () => liveMessage(s, m))
 }

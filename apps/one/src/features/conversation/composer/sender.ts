@@ -341,6 +341,10 @@ export const makeSender = (io: SenderIo) => {
     return true
   }
 
+  /** Sends these words from the composer under `key` (a Bot's button, an idea to start with); its draft stays. */
+  const sendText = (session: Session, key: string, body: string) =>
+    body.trim() !== "" && !overLimit(body) && queue(session, key, [{ body: body.trim(), links: true }])
+
   /** Sends one sticker big from the composer under `key`; its draft stays. */
   const sendSticker = (session: Session, key: string, sticker: Sticker) => {
     io.usedSticker(sticker.id)
@@ -406,5 +410,5 @@ export const makeSender = (io: SenderIo) => {
     io.focus(key)
   }
 
-  return { resolveDraft, submitDraft, sendSticker, sendContent, retrySend, discardSend, editSend }
+  return { resolveDraft, submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend, editSend }
 }

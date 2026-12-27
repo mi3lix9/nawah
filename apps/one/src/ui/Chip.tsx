@@ -10,6 +10,7 @@ export function Chip({
   icon,
   count,
   countLabel,
+  quiet = false,
 }: {
   label: string
   on?: boolean
@@ -18,6 +19,8 @@ export function Chip({
   count?: number
   /** What the count is ("6 unread"). */
   countLabel?: string
+  /** Off, only its word: a row of tabs. */
+  quiet?: boolean
 }) {
   return (
     <button
@@ -29,7 +32,7 @@ export function Chip({
       <span
         className={cn(
           "flex h-9 items-center gap-1.5 rounded-pill px-3 transition-transform duration-snappy ease-snappy group-active:scale-[0.97] group-active:transition-none",
-          on ? "bg-ink text-bg" : "bg-field text-ink",
+          on ? "bg-ink text-bg" : quiet ? "text-ink" : "bg-field text-ink",
         )}
       >
         {icon ? <Icon name={icon} size={18} /> : null}

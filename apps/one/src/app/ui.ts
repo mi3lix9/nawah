@@ -7,13 +7,12 @@ import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/con
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
-import { onForgetAccount } from "../session/account.ts"
+import { onForgetAccount, onForgetPerson } from "../session/account.ts"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
 
 /** A room's or Section's settings tab: its form, or its Permissions (overwrites). */
-export type ScopeTab = "general" | "permissions"
 
 /** A section of Bot settings, in its side list. */
 export type BotSection =
@@ -62,31 +61,10 @@ export type NewStatusRulesSheet = {
 }
 
 export type Sheet =
-  | { readonly _tag: "AddMembers"; readonly groupId: string }
+  /** Adding people to a Group. `first`: straight to its invite link, or to adding a Bot. */
+  | { readonly _tag: "AddMembers"; readonly groupId: string; readonly first?: "link" | "bots" }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
-  /** `fromGroup`: Back returns to Group settings. `tab`: which tab opens first (default General). */
-  | {
-      readonly _tag: "RoomSettings"
-      readonly groupId: string
-      readonly roomId: string
-      readonly fromGroup: boolean
-      readonly tab?: ScopeTab
-    }
-  | { readonly _tag: "DeleteRoom"; readonly groupId: string; readonly roomId: string; readonly name: string }
-  | { readonly _tag: "RemoveMember"; readonly groupId: string; readonly memberId: string; readonly name: string }
-  /** `sectionId` null: a new section. */
-  | {
-      readonly _tag: "SectionSettings"
-      readonly groupId: string
-      readonly sectionId: string | null
-      readonly fromGroup: boolean
-      readonly tab?: ScopeTab
-    }
-  | {
-      readonly _tag: "GroupSettings"
-      readonly groupId: string
-      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers" | "bots"
-    }
+  | { readonly _tag: "NewGroup" }
   /** My own settings for a Group's summaries. */
   | { readonly _tag: "MySummaries"; readonly groupId: string }
   /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks", `move` (its move to
@@ -111,20 +89,13 @@ export type Sheet =
   /** What a newer version of a Bot's template changes, and which parts to take. */
   | { readonly _tag: "TemplateUpdate"; readonly botId: string }
   /** Proactive Bots: a task's editor (`automationId` null: new). With `groupId` it is a sheet of its own and Back goes
-   *  to that Group's Automations tab; without, it opens inside Bot settings. A Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
+   *  to that Group's tasks; without, it opens inside Bot settings. */
   | {
       readonly _tag: "EditAutomation"
       readonly botId: string
       readonly automationId: string | null
       readonly groupId?: string
     }
-  | {
-      readonly _tag: "EditConnection"
-      readonly groupId: string
-      readonly connectionId: string | null
-      readonly kind: import("@nawah/contracts").ConnectionKind
-    }
-  | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
   /** Status rules (specs/status-rules): the template list; a new rule set being made (a template's copy or blank),
@@ -151,8 +122,8 @@ export type Sheet =
       readonly back?: Sheet
       readonly slot?: import("@nawah/client").PlaceSlot
     }
-  /** A photo, full size; `key` is its `photoKey`. */
-  | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
+  /** A photo, full size; `key` is its `photoKey`, null without a photo: then its initials on `color`. */
+  | { readonly _tag: "PhotoView"; readonly key: string | null; readonly name: string; readonly color?: string }
   | { readonly _tag: "ChangePassword" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
   /** A forum room's New post. */
@@ -189,24 +160,34 @@ export type Sheet =
       readonly preset?: import("@nawah/contracts").FolderDraft
       readonly pick?: "include" | "exclude"
     }
-  /** Channels: create, settings, "Show it in" (on join, or ⋯ › Show in), topics I follow, the admins' topic list, link
-   *  one into a Group, move a post to another topic. */
+  /** Channels: make one, find one, mine, "Show it in" (also as I join, by id or by `code`), the Topics I follow, linking one
+   *  into a Group (from the Group, or from the Channel). */
   | { readonly _tag: "NewChannel" }
   | { readonly _tag: "FindChannel" }
-  /** The channels I'm in: mute, Show it in, topics, leave. */
   | { readonly _tag: "ManageChannels" }
-  | { readonly _tag: "ChannelSettings"; readonly channelId: string }
   | {
       readonly _tag: "ShowIn"
       readonly channelId: string
-      /** Joining: the sheet's Done joins (by id, or by `code`). */
       readonly join: boolean
       readonly code?: string | null
     }
   | { readonly _tag: "FollowTopics"; readonly channelId: string }
-  | { readonly _tag: "ManageTopics"; readonly channelId: string }
   | { readonly _tag: "LinkChannel"; readonly groupId: string }
-  | { readonly _tag: "MovePost"; readonly messageId: string; readonly channelId: string }
+  | { readonly _tag: "ShowInGroup"; readonly channelId: string }
+  | { readonly _tag: "SearchChannel"; readonly channelId: string }
+  /** A post: its Topic (`messageId` null: of the one being written), its text, deleting it, any emoji for it. */
+  | { readonly _tag: "PostTopic"; readonly messageId: string | null; readonly channelId: string }
+  | { readonly _tag: "EditPost"; readonly message: import("@nawah/contracts").Message }
+  | { readonly _tag: "DeletePost"; readonly messageId: string }
+  | { readonly _tag: "PostEmoji"; readonly messageId: string }
+  /** Find people, to write to or to add to my Contacts. */
+  | { readonly _tag: "AddPerson"; readonly query?: string }
+  /** My own link: whoever opens it lands in a chat with me. */
+  | { readonly _tag: "InvitePerson" }
+  /** How much a chat tells me. */
+  | { readonly _tag: "ChatLevel"; readonly chat: import("@nawah/contracts").ChatRef; readonly name: string }
+  /** My story: add one, look at what shows now, my past ones. `groupId`: one for that Group. */
+  | { readonly _tag: "MyStory"; readonly groupId?: string }
   /** A pack, from a tapped sticker or a pack link (`sticker` null). Only the sticker shows when the pack is private. */
   | { readonly _tag: "StickerPack"; readonly packId: string; readonly sticker: Sticker | null }
   /** Making a sticker from one of `sources`, or editing `sticker`. `packId` null asks for the pack at the end.
@@ -234,8 +215,6 @@ export interface Ui {
   readonly missing: string | null
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
-  /** The New dialog's tab; set it with `newOpen` to open on another tab. */
-  readonly newKind: "chat" | "group"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
   /** What the `:name:`s of each draft stand for, when picked: they win over my library's names. */
@@ -278,6 +257,14 @@ export interface Ui {
   readonly threadRename: string | null
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
+  /** Search from every screen, in the chat list's place; null while it is closed. */
+  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  /** What I looked for last, newest first. Kept on this device, and gone with the account. */
+  readonly lastSearches: ReadonlyArray<string>
+  /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
+  readonly picking: ReadonlyArray<string> | null
+  /** Which chats the list shows. */
+  readonly listKind: import("./select.ts").ListKind
   /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
   readonly search: {
     readonly conversationId: string
@@ -301,8 +288,6 @@ export interface Ui {
   readonly goneIds: ReadonlyArray<string>
   /** The same for one photo or file of an album (its media id). */
   readonly goneItems: ReadonlyArray<string>
-  /** The new account's name while its celebration plays (right after sign-up), else null. */
-  readonly celebrate: string | null
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
   readonly pending: Readonly<Record<string, Pending>>
   /** How many messages I sent in each conversation or Thread since the app started: its list goes to each one. */
@@ -343,9 +328,20 @@ export interface Ui {
     readonly stories?: ReadonlyArray<import("@nawah/contracts").Story>
   } | null
   /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
-  readonly storyComposer: { readonly groupId: string | null } | null
-  /** The invite that sign-up or sign-in just used: `/join/<code>` then opens its Group, with no second Join. */
-  readonly joined: string | null
+  readonly storyComposer: {
+    readonly groupId: string | null
+    /** What it starts with: a photo or video already picked, else a text. */
+    readonly file: Picked | null
+  } | null
+  /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join.
+   *  `signedUp`: they made their account with it. */
+  readonly joined: { readonly code: string; readonly signedUp: boolean } | null
+  /** The person who signed up on this device: their first chats come with a little help. Kept on this device. */
+  readonly firstRun: string | null
+  /** The person who was asked about notifications here, and answered. Kept on this device. */
+  readonly notifyAsked: string | null
+  /** The person who turned notifications on in this browser: nobody else who signs in gets them. Kept on this device. */
+  readonly pushFor: string | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -389,7 +385,6 @@ let state: Ui = {
   sheet: null,
   missing: null,
   newOpen: false,
-  newKind: "chat",
   drafts: {},
   stickerPicks: {},
   recentStickers: parseRecent(readPref("sticker.recent")),
@@ -411,6 +406,10 @@ let state: Ui = {
   pinsPanel: null,
   threadRename: null,
   startingThread: null,
+  find: null,
+  lastSearches: parseRecent(readPref("searches")),
+  picking: null,
+  listKind: "all",
   search: null,
   botThreadsQuery: "",
   botDrawer: false,
@@ -420,7 +419,6 @@ let state: Ui = {
   editing: null,
   goneIds: [],
   goneItems: [],
-  celebrate: null,
   pending: {},
   sentCounts: {},
   alsoSendToRoom: false,
@@ -438,6 +436,9 @@ let state: Ui = {
   storyViewer: null,
   storyComposer: null,
   joined: null,
+  firstRun: readPref("firstRun"),
+  notifyAsked: readPref("notifyAsked"),
+  pushFor: readPref("pushFor"),
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
@@ -448,6 +449,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
+  lastSearches: ["searches", (v) => (v.length === 0 ? null : JSON.stringify(v))],
   recentStickers: ["sticker.recent", (v) => JSON.stringify(v)],
   suggestStickers: ["sticker.suggest", (v) => (v ? "1" : "0")],
   panelTab: ["emoji.tab", (v) => v],
@@ -457,6 +459,9 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   lastRoomId: ["lastRoom", (v) => v],
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
+  firstRun: ["firstRun", (v) => v],
+  notifyAsked: ["notifyAsked", (v) => v],
+  pushFor: ["pushFor", (v) => v],
 }
 
 /** The state of an account that has done nothing here yet. */
@@ -481,10 +486,11 @@ export const setUi = (patch: Partial<Ui> | ((ui: Ui) => Partial<Ui>)) => {
 
 // Everything the last account left in memory goes; what is kept on this device stays.
 onForgetAccount(() => {
-  const { celebrate, joined } = state // set by the sign-in or sign-up that is under way
+  const { joined } = state // set by the sign-in or sign-up that is under way
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
-  setUi({ ...initial, ...device, celebrate, joined })
+  setUi({ ...initial, ...device, joined })
 })
+onForgetPerson(() => setUi({ lastSearches: [] }))
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribeUi, () => select(state))

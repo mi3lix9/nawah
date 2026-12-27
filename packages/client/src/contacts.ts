@@ -1,5 +1,6 @@
 // Contacts, privacy and blocking, for views on any platform (web, One, phone). Pure, no DOM: reducers over the Store
 // that an app applies to what `contacts.*`, `privacy.*` and `blocks.*` answered, and selectors over it. SPEC permissions §B.
+import { perStore } from "./perStore.ts"
 import type { Person, PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
 import type { Store } from "./store.ts"
 
@@ -53,7 +54,7 @@ export const dropContact = (store: Store, personId: string): Store => ({
 })
 
 /** Everyone I know to be in my Contacts: the loaded list, and any person the store shows with a `contact`. */
-export const contactIds = (store: Store): ReadonlySet<string> => {
+export const contactIds = perStore((store): ReadonlySet<string> => {
   const ids = new Set(store.contacts.map((p) => p.person.id as string))
   const see = (p: PersonWithStatus) => {
     if (p.person.contact) ids.add(p.person.id)
@@ -62,7 +63,7 @@ export const contactIds = (store: Store): ReadonlySet<string> => {
   for (const row of store.home) if (row.type === "conversation") row.members.people.forEach(see)
   for (const c of Object.values(store.conversations)) c.members.people.forEach(see)
   return ids
-}
+})
 
 export const isContact = (store: Store, personId: string): boolean => contactIds(store).has(personId)
 

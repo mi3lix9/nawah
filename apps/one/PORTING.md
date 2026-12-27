@@ -84,15 +84,20 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - Fonts: Inter (Latin) + IBM Plex Sans Arabic, bundled as TTF in `src/assets/fonts` (emoji codepoints stripped so Android falls back to colour emoji) and loaded from `src/styles/native.css`; the web loads the same pair from @fontsource.
 - With one pane Tailwind's `text-xs/sm/base` are 13/15/17px (app.css) and list rows 72px with a 54px photo (`.side-row`, `useRowAvatar`), bubbles 16.5px. `max-md:` is one pane.
 - CSS sizes ignore the system's text size on Android: `appearance.ts` multiplies the type tokens and `text-xs/sm/base` by it (`device.android.ts`). A size in brackets (`text-[15px]`) stays small.
-- Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
+- Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`message/useSwipe.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
 - Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.
 
 ## Limits of One 3.11.1, and what the kit does about them
 
 - **A scroller is a picture to TalkBack** (Android). One draws a scroller's content into one view when nothing in it is native, and a screen reader finds no rows there. A text field in it keeps it live; else put `<KeepLive />` (`src/ui`) inside the scroller. Every overlay has it; a page with its own `overflow-y-auto` needs it too. Check with `adb shell uiautomator dump --compressed` (close agent-device first): what isn't in there, TalkBack can't reach.
 - **`flex-1` in a box as tall as its content is 0 tall** (Android): its basis is 0, where a browser falls back to the content. Use `flex-auto`.
+- **A box that fits its text can be one line too low** (Android) when the last line wraps only because of what follows the words (a bubble's time). On phones the time has its own line unless the message is short (`Text` in `MessageRow.tsx`).
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.
+- **`UI.Focus` moves the keyboard's focus, not TalkBack's** (Android). `src/ui/readerFocus.android.ts` remembers what TalkBack is on as an overlay opens and goes back there when it closes. It needs Android 14: before that an app can't ask where TalkBack is, and it starts again at the top of the page.
+- **Every call into `one/android` holds references that are freed much later.** Walking the views in a loop runs out of them (51,200) and ends the app: use the calls that search in one go.
+- TalkBack only reacts to the emulator's own touches (`adb emu event mouse`); `adb shell input tap` goes past it.
+- **On the web a gesture misses a press in the first moments of a cold load**: One's recognizer starts after the page shows. The next press works.
 - `inert` and `aria-hidden` do hide from TalkBack: `PageBehind` in the native root does it for the page under an overlay.
 - Two files whose names differ only in case don't resolve.

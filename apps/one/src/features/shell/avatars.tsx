@@ -49,6 +49,9 @@ export const usePhoto = (x: Photoed, group = false): string | null => {
   return url || null
 }
 
+/** For `usePhoto` while what it draws is still to come. */
+export const NO_PHOTO: Photoed = { id: "", photoUpdatedAt: null }
+
 /** A loaded photo by its key (PhotoView), or null. */
 export const usePhotoByKey = (key: string) => useSyncExternalStore(subscribe, () => photos.get(key) || null)
 
@@ -137,7 +140,7 @@ export const ChannelAvatar = ({
   badge?: boolean
 }) => (
   <span className="relative inline-flex shrink-0">
-    <Avatar name={channel.name} color={colorFor(channel.name)} size={size} photo={usePhoto(channel)} />
+    <Avatar name={channel.name} color={colorFor(channel.name)} shape="square" size={size} photo={usePhoto(channel)} />
     {badge ? (
       <span
         aria-hidden="true"

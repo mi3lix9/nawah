@@ -22,10 +22,6 @@ import { pickedSource } from "./source.ts"
 import { StickerPicture } from "./Sticker.tsx"
 import { close, type Of } from "./StickerSheets.tsx"
 
-/** Opened from a Group's settings, it goes back there. */
-const leave = (groupId: string | null) =>
-  openSheet(groupId ? { _tag: "GroupSettings", groupId, tab: "stickers" } : null)
-
 const shareWords = (share: StickerPackShare, groupId: string | null) =>
   t(share === "link" ? "stickers.shareLink" : groupId ? "stickers.shareGroup" : "stickers.shareMe")
 
@@ -122,14 +118,7 @@ const PackPage = ({ pack, groupId, open }: { pack: StickerPack; groupId: string 
     )
   return (
     <>
-      <Sheet
-        label={pack.name}
-        title={<bdi>{pack.name}</bdi>}
-        open={open}
-        onCancel={close}
-        sizeKey="pack"
-        {...(groupId ? { onBack: () => leave(groupId) } : {})}
-      >
+      <Sheet label={pack.name} title={<bdi>{pack.name}</bdi>} open={open} onCancel={close} sizeKey="pack">
         <div data-pack-page="" className="flex flex-col gap-2 pb-3">
           <p className="m-0 px-4 text-sub text-muted">
             {pack.owner._tag === "Group"
@@ -175,7 +164,7 @@ const PackPage = ({ pack, groupId, open }: { pack: StickerPack; groupId: string 
         title={t("stickers.deleteName", { name: pack.name })}
         text={t("stick.deleteText")}
         action={t("stick.delete")}
-        onConfirm={() => void act.deletePack(pack.id).then(() => leave(groupId))}
+        onConfirm={() => void act.deletePack(pack.id).then(close)}
       />
     </>
   )
@@ -264,7 +253,6 @@ export const NewPack = ({ s, open }: { s: Of<"NewStickerPack">; open: boolean })
       name=""
       share="private"
       action={t("stickers.create")}
-      {...(s.groupId ? { onBack: () => leave(s.groupId) } : {})}
       onSave={async (name, share) => {
         const p = await act.createPack(name, s.groupId)
         if (!p) return

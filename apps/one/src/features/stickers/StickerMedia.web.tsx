@@ -1,9 +1,9 @@
-// A sticker's picture in the browser: an image, a silent video, or a Lottie file on the onboarding's player. Big ones
+// A sticker's picture in the browser: an image, a silent video, or a Lottie file on its player. Big ones
 // loop. Small ones play once, then again on a hover or tap. With reduced motion nothing moves until it is played.
 import { animationMs } from "@nawah/client"
 import { useEffect, useRef, useState } from "react"
-import { loadPlayer } from "../auth/Lottie.web.tsx"
-import { useReducedMotion } from "../auth/story.web.ts"
+import { loadPlayer } from "./lottiePlayer.web.ts"
+import { useReducedMotion } from "../../motion/index.ts"
 import { Fallback, type StickerMediaProps, useStickerUrl } from "./mediaShared.tsx"
 
 interface Part {

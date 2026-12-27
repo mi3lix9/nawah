@@ -146,8 +146,7 @@ export const Album = ({ m, items, act }: { m: Message; items: ReadonlyArray<Medi
       />
       {open !== null ? (
         <Viewer
-          message={m}
-          items={items}
+          photos={items.map((media) => ({ m, media }))}
           start={open}
           from={boxAt}
           act={act}
