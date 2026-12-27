@@ -40,11 +40,11 @@ export const dragHandlers = (options: () => Drag, now?: () => number) => {
   let ignored = false
   const speed = speedometer(now)
   return {
-    onBegin: () => {
+    onBegin: (e: GestureEvent) => {
       const { value, ignore } = options()
       ignored = ignore?.() === true
       if (ignored) return
-      speed.start()
+      speed.start(e)
       caught = value.velocity() !== 0
       dragging = false
       value.stopAnimation()
@@ -58,7 +58,7 @@ export const dragHandlers = (options: () => Drag, now?: () => number) => {
     onChange: (e: GestureEvent) => {
       if (ignored) return
       const { value, axis, limit, onMove } = options()
-      speed.move(e.translation)
+      speed.move(e)
       const to = from + e.translation[axis] - slop
       const at = limit ? limit(to) : to
       value.set(at)
@@ -69,7 +69,7 @@ export const dragHandlers = (options: () => Drag, now?: () => number) => {
       const { value, axis, onRelease } = options()
       const dragged = dragging && success
       caught = dragging = false
-      onRelease({ at: value.get(), velocity: dragged ? speed.release(e.translation)[axis] : 0, dragged }, e)
+      onRelease({ at: value.get(), velocity: dragged ? speed.release(e)[axis] : 0, dragged }, e)
     },
   }
 }
