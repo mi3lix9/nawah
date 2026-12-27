@@ -18,7 +18,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -228,7 +228,7 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
               label={t("gs.tags")}
               items={[
                 { value: ALL, label: t("gs.allTags"), checked: tag === null },
-                ...room.tags.map((x) => ({ value: x.id as string, label: x.name, checked: x.id === tag?.id })),
+                ...room.tags.map((x) => ({ value: x.id as string, label: iso(x.name), checked: x.id === tag?.id })),
               ]}
               onPick={(v) => setTagId(v === ALL ? null : v)}
               trigger={
