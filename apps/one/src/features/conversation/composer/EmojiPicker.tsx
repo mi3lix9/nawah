@@ -17,7 +17,7 @@ import { dirOf, locale } from "@nawah/ui/i18n"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { readPref, writePref } from "../../../session/storage.ts"
-import { cn, Icon, Menu, press, SearchPill, Tooltip } from "../../../ui/index.ts"
+import { chosenRow, cn, Icon, Menu, press, SearchPill, Tooltip } from "../../../ui/index.ts"
 import { drawable } from "./drawable" // no extension: the platform file wins
 import { emojiFont } from "./emojiFont.ts"
 import { EmojiGrid } from "./EmojiGrid"
@@ -267,7 +267,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
           aria-current={here ? "true" : undefined}
           className={cn(
             "flex h-hit min-w-hit flex-1 items-center justify-center rounded-control text-title text-ink-2 hover:bg-field focus-visible:-outline-offset-2",
-            here && "bg-selected",
+            here && chosenRow,
           )}
           style={emojiFont}
           onMouseDown={keepFocus}

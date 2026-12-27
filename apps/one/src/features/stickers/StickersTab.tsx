@@ -8,7 +8,7 @@ import { navigate, settingsHref } from "../../app/nav.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, cn, Icon, IconButton, press, SearchPill, useToast } from "../../ui/index.ts"
+import { Button, Chip, chosenRow, cn, Icon, IconButton, press, SearchPill, useToast } from "../../ui/index.ts"
 import { HScroll } from "../conversation/attach/HScroll"
 import { pickGallery } from "../conversation/attach/pick.ts"
 import { pickedSource } from "./source.ts"
@@ -142,7 +142,8 @@ export const StickersTab = ({
       className={cn(
         "relative flex h-hit w-hit shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-field focus-visible:-outline-offset-2",
         press,
-        on && "bg-selected text-ink",
+        on && chosenRow,
+        on && "text-ink",
       )}
       onMouseDown={keepFocus}
       onClick={onClick}

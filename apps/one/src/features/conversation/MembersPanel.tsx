@@ -24,6 +24,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   BotTag,
   Button,
+  chosenRow,
   cn,
   ContextMenu,
   IconButton,
@@ -332,7 +333,7 @@ const MemberRow = ({
           className={cn(
             "flex min-h-13 w-full items-center gap-3 rounded-control py-1.5 ps-2 pe-12 text-start text-ink",
             pressRow,
-            open && "bg-selected",
+            open && chosenRow,
           )}
           onClick={(e) => {
             opener = open ? null : button.current

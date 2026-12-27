@@ -5,6 +5,7 @@ import { cn } from "../src/ui/cn.ts"
 import { firstField } from "../src/ui/firstField.ts"
 import { menuKey } from "../src/ui/menuKeys.ts"
 import { liftTo, place } from "../src/ui/place.ts"
+import { chosenRow, pressRow } from "../src/ui/press.ts"
 import { makeToasts, TOAST_MS } from "../src/ui/toasts.ts"
 
 const items = [
@@ -111,6 +112,15 @@ const fake = () => {
     },
   }
 }
+
+test("the chosen row keeps its color under a mouse that rests on it", () => {
+  const hovers = (...classes: ReadonlyArray<string>) =>
+    cn(...classes)
+      .split(" ")
+      .filter((x) => x.startsWith("hover:bg-"))
+  expect(hovers(pressRow, chosenRow)).toEqual(["hover:bg-selected"])
+  expect(hovers("hover:bg-field", chosenRow)).toEqual(["hover:bg-selected"])
+})
 
 test("Undo: the real call waits for the toast, and Undo drops it", () => {
   const { clock, pass } = fake()

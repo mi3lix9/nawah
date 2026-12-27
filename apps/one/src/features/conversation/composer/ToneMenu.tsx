@@ -2,7 +2,7 @@
 import { type SetEmoji, toneChoices, tonedEmoji, toneLabel } from "@nawah/client"
 import { useEffect, useRef } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, useDismiss } from "../../../ui/index.ts"
+import { chosenRow, cn, useDismiss } from "../../../ui/index.ts"
 import { emojiFont } from "./emojiFont.ts"
 
 const SIZE = 44
@@ -98,7 +98,7 @@ export function ToneMenu({
                   aria-label={`${emoji.name}, ${toneLabel(c)}`}
                   className={cn(
                     "flex shrink-0 items-center justify-center rounded-control text-page hover:bg-field focus-visible:-outline-offset-2",
-                    c === tone && "bg-selected",
+                    c === tone && chosenRow,
                   )}
                   style={{ ...emojiFont, width: SIZE, height: SIZE }}
                   onMouseDown={(e) => e.preventDefault()}

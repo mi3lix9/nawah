@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef } from "react"
 import { useValue } from "one/values"
 import { t } from "../../../i18n.ts"
 import { fadeOf, snappy, spring } from "../../../motion/index.ts"
-import { cn, Icon, IconButton, type IconName, KeepLive, pressRow } from "../../../ui/index.ts"
+import { chosenRow, cn, Icon, IconButton, type IconName, KeepLive, pressRow } from "../../../ui/index.ts"
 import { GlassFill } from "../../../ui/GlassFill"
 import type { Offers } from "./useOffers.tsx"
 
@@ -141,7 +141,7 @@ export const OfferList = ({
             className={cn(
               "flex min-h-12 w-full shrink-0 items-center gap-3 rounded-control px-2.5 py-1 text-start",
               pressRow,
-              i === index && "bg-selected",
+              i === index && chosenRow,
             )}
             onMouseDown={keepFocus}
             onClick={() => onPick(i)}
