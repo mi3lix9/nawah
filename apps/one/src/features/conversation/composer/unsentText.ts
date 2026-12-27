@@ -167,7 +167,7 @@ export const makeUnsent = (io: {
         since.set(p.clientId, Date.now())
         setTimeout(save, once + 1)
       }
-      if (p.failed || p.waiting || Date.now() - since.get(p.clientId)! > once) keepFile(id, file.uri)
+      if (p.failed || p.waiting || Date.now() - since.get(p.clientId)! >= once) keepFile(id, file.uri)
     }
   }
 
