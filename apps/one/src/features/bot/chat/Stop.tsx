@@ -4,7 +4,7 @@ import { botStateFor, sameId, type Store, type ToStop, turnToStop } from "@nawah
 import type { BotWithStatus } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
 import { t } from "../../../i18n.ts"
-import { useSession, useSessionState } from "../../../session/provider.tsx"
+import { useSession } from "../../../session/provider.tsx"
 import { Button, Icon, useToast } from "../../../ui/index.ts"
 import { focusComposer } from "../../conversation/composer/send.ts"
 import { touchKeyboard } from "../../conversation/composer/touch" // no extension: the platform file wins
