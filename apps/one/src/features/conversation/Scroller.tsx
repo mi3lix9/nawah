@@ -215,11 +215,14 @@ export const Scroller = ({
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
-      still = Math.abs((topOf(index) ?? Infinity) - want) <= 0.5 ? still + 1 : 0
+      const now = topOf(index)
+      still = now !== undefined && Math.abs(now - want) <= 0.5 ? still + 1 : 0
       const time = performance.now() - start
       // Rows around it may still be measured after it first stands right.
       if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
-      if (still === 0) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
+      // By what is measured, while it is drawn: the way to a row by its number is a guess until all before it are measured.
+      if (now === undefined) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
+      else if (still === 0) list.current?.scrollTo({ y: offset.current + now - want, animated: false })
       fitting.current = requestAnimationFrame(step)
     }
     step()
