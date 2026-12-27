@@ -333,8 +333,7 @@ dialog[open],
   *::after {
     animation-duration: 1ms !important;
     /* None at all: with any time, however short, everything that changes shows its old state for one more frame. */
-    transition-duration: 0s !important;
-    transition-delay: 0ms !important;
+    transition-property: none !important;
   }
 }
 

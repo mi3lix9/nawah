@@ -47,7 +47,7 @@
   "src/features/summaries/AskComposer.tsx": 14,
   "src/features/summaries/MySummaries.tsx": 3,
   "src/features/summaries/PrivateMessages.tsx": 18,
-  "src/styles/app.css": 13,
+  "src/styles/app.css": 11,
   "src/styles/browser.web.css": 4,
   "src/styles/native.css": 16,
   "src/ui/Card.tsx": 1,
