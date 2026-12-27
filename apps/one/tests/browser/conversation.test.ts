@@ -47,7 +47,7 @@ test(
     await until("the way back", () => app.read<boolean>('return document.querySelector("[data-jump]") !== null'))
     await app.read('document.querySelector("[data-jump]").click()')
     await comes(
-      () => inChat<boolean>(app, 'return said("One more")?.getBoundingClientRect().bottom < innerHeight'),
+      () => inChat<boolean>(app, 'return msgWith("One more")?.getBoundingClientRect().bottom < innerHeight'),
       true,
     )
   },
@@ -108,13 +108,16 @@ test(
     await comes(() => app.has("Reply"), true)
     await type(app, "From the keyboard")
     await app.key("Enter")
-    await until("my message", () => inChat<boolean>(app, 'return said("From the keyboard") !== undefined'))
+    await until("my message", () => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'))
     // The last of mine, changed in the composer; Escape would leave it.
     await app.key("ArrowUp")
     await comes(() => focus(app), "composer:From the keyboard")
     await type(app, ", again")
     await app.key("Enter")
-    await comes(() => inChat<boolean>(app, 'return /again.*edited/.test(said("From the keyboard").textContent)'), true)
+    await comes(
+      () => inChat<boolean>(app, 'return /again.*edited/.test(msgWith("From the keyboard").textContent)'),
+      true,
+    )
     // The composer is mine again, empty.
     await comes(() => focus(app), "composer:")
     await goTo(app, "From the keyboard")
@@ -122,9 +125,9 @@ test(
     await menuReady(app)
     await app.key("Backspace")
     await app.tap("Delete for everyone")
-    await comes(() => inChat<boolean>(app, 'return said("From the keyboard") === undefined'), true)
+    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") === undefined'), true)
     await app.tap("Undo")
-    await comes(() => inChat<boolean>(app, 'return said("From the keyboard") !== undefined'), true)
+    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'), true)
   },
   LONG,
 )
@@ -164,9 +167,9 @@ test(
     // Not mine, and nobody manages a Chat.
     expect(await app.has("Delete for everyone")).toBe(false)
     await app.tap("Delete only for me")
-    await comes(() => inChat<boolean>(app, 'return said("Wadi Hanifa") === undefined'), true)
+    await comes(() => inChat<boolean>(app, 'return msgWith("Wadi Hanifa") === undefined'), true)
     await app.tap("Undo")
-    await comes(() => inChat<boolean>(app, 'return said("Wadi Hanifa") !== undefined'), true)
+    await comes(() => inChat<boolean>(app, 'return msgWith("Wadi Hanifa") !== undefined'), true)
     await pick(app, "Wadi Hanifa", "Delete")
     await app.tap("Delete only for me")
     await app.tap("Close")
@@ -186,6 +189,8 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await app.read('nawahFake.receiveRequest("p_mahdi", "Can I ask about the book club?")')
+    // The card over the list, then the person in it.
+    await app.tap("1 person wants to chat")
     await openChat(app, "Mahdi")
     expect(await inChat<boolean>(app, 'return main.querySelector("[contenteditable]") === null')).toBe(true)
     // Its one message, and what its menu has.
@@ -208,6 +213,8 @@ test(
   async () => {
     const app = await open("/", 1440, 900)
     await app.read('nawahFake.receiveRequest("p_mahdi", "Can I ask about the book club?")')
+    // The card over the list, then the person in it.
+    await app.tap("1 person wants to chat")
     await openChat(app, "Mahdi")
     await app.read(
       '[...pane("main").querySelectorAll("[data-gate] button")].find((b) => b.textContent === "Delete").click()',

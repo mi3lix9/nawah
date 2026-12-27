@@ -4,7 +4,7 @@ import { open, sleep, SLIDE, until } from "./app.ts"
 export const LONG = 45_000
 export type App = Awaited<ReturnType<typeof open>>
 
-const MAIN = `const main = pane("main"); const log = main.querySelector("[role=log]"); const all = [...main.querySelectorAll("[data-message-id]")]; const said = (t) => all.find((e) => e.textContent.includes(t));`
+const MAIN = `const main = pane("main"); const log = main.querySelector("[role=log]"); const all = [...main.querySelectorAll("[data-message-id]")]; const msgWith = (t) => all.find((e) => e.textContent.includes(t));`
 export const inChat = <A>(app: App, body: string) => app.read<A>(`${MAIN} ${body}`)
 export const focus = (app: App) =>
   app.read<string>(

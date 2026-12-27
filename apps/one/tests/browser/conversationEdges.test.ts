@@ -240,10 +240,10 @@ test(
     const app = await open("/", 1440, 900)
     await openChat(app, "Hussein Al-Hakim")
     await onServer(app, 'const c = chat("p_hussein"); say(c, "p_ali", "Stays here"); say(c, "p_ali", "Goes away")')
-    await until("my message", () => inChat<boolean>(app, 'return said("Goes away") !== undefined'))
+    await until("my message", () => inChat<boolean>(app, 'return msgWith("Goes away") !== undefined'))
     await pick(app, "main", "Goes away", "Delete")
     await app.tap("Delete for everyone")
-    await comes(() => inChat<boolean>(app, 'return said("Goes away") === undefined'), true)
+    await comes(() => inChat<boolean>(app, 'return msgWith("Goes away") === undefined'), true)
     await app.read('pane("main").querySelector("[contenteditable]").focus()')
     await app.key("ArrowUp")
     await comes(() => focus(app), "composer:Stays here")
@@ -325,7 +325,7 @@ test(
     await onServer(app, "d.trouble.setOnline(true)")
     await sleep(300)
     await app.read('pane("main").querySelector("[data-pin-line] button").click()')
-    await until("the pinned message", () => inChat<boolean>(app, 'return said("(4)") !== undefined'))
+    await until("the pinned message", () => inChat<boolean>(app, 'return msgWith("(4)") !== undefined'))
     expect(await app.read<number>("return window.lost.length")).toBe(0)
   },
   LONG,
