@@ -166,11 +166,13 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     if (!beside || !p.open) return setPlaced(null)
     const at = isAnchor(p.anchor) ? p.anchor : anchorOf(openerOf(p.anchor))
     const el = anchorOf(box.current)
+    const own = box.current as { readonly offsetWidth?: number; readonly offsetHeight?: number } | null
     const inner = body.current
-    // Its own size: neither the scale it is growing through nor what it was cut to last time.
+    // Its own size: neither the scale it is growing through nor what it was cut to last time. The browser knows it without
+    // the scale, which may not be drawn yet.
     const size = {
-      w: el.w / scale.get(),
-      h: el.h / scale.get() + (inner ? inner.scrollHeight - inner.clientHeight : 0),
+      w: own?.offsetWidth ?? el.w / scale.get(),
+      h: (own?.offsetHeight ?? el.h / scale.get()) + (inner ? inner.scrollHeight - inner.clientHeight : 0),
     }
     setPlaced(
       place(at, size, { w: win.width, h: win.height - keys, keep: room }, { rtl, side: p.side, align: p.align }),

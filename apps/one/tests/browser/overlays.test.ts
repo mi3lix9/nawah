@@ -177,3 +177,31 @@ test(
   },
   LONG,
 )
+
+test(
+  "a menu opens in the same place with and without motion, also where it just fits",
+  async () => {
+    const top = async (reduce: boolean) => {
+      const app = await open("/", 1440, 900)
+      await app.view.cdp("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" }],
+      })
+      await sleep(600)
+      const at = await app.read<{ x: number; y: number }>('return box(named("Nawah Team"))')
+      for (const type of ["mousePressed", "mouseReleased"])
+        await app.view.cdp("Input.dispatchMouseEvent", {
+          type,
+          x: at.x + 180,
+          y: at.y + 10,
+          button: "right",
+          buttons: 2,
+          clickCount: 1,
+        })
+      await until("the menu", () => app.read<boolean>('return document.querySelector("[role=menu]") !== null'))
+      await sleep(700)
+      return app.read<number>('return Math.round(document.querySelector("[role=menu]").getBoundingClientRect().top)')
+    }
+    expect(await top(false)).toBe(await top(true))
+  },
+  LONG,
+)
