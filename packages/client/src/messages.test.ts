@@ -3,7 +3,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { parityIssues, setLocale } from "@nawah/ui/i18n"
 import { Effect } from "effect"
 import { tooLongWords } from "./compose.ts"
-import { clientAr, clientEn } from "./messages.ts"
+import { PRESETS } from "@nawah/ui/theme"
+import { clientAr, clientEn, themeName } from "./messages.ts"
 import { botStateWords, clearAfterWords, dayLabel, homeRowPreview } from "./select.ts"
 import { emptyStore } from "./store.ts"
 
@@ -17,6 +18,20 @@ const inArabic = <A>(f: () => A): A => {
 }
 
 describe("client words", () => {
+  it("every theme has a name in both languages, my own too", () => {
+    for (const [locale, words] of [
+      ["en", clientEn],
+      ["ar", clientAr],
+    ] as const) {
+      setLocale(locale)
+      for (const name of ["Custom", ...PRESETS.map((p) => p.name)])
+        assert.include(Object.values(words), themeName(name), `${locale} ${name}`)
+    }
+    setLocale("ar")
+    assert.notStrictEqual(themeName("Custom"), "Custom")
+    setLocale("en")
+  })
+
   it.effect("every English key has an Arabic one with the same placeholders and all plural forms", () =>
     Effect.sync(() => assert.deepStrictEqual(parityIssues(clientEn, clientAr), [])),
   )
