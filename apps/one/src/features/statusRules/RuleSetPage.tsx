@@ -146,6 +146,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
         title={t("rules.deleteTitle", { name: iso(draft.name) })}
         text={t("rules.deleteText")}
         action={t("rules.delete")}
+        icon="trash"
         onConfirm={() => {
           const group = store.statusRules.groups.find((g) => g.id === id)
           if (group) void act.deleteGroup(group).then((ok) => (ok ? replace(list) : undefined))

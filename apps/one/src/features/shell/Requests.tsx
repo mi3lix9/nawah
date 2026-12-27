@@ -91,6 +91,7 @@ const Request = ({ row, now, onClose }: { row: RequestRow; now: number; onClose:
         title={t("ask.deleteTitle")}
         text={t("ask.deleteText", { name })}
         action={t("ask.delete")}
+        icon="trash"
         onConfirm={() =>
           run(session.call("chats.deleteRequest", { conversationId: id }), () =>
             session.update((s) => withoutChat(s, id)),

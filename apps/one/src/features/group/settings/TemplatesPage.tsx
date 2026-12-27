@@ -71,7 +71,8 @@ export const TemplatesPage = ({ view }: { view: GroupView }) => {
   )
 }
 
-const UseTemplate = ({
+/** Which Bot, which Room, what it adds; then it is added. */
+export const UseTemplate = ({
   view,
   templateId,
   open,

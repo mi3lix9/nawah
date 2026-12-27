@@ -10,6 +10,7 @@ export function Chip({
   icon,
   count,
   countLabel,
+  end,
   quiet = false,
 }: {
   label: string
@@ -19,6 +20,8 @@ export function Chip({
   count?: number
   /** What the count is ("6 unread"). */
   countLabel?: string
+  /** After the word: what a press takes away. */
+  end?: IconName
   /** Off, only its word: a row of tabs. */
   quiet?: boolean
 }) {
@@ -37,6 +40,7 @@ export function Chip({
       >
         {icon ? <Icon name={icon} size={18} /> : null}
         {label}
+        {end ? <Icon name={end} size={16} /> : null}
         <Badge shown={!!count} count={count} label={countLabel ?? String(count ?? "")} tone={on ? "accent" : "muted"} />
       </span>
     </button>

@@ -179,6 +179,7 @@ const FollowUp = ({
   question,
   answer,
   problem,
+  refused = false,
   sources = [],
   first,
   onRetry,
@@ -190,6 +191,8 @@ const FollowUp = ({
   answer: string | null
   /** Why there is no answer; null while the Bot is at it. */
   problem: string | null
+  /** The server said no, and why: it isn't the Bot's computer. */
+  refused?: boolean
   sources?: ReadonlyArray<Source & { readonly label: string }>
   /** My first one to this Bot: who else can see it. */
   first: boolean
@@ -221,7 +224,7 @@ const FollowUp = ({
               <b className="text-name font-semibold">{problem}</b>
               {/* Try again would ask another Bot, or nobody. */}
               <span className="text-sub text-muted">
-                {cant ? askProblemWords(cant, bot.botName) : t("sum.failedWhy")}
+                {cant ? askProblemWords(cant, bot.botName) : t(refused ? "sum.notSeen" : "sum.failedWhy")}
               </span>
             </p>
           </div>
@@ -301,6 +304,7 @@ const PendingAskRow = ({ a }: { a: PendingAsk }) => {
       question={a.text}
       answer={null}
       problem={a.error}
+      refused
       first={first === null || first === a.replaces}
       onRetry={() => session.followUps.retry(a.key)}
       onClose={() => session.followUps.cancel(a.key)}

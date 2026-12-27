@@ -31,7 +31,7 @@ export const chatFolderItems = (store: Store, row: HomeRow, folderId: string | n
   return [
     {
       value: pinned ? "f:unpin" : "f:pin",
-      label: t(pinned ? "folders.unpin" : "folders.pin"),
+      label: t(pinned ? "talk.unpinChat" : "talk.pinChat"),
       icon: pinned ? "pinOff" : "pin",
     },
     ...notify,

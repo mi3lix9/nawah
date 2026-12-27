@@ -162,6 +162,7 @@ export const SubscribersPage = ({ channel, owner }: { channel: Channel; owner: b
         title={t("ch.removeTitle", { name: iso(removing ? nameOf(removing) : "") })}
         text={t(channel.visibility === "private" ? "ch.removePrivate" : "ch.removeText")}
         action={t("ch.remove")}
+        icon="minus"
         {...(channel.visibility === "private"
           ? {
               also: {

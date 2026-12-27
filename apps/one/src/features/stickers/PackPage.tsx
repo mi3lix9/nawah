@@ -166,6 +166,7 @@ const PackPage = ({ pack, groupId, open }: { pack: StickerPack; groupId: string 
         title={t("stickers.deleteName", { name: pack.name })}
         text={t("stick.deleteText")}
         action={t("stick.delete")}
+        icon="trash"
         onConfirm={() => void act.deletePack(pack.id).then(close)}
       />
     </>

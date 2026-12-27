@@ -2,7 +2,7 @@
 // when it is first opened.
 import { useRef, useState } from "react"
 import { t } from "../../i18n.ts"
-import { IconButton, type MenuItem } from "../../ui/index.ts"
+import { IconButton, type MenuItem, type MenuTitle } from "../../ui/index.ts"
 import { MenuSurface } from "../../ui/Menu.tsx"
 import { dotsLook } from "./rowLook.ts"
 
@@ -12,7 +12,9 @@ export const RowDots = ({
   items,
   onPick,
   onOpen,
+  title,
 }: {
+  title?: MenuTitle
   label: string
   /** Whose menu it is. */
   of: string
@@ -39,6 +41,7 @@ export const RowDots = ({
       {menu ? (
         <MenuSurface
           label={label}
+          title={title}
           items={items()}
           onPick={onPick}
           open={menu.open}

@@ -206,6 +206,7 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
         title={t("ch.deleteTitle", { name: channel.name })}
         text={t("ch.deleteText", { count: channel.subscriberCount })}
         action={t("channel.delete")}
+        icon="trash"
         onConfirm={() =>
           void session.call("channels.delete", { channelId: channel.id }).then(
             () => {

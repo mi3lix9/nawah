@@ -207,6 +207,7 @@ const TheRole = ({ view, role }: { view: GroupView; role: Role }) => {
         title={t("gs.deleteRoleTitle")}
         text={t("gs.deleteRoleText")}
         action={t("gs.deleteRole")}
+        icon="trash"
         onConfirm={() => {
           void replace(groupSettingsHref(groupId, "roles"))
           void act.remove(role)

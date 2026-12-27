@@ -322,6 +322,7 @@ export const PlacePage = ({ id }: { id: string | null }) => {
           title={t("rules.deleteTitle", { name: iso(place.name) })}
           {...(used ? { text: t("rules.placeUsed", { count: used }) } : {})}
           action={t("rules.delete")}
+          icon="trash"
           onConfirm={() => void act.deletePlace(place).then((ok) => (ok ? replace(list) : undefined))}
         />
       ) : null}

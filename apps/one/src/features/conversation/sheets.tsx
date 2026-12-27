@@ -37,6 +37,7 @@ const DeleteThread = ({ rootId, open }: { rootId: string; open: boolean }) => {
       title={t("thread.deleteTitle")}
       text={t("threads.deleteBody")}
       action={t("threads.delete")}
+      icon="trash"
       onConfirm={() => act.confirmDelete(rootId)}
     />
   )

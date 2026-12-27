@@ -120,9 +120,14 @@ const Always = ({
       anchor={anchor}
       className="md:w-100"
       foot={
-        <Button variant="main" wide onClick={() => onAllow?.(how)}>
-          {t("apv.alwaysDo")}
-        </Button>
+        <>
+          <Button variant="main" wide onClick={() => onAllow?.(how)}>
+            {t("apv.alwaysDo")}
+          </Button>
+          <Button variant="ghost" wide onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+        </>
       }
     >
       <div className="flex flex-col gap-3 px-3 pb-1">

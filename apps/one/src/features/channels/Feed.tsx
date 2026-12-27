@@ -76,6 +76,7 @@ const FeedMenu = () => {
   return (
     <Menu
       label={t("feed.menu")}
+      title={{ lead: <Icon name="more" size={20} className="text-ink-2" />, name: t("feed.menu") }}
       items={[
         ...(open.id === SAVED_FEED
           ? []

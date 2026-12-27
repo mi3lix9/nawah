@@ -3,6 +3,7 @@ import {
   canCreateFolder,
   folderRows,
   openSuggestions,
+  pinsOf,
   SUGGESTED_FOLDERS,
   type SuggestedFolder,
   suggestedDraft,
@@ -16,6 +17,7 @@ import { Button, Icon, Row, RowGroup, Section } from "../../ui/index.ts"
 import { EmojiLead, Lead, Moves, Page, useOffline } from "../settings/pieces.tsx"
 import { markSaved } from "../settings/save.ts"
 import { useFolderActions } from "./actions.ts"
+import { PinnedSheet } from "./PinnedSheet.tsx"
 
 const SUGGESTION_WORDS: Record<SuggestedFolder, readonly [AllKey, AllKey]> = {
   unread: ["folders.sugUnread", "folders.sugUnreadSub"],
@@ -32,6 +34,7 @@ export const FoldersPage = () => {
   const act = useFolderActions()
   const offline = useOffline()
   const [adding, setAdding] = useState<SuggestedFolder | null>(null)
+  const [pins, setPins] = useState(false)
   const folders = store.folders.folders
   const now = Date.now()
   const canCreate = canCreateFolder(store)
@@ -51,7 +54,13 @@ export const FoldersPage = () => {
       <Lead>{t("folders.lead")}</Lead>
       <Section hint={canCreate ? undefined : t("folders.limit", { max: MAX_FOLDERS })}>
         <RowGroup>
-          <Row icon="chat" label={t("folders.all")} sub={t("folders.allSub")} />
+          <Row
+            icon="chat"
+            label={t("folders.all")}
+            sub={t("folders.allSub")}
+            value={t("folders.pinnedCount", { count: pinsOf(store, null).length })}
+            onClick={() => setPins(true)}
+          />
           {folders.map((f, i) => (
             <Row
               key={f.id}
@@ -116,6 +125,7 @@ export const FoldersPage = () => {
           </RowGroup>
         </Section>
       ) : null}
+      <PinnedSheet open={pins} onClose={() => setPins(false)} />
     </Page>
   )
 }

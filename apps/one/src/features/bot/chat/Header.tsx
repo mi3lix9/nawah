@@ -6,16 +6,16 @@ import { type ReactNode, useEffect } from "react"
 import { back, closeSide, openSide, useAddress } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { threadName } from "../../../app/select.ts"
-import { openSheet, setUi, useUi } from "../../../app/ui.ts"
+import { openSheet, setUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { BotTag, Capsule, cn, Icon, IconButton, useToast } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { NextRow } from "../../agents/NextRow.tsx"
 import { focusComposer } from "../../conversation/composer/send.ts"
-import { ChatMenu } from "../../conversation/Header.tsx"
+import { ChatMenu } from "../../conversation/ChatMenu.tsx"
 import { PinLine } from "../../conversation/pins/Pins.tsx"
-import { SearchBar } from "../../conversation/Search.tsx"
+import { SearchHere } from "../../conversation/topbar.tsx"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { findRoot, loadThread } from "../../thread/load.ts"
 import { ThreadMenuButton } from "../../thread/threads.tsx"
@@ -97,7 +97,6 @@ export const BotHeader = ({
   const { side } = useAddress()
   const toast = useToast()
   const view = store.conversations[conversationId]
-  const searching = useUi((u) => u.search?.conversationId === conversationId)
   const startNew = useNewThread(conversationId)
   const status = botStateFor(store, b.bot.id) ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
@@ -141,7 +140,6 @@ export const BotHeader = ({
       {rootId === null ? null : <NewButton label={t("chat.new")} onClick={startNew} />}
     </div>
   )
-  if (searching) return <SearchBar conversationId={conversationId} label={t("search.chat")} />
   return (
     <div className="relative z-10 px-2 pt-2 md:px-3" data-topbar="" data-narrow={narrow ? "" : undefined}>
       <Capsule
@@ -178,7 +176,7 @@ export const BotHeader = ({
                 }
               />
             ) : null}
-            {single && !turn ? <SearchBar.Button conversationId={conversationId} label={t("search.chat")} /> : null}
+            <SearchHere conversationId={conversationId} label={t("search.chat")} />
             {view ? (
               <ChatMenu
                 view={view}

@@ -1,6 +1,6 @@
 // A page in the side pane: Threads, Pinned messages, who is in a Room. Back with one pane, a cross beside the chat.
 import type { ReactNode } from "react"
-import { back } from "../../app/nav.ts"
+import { back, closeSide, useInDetails } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
 import { IconButton, KeepLive } from "../../ui/index.ts"
@@ -20,11 +20,14 @@ export const SideHead = ({
   onClose?: () => void
 }) => {
   const { single } = useShell()
+  // Under it are the chat's details, at any width: beside the chat Close is there too.
+  const inDetails = useInDetails()
+  const under = inDetails || single
   return (
     <header className="flex min-h-16 shrink-0 items-center gap-1 px-2">
       <IconButton
-        label={single ? t("common.back") : (closeLabel ?? t("common.close"))}
-        icon={single ? "back" : "close"}
+        label={under ? t("common.back") : (closeLabel ?? t("common.close"))}
+        icon={under ? "back" : "close"}
         onClick={onClose}
       />
       <div className="flex min-w-0 flex-1 flex-col px-1">
@@ -38,6 +41,7 @@ export const SideHead = ({
         ) : null}
       </div>
       {end}
+      {inDetails && !single ? <IconButton label={t("common.close")} icon="close" onClick={closeSide} /> : null}
     </header>
   )
 }

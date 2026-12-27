@@ -130,6 +130,46 @@ export const memberItems = (
   return items
 }
 
+/** A Room's details: who is in it on one card, me first; only a role that is shown together keeps its own heading. */
+export const detailItems = (
+  store: Store,
+  items: ReadonlyArray<MemberItem>,
+  capped: boolean,
+): ReadonlyArray<MemberItem> => {
+  const own: Array<MemberItem> = []
+  const rest: Array<Member> = []
+  let role = false
+  for (const x of items) {
+    if (x.kind === "head") {
+      role = x.role !== null
+      if (role) own.push(x)
+    } else if (role) own.push(x)
+    else rest.push(x.m)
+  }
+  rest.sort((a, b) => Number(isMe(store, b)) - Number(isMe(store, a)))
+  return [
+    ...(rest.length === 0
+      ? []
+      : [
+          {
+            kind: "head" as const,
+            key: "members",
+            title: "members" as const,
+            role: null,
+            count: capped ? null : rest.length,
+          },
+        ]),
+    ...rest.map((m, i) => ({
+      kind: "member" as const,
+      key: m.id,
+      m,
+      first: i === 0,
+      last: i === rest.length - 1,
+    })),
+    ...own,
+  ]
+}
+
 export const isMe = (store: Store, m: Member) => sameId(m.id, store.me?.person.id)
 
 /** A large Group's members as they came from the server, under one heading; the owner and the admins are tagged. */

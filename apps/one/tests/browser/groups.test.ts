@@ -32,8 +32,8 @@ test(
     await app.tap("🎨design")
     await sleep(SLIDE)
     const room = await app.path()
-    // The name in the bar, with what stands under it.
-    await app.tap("🎨designNawah Team")
+    await app.tap("More about this chat")
+    await app.pick("Room settings")
     await until("the Room's settings", async () => (await app.path()).includes("/settings/rooms/r_"))
     for (const to of ["/g/g_team/settings/rooms", "/g/g_team/settings", room]) {
       await sleep(SLIDE)
@@ -206,13 +206,8 @@ test(
     const app = await open("/g/g_team/settings?as=member", 390, 844)
     await app.read(everyoneMay("ManageBots"))
     await app.tap("Bots")
-    await until("a Bot", () =>
-      app.read<boolean>(
-        'const b = [...pane("main").querySelectorAll("button")].find((e) => seen(e) && e.textContent.includes("No limit")); b?.click(); return b !== undefined',
-      ),
-    )
     await shows(app, "Removing a Bot needs two permissions")
-    expect(await app.has("Remove from the Group")).toBe(false)
+    expect(await app.has("Remove")).toBe(false)
   },
   LONG,
 )

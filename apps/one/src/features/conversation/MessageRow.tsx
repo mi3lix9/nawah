@@ -30,7 +30,7 @@ import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { memo, type ReactNode, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
 import { readFaces } from "../../session/rowParts.ts"
@@ -45,6 +45,7 @@ import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
 import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
+import { openFindIn } from "../shell/findState.ts"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
@@ -119,8 +120,7 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
 }
 
 /** A `#tag` searches this chat for it. */
-const searchTag = (conversationId: string) => (tag: string) =>
-  setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
+const searchTag = (conversationId: string) => (tag: string) => openFindIn(conversationId, `#${tag}`)
 
 // ---- the text ------------------------------------------------------------------------------------------------------
 

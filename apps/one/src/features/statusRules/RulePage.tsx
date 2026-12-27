@@ -375,6 +375,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
         title={t("rules.deleteRuleTitle")}
         {...(!inNewSet && draft.rules.length === 1 ? { text: t("rules.lastRule") } : {})}
         action={t("rules.delete")}
+        icon="trash"
         onConfirm={() => void remove()}
       />
     </Page>

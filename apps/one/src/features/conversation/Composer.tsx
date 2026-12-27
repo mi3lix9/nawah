@@ -16,6 +16,7 @@ import {
   pushRecent,
   resolveStickers,
   roomOfConversation,
+  groupOfConversation,
   splitLong,
   stickerLibrary,
   type Store,
@@ -23,7 +24,8 @@ import {
   tClient,
   whoOf,
 } from "@nawah/client"
-import { MAX_BODY, type Sticker } from "@nawah/contracts"
+import { openGroupSettings } from "../../app/nav.ts"
+import { type GroupId, MAX_BODY, type RoomWithUnread, type Sticker } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
@@ -33,6 +35,7 @@ import { t } from "../../i18n.ts"
 import { haptic } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Check, cn, Icon, IconButton, press, Sheet, useDismiss } from "../../ui/index.ts"
+import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
 import { GlassFill } from "../../ui/GlassFill"
 import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanelLater.tsx"
@@ -179,24 +182,61 @@ const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode 
   )
 }
 
+/** Only read here: at least I can say how much it tells me. */
+const RoomMute = ({ conversationId }: { conversationId: string }) => {
+  const at = groupOfConversation(useSessionState().store, conversationId)
+  return at ? <MuteButton groupId={at.view.group.id} room={at.room} /> : null
+}
+const MuteButton = ({ groupId, room }: { groupId: GroupId; room: RoomWithUnread }) => {
+  const notify = useNotify(groupId, room)
+  const [asking, setAsking] = useState(false)
+  if (!notify) return null
+  return (
+    <>
+      <Button className="shrink-0" onClick={() => (notify.muted ? notify.mute(null) : setAsking(true))}>
+        {t(notify.muted ? "gs.unmute" : "gs.mute")}
+      </Button>
+      <MuteSheet groupId={groupId} room={room} open={asking} onClose={() => setAsking(false)} />
+    </>
+  )
+}
+
+/** Who could let me write: the Group's Members, its owner and admins first. */
+const WhoCan = ({ conversationId }: { conversationId: string }) => {
+  const at = groupOfConversation(useSessionState().store, conversationId)
+  return at ? (
+    <Button className="shrink-0" onClick={() => openGroupSettings(at.view.group.id, "members")}>
+      {t("write.whoCan")}
+    </Button>
+  ) : null
+}
+
 /** In place of the composer, where I may not write. */
 const Locked = ({ store, conversationId, thread }: { store: Store; conversationId: string; thread: boolean }) => (
   <div className="shrink-0 p-2">
-    <p
+    <div
       role="status"
       data-glass=""
       className="glass relative m-0 flex min-h-13 items-center justify-center gap-2 rounded-card px-4 py-2 text-center text-sub text-ink-2"
     >
       <GlassFill radius={22} strong />
-      <Icon name="lock" size={18} />
-      {t(
-        thread
-          ? "perm.cantReply"
-          : roomOfConversation(store, conversationId)?.kind === "announcements"
-            ? "announce.locked"
-            : "perm.cantSend",
+      <Icon name="lock" size={18} className="shrink-0" />
+      <p className="m-0 min-w-0">
+        {t(
+          thread
+            ? "perm.cantReply"
+            : roomOfConversation(store, conversationId)?.kind === "announcements"
+              ? "announce.locked"
+              : "perm.cantSend",
+        )}
+      </p>
+      {thread || roomOfConversation(store, conversationId)?.kind !== "announcements" ? null : (
+        <RoomMute conversationId={conversationId} />
       )}
-    </p>
+      {thread || roomOfConversation(store, conversationId)?.kind === "announcements" ? null : (
+        <WhoCan conversationId={conversationId} />
+      )}
+    </div>
   </div>
 )
 

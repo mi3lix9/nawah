@@ -3,16 +3,15 @@
 import type { ReactNode } from "react"
 import { back } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { cn, Icon, IconButton } from "../../ui/index.ts"
+import { cn, IconButton } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { GlassFill } from "../../ui/GlassFill"
-import { SearchBar } from "./Search.tsx"
+import { openFindIn } from "../shell/findState.ts"
 
 export { RoomGlyph } from "../group/RoomIcon.tsx"
 
-/** The glass itself, for what stands in the bar's place too (the selection, the search). */
+/** The glass itself, for what stands in the bar's place too (the selection). */
 export const BarGlass = ({
   below,
   children,
@@ -45,18 +44,16 @@ export const TopBar = ({
   pin?: ReactNode
   /** After the actions (a Bot chat's Threads, with one pane). */
   end?: ReactNode
-  /** Search in this conversation: its button, and the field that takes the bar's place. */
+  /** Search in this conversation. */
   search?: { readonly conversationId: string; readonly label: string }
   /** The actions have nothing with one pane. */
   actionsDesktopOnly?: boolean
 }) => {
-  const searching = useUi((u) => search !== undefined && u.search?.conversationId === search.conversationId)
-  if (search && searching) return <SearchBar {...search} />
   return (
     <BarGlass below={pin}>
       {back}
       <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
-      {search ? <SearchBar.Button {...search} /> : null}
+      {search ? <SearchHere {...search} /> : null}
       {actions === null ? null : (
         <div className={cn("flex shrink-0 items-center", actionsDesktopOnly && "max-md:hidden")}>{actions}</div>
       )}
@@ -64,6 +61,11 @@ export const TopBar = ({
     </BarGlass>
   )
 }
+
+/** Finds something in this chat, on the search's page. */
+export const SearchHere = ({ conversationId, label }: { conversationId: string; label: string }) => (
+  <IconButton label={label} icon="search" className="text-ink" onClick={() => openFindIn(conversationId)} />
+)
 
 /** The first thing in a page's top bar: Back with one pane, else the chat list's button. */
 export const BackPill = () => {

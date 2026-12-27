@@ -43,6 +43,22 @@ const packLabel = (n: Extract<Inline, { type: "link" }>) => {
   return id ? `${host}/${pack ? "stickers" : "bots/t"}/…${id.slice(-4)}` : null
 }
 
+/** Its words, for how long they are. */
+const textOf = (list: ReadonlyArray<Inline>): string =>
+  list
+    .map((n) =>
+      "children" in n
+        ? textOf(n.children)
+        : n.type === "br"
+          ? " "
+          : n.type === "hashtag"
+            ? n.tag
+            : (n.text ?? ("handle" in n ? n.handle : "")),
+    )
+    .join("")
+/** A cell this short isn't broken into lines. */
+const ONE_LINE = 28
+
 const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
   list.map((n, i) => {
     switch (n.type) {
@@ -232,7 +248,12 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
                   {row.map((cell, i) => (
                     <td
                       key={i}
-                      className={cn("border border-current/20 px-2 py-1 align-top", ALIGN[b.align[i] ?? "left"])}
+                      // A few words stay on one line: the table scrolls before its words break.
+                      className={cn(
+                        "border border-current/20 px-2 py-1 align-top",
+                        textOf(cell).length <= ONE_LINE ? "whitespace-nowrap" : "min-w-50",
+                        ALIGN[b.align[i] ?? "left"],
+                      )}
                     >
                       {inlines(cell, ctx)}
                     </td>

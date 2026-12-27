@@ -130,7 +130,7 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
                     button
                   ) : (
                     <>
-                      <ThreadContextMenu root={root} bot onOpen={() => open(root.id)} className="min-w-0 flex-1">
+                      <ThreadContextMenu root={root} className="min-w-0 flex-1">
                         {button}
                       </ThreadContextMenu>
                       <ThreadMenuButton root={root} />

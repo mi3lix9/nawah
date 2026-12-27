@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { haptic } from "../motion/haptic.ts"
 import { Button } from "./Button.tsx"
+import { Icon, type IconName } from "./Icon.tsx"
 import { Surface } from "./Surface.tsx"
 import { toasts } from "./toasts.ts"
 import { word } from "./words.ts"
@@ -15,6 +16,7 @@ export function Confirm({
   cancel,
   danger = true,
   also,
+  icon,
   onConfirm,
 }: {
   open: boolean
@@ -27,6 +29,8 @@ export function Confirm({
   danger?: boolean
   /** The same and more: a second button under the first. */
   also?: { readonly label: string; readonly onPick: () => void }
+  /** Before the button's word. */
+  icon?: IconName
   onConfirm: () => void
 }) {
   useEffect(() => {
@@ -56,6 +60,7 @@ export function Confirm({
             onConfirm()
           }}
         >
+          {icon ? <Icon name={icon} size={20} /> : null}
           {action}
         </Button>
         {also ? (

@@ -17,7 +17,8 @@ import {
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
-import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
+import { Details } from "../features/conversation/Details.tsx"
+import { MemberCard } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { chatWith } from "../features/profile/chat.ts"
@@ -163,7 +164,7 @@ const SidePane = ({
     case "pins":
       return conversationId ? <PinsPanel /> : null
     case "members":
-      return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+      return conversationId ? <Details conversationId={conversationId} /> : null
     case "media":
       return conversationId ? <SharedMediaPage key={conversationId} conversationId={conversationId} /> : null
     case "channel":
@@ -434,7 +435,7 @@ const sideLabel = (side: Side | null) =>
     : side?._tag === "media"
       ? t("media.shared")
       : side?._tag === "members"
-        ? t("members.title")
+        ? t("details.title")
         : side?._tag === "pins"
           ? t("pins.titleBare")
           : side?._tag === "threads"

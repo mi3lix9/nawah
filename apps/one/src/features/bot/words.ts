@@ -156,6 +156,7 @@ export const botEn = {
   "sum.settings": "Summary settings",
   "sum.from": "From these messages",
   "sum.failedWhy": "Its computer may be off. Nobody in the Group saw your question.",
+  "sum.notSeen": "Nobody in the Group saw your question.",
   "page.open": "Open",
   "page.about": "Made by {bot}. This page can't open links or read your chats.",
 } as const
@@ -376,6 +377,7 @@ export const botAr: Translation<typeof botEn> = {
   "sum.settings": "إعدادات الملخص",
   "sum.from": "من هذه الرسائل",
   "sum.failedWhy": "قد يكون حاسوبه مغلقًا. لم يرَ أحد في المجموعة سؤالك.",
+  "sum.notSeen": "لم يرَ أحد في المجموعة سؤالك.",
   "page.open": "افتح",
   "page.about": "من صنع {bot}. لا تستطيع هذه الصفحة فتح روابط أو قراءة محادثاتك.",
 }

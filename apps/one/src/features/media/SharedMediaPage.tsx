@@ -1,6 +1,6 @@
 // The same, in the side pane beside a chat or a profile (`?side=media`).
 import { t } from "../../i18n.ts"
-import { SideHead } from "../channels/SidePage.tsx"
+import { SideHead } from "../conversation/SidePage.tsx"
 import { SharedMedia } from "./SharedMedia.tsx"
 
 export const SharedMediaPage = ({ conversationId }: { conversationId: string }) => (

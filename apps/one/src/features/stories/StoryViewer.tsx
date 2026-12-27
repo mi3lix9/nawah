@@ -458,7 +458,8 @@ const Playing = ({
     <Stage label={t("story.viewer")} onClose={close}>
       <StoryFrame
         panel={
-          mine ? (
+          // There is nothing to say about one that isn't here.
+          media.shown === "failed" && !mine ? null : mine ? (
             <div className="flex items-center gap-1 px-1 pb-1">
               <Button className={cn(FIELD, "flex-1")} onClick={() => setOver("viewers")}>
                 <Icon name="eye" size={20} />
@@ -674,6 +675,7 @@ const Playing = ({
         title={t("sto.deleteTitle")}
         text={t("sto.deleteText")}
         action={t("story.delete")}
+        icon="trash"
         onConfirm={() =>
           void actions.remove(story).then(() => {
             toast(t("story.deleted"))

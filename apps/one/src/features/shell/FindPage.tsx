@@ -17,20 +17,22 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { BotWithStatus, HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
-import { type ReactNode, useMemo } from "react"
+import { useMemo } from "react"
 import { channelHref, groupChannelHref, conversationHref, navigate, roomHref, withSide } from "../../app/nav.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
 import { showMessage } from "../conversation/jump.ts"
-import { snippet, splitHits } from "../conversation/Search.tsx"
+import { snippet } from "../conversation/hits.ts"
 import { openSetting, settingsFor } from "../settings/SettingsNav.tsx"
 import { BotAvatar, ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
 import { hrefOf, RowPhoto } from "./ChatRow.tsx"
 import { FIND_KINDS, findAll, type FoundChat, placeOf, recentRooms, wordsOf } from "./find.ts"
 import { foundIt, setFind } from "./findState.ts"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
+import { FindInside } from "./FindInside.tsx"
+import { Hits, Part } from "./findParts.tsx"
 import { PlaceLine, RoomLead, RoomName, useAllRooms } from "./Places.tsx"
 import { useSearchAll } from "./useSearchAll.ts"
 
@@ -49,40 +51,12 @@ const go = (href: string) => {
   void navigate(href)
 }
 
-const Hits = ({ text, query }: { text: string; query: string }) =>
-  splitHits(text, query.trim().replace(/^[@#]/, "")).map((p, i) =>
-    p.hit ? (
-      <mark key={i} className="bg-accent-soft font-semibold text-accent-text">
-        {p.text}
-      </mark>
-    ) : (
-      p.text
-    ),
-  )
-
-/** What a list is, over it; `end` is its own button. */
-const Part = ({
-  title,
-  end,
-  note,
-  children,
-}: {
-  title: string
-  end?: ReactNode
-  note?: string
-  children: ReactNode
-}) => (
-  <section aria-label={title} className="flex shrink-0 flex-col pt-2">
-    <div className="flex min-h-9 items-center px-4">
-      <h2 className="m-0 min-w-0 flex-1 text-meta font-semibold text-muted">{title}</h2>
-      {end}
-    </div>
-    <ul className="m-0 flex list-none flex-col p-0">{children}</ul>
-    {note ? <p className="m-0 px-4 py-2 text-meta text-muted">{note}</p> : null}
-  </section>
-)
-
 export const FindPage = ({ now }: { now: number }) => {
+  const inside = useUi((u) => u.find?.inside)
+  return inside ? <FindInside key={inside.conversationId} inside={inside} now={now} /> : <FindAll now={now} />
+}
+
+const FindAll = ({ now }: { now: number }) => {
   const { store } = useSessionState()
   const session = useSession()
   const toast = useToast()

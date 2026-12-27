@@ -15,31 +15,36 @@ import { findAll, type FoundRoom, type Place, recentPlaces, unloadedGroups } fro
 const PHOTO = 40
 
 /** Loads the Groups whose Rooms this device doesn't know yet, so they are found too. */
-export const useAllRooms = () => {
+export const useAllRooms = (wanted = true) => {
   const session = useSession()
   useEffect(() => {
+    if (!wanted) return
     void eachFew(unloadedGroups(session.getState().store), (groupId) =>
       session
         .call("groups.get", { groupId: groupId as never })
         .then((view) => session.update((s) => applyGroupGet(s, view)))
         .catch(() => {}),
     )
-  }, [session])
+  }, [session, wanted])
 }
 
 /** One place: its picture, and its name with the Group it is in. */
 export const PlaceLine = ({
   lead,
+  hit,
   onClick,
   children,
 }: {
   lead: ReactNode
+  /** The message it goes to. */
+  hit?: string
   onClick: () => void
   children: ReactNode
 }) => (
   <li>
     <button
       type="button"
+      data-result={hit}
       className={cn(
         "mx-2 flex min-h-13 w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink",
         pressRow,

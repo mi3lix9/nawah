@@ -3,6 +3,9 @@
 //   Label ?          only when what the next steps press isn't there yet (a menu that a wider window has open)
 //   right Label      its context menu, by the right button
 //   message words    the menu of the message with these words
+//   hold Label       a finger on it that stays there; "hold Label = 400": for that many ms
+//   lift             that finger off again
+//   drag Label = 84  a finger that has dragged it that far sideways, and stays
 //   hover Label      the pointer on it, for what shows only then
 //   type Label = x   write x in that field ("type = x": in the one with the focus)
 //   key Escape       a key
@@ -51,7 +54,7 @@ export const settle = async (tab: Tab, ms = 4000) => {
 }
 
 const parse = (step: string) => {
-  const [, verb, rest] = /^(message|right|hover|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [
+  const [, verb, rest] = /^(message|right|hover|hold|drag|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [
     null,
     "press",
     step,
@@ -98,6 +101,10 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       if (await tab.run(`[${there.join(", ")}].some(Boolean)`)) continue
     }
     const { verb, rest } = parse(step)
+    if (step === "lift") {
+      await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      continue
+    }
     if (verb === "press") await press(named(rest))
     else if (verb === "message") await press(`qa.message(${JSON.stringify(rest)})`, "right")
     else if (verb === "right") await press(named(rest), "right")
@@ -106,6 +113,25 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     else if (verb === "hover") {
       const at = await until(rest, () => tab.run<{ x: number; y: number } | null>(`qa.spot(${named(rest)})`))
       await tab.hover(at.x, at.y)
+    } else if (verb === "hold" || verb === "drag") {
+      const [label, by] = rest.split(" = ")
+      const at = await until(rest, () =>
+        tab.run<{ x: number; y: number } | null>(
+          `qa.spot(${label!.startsWith("css ") ? selector(label!.slice(4)) : named(label!)})`,
+        ),
+      )
+      const touch = (type: string, x: number) =>
+        tab.cdp("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y: at.y }] })
+      await tab.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })
+      await touch("touchStart", at.x)
+      if (verb === "hold" && by) {
+        await Bun.sleep(Number(by))
+        await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      }
+      for (let i = 1; verb === "drag" && i <= 8; i++) {
+        await Bun.sleep(16)
+        await touch("touchMove", at.x + (Number(by) * i) / 8)
+      }
     } else if (verb === "key") await tab.key(rest)
     else if (verb === "wait") await Bun.sleep(Number(rest))
     else if (verb === "seed") {

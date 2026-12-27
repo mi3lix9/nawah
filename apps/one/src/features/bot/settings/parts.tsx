@@ -181,6 +181,7 @@ export const PickRow = ({
   auto,
   tag,
   shown,
+  className,
 }: {
   title: string
   sub?: ReactNode
@@ -196,6 +197,7 @@ export const PickRow = ({
   tag?: string | null
   /** What the row's end says, when it isn't the picked option's label. */
   shown?: string
+  className?: string
 }) => {
   const picked = options.find((o) => o.value === value)?.label
   const current = shown ?? picked ?? ""
@@ -205,7 +207,7 @@ export const PickRow = ({
       items={options.map((o) => (o.danger ? o : { ...o, checked: o.value === value }))}
       onPick={pick}
       trigger={
-        <button type="button" className={cn(rowPress, "flex-wrap gap-y-0")}>
+        <button type="button" className={cn(rowPress, "flex-wrap gap-y-0", className)}>
           {lead}
           <span className="flex min-w-[45%] flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-x-2 text-body leading-snug wrap-anywhere">

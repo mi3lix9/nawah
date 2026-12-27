@@ -275,7 +275,6 @@ export const ThreadPanel = ({
           {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
           <ClosedBanner root={root} />
-          
         </>
       }
       foot={

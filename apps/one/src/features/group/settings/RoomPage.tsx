@@ -224,6 +224,7 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
         title={t("gs.deleteRoomTitle", { name: room.name })}
         text={t("gs.deleteRoomText")}
         action={t("gs.deleteRoom")}
+        icon="trash"
         onConfirm={() => {
           void replace(groupSettingsHref(groupId, "rooms"))
           void act.deleteRoom(room.id)
