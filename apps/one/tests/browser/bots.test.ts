@@ -285,8 +285,8 @@ test(
     await sleep(200)
     // Its middle: a pressed button is drawn a little smaller.
     const place = () =>
-      app.read<string>(
-        "const r = box(window.pressed); return [r.x + r.w / 2, r.y + r.h / 2, r.w > 0].map((n) => Math.round(Number(n))).join()",
+      app.read<{ x: number; y: number; w: number }>(
+        "const r = box(window.pressed); return { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w }",
       )
     const before = await place()
     const mouse = (type: string) =>
@@ -298,7 +298,10 @@ test(
     // Somebody answers the first one elsewhere at that moment.
     await app.read(`[...${cards}[0].querySelectorAll("button")].find((b) => b.textContent === "Allow once").click()`)
     await sleep(500)
-    expect(await place()).toBe(before)
+    const now = await place()
+    expect(now.w).toBeGreaterThan(0)
+    expect(Math.abs(now.x - before.x)).toBeLessThan(1)
+    expect(Math.abs(now.y - before.y)).toBeLessThan(1)
     await mouse("mouseReleased")
     await until("the first one's answer", () =>
       app.read<boolean>('return document.querySelector("[data-answered]") !== null'),
