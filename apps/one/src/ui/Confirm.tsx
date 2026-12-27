@@ -1,5 +1,7 @@
+import { useEffect } from "react"
 import { Button } from "./Button.tsx"
 import { Surface } from "./Surface.tsx"
+import { toasts } from "./toasts.ts"
 import { word } from "./words.ts"
 
 /** Asks once, before what can't be undone: what happens, a solid button that says it, and Cancel under it. */
@@ -23,6 +25,9 @@ export function Confirm({
   danger?: boolean
   onConfirm: () => void
 }) {
+  useEffect(() => {
+    if (open) toasts.clear()
+  }, [open])
   return (
     <Surface
       open={open}
