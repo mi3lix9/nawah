@@ -7,7 +7,7 @@ import {
   channelMuted,
   channelRowById,
   draftOfMessage,
-  messageText,
+  messageLine,
   overLimit,
   resolveStickers,
   rowTime,
@@ -721,7 +721,7 @@ export const SearchChannel = ({ open, onClose, channelId }: Open & { channelId: 
                 key={m.id}
                 label={
                   <span dir="auto" className="line-clamp-2 text-sub">
-                    {messageText(m)}
+                    {messageLine(m)}
                   </span>
                 }
                 sub={`${m.threadRootId === null ? "" : `${t("post.comments")} · `}${rowTime(m.createdAt, Date.now())}`}

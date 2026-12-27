@@ -320,15 +320,18 @@ const Loaded = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) 
 /** `/ch/…`, `/feed/…` or `/g/…/ch/…`. */
 export const ChannelPane = ({ channelId }: { channelId: string }) => {
   const { row, channel, missing, failed, retry } = useChannel(channelId)
-  if (missing) return <NotFoundPane />
-  if (channel) return <Loaded key={channel.id} channel={channel} row={row} />
+  if (channel && !missing) return <Loaded key={channel.id} channel={channel} row={row} />
   // The bar alone, while there is no Channel to name in it.
   return (
     <section aria-label={t("channel.one")} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="absolute inset-x-0 top-0 z-20 p-2">
         <Capsule start={<ListButton />} title={t("channel.one")} />
       </div>
-      {failed ? (
+      {missing ? (
+        <Stand card top={72}>
+          <NotFoundPane />
+        </Stand>
+      ) : failed ? (
         <Stand card top={72}>
           <Failed title={t("ch.failed")} onRetry={retry} />
         </Stand>

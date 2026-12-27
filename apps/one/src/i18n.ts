@@ -687,6 +687,7 @@ export const webEn = {
   "rules.atMost": "at most {time}",
   "rules.awayShort": "Away",
   "rules.unknownPlace": "a deleted place",
+  "rules.somePlace": "a place",
   "rules.heldNote": "Set by {name}. A status you pick now holds until the next rule starts.",
   // gallery and presets
   "rules.newSet": "New rules",
@@ -2299,6 +2300,7 @@ export const webAr: Translation<typeof webEn> = {
   "rules.atMost": "بحد أقصى {time}",
   "rules.awayShort": "بعيد",
   "rules.unknownPlace": "مكان محذوف",
+  "rules.somePlace": "مكان",
   "rules.heldNote": "ضبطتها {name}. الحالة التي تختارها الآن تبقى حتى تبدأ القاعدة التالية.",
   // gallery and presets
   "rules.newSet": "قواعد جديدة",

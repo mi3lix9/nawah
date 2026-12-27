@@ -24,7 +24,7 @@
   const top = () => [...document.querySelectorAll(OVER)].filter(seen).at(-1) ?? null
   const all = (sel, root = document) => [...root.querySelectorAll(sel)].filter(seen)
 
-  /** The first control with this name: whole first, then its start; in what is on top, then the panes from the last one. */
+  /** The first control with this name: whole first, then its start, then its end; in what is on top, then the panes from the last one. */
   const find = (labels) => {
     const over = top()
     const panes = ["side", "main", "list"].flatMap((id) => all(`[data-pane=${id}]`))
@@ -32,6 +32,7 @@
     const fits = [
       (e, want) => nameOf(e) === want,
       (e, want) => nameOf(e).startsWith(want) || plain(e.textContent).startsWith(want),
+      (e, want) => plain(e.textContent).endsWith(want),
     ]
     for (const fit of fits)
       for (const root of roots) {

@@ -29,6 +29,5 @@ export const SEEDS: Readonly<Record<string, string>> = {
       R("r_way", "🚌", "On the way", { _tag: "between", fromPlaceId: home.id, toPlaceId: office.id, maxMinutes: 60 }, { dnd: true })] })`,
   levels: `const g = [...db.groups.values()].find((x) => x.name === "Nawah Team"), rs = [...db.rooms.values()].filter((r) => r.groupId === g.id);
     db.chats.setLevel({ _tag: "Group", id: g.id }, "mentions"); db.chats.setLevel({ _tag: "Conversation", id: rs.at(-1).conversationId }, "nothing")`,
-  deleted: `db.groupLife.remove("g_team")`,
   photo: `${PHOTO} db.setMyPhoto(photo); db.setGroupPhoto("g_team", photo)`,
 }

@@ -19,6 +19,16 @@ const holes = (m: string) => [...m.matchAll(/\{(\w+)\}/g)].map((x) => x[1]!)
 
 /** Every way `label` may read in Arabic, the likeliest first; the label itself last (names aren't translated). */
 export const inArabic = (label: string): ReadonlyArray<string> => {
+  // "My bubbles: Another color" is two messages.
+  const [first, second] = label.split(": ", 2)
+  if (second) {
+    const both = inArabic(first!).flatMap((a) => inArabic(second).map((b) => `${a}: ${b}`))
+    if (both.length > 1) return [...both, ...whole(label)]
+  }
+  return whole(label)
+}
+
+const whole = (label: string): ReadonlyArray<string> => {
   const exact: Array<string> = []
   const filled: Array<string> = []
   const starts: Array<string> = []

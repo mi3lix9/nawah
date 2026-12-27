@@ -247,7 +247,7 @@ export const settingsEn = {
   "folders.lead":
     "A Folder is a tab above your chats. It helps when the list gets long. Use the arrows to change the order.",
   "folders.count": { one: "{count} chat", other: "{count} chats" },
-  "folders.channelCount": { one: "{count} channel", other: "{count} channels" },
+  "folders.channelCount": { one: "{count} Channel", other: "{count} Channels" },
   "folders.pinnedMax": "Up to {max} pins in All chats, and as many as you like in a Folder.",
   "stickers.myPacks": "My packs",
   // Signed-in devices, password, signing out

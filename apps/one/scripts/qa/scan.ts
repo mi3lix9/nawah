@@ -27,6 +27,8 @@ export interface Cell {
   readonly size: string
   readonly mode: string
   readonly picture?: string
+  /** Which build it was (BUILD: a commit). */
+  readonly build?: string
   readonly na?: string
   /** What the script found; empty is good. */
   readonly found: Readonly<Record<string, ReadonlyArray<string>>>
@@ -153,7 +155,9 @@ const work = async () => {
       return looks.map((): Found => ({ open: [String(e).slice(0, 300)] }))
     })
     for (const [i, l] of looks.entries()) {
+      const build = process.env["BUILD"]
       const cell: Cell = {
+        ...(build ? { build } : {}),
         id: line.id,
         state,
         size: `${l.width}x${l.height}`,
