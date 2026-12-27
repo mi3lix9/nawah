@@ -120,6 +120,96 @@ test(
   LONG,
 )
 
+/** Where `what` stands in each painted frame from `press` until it rests: its way, the furthest it went in one frame, how
+ *  many frames it was on it, and in how many `last`, the row that changed, wasn't seen. */
+const way = async (app: App, what: string, press: string, last: string) =>
+  (await app.view.evaluate(`(async () => {
+    const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    const main = document.querySelector("[data-pane=main]")
+    const what = ${what}
+    const painted = () => new Promise((done) => requestAnimationFrame(() => {
+      const after = new MessageChannel()
+      after.port1.onmessage = done
+      after.port2.postMessage(0)
+    }))
+    const at = [what.getBoundingClientRect().top]
+    // The part of it that its own row or the list cuts off: where a press on its middle doesn't reach it.
+    let hidden = 0
+    ;[...main.querySelectorAll("button")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? e.textContent) === "${press}").click()
+    for (let still = 0; still < 25 && at.length < 300; ) {
+      await painted()
+      at.push(what.getBoundingClientRect().top)
+      const now = ${last}
+      const box = now.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.x + 20, box.y + box.height / 2)
+      if (box.bottom < innerHeight - 80 && !now.contains(hit)) hidden++
+      still = at.length > 40 && Math.abs(at.at(-1) - at.at(-2)) < 0.5 ? still + 1 : 0
+    }
+    const steps = at.slice(1).map((y, i) => Math.abs(y - at[i]))
+    return { way: Math.round(at.at(-1) - at[0]), step: Math.max(...steps), frames: steps.filter((x) => x > 1).length, hidden }
+  })()`)) as { way: number; step: number; frames: number; hidden: number }
+
+test(
+  "an answered Approval becomes a line, and what is over it comes down to it without a jump",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "check the site")
+    await shows(app, "Can I run this command on")
+    await sleep(900)
+    const seen = await way(
+      app,
+      '[...main.querySelectorAll("[data-bubble]")][0]',
+      "Deny",
+      '[...main.querySelectorAll("[data-answered], [id^=approval-]")].at(-1)',
+    )
+    expect(seen.way).toBeGreaterThan(200)
+    expect(seen.hidden).toBe(0)
+    expect(seen.step).toBeLessThan(seen.way / 2)
+    expect(seen.frames).toBeGreaterThan(4)
+  },
+  LONG,
+)
+
+test(
+  "of three Approvals the next one opens where the answered one was, and nothing flies over the others",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "three")
+    await shows(app, "Waits for your OK too")
+    await sleep(900)
+    const words = '[...main.querySelectorAll("[data-bubble]")].at(-1)'
+    const second = '[...main.querySelectorAll("[id^=approval-]")].at(-1)'
+    const seen = await way(app, second, "Allow once", words)
+    expect(seen.way).toBeLessThan(20)
+    expect(seen.step).toBeLessThan(20)
+    // The one that opened stands right under the line from the first frame on.
+    const over = await app.read<boolean>(
+      'const all = [...pane("main").querySelectorAll("[id^=approval-]")].filter(seen).map(box); return all.every((b, i) => i === 0 || b.y >= all[i - 1].y + all[i - 1].h)',
+    )
+    expect(over).toBe(true)
+  },
+  LONG,
+)
+
+test(
+  "a stopped answer gets its end, and its words go up to make room without a jump",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "long answer")
+    await until("a long answer", () => app.read<boolean>('return pane("main").innerText.includes("Part 41:")'))
+    // No more words, so that only the end moves them.
+    await app.read("[...nawahFake.turns.values()].at(-1).timers.forEach(clearTimeout)")
+    await sleep(500)
+    const words =
+      '[...main.querySelectorAll("[data-bubble] p")].filter((e) => e.textContent.startsWith("Part 3")).at(-1)'
+    const seen = await way(app, words, "Stop Atlas", "what")
+    expect(seen.way).toBeLessThan(-60)
+    expect(seen.step).toBeLessThan(-seen.way / 2)
+    expect(seen.frames).toBeGreaterThan(4)
+  },
+  LONG,
+)
+
 test(
   "the caret stands after the last word, in a list too",
   async () => {

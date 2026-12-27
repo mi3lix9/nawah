@@ -100,8 +100,20 @@ export const WaitingRow = ({ m, botId, why }: { m: Message; botId: string; why: 
   )
 }
 
+/** The messages a Bot was seen to begin on: its reply takes the place of the row that said so. */
+const waited = new Set<string>()
+const rowOf = (messageId: string) => `bot-waits-${messageId}`
+export const isWaitingRow = (key: string) => key.startsWith("bot-waits-")
+/** The row a reply to this message goes on in, if there was one. */
+export const waitedRow = (messageId: string) => (waited.has(messageId) ? rowOf(messageId) : undefined)
+
 /** The row under a Bot chat's messages, for `useTailRows`; null when nothing waits. */
 export const waitingRow = (store: Store, conversationId: string, list: ReadonlyArray<Message>) => {
   const waits = waitingOn(store, conversationId, list)
-  return waits ? { key: "bot-waits", node: <WaitingRow m={waits.message} botId={waits.botId} why={waits.why} /> } : null
+  if (!waits) return null
+  waited.add(waits.message.id)
+  return {
+    key: rowOf(waits.message.id),
+    node: <WaitingRow m={waits.message} botId={waits.botId} why={waits.why} />,
+  }
 }

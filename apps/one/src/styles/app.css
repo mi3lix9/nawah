@@ -208,6 +208,14 @@ button:not(:disabled) {
 .talk-fade {
   mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
+/* One cuts off what a list draws outside its rows. A row on its way (features/conversation/glide.ts) is there for a moment
+   when the messages don't fill the window. */
+.talk-fade [style*="overflow: clip"] {
+  overflow-clip-margin: 100vh;
+}
+.talk-fade [data-one-list-key]:has(> [data-gliding]) {
+  clip-path: none !important;
+}
 /* The bar and the composer lie right over text: more of the page's color than the lists' glass. */
 [data-topbar].glass,
 .talk-foot .glass {
