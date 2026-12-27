@@ -89,16 +89,20 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     setAtRest(last.current.key)
     setFinger(false)
   }
-  /** Under reduced motion a pane that closes fades out where it stands, and only then is away. */
+  /** Under reduced motion a pane that closes fades out where it stands, or where a finger left it, and only then is away; one
+   *  that a finger gives back fades out there, and in at its place. */
+  const fading = useRef(new Set<PaneId>())
   const fadeOut = async (id: PaneId, to: number) => {
     const fade = fadeOf(value[id])
+    fading.current.add(id)
     // From the next frame: the draw that closes it can take longer than the whole fade.
     await new Promise((drawn) => requestAnimationFrame(drawn))
     if (!(await fade.setSource(Values.timing(0, { duration: fadeMs })))) return
     // Opened again meanwhile: it comes back.
     if (aim.current[id] !== to) return void fade.setSource(Values.timing(1, { duration: fadeMs }))
     value[id].set(to)
-    fade.set(1)
+    if (to === 0) await fade.setSource(Values.timing(1, { duration: fadeMs }))
+    else fade.set(1)
   }
 
   /** What the browser plays now, over the values, which go the same way at the same time: whoever takes over finds the
@@ -171,7 +175,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     if (glides) void glides.started.then(go)
     else go(0)
   }
-  const run = (id: PaneId, to: number, token: Spring, velocity?: number) => {
+  const run = (id: PaneId, to: number, token: Spring, velocity?: number, letGo = false) => {
     aim.current[id] = to
     running.current++
     if (web && !reducedMotion()) {
@@ -180,8 +184,9 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       legs.current.set(id, { from: value[id].get(), to, token, velocity: speed })
       return
     }
-    if (reducedMotion() && to !== 0 && value[id].get() === 0)
+    if (reducedMotion() && (value[id].get() === 0 ? to !== 0 : letGo))
       return void fadeOut(id, to).then(() => {
+        fading.current.delete(id)
         running.current--
         settle()
       })
@@ -223,7 +228,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
         old.shown || flying || at !== old.away * SIGN
           ? at + (startOf(old, width) - startOf(box, width)) * SIGN
           : box.away * SIGN
-      if (from === at && aim.current[id] === to && (flying || at === to)) continue
+      if (from === at && aim.current[id] === to && (flying || at === to || fading.current.has(id))) continue
       const speed = value[id].velocity()
       if (from !== at) value[id].set(from)
       if (from !== to) run(id, to, smooth, speed)
@@ -284,7 +289,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       const gone = width * SIGN
       const speed = velocity * SIGN
       const closes = dragged ? at * SIGN + speed * 0.2 > width / 2 : aim.current[id] === gone
-      run(id, closes ? gone : 0, Math.abs(speed) > FLICK ? snappy : smooth, velocity)
+      run(id, closes ? gone : 0, Math.abs(speed) > FLICK ? snappy : smooth, velocity, true)
       play()
       return dragged && closes
     },
