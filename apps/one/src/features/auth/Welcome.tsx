@@ -80,7 +80,7 @@ export const Welcome = ({
         aria-label={t("start.tour")}
         className={cn(
           "relative flex w-full flex-auto flex-col px-5 text-ink",
-          card && "glass h-full max-h-180 w-110 rounded-sheet px-8 pb-8",
+          card && "glass max-h-180 w-110 rounded-sheet px-8 pb-8",
           wide && "mx-auto max-w-210",
         )}
         style={card ? { paddingTop: 16 } : { paddingTop: "max(8px, env(safe-area-inset-top))" }}
