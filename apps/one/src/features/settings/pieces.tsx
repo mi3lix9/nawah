@@ -107,7 +107,8 @@ export const Page = ({
               {saved ? (
                 <>
                   <Icon name="check" size={16} className="text-ok" />
-                  {t("set.saved")}
+                  {/* On the narrowest phones the tick says it, so the title keeps its words whole. */}
+                  <span className="max-[359px]:sr-only">{t("set.saved")}</span>
                 </>
               ) : null}
             </span>

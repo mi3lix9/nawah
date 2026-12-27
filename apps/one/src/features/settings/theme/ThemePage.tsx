@@ -49,7 +49,8 @@ const Live = () => {
   const tk = themeTokens(theme, useScheme())
   const bubble = "max-w-[78%] rounded-bubble px-3 py-2 text-sub leading-snug wrap-anywhere"
   return (
-    <div className="sticky top-0 z-10">
+    // A phone on its side has no room to keep it in view.
+    <div className="sticky top-0 z-10 [@media(max-height:480px)]:static">
       <div
         role="img"
         aria-label={t("set.live")}
