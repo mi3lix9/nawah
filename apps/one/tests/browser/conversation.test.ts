@@ -2,24 +2,9 @@
 // and every action on a message works with keys, and can be taken back where it says so.
 import { afterAll, expect, test } from "bun:test"
 import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
+import { type App, focus, inChat, LONG, openChat } from "./talk.ts"
 
 afterAll(stop)
-const LONG = 45_000
-type App = Awaited<ReturnType<typeof open>>
-
-const MAIN = `const main = pane("main"); const log = main.querySelector("[role=log]"); const all = [...main.querySelectorAll("[data-message-id]")]; const said = (t) => all.find((e) => e.textContent.includes(t));`
-const inChat = <A>(app: App, body: string) => app.read<A>(`${MAIN} ${body}`)
-const focus = (app: App) =>
-  app.read<string>(
-    'const e = document.activeElement; return e.isContentEditable ? "composer:" + e.textContent : (e.getAttribute("aria-label") ?? e.textContent)',
-  )
-const openChat = async (app: App, name: string) => {
-  await app.tap(name)
-  await sleep(SLIDE)
-  await until("the messages", () =>
-    inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'),
-  )
-}
 const type = (app: App, text: string) => app.view.cdp("Input.insertText", { text })
 const shiftTab = (app: App) => app.view.press("Tab", { modifiers: ["Shift"] })
 /** Puts the focus on a message with the keyboard: from the composer back into the list, to its end, then up to it. */

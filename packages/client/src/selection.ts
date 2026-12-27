@@ -12,16 +12,27 @@ export const selectable = (m: Message) =>
 
 /**
  * Telegram desktop's Up arrow in an empty composer: my newest text message here (the main flow, or a thread's
- * replies), to edit. Null when I have none.
+ * replies), to edit; not one of `gone`, whose delete still waits for its Undo. Null when I have none.
  */
-export const lastEditable = (store: Store, conversationId: string, threadRootId: string | null): Message | null => {
+export const lastEditable = (
+  store: Store,
+  conversationId: string,
+  threadRootId: string | null,
+  gone: ReadonlyArray<string> = [],
+): Message | null => {
   const me = store.me?.person.id
   const list = threadRootId
     ? (store.threads[threadRootId] ?? [])
     : (store.messages[conversationId] ?? []).filter((m) => m.threadRootId === null)
   let best: Message | null = null
   for (const m of list)
-    if (m.kind === "text" && m.deletedAt === null && sameId(m.authorId, me) && (best === null || m.seq > best.seq))
+    if (
+      m.kind === "text" &&
+      m.deletedAt === null &&
+      sameId(m.authorId, me) &&
+      !gone.includes(m.id) &&
+      (best === null || m.seq > best.seq)
+    )
       best = m
   return best
 }

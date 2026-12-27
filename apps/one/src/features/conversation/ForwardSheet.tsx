@@ -6,7 +6,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
-import { stillSelectable } from "./select.tsx"
+import { makeForward } from "./forward.ts"
 import { RoomGlyph } from "./topbar.tsx"
 
 const Lead = ({ x }: { x: ForwardTarget }) => {
@@ -20,8 +20,6 @@ const Lead = ({ x }: { x: ForwardTarget }) => {
   )
 }
 
-let nth = 0
-
 /** Where `ids` go: one or several Chats and Rooms, with or without the name of who wrote them. */
 export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: boolean }) => {
   const session = useSession()
@@ -31,15 +29,15 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
   const [to, setTo] = useState<ReadonlyArray<ForwardTarget>>([])
   const [who, setWho] = useState(true)
   const [busy, setBusy] = useState(false)
-  // Pressing again after some failed sends only those, under the same ids.
-  const clientIds = useRef(new Map<string, string>())
+  const forward = useRef<ReturnType<typeof makeForward> | null>(null)
   // A Group's Rooms are targets: load the Groups that aren't here yet.
   useEffect(() => {
     if (!open) return
     setQuery("")
     setTo([])
     setWho(true)
-    clientIds.current.clear()
+    setBusy(false)
+    forward.current = null
     const s = session.getState().store
     for (const r of s.home)
       if (r.type === "group" && !s.groups[r.group.id])
@@ -47,37 +45,28 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
           .call("groups.get", { groupId: r.group.id as never })
           .then((view) => session.update((x) => ({ ...x, groups: { ...x.groups, [view.group.id]: view } })))
           .catch(() => {})
-  }, [session, open])
+  }, [session, open, ids])
   const targets = open ? forwardTargets(store, query) : []
   const close = () => openSheet(null)
 
   const send = async () => {
-    // Deleted or gone since this opened: not sent.
-    const messageIds = stillSelectable(session.getState().store, ids).map((m) => m.id)
-    if (messageIds.length === 0) return close()
+    const mine = (forward.current ??= makeForward(session, ids))
+    if (mine.empty) return close()
+    const { sheet, selecting } = getUi()
     setBusy(true)
     const failed: Array<ForwardTarget> = []
-    for (const x of to) {
-      const clientId = clientIds.current.get(x.conversationId) ?? `fwd-${Date.now().toString(36)}-${nth++}`
-      clientIds.current.set(x.conversationId, clientId)
-      await session
-        .call("messages.forward", {
-          messageIds: messageIds as never,
-          toConversationId: x.conversationId as never,
-          hideSender: !who,
-          clientId,
-        })
-        .catch(() => void failed.push(x))
-    }
-    setBusy(false)
+    for (const x of to) await mine.to(x.conversationId, !who).catch(() => void failed.push(x))
+    // Closed meanwhile, or open again for others: what is on screen now stays as it is.
+    const here = getUi().sheet === sheet
+    if (forward.current === mine) setBusy(false)
     if (failed.length > 0) {
-      setTo(failed)
+      if (here) setTo(failed)
       return toast(t("talk.forwardFailed", { name: failed.map((x) => x.title).join(", ") }))
     }
-    close()
-    if (getUi().selecting) setUi({ selecting: null })
-    if (to.length === 1) void navigate(conversationHref(to[0]!.conversationId))
-    else toast(t("talk.sentTo", { name: t("talk.chats", { count: to.length }) }))
+    if (here) close()
+    if (selecting !== null && getUi().selecting === selecting) setUi({ selecting: null })
+    if (here && to.length === 1) void navigate(conversationHref(to[0]!.conversationId))
+    else toast(t("talk.sentTo", { name: to.length === 1 ? to[0]!.title : t("talk.chats", { count: to.length }) }))
   }
 
   return (

@@ -8,7 +8,8 @@
  *                                                     // `describeFailure` (show it with `toast(e.message)`) and
  *                                                     // whose `_tag` is the failure's ("NotFound", "Offline", …)
  *   session.update((s) => markConversationRead(s, id, seq))  // local changes: loaded pages, optimistic sends
- *   session.setOpenConversation(id) / (null)          // the conversation on screen: its live messages aren't unread
+ *   session.setOpenConversation(id, atEnd) / (null)   // the conversation on screen: its live messages aren't unread
+ *                                                     // while its newest message shows (`atEnd`)
  *
  * `store` is `@nawah/client`'s `Store`, kept current by `live` through `applyLive` exactly as the web does;
  * pure selectors (`homeRowTitle`, `presenceOf`, `unreadConversations`, …) are in `@nawah/client` too.
@@ -80,7 +81,8 @@ export interface Session {
   readonly upload: (file: Blob, meta: MediaUpload, onProgress?: (fraction: number) => void) => Promise<Media>
   /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
   readonly mediaUrl: (id: MediaId) => Promise<string>
-  readonly setOpenConversation: (conversationId: string | null) => void
+  /** `atEnd`: its newest message is on screen, so the next one is seen as it comes. */
+  readonly setOpenConversation: (conversationId: string | null, atEnd?: boolean) => void
   /** Settles once the server first said whether it has Bot summaries (or couldn't be asked). */
   readonly summariesKnown: Promise<void>
   /** Asking a Bot privately. What it holds is in `store.followUps`, so it ends with this session. */
@@ -114,6 +116,7 @@ export const makeSession = (o: {
   const listeners = new Set<() => void>()
   let state: SessionState = { store: { ...emptyStore, server: o.info }, connection: "connecting" }
   let openConversationId: string | null = null
+  let atEnd = false
   let disposed = false
   let disposing: Promise<void> | null = null
   const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -285,7 +288,7 @@ export const makeSession = (o: {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
-          update((s) => applyLive(s, event, { openConversationId: o.visible() ? openConversationId : null }))
+          update((s) => applyLive(s, event, { openConversationId: o.visible() && atEnd ? openConversationId : null }))
           follower.onLive(event)
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
@@ -351,7 +354,10 @@ export const makeSession = (o: {
       return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))
     },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
-    setOpenConversation: (id) => void (openConversationId = id),
+    setOpenConversation: (id, end = false) => {
+      openConversationId = id
+      atEnd = end
+    },
     summariesKnown,
     followUps,
     dispose,

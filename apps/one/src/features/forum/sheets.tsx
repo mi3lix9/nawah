@@ -6,7 +6,7 @@ import { openThread } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, Field, Sheet, useToast } from "../../ui/index.ts"
-import { findRoot } from "../thread/actions.ts"
+import { findRoot } from "../thread/load.ts"
 
 const MAX_TITLE = 120
 

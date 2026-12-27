@@ -2,6 +2,8 @@
 // or a stale cache heals itself. Conversations load in their own screen (with the unread divider logic).
 import { useEffect, useRef } from "react"
 import { useSession, useSessionState } from "../session/provider.tsx"
+import { t } from "../i18n.ts"
+import { toasts } from "../ui/toasts.ts"
 import { goHome } from "./nav.ts"
 import { setUi, useUi } from "./ui.ts"
 
@@ -29,13 +31,14 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
   return { missing: useUi((u) => u.missing === groupId) }
 }
 
-/** I left or was removed (the store forgot the Group): its screen closes, as Telegram's does. */
+/** I left or was removed (the store forgot the Group): its screen closes, as Telegram's does, and a note says why. */
 const useCloseWhenGone = (groupId: string) => {
-  const present = useSessionState().store.groups[groupId] !== undefined
-  const seen = useRef<string | null>(null)
+  const name = useSessionState().store.groups[groupId]?.group.name
+  const seen = useRef<{ readonly id: string; readonly name: string } | null>(null)
   useEffect(() => {
-    if (present) seen.current = groupId
-    else if (seen.current === groupId) {
+    if (name !== undefined) seen.current = { id: groupId, name }
+    else if (seen.current?.id === groupId) {
+      toasts.show(t("talk.noLongerIn", { name: seen.current.name }))
       seen.current = null
       // Its sheets and an open thread go too, so nothing of it stays on screen.
       setUi((u) => ({
@@ -45,5 +48,5 @@ const useCloseWhenGone = (groupId: string) => {
       }))
       goHome()
     }
-  }, [groupId, present])
+  }, [groupId, name])
 }

@@ -110,11 +110,13 @@ export const DeleteRequest = ({
       title={t("talk.requestDelete")}
       text={t("talk.requestDeleteText", { name })}
       action={t("talk.delete")}
-      onConfirm={() =>
-        void session
+      onConfirm={() => {
+        // First: the chat goes with its request.
+        backToChats()
+        session
           .call("chats.deleteRequest", { conversationId: conversationId as never })
-          .then(backToChats, (e: Error) => toast(e.message))
-      }
+          .catch((e: Error) => toast(e.message))
+      }}
     />
   )
 }

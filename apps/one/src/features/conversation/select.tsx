@@ -1,5 +1,5 @@
 // Choosing several messages: what is chosen, the bar that counts them, and what can be done with them.
-import { copyText, directory, oldestFirst, selectable, type Store, timeLabel, whoOf } from "@nawah/client"
+import { copyText, directory, timeLabel, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { One } from "one"
 import { openSheet, setUi, type Ui, useUi } from "../../app/ui.ts"
@@ -7,13 +7,9 @@ import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, type IconName, press, useToast } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
-import { findMessage } from "./message/find.ts"
+import { stillSelectable } from "./message/find.ts"
 import { mayDelete, mayHide } from "./message/may.ts"
 import { BarGlass } from "./topbar.tsx"
-
-/** `ids` that are loaded and still selectable (not deleted or streaming since), oldest first. */
-export const stillSelectable = (store: Store, ids: ReadonlyArray<string>): Array<ChatMessage> =>
-  oldestFirst(ids.map((id) => findMessage(store, id)).filter((m): m is ChatMessage => m !== undefined && selectable(m)))
 
 /** The selection, only while `where` (the pane's conversation or Thread) is where it began; else null. The one way to
  *  read `ui.selecting`. */

@@ -1,6 +1,7 @@
 // A conversation: its top bar (or the selection's), its messages, and the composer or what stands in its place.
 import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { backToChats, closeSide } from "../../app/nav.ts"
 import { getUi, openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -17,8 +18,10 @@ import { Composer } from "./Composer.tsx"
 import { retrySend } from "./composer/send.ts"
 import { Gate } from "./Gate.tsx"
 import { ConversationHeader } from "./Header.tsx"
-import { loadOlder, PAGE, useOpenConversation } from "./load.ts"
-import { messageRows, shownMessages, useSentCount, useTailRows } from "./MessageList.tsx"
+import { useOpenConversation } from "./load.ts"
+import { messageRows, useSentCount, useTailRows } from "./MessageList.tsx"
+import { shownMessages } from "./onScreen.ts"
+import { loadOlder, PAGE } from "./pages.ts"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
 import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
@@ -58,21 +61,53 @@ export const OfflineNote = () => {
   )
 }
 
-/** Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. */
-const useLoadOlder = (conversationId: string) => {
+/**
+ * Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. With `none` of the loaded
+ * messages left to show (all deleted for me), the older ones come by themselves.
+ */
+const useOlder = (conversationId: string, none: boolean) => {
   const session = useSession()
-  const state = useRef({ busy: false, done: false })
-  return () => {
-    const s = state.current
-    const first = session.getState().store.messages[conversationId]?.[0]
-    if (s.busy || s.done || !first || first.seq <= 1) return
-    s.busy = true
-    loadOlder(session, conversationId, first.seq).then(
-      (n) => ((s.busy = false), (s.done = n === 0)),
-      () => (s.busy = false),
-    )
+  const list = useSessionState().store.messages[conversationId]
+  const busy = useRef(false)
+  const [end, setEnd] = useState(false)
+  const [failed, setFailed] = useState(false)
+  /** The oldest message that was here: the list may be empty by now. */
+  const oldest = useRef(Infinity)
+  oldest.current = Math.min(oldest.current, list?.[0]?.seq ?? Infinity)
+  const more = !end && oldest.current > 1 && oldest.current < Infinity
+  const load = () => {
+    if (busy.current || !more) return
+    busy.current = true
+    setFailed(false)
+    loadOlder(session, conversationId, oldest.current)
+      .then(
+        (n) => n === 0 && setEnd(true),
+        () => setFailed(true),
+      )
+      .finally(() => (busy.current = false))
   }
+  const looking = none && more
+  useEffect(() => {
+    if (looking && !failed) load()
+  }, [looking, failed, list])
+  return { load, looking, failed: looking && failed }
 }
+
+/** In the place of a chat that went away while it was open: a request taken back, a Room I can't see any more. */
+const Gone = ({ room }: { room: boolean }) => (
+  <div className="glass m-auto rounded-sheet">
+    <Empty
+      icon={room ? "lock" : "chat"}
+      title={t(room ? "gs.roomClosed" : "talk.goneTitle")}
+      text={t(room ? "gs.roomClosedText" : "talk.goneText")}
+      action={
+        <Button variant="main" onClick={backToChats}>
+          {t("common.backToChats")}
+        </Button>
+      }
+    />
+  </div>
+)
 
 /** Nothing said yet: a Group with only me in it needs people first. */
 const Nothing = ({ conversationId }: { conversationId: string }) => {
@@ -100,14 +135,19 @@ const Nothing = ({ conversationId }: { conversationId: string }) => {
 
 export const ConversationPane = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
-  const { unread, ready, failed, retry } = useOpenConversation(conversationId)
+  const forum = roomOfConversation(store, conversationId)?.kind === "forum"
+  const botPage = isBotThreads(store, conversationId)
+  const { unread, ready, failed, retry, gone: went, onSeen } = useOpenConversation(conversationId, forum || botPage)
+  useEffect(() => {
+    // A Thread or a list beside it goes with it.
+    if (went) closeSide()
+  }, [went !== null])
   const selected = useSelected("main", conversationId)
   const tail = useTailRows(conversationId, null)
   const sent = useSentCount(conversationId, null)
   const opened = useRef({ conversationId, sent })
   if (opened.current.conversationId !== conversationId) opened.current = { conversationId, sent }
   const gone = useUi((u) => u.goneIds)
-  const onTop = useLoadOlder(conversationId)
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
   const me = store.me?.person.id ?? null
@@ -157,9 +197,10 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       ]
     : tail
 
-  if (isBotThreads(store, conversationId)) return <BotThreadsPage conversationId={conversationId} />
+  const older = useOlder(conversationId, ready && !forum && rows.length === 0)
+
+  if (botPage) return <BotThreadsPage conversationId={conversationId} />
   const bot = view?.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
-  const forum = roomOfConversation(store, conversationId)?.kind === "forum"
   const blocked = view ? blockedPartner(store, view.conversation.kind, view.members.people) : null
   const { box, closed } = followUps
   const asking = box?.conversationId === conversationId ? box : null
@@ -206,13 +247,17 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       }
     >
       {(insets) =>
-        failed ? (
+        went ? (
+          <TalkSpace insets={insets}>
+            <Gone room={went.conversation.kind === "room"} />
+          </TalkSpace>
+        ) : failed || older.failed ? (
           <TalkSpace insets={insets}>
             <div className="glass m-auto rounded-sheet">
-              <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={retry} />
+              <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={failed ? retry : older.load} />
             </div>
           </TalkSpace>
-        ) : !ready || !view ? (
+        ) : !ready || !view || older.looking ? (
           <TalkSkeleton insets={insets} />
         ) : forum ? (
           <PostsList conversationId={conversationId} insets={insets} />
@@ -228,7 +273,8 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             rows={end.length > 0 ? [...rows, ...end] : rows}
             sent={sent}
             wrote={sent !== opened.current.sent}
-            onTop={onTop}
+            onTop={older.load}
+            onSeen={onSeen}
           />
         )
       }

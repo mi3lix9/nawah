@@ -23,7 +23,7 @@ import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { cn, Icon } from "../../ui/index.ts"
-import { loadThread } from "../thread/actions.ts"
+import { loadThread } from "../thread/load.ts"
 
 export const isAutomationPill = (m: Message) =>
   m.kind === "system" && (m.ref === AUTOMATION_RUN_REF || m.ref === AUTOMATION_QUIET_REF)

@@ -4,8 +4,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, Sheet } from "../../ui/index.ts"
 import { useMessageActions } from "./message/actions.ts"
 import { mayDelete, mayHide } from "./message/may.ts"
-import { stillSelectable } from "./select.tsx"
-import { findMessage } from "./message/find.ts"
+import { findMessage, stillSelectable } from "./message/find.ts"
 
 /** Deletes one message or several, for everyone or only for me: each only where it goes for all of them. */
 export const DeleteSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: boolean }) => {

@@ -42,7 +42,7 @@ export const useFlashed = (messageId: string) => useSyncExternalStore(subscribe,
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(() => done(), ms))
 
-/** Waits up to 3 s for a row that `is` in a list, then scrolls to it. */
+/** Waits up to 3 s for a row that `is` in a list, then scrolls to it; false: a list is there without it. */
 const reveal = async (is: (row: Row) => boolean, pane: Where | null, to: "middle" | "top") => {
   for (let i = 0; i < 30; i++) {
     for (const list of [...lists].reverse()) {
@@ -56,16 +56,25 @@ const reveal = async (is: (row: Row) => boolean, pane: Where | null, to: "middle
     }
     await wait(100)
   }
-  return false
+  return lists.some((list) => pane === null || list.pane === pane) ? false : null
 }
 
-/** Brings a message to the middle of its list, and marks it for a moment. */
+/** Brings a message to the middle of its list, and marks it for a moment. False: it isn't in the list. */
 export const revealMessage = async (messageId: string, pane: Where) => {
-  if (!(await reveal((r) => r.id === messageId, pane, "middle"))) return
+  const found = await reveal((r) => r.id === messageId, pane, "middle")
+  if (!found) return found
   clearTimeout(timer)
   flash(messageId)
   timer = setTimeout(() => flash(null), FLASH)
+  return true
 }
+
+/** A Thread's first message stands over its list, not in it. */
+export const revealFirst = () =>
+  lists
+    .findLast((l) => l.pane === "thread")
+    ?.handle()
+    ?.scrollTo({ y: 0, animated: !reducedMotion() })
 
 /** Brings the "N new messages" line under the top bar. */
 export const scrollToUnread = () => void reveal((r) => r.unread === true, "main", "top")

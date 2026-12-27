@@ -1566,14 +1566,15 @@ export class FakeDb {
       .map((m) => this.read(m))
   }
 
-  thread(rootId: string) {
+  thread(rootId: string, beforeSeq: number | null = null, limit = 100) {
     const root = this.find(rootId)
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
     return {
       root: this.hidden.has(root.id) ? this.tombstone(root) : this.read(root),
       replies: (this.messages.get(root.conversationId) ?? [])
-        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id))
+        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id) && (beforeSeq === null || m.seq < beforeSeq))
+        .slice(-limit)
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
       mutedUntil: this.chats.threadMutedUntil(rootId),
@@ -2092,7 +2093,11 @@ export class FakeDb {
 
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
-    if (m.authorId !== this.meId) {
+    const channel = this.channels.byConversation(c.id)
+    if (m.authorId !== this.meId && channel) {
+      if (!this.channels.amAdmin(channel.id))
+        throw new FakeError("Forbidden", "Only the author can delete a message here")
+    } else if (m.authorId !== this.meId) {
       const groupId = this.groupOf(c)
       const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
       if (role !== "owner" && role !== "admin")

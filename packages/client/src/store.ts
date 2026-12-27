@@ -191,6 +191,8 @@ export const Store = Schema.Struct({
   conversations: Schema.Record(Schema.String, ConversationView),
   /** Main flow per conversation, sorted by seq. Present only once loaded. */
   messages: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** A Thread's first message by its id, when it is older than what is loaded of its conversation. */
+  roots: Schema.Record(Schema.String, Message),
   /** Replies per thread root, sorted by seq. Present only once loaded. */
   threads: Schema.Record(Schema.String, Schema.Array(Message)),
   /** `pinFlowKey` (a thread root id, or the conversation id for its main flow) → its pins. Present once loaded. */
@@ -298,6 +300,7 @@ export const emptyStore: Store = {
   conversations: {},
   messages: {},
   threads: {},
+  roots: {},
   threadLists: {},
   pins: {},
   threadUnread: {},
@@ -352,6 +355,10 @@ export const emptyStore: Store = {
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
+/** Whether `m` stands among a conversation's loaded messages. An older one alone before them would hide the pages between:
+ *  older ones load from the first. */
+export const joinsFlow = (flow: ReadonlyArray<Message>, m: Message) => flow.length === 0 || m.seq >= flow[0]!.seq
+
 export const upsertMessage = (list: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> => {
   const at = list.findIndex((m) => m.id === message.id)
   if (at >= 0) return list.map((m, i) => (i === at ? message : m))

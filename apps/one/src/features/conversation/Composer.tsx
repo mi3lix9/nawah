@@ -664,7 +664,7 @@ export const Composer = (p: ComposerProps) => {
       onFormat={format}
       onKey={(key) => {
         if (key === "ArrowUp" && total === 0 && draft === "" && target) {
-          const last = lastEditable(store, target.conversationId, target.threadRootId)
+          const last = lastEditable(store, target.conversationId, target.threadRootId, getUi().goneIds)
           if (last && editing === null) startEdit(last, placeKey)
           return
         }

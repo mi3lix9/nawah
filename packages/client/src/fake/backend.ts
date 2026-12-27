@@ -322,7 +322,7 @@ export const fakeHandlers = (db: FakeDb) =>
         run(() => db.pin(messageId, pinned, forEveryone, notify)),
       "messages.pinned": ({ conversationId, threadRootId }) => run(() => db.pinned(conversationId, threadRootId)),
       "messages.unpinAll": ({ conversationId, threadRootId }) => run(() => db.unpinAll(conversationId, threadRootId)),
-      "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
+      "threads.list": ({ rootMessageId, beforeSeq, limit }) => run(() => db.thread(rootMessageId, beforeSeq, limit)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
       "threads.setTags": ({ rootMessageId, tagIds }) => run(() => db.setPostTags(rootMessageId, tagIds)),
       "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
