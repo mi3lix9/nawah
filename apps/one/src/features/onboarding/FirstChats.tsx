@@ -10,7 +10,7 @@ import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
 const invite = () => openSheet({ _tag: "InvitePerson" })
-const findPeople = () => setUi({ newOpen: true, newKind: "chat" })
+const findPeople = () => setUi({ newOpen: true })
 
 /** `more`: under other chats, where inviting someone is one of the ways and not the main button. */
 const Ways = ({ more }: { more: boolean }) => {
@@ -28,7 +28,7 @@ const Ways = ({ more }: { more: boolean }) => {
             icon="users"
             label={t("first.group")}
             sub={t("first.groupSub")}
-            onClick={() => setUi({ newOpen: true, newKind: "group" })}
+            onClick={() => openSheet({ _tag: "NewGroup" })}
           />
         ) : null}
         {canCreateBots ? (

@@ -2,14 +2,7 @@ import { emptyStore, setContact, type Store } from "@nawah/client"
 import type { Person, PersonWithStatus, StorySettings } from "@nawah/contracts"
 import { expect, test } from "one/test"
 import { setCloseFriend } from "../src/features/stories/closeFriends.ts"
-import {
-  closeComposer,
-  discard,
-  type NewStory,
-  postStory,
-  retryStory,
-  unsentNow,
-} from "../src/features/stories/unsent.ts"
+import { discard, type NewStory, postStory, retryStory, unsentNow } from "../src/features/stories/unsent.ts"
 import { addContact, takeOut } from "../src/features/privacy/actions.ts"
 import { settled } from "../src/session/inOrder.ts"
 import { toasts } from "../src/ui/toasts.ts"
@@ -31,7 +24,7 @@ const fake = (store: Store) => {
   }
   return { session: session as never, calls, store: () => store, update: session.update }
 }
-const tick = () => new Promise((done) => setTimeout(done, 0))
+const tick = () => new Promise<void>((done) => void setTimeout(() => done(), 0))
 const person = (id: string) =>
   ({ person: { id, displayName: id, handle: id, contact: { name: null } } }) as unknown as PersonWithStatus
 

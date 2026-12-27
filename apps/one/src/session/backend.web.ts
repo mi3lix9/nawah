@@ -1,8 +1,8 @@
-// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
+// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
+// of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
 // More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
 // `&fresh` (an account made a moment ago), `&down` (no answer).
-// Its troubles: `&offline` (the connection drops after a moment), `&hold=me.sessions` and `&fail=push.settings,…` (calls that
-// never answer, or always fail). `&friends`: a few Contacts. `&nochannels`: I'm in none.
+// `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
@@ -50,13 +50,15 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          big: query.has("big"),
+          member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
-        for (const tag of query.get("hold")?.split(",") ?? []) db.trouble.hold.add(tag)
+        for (const tag of query.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
         for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
-        if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1500)
+        if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)
         if (query.has("nochannels")) for (const m of db.channels.members.values()) m.delete(db.meId)
         if (query.has("friends")) db.friends()
         if (query.has("shared")) db.shareMedia(Number(query.get("shared")) || 12)

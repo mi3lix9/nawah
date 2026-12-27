@@ -151,11 +151,14 @@ const CARDS: Record<NawahTool, readonly [unknown, ReadonlyArray<string>]> = {
   groups_unban: [{ groupId: "g_1", memberId: "p_1" }, ["Lift the ban of Omar Ali (@omar) from Nawah Team"]],
   roles_assign: [
     { groupId: "g_1", memberId: "p_1", roleId: "r_1" },
-    ["Give Omar Ali (@omar) the role Ops in Nawah Team", "The role lets them | Manage rooms, NewFlag"],
+    ["Give Omar Ali (@omar) the role Ops in Nawah Team", "The role lets them | Add, move and delete Rooms, NewFlag"],
   ],
   roles_unassign: [
     { groupId: "g_1", memberId: "p_1", roleId: "r_1" },
-    ["Take the role Ops from Omar Ali (@omar) in Nawah Team", "The role lets them | Manage rooms, NewFlag"],
+    [
+      "Take the role Ops from Omar Ali (@omar) in Nawah Team",
+      "The role lets them | Add, move and delete Rooms, NewFlag",
+    ],
   ],
   automations_create: [
     {

@@ -1,6 +1,6 @@
 import { expect, test } from "one/test"
 import { parseRoute, sideOf, withSide } from "../src/app/route.ts"
-import { nextTrail, parentOf, stepsBack } from "../src/app/trail.ts"
+import { beforeGroupSettings, nextTrail, parentOf, stepsBack } from "../src/app/trail.ts"
 
 const parent = (path: string, rooms = false, query = {}) => parentOf(parseRoute(path), sideOf(query), path, rooms)
 
@@ -21,6 +21,18 @@ test("Back leads to the pane under this one", () => {
   expect(parent("/settings/blocked")).toBe("/settings/security")
   expect(parent("/settings/chat")).toBe("/settings")
   expect(parent("/settings")).toBe("/")
+})
+
+test("Back in Group settings goes up its pages, then to where it was opened", () => {
+  expect(parent("/g/g_1/settings/rooms/r_1/can", true)).toBe("/g/g_1/settings/rooms/r_1")
+  expect(parent("/g/g_1/settings/rooms/r_1", true)).toBe("/g/g_1/settings/rooms")
+  expect(parent("/g/g_1/settings/sections/s_1", true)).toBe("/g/g_1/settings/rooms")
+  expect(parent("/g/g_1/settings/rooms", true)).toBe("/g/g_1/settings")
+  expect(parent("/g/g_1/settings", true)).toBe("/g/g_1")
+  const room = "/g/g_1/r/r_1"
+  expect(beforeGroupSettings(["/", room, "/g/g_1/settings", "/g/g_1/settings/roles"], "g_1")).toBe(room)
+  expect(beforeGroupSettings(["/", "/g/g_1/settings"], "g_1")).toBe("/g/g_1")
+  expect(beforeGroupSettings(["/g/g_12", "/g/g_1/settings"], "g_1")).toBe("/g/g_1")
 })
 
 test("the side pane is part of the address", () => {

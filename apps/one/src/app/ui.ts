@@ -13,7 +13,6 @@ import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
 
 /** A room's or Section's settings tab: its form, or its Permissions (overwrites). */
-export type ScopeTab = "general" | "permissions"
 
 /** A section of Bot settings, in its side list. */
 export type BotSection =
@@ -62,31 +61,10 @@ export type NewStatusRulesSheet = {
 }
 
 export type Sheet =
-  | { readonly _tag: "AddMembers"; readonly groupId: string }
+  /** Adding people to a Group. `first`: straight to its invite link, or to adding a Bot. */
+  | { readonly _tag: "AddMembers"; readonly groupId: string; readonly first?: "link" | "bots" }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
-  /** `fromGroup`: Back returns to Group settings. `tab`: which tab opens first (default General). */
-  | {
-      readonly _tag: "RoomSettings"
-      readonly groupId: string
-      readonly roomId: string
-      readonly fromGroup: boolean
-      readonly tab?: ScopeTab
-    }
-  | { readonly _tag: "DeleteRoom"; readonly groupId: string; readonly roomId: string; readonly name: string }
-  | { readonly _tag: "RemoveMember"; readonly groupId: string; readonly memberId: string; readonly name: string }
-  /** `sectionId` null: a new section. */
-  | {
-      readonly _tag: "SectionSettings"
-      readonly groupId: string
-      readonly sectionId: string | null
-      readonly fromGroup: boolean
-      readonly tab?: ScopeTab
-    }
-  | {
-      readonly _tag: "GroupSettings"
-      readonly groupId: string
-      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers" | "bots"
-    }
+  | { readonly _tag: "NewGroup" }
   /** My own settings for a Group's summaries. */
   | { readonly _tag: "MySummaries"; readonly groupId: string }
   /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks", `move` (its move to
@@ -111,20 +89,13 @@ export type Sheet =
   /** What a newer version of a Bot's template changes, and which parts to take. */
   | { readonly _tag: "TemplateUpdate"; readonly botId: string }
   /** Proactive Bots: a task's editor (`automationId` null: new). With `groupId` it is a sheet of its own and Back goes
-   *  to that Group's Automations tab; without, it opens inside Bot settings. A Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
+   *  to that Group's tasks; without, it opens inside Bot settings. */
   | {
       readonly _tag: "EditAutomation"
       readonly botId: string
       readonly automationId: string | null
       readonly groupId?: string
     }
-  | {
-      readonly _tag: "EditConnection"
-      readonly groupId: string
-      readonly connectionId: string | null
-      readonly kind: import("@nawah/contracts").ConnectionKind
-    }
-  | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
   /** Status rules (specs/status-rules): the template list; a new rule set being made (a template's copy or blank),
@@ -238,8 +209,6 @@ export interface Ui {
   readonly missing: string | null
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
-  /** The New dialog's tab; set it with `newOpen` to open on another tab. */
-  readonly newKind: "chat" | "group"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
   /** What the `:name:`s of each draft stand for, when picked: they win over my library's names. */
@@ -383,7 +352,6 @@ let state: Ui = {
   sheet: null,
   missing: null,
   newOpen: false,
-  newKind: "chat",
   drafts: {},
   stickerPicks: {},
   recentStickers: parseRecent(readPref("sticker.recent")),

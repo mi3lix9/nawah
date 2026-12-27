@@ -15,13 +15,13 @@ import { Link } from "one"
 import { useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
 import { STRIP } from "../../app/panes.ts"
-import { openConversationId, roomHref, useAppRoute } from "../../app/nav.ts"
+import { openConversationId, openGroupSettings, roomHref, useAppRoute } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, Menu, type MenuItem, Tooltip, SearchPill } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
-import { RoomGlyph } from "../group/header.tsx"
+import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { useNow } from "../stories/data.ts"
 import { StoryRow } from "../stories/StoryRow.tsx"
 import { GroupAvatar } from "./avatars.tsx"
@@ -66,7 +66,9 @@ const Company = ({ view }: { view: GroupView }) => {
       label={t("ws.menu", { name: view.group.name })}
       align="start"
       items={items}
-      onPick={(v) => openSheet({ _tag: v === "invite" ? "AddMembers" : "GroupSettings", groupId: view.group.id })}
+      onPick={(v) =>
+        v === "invite" ? openSheet({ _tag: "AddMembers", groupId: view.group.id }) : openGroupSettings(view.group.id)
+      }
       trigger={
         <button
           type="button"

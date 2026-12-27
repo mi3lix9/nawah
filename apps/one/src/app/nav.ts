@@ -3,8 +3,20 @@
 import { homeGroupId, homeRoom, orderedRooms, sameId, type Store } from "@nawah/client"
 import { router, useActiveParams, usePathname } from "one"
 import { useMemo } from "react"
-import { type AppRoute, homeHref, parseRoute, settingsHref, type Side, sideOf, withSide } from "./route.ts"
-import { type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
+import {
+  type AppRoute,
+  type GroupPage,
+  groupHref,
+  groupSettingsHref,
+  homeHref,
+  parseRoute,
+  type ScopePart,
+  settingsHref,
+  type Side,
+  sideOf,
+  withSide,
+} from "./route.ts"
+import { beforeGroupSettings, type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
 import { getUi, setUi } from "./ui.ts"
 
 export * from "./route.ts"
@@ -58,7 +70,10 @@ export const replace = (href: string) => {
 export const goHome = () => void replace(homeHref)
 
 /** Where Back leads from here; null where the app starts. */
-export const parentHref = () => parentOf(here.route, here.side, here.path, here.rooms)
+export const parentHref = () =>
+  here.route._tag === "GroupSettings" && here.route.page === null
+    ? beforeGroupSettings(trail, here.route.groupId)
+    : parentOf(here.route, here.side, here.path, here.rooms)
 
 /** Goes back to `to` if it is behind me, else puts it in place of this address. */
 const goBackTo = (to: string) => {
@@ -78,11 +93,25 @@ export const back = () => {
 /** Leaves the page on screen for the pane under it: what a drag from the start edge uncovers. A Settings page two deep
  *  goes to the list, not to the page before it, which is the same pane. */
 export const leavePane = () => {
-  const to = here.side !== null ? here.path : here.route._tag === "SettingsPage" ? settingsHref() : parentHref()
+  const to =
+    here.side !== null
+      ? here.path
+      : here.route._tag === "SettingsPage"
+        ? settingsHref()
+        : here.route._tag === "GroupSettings"
+          ? groupHref(here.route.groupId)
+          : parentHref()
   if (to !== null) goBackTo(to)
 }
 /** Out of the page on screen, whatever stands beside it: it is no longer mine. */
 export const quitPage = () => goBackTo(parentOf(here.route, null, here.path, here.rooms) ?? homeHref)
+/** Group settings, or one of its pages. A sheet that led here closes. */
+export const openGroupSettings = (groupId: string, page?: GroupPage, id?: string, part?: ScopePart) => {
+  setUi({ sheet: null })
+  return void navigate(groupSettingsHref(groupId, page, id, part))
+}
+/** From any page of Group settings to where it was opened. */
+export const leaveGroupSettings = (groupId: string) => goBackTo(beforeGroupSettings(trail, groupId))
 /** Closes an open Group: all chats. */
 export const backToChats = () => goBackTo(homeHref)
 
@@ -125,8 +154,7 @@ const singleRoomOf = (store: Store, groupId: string): string | null => {
 }
 
 /** The Group a route is in. */
-export const groupOf = (route: AppRoute): string | null =>
-  route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel" ? route.groupId : null
+export const groupOf = (route: AppRoute): string | null => ("groupId" in route ? route.groupId : null)
 
 /** Whether a Group lists several Rooms (a linked channel is one more). Not loaded yet: what its row in the list says. */
 export const hasRooms = (store: Store, groupId: string): boolean => {

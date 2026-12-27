@@ -5,6 +5,7 @@ import {
   contactsHref,
   feedHref,
   groupHref,
+  groupSettingsHref,
   homeHref,
   settingsHref,
   type Side,
@@ -40,6 +41,16 @@ export const parentOf = (
     case "Room":
     case "GroupChannel":
       return rooms ? groupHref(route.groupId) : homeHref
+    case "GroupSettings":
+      return route.page === null
+        ? groupHref(route.groupId)
+        : route.page === "sections"
+          ? groupSettingsHref(route.groupId, "rooms")
+          : route.part !== null
+            ? groupSettingsHref(route.groupId, route.page, route.id!)
+            : route.id !== null
+              ? groupSettingsHref(route.groupId, route.page)
+              : groupSettingsHref(route.groupId)
     case "Channel":
       return route.from === "feed" ? feedHref : homeHref
     case "Person":
@@ -53,6 +64,16 @@ export const parentOf = (
     default:
       return homeHref
   }
+}
+
+/** Where Group settings was opened from: the last address before it that was in the same Group. */
+export const beforeGroupSettings = (trail: ReadonlyArray<string>, groupId: string): string => {
+  const group = groupHref(groupId)
+  const settings = groupSettingsHref(groupId)
+  const from = trail.findLast((x) => !x.startsWith(settings))
+  return from !== undefined && (from === group || from.startsWith(`${group}/`) || from.startsWith(`${group}?`))
+    ? from
+    : group
 }
 
 /** How many entries to go back to reach `href`; null when it isn't behind me. */

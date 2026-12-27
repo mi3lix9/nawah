@@ -681,6 +681,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
             ),
+            // The connection is lost once everything is on screen, or whenever a test says so.
             Stream.merge(
               Stream.callback<LiveSignal>((queue) =>
                 Effect.acquireRelease(
