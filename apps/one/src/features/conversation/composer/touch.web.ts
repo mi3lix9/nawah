@@ -4,3 +4,5 @@ export const touchKeyboard = () => matchMedia("(hover: none) and (pointer: coars
 export const busyElsewhere = () =>
   document.activeElement?.closest("input, textarea, [contenteditable], [data-surface]") != null ||
   document.querySelector("[data-surface]") !== null
+/** Nothing has the keyboard: what had it was taken away. */
+export const focusLost = () => document.activeElement === null || document.activeElement === document.body

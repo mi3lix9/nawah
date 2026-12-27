@@ -4,6 +4,7 @@ import { allowedAttachTabs, type AttachTab } from "@nawah/client"
 import { MAX_ALBUM, type NewContent } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
+import { setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { boxOf } from "../../../motion/index.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -17,6 +18,7 @@ import { useFileDrop } from "./drop"
 import { useContact, usePlace, usePoll, useTodo } from "./forms.tsx"
 import { type Permission, PermissionButtons, PermissionSteps } from "./PermissionSheet.tsx"
 import { usePhotos, useRecent } from "./photos.tsx"
+import { release } from "./release" // no extension: the platform file wins
 import { exportRecent, pickFiles, pickGallery, takePhoto } from "./pick.ts"
 import type { Picked } from "./picked.ts"
 import { useReady } from "./ready.tsx"
@@ -38,23 +40,40 @@ interface Props {
   readonly pane: RefObject<HTMLElement | null>
   /** Files dropped and pasted come here now. */
   readonly drop: boolean
-  readonly onLong: () => void
 }
+
+/** A sheet that was opened, and in which conversation: what is under way in it goes there or nowhere. */
+interface Opened {
+  readonly n: number
+  readonly place: string
+  readonly tabs: ReadonlyArray<AttachTab>
+  readonly open: boolean
+  readonly given: ReadonlyArray<Picked>
+}
+/** Long enough for a sheet to leave the screen. */
+const GONE_MS = 1000
 
 export const useAdding = (p: Props): { readonly button: ReactNode; readonly node: ReactNode } => {
   const { store } = useSessionState()
   const target = draftTarget(store, p.draftKey)
   const tabs = target ? allowedAttachTabs(store, target.conversationId) : []
   const plus = useRef<HTMLButtonElement>(null)
-  // Each opening is a new sheet: nothing of the last one is left in its forms.
-  const [now, setNow] = useState<{ readonly n: number; readonly open: boolean; readonly given: ReadonlyArray<Picked> }>(
-    {
-      n: 0,
-      open: false,
-      given: [],
-    },
-  )
-  const show = (given: ReadonlyArray<Picked>) => setNow((x) => ({ n: x.open ? x.n : x.n + 1, open: true, given }))
+  const count = useRef(0)
+  // Each opening is a new sheet: nothing of the last one is left in its forms. One left open when I go elsewhere is still
+  // there when I am back.
+  const [sheets, setSheets] = useState<ReadonlyArray<Opened>>([])
+  const place = p.draftKey
+  const show = (given: ReadonlyArray<Picked>) =>
+    setSheets((all) => {
+      const now = all.find((x) => x.place === place && x.open)
+      return now
+        ? all.map((x) => (x === now ? { ...x, given } : x))
+        : [...all, { n: ++count.current, place, tabs, open: true, given }]
+    })
+  const close = (n: number) => {
+    setSheets((all) => all.map((x) => (x.n === n ? { ...x, open: false } : x)))
+    setTimeout(() => setSheets((all) => all.filter((x) => x.n !== n)), GONE_MS)
+  }
   const over = useFileDrop(p.drop && tabs.includes("gallery"), p.pane, show)
   return {
     button: (
@@ -70,17 +89,19 @@ export const useAdding = (p: Props): { readonly button: ReactNode; readonly node
     ),
     node: (
       <>
-        {now.n > 0 ? (
+        {sheets.map((x) => (
           <AddSheet
-            key={now.n}
-            {...p}
-            tabs={tabs}
+            key={x.n}
+            draftKey={x.place}
+            pane={p.pane}
+            onLong={() => setUi({ fullEditor: x.place })}
+            tabs={x.tabs}
             anchor={plus}
-            open={now.open}
-            given={now.given}
-            onClose={() => setNow((x) => ({ ...x, open: false }))}
+            open={x.open && x.place === place}
+            given={x.given}
+            onClose={() => close(x.n)}
           />
-        ) : null}
+        ))}
         {over ? <DropHere pane={p.pane} /> : null}
       </>
     ),
@@ -119,7 +140,8 @@ const AddSheet = ({
   given,
   onLong,
   onClose,
-}: Props & {
+}: Omit<Props, "drop"> & {
+  onLong: () => void
   tabs: ReadonlyArray<AttachTab>
   anchor: RefObject<HTMLButtonElement | null>
   open: boolean
@@ -142,13 +164,23 @@ const AddSheet = ({
   }
   useEffect(() => add(given), [given])
 
+  // Whatever was chosen and never sent is let go of with the sheet.
+  const held = useRef(new Map<string, string>())
+  useEffect(() => {
+    const now = new Map([...batch.files, ...batch.rest, ...batch.tooBig].map((f) => [f.key, f.uri]))
+    for (const [key, uri] of held.current) if (!now.has(key)) release(uri)
+    held.current = now
+  }, [batch])
+  useEffect(() => () => held.current.forEach((uri) => release(uri)), [])
+
   const send = (what: Parameters<typeof sendContent>[2], caption = "") => {
     launch(draftKey, pane.current)
-    sendContent(session, draftKey, what, caption)
+    if (sendContent(session, draftKey, what, caption)) return true
+    toast(t("common.error"))
+    return false
   }
   const content = (c: NewContent) => {
-    send({ content: c })
-    onClose()
+    if (send({ content: c })) onClose()
   }
   const files = () => void pickFiles("file").then(add, fail)
   const gallery = () => void pickGallery().then(add, fail)
@@ -172,7 +204,9 @@ const AddSheet = ({
       else gallery()
     },
     onSend: (caption) => {
-      send({ files: batch.files }, caption)
+      if (!send({ files: batch.files }, caption)) return
+      // These are the message's now.
+      for (const f of batch.files) held.current.delete(f.key)
       const next = afterSend(batch)
       setBatch(next)
       if (next.files.length === 0) onClose()
@@ -187,7 +221,7 @@ const AddSheet = ({
   })
   const poll = usePoll(content)
   const todo = useTodo(content)
-  const place = usePlace(content, () => setStep({ off: "location" }))
+  const place = usePlace(content, () => setStep({ off: "location" }), open && step === "location")
   const contact = useContact(content, step === "contact")
 
   const tiles: ReadonlyArray<Tile> = [

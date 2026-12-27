@@ -19,8 +19,10 @@ import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Field, Icon, IconButton, press, Row, RowGroup, Sheet, useToast } from "../../ui/index.ts"
-import { pickFiles, pickGallery, startRecording, stopRecording } from "../conversation/attach/pick.ts"
-import { voiceRecorder } from "../conversation/attach/recorder.ts"
+import { pickFiles, pickGallery } from "../conversation/attach/pick.ts"
+import { mic } from "../conversation/attach/mic.ts"
+import type { Picked } from "../conversation/attach/picked.ts"
+import type { Take } from "../conversation/attach/recorder.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { RangeInput } from "../settings/RangeInput"
@@ -34,7 +36,6 @@ import { StickerPicture } from "./Sticker.tsx"
 import { close, type Of } from "./StickerSheets.tsx"
 
 const STAGE = 224
-const mic = voiceRecorder({ start: startRecording, stop: stopRecording })
 
 /** Where the editor goes when it is done: the pack it was opened from, else nowhere. */
 const leave = (s: Of<"StickerEditor">) =>
@@ -193,27 +194,28 @@ const SoundField = ({
   const toast = useToast()
   const [since, setSince] = useState<number | null>(null)
   const [now, setNow] = useState(0)
-  const on = useRef(false)
-  const take = (uri: string, type: string) =>
+  const on = useRef<Take<Picked> | null>(null)
+  const use = (uri: string, type: string) =>
     prepareSound(uri, type).then(
       (made) => set({ _tag: "new", uri, ...made }),
       (e: Error) => toast(e.message),
     )
-  const stop = (keep: boolean) => {
-    if (!on.current) return
-    on.current = false
+  /** `kept`: a voice message took the microphone, and this is what it held. */
+  const over = (kept: Promise<Picked | null>) => {
+    on.current = null
     setSince(null)
-    void mic.end(keep).then((v) => v && take(v.uri, v.type))
+    void kept.then((v) => v && use(v.uri, v.type))
   }
+  const stop = (keep: boolean) => on.current && over(on.current.end(keep))
   const record = () => {
-    on.current = true
-    void mic.begin().then((ok) => {
-      if (!on.current) return
+    const take = (on.current = mic.begin(over))
+    void take.started.then((ok) => {
+      if (on.current !== take) return
       if (ok) {
         setNow(0)
         setSince(Date.now())
       } else {
-        on.current = false
+        on.current = null
         toast(t("voice.denied"))
       }
     })
@@ -228,7 +230,7 @@ const SoundField = ({
     return () => clearInterval(timer)
   }, [since])
   // Left while recording: let go of the microphone.
-  useEffect(() => () => stop(false), [])
+  useEffect(() => () => void stop(false), [])
   const url = sound._tag === "new" ? (sound.cut?.uri ?? sound.uri) : sound._tag === "kept" ? keptUrl : null
   return (
     <Part label={t("stick.soundTitle")} hint={t("stick.soundText")}>
@@ -247,7 +249,7 @@ const SoundField = ({
             disabled={since !== null}
             onClick={() =>
               void pickFiles("audio").then(
-                (files) => files[0] && take(files[0].uri, files[0].type),
+                (files) => files[0] && use(files[0].uri, files[0].type),
                 (e: Error) => toast(e.message),
               )
             }

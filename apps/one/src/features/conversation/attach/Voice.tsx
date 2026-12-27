@@ -4,23 +4,25 @@ import { formatDuration } from "@nawah/client"
 import { One } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import { useEffect, useRef, useState } from "react"
+import { useAudioPlayer, useAudioPlayerStatus } from "one/audio"
 import { dir } from "../../../app/appearance.ts"
+import { getUi, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
+import { currentAccount } from "../../../session/account.ts"
 import { cn, Icon, IconButton, press } from "../../../ui/index.ts"
 import { keepFocus, PillRow } from "../composer/Over.tsx"
-import { startRecording, stopRecording } from "./pick.ts"
+import { usePlaying } from "../message/playing.ts"
+import { mic } from "./mic.ts"
 import type { Picked } from "./picked.ts"
-import { CANCEL_PX, releaseOf, slideOf } from "./press.ts"
-import { voiceRecorder } from "./recorder.ts"
+import { CANCEL_PX, releaseOf, SHORT_MS, slideOf } from "./press.ts"
+import type { Take } from "./recorder.ts"
+import { release } from "./release" // no extension: the platform file wins
 
 /** The web listens to pointer events; native has none on a button, so a pan that starts after a short hold does it. */
 const web = process.env.ONE_PLATFORM === "web"
 /** Native's hold starts only then, so what was held is this much longer. */
 const HOLD_MS = 200
-
-/** The one microphone: a release before it has started stops it as soon as it does. */
-const mic = voiceRecorder({ start: startRecording, stop: stopRecording })
 
 export interface Recording {
   readonly mode: "hold" | "on" | "paused"
@@ -40,8 +42,49 @@ export interface Voice {
   readonly resume: () => void
 }
 
+/** Keeps a recording where it was made, to be sent or thrown away there; not for somebody who signed in since. */
+const keepVoice = (place: string, who: string | null, v: Picked) => {
+  if (currentAccount() !== who) return release(v.uri)
+  const old = getUi().voiceDrafts[place]
+  if (old) release(old.uri)
+  setUi((u) => ({ voiceDrafts: { ...u.voiceDrafts, [place]: v } }))
+}
+export const dropVoice = (place: string) =>
+  setUi((u) => {
+    const { [place]: _, ...voiceDrafts } = u.voiceDrafts
+    return { voiceDrafts }
+  })
+
+interface At {
+  live: boolean
+  mode: Recording["mode"]
+  /** When it last went on, and what was recorded up to then. */
+  since: number
+  before: number
+  slide: number
+  pressed: number
+  /** Where it was started, by whom: that is where it goes, whatever is open by the time it is ready. */
+  readonly place: string
+  readonly who: string | null
+  readonly take: Take<Picked> | null
+}
+const IDLE: At = {
+  live: false,
+  mode: "on",
+  since: 0,
+  before: 0,
+  slide: 0,
+  pressed: 0,
+  place: "",
+  who: null,
+  take: null,
+}
+
 export const useVoice = (on: {
-  readonly voice: (voice: Picked) => void
+  /** The draft key of the composer it is in. */
+  readonly place: string
+  /** Sends it from `place`; false when it can't. */
+  readonly send: (place: string, voice: Picked) => boolean
   /** Let go too soon: say how it works. */
   readonly short: () => void
   /** The microphone isn't allowed, or didn't start. */
@@ -50,8 +93,7 @@ export const useVoice = (on: {
   const [rec, setRec] = useState<Recording | null>(null)
   const latest = useRef(on)
   latest.current = on
-  /** `since`: when it last went on; `before`: what was recorded up to then. */
-  const at = useRef({ live: false, mode: "on" as Recording["mode"], since: 0, before: 0, slide: 0, pressed: 0 })
+  const at = useRef<At>(IDLE)
   const length = () => at.current.before + (at.current.mode === "paused" ? 0 : Date.now() - at.current.since)
   const show = () => setRec({ mode: at.current.mode, ms: length(), slide: at.current.slide })
 
@@ -62,31 +104,43 @@ export const useVoice = (on: {
     return () => clearInterval(timer)
   }, [running])
 
-  const end = (keep: boolean) => {
-    if (!at.current.live) return
+  /** What it held is sent, waits where it was made, or is thrown away. */
+  const over = (what: "send" | "wait" | "drop", held?: Promise<Picked | null>) => {
+    const { live, take, place, who } = at.current
+    if (!live || !take) return
+    const short = length() < SHORT_MS
     at.current.live = false
     setRec(null)
-    void mic.end(keep).then((v) => v && latest.current.voice(v))
+    void (held ?? take.end(what !== "drop")).then((v) => {
+      if (!v) return
+      if (what === "drop" || (what === "wait" && short)) return release(v.uri)
+      if (what === "send" && currentAccount() === who && latest.current.send(place, v)) return
+      keepVoice(place, who, v)
+    })
   }
-  // Unmounted while it records: let go of the microphone.
-  useEffect(
-    () => () => {
-      if (!at.current.live) return
-      at.current.live = false
-      void mic.end(false)
-    },
-    [],
-  )
+  // Another conversation is open now, or none: the recording ends and waits in its own.
+  useEffect(() => () => over("wait"), [on.place])
 
   return {
     rec,
     start: (mode) => {
       if (at.current.live) return
       const now = Date.now()
-      const mine: typeof at.current = (at.current = { live: true, mode, since: now, before: 0, slide: 0, pressed: now })
+      // The microphone may be another composer's: what that one holds waits there.
+      const take = mic.begin((held) => at.current === mine && over("wait", held))
+      const mine: At = (at.current = {
+        ...IDLE,
+        live: true,
+        mode,
+        since: now,
+        pressed: now,
+        place: latest.current.place,
+        who: currentAccount(),
+        take,
+      })
       show()
       haptic("select")
-      void mic.begin().then(async (ok) => {
+      void take.started.then(async (ok) => {
         if (ok) {
           // The permission question took its time; the recording starts now.
           if (at.current === mine && mine.live && Date.now() - now > 1000) mine.since = Date.now()
@@ -103,7 +157,7 @@ export const useVoice = (on: {
     slide: (dx, dy) => {
       if (!at.current.live || at.current.mode !== "hold") return
       const s = slideOf(dx, dy)
-      if (s === "cancel") return end(false)
+      if (s === "cancel") return over("drop")
       at.current.slide = Math.max(0, dx)
       if (s === "lock") {
         at.current.mode = "on"
@@ -113,18 +167,18 @@ export const useVoice = (on: {
     },
     release: (ok) => {
       if (!at.current.live || at.current.mode !== "hold") return
-      if (!ok) return end(false)
+      if (!ok) return over("drop")
       const what = releaseOf(Date.now() - at.current.pressed + (web ? 0 : HOLD_MS))
-      if (what === "send") return end(true)
+      if (what === "send") return over("send")
       if (what === "record on") {
         at.current.mode = "on"
         return show()
       }
-      end(false)
+      over("drop")
       latest.current.short()
     },
-    send: () => end(true),
-    discard: () => end(false),
+    send: () => over("send"),
+    discard: () => over("drop"),
     pause: () => {
       if (!at.current.live || at.current.mode !== "on") return
       at.current.before = length()
@@ -265,6 +319,34 @@ export const RecordingPill = ({ voice, rec }: { voice: Voice; rec: Recording }) 
         ) : (
           <IconButton label={t("rec.pause")} icon="pause" onClick={voice.pause} />
         )}
+      </div>
+    </>
+  )
+}
+
+/** In the pill's place while a recording waits: it can be listened to, sent (the round button) or thrown away. */
+export const KeptPill = ({ v, onDiscard }: { v: Picked; onDiscard: () => void }) => {
+  const player = useAudioPlayer(v.uri)
+  const s = useAudioPlayerStatus(player)
+  usePlaying(s.playing, () => player.pause())
+  return (
+    <>
+      <PillRow icon="mic" title={t("rec.kept")} sub={t("rec.keptText")} />
+      <div className="relative flex items-center p-1">
+        <IconButton label={t("rec.discard")} icon="trash" onClick={onDiscard} />
+        <IconButton
+          label={t(s.playing ? "media.pause" : "media.play")}
+          icon={s.playing ? "pause" : "play"}
+          onClick={() => {
+            if (s.playing) return player.pause()
+            if (s.didJustFinish) void player.seekTo(0)
+            player.play()
+          }}
+        />
+        <span className="w-11 shrink-0 text-sub font-semibold tabular-nums">
+          {formatDuration(s.playing ? s.currentTime * 1000 : (v.durationMs ?? 0))}
+        </span>
+        <Bars ms={0} still />
       </div>
     </>
   )

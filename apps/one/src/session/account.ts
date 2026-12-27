@@ -2,17 +2,25 @@
 // next person to sign in on it must not find any.
 type Forget = (left: boolean) => void
 const forgets = new Set<Forget>()
+const leaves = new Set<Forget>()
 const enters = new Set<(personId: string) => void>()
 
 /** `forget` drops what a module keeps in memory of the signed-in account, when that changes. `left`: they signed out, so
  *  what is kept of them on this device goes too. */
 export const onForgetAccount = (forget: Forget) => void forgets.add(forget)
+/** `leave` runs before that, while what they left is still in memory: the moment to keep it, or to stop keeping it. */
+export const onLeavingAccount = (leave: Forget) => void leaves.add(leave)
 /** `enter` runs when somebody else than the last account signed in, after what that one left is gone. */
 export const onEnterAccount = (enter: (personId: string) => void) => void enters.add(enter)
 
-const forgetAccount = (left: boolean) => forgets.forEach((f) => f(left))
+const forgetAccount = (left: boolean) => {
+  leaves.forEach((f) => f(left))
+  forgets.forEach((f) => f(left))
+}
 
 let account: string | null = null
+/** Who is signed in, to tell whether something that took its time still belongs to them. */
+export const currentAccount = () => account
 
 /** `personId` signed in: they find their own drafts again after their session ended, never someone else's. */
 export const enterAccount = (personId: string) => {
@@ -26,4 +34,10 @@ export const enterAccount = (personId: string) => {
 export const leaveAccount = () => {
   account = null
   forgetAccount(true)
+}
+
+/** Another tab signed this account out: what it had in memory here goes too. */
+export const accountLeftElsewhere = () => {
+  account = null
+  forgetAccount(false)
 }

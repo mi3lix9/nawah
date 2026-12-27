@@ -39,7 +39,8 @@ import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
 import { StickerButton } from "../stickers/Sticker.tsx"
 import { PermissionSheet } from "./attach/PermissionSheet.tsx"
 import { useAdding } from "./attach/useAdding.tsx"
-import { RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
+import { release } from "./attach/release" // no extension: the platform file wins
+import { dropVoice, KeptPill, RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
 import type { Mark, Sel } from "./composer/editing.ts"
 import { launch } from "./composer/flight.ts"
 import "./composer/keyboardRoom" // no extension: the platform file wins
@@ -58,7 +59,7 @@ import {
   submitDraft,
   threadKey,
 } from "./composer/send.ts"
-import { busyElsewhere, touchKeyboard } from "./composer/touch"
+import { busyElsewhere, focusLost, touchKeyboard } from "./composer/touch"
 import { guestIn, type Offer, roomOf, useOffers } from "./composer/useOffers.tsx"
 import { FormatBar, WriteSheet } from "./composer/WriteSheet.tsx"
 import { cancelEdit, startEdit, useMessageActions } from "./message/actions.ts"
@@ -348,7 +349,8 @@ const Writing = (p: ComposerProps) => {
   }
 
   const voice = useVoice({
-    voice: (v) => void sendContent(session, placeKey, { files: [v] }, ""),
+    place: placeKey,
+    send: (place, v) => sendContent(session, place, { files: [v] }, ""),
     short: () => setHint("short"),
     off: (denied) => (denied ? setMicOff(true) : setHint("failed")),
   })
@@ -356,8 +358,16 @@ const Writing = (p: ComposerProps) => {
     draftKey: placeKey,
     pane: pill,
     drop: editing === null,
-    onLong: () => setUi({ fullEditor: draftKey }),
   })
+  // A recording I walked away from, or that another one ended.
+  const kept = useUi((u) => u.voiceDrafts[placeKey])
+  const waits = editing === null && !voice.rec ? kept : undefined
+  const end = useRef<HTMLButtonElement>(null)
+  const going = voice.rec !== null && voice.rec.mode !== "hold"
+  // The microphone's button is gone, and the keyboard with it: Send is what comes next.
+  useEffect(() => {
+    if (going && !touchKeyboard() && focusLost()) end.current?.focus()
+  }, [going])
 
   const marks = (text: string): ReadonlyArray<Mark> => [
     ...stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const })),
@@ -493,18 +503,23 @@ const Writing = (p: ComposerProps) => {
 
   const rec = voice.rec
   const go =
-    editing !== null ? null : empty && !rec ? (
+    editing !== null ? null : empty && !rec && !waits ? (
       <VoiceButton voice={voice} />
     ) : rec?.mode === "hold" ? (
       <VoiceButton voice={voice} />
     ) : (
       <button
+        ref={end}
         type="button"
         aria-label={t("composer.send")}
         {...(process.env.ONE_PLATFORM === "web" ? { title: t("composer.send") } : {})}
-        disabled={long && !rec}
+        disabled={long && !rec && !waits}
         onMouseDown={keepFocus}
-        onClick={() => (rec ? voice.send() : submit())}
+        onClick={() => {
+          if (rec) return voice.send()
+          if (!waits) return submit()
+          if (sendContent(session, placeKey, { files: [waits] }, "")) dropVoice(placeKey)
+        }}
         className={cn(
           "flex h-13 w-13 shrink-0 items-center justify-center rounded-pill bg-accent text-accent-ink disabled:bg-field disabled:text-muted",
           press,
@@ -537,6 +552,14 @@ const Writing = (p: ComposerProps) => {
           <GlassFill radius={26} strong />
           {rec ? (
             <RecordingPill voice={voice} rec={rec} />
+          ) : waits ? (
+            <KeptPill
+              v={waits}
+              onDiscard={() => {
+                dropVoice(placeKey)
+                release(waits.uri)
+              }}
+            />
           ) : (
             <>
               <Rows draftKey={draftKey} store={store} />

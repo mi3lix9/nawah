@@ -99,8 +99,8 @@ export const UnsentBar = ({ p }: { p: Pending }) => {
   const files = p.files ?? []
   if (!p.failed && !p.waiting && files.length === 0) return null
   const discard = () => {
-    const back = discardSend(p.clientId)
-    toast.undo(t("unsent.discarded"), { undo: back, commit: () => {} })
+    const { back, gone } = discardSend(p.clientId)
+    toast.undo(t("unsent.discarded"), { undo: back, commit: gone })
   }
   const percent = String(Math.round((p.progress ?? 0) * 100))
   const small = "px-4"
@@ -128,7 +128,8 @@ export const UnsentBar = ({ p }: { p: Pending }) => {
         <span className="tabular-nums">{words}</span>
       </span>
       <span className="flex flex-wrap justify-end gap-2">
-        {(p.failed || p.waiting) && files.length === 0 && !p.content && p.body !== "" ? (
+        {/* Not for one the server may have: changed, it would be there twice. */}
+        {(p.failed || p.waiting) && !p.tried && files.length === 0 && !p.content && p.body !== "" ? (
           <Button className={small} onClick={() => editSend(p.clientId)}>
             {t("unsent.edit")}
           </Button>

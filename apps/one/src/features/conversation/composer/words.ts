@@ -46,6 +46,7 @@ export const writeEn = {
   "unsent.retry": "Retry",
   "unsent.edit": "Edit",
   "unsent.fileGone": "The file is no longer on this device.",
+  "unsent.full": "This device is full. What you haven't sent is lost if you close the app.",
   "unsent.sending": "Sending · {percent}%",
   "unsent.sendingPhotos": {
     one: "Sending {count} photo · {percent}%",
@@ -62,6 +63,8 @@ export const writeEn = {
   "rec.onText": "Press Send when you finish.",
   "rec.paused": "Paused",
   "rec.pausedText": "Record more, or send it now.",
+  "rec.kept": "Not sent yet",
+  "rec.keptText": "Listen to it, send it, or discard it.",
   "rec.discard": "Discard recording",
   "rec.pause": "Pause",
   "rec.more": "Record more",
@@ -299,6 +302,7 @@ export const writeAr: Translation<typeof writeEn> = {
   "unsent.retry": "إعادة المحاولة",
   "unsent.edit": "تعديل",
   "unsent.fileGone": "لم يعد الملف على هذا الجهاز.",
+  "unsent.full": "هذا الجهاز ممتلئ. ما لم ترسله يضيع إذا أغلقت التطبيق.",
   "unsent.sending": "جارٍ الإرسال · {percent}%",
   "unsent.sendingPhotos": {
     zero: "جارٍ إرسال {count} صورة · {percent}%",
@@ -322,6 +326,8 @@ export const writeAr: Translation<typeof writeEn> = {
   "rec.onText": "اضغط إرسال عندما تنتهي.",
   "rec.paused": "متوقف مؤقتًا",
   "rec.pausedText": "تابع التسجيل، أو أرسله الآن.",
+  "rec.kept": "لم يُرسل بعد",
+  "rec.keptText": "استمع إليه أو أرسله أو تجاهله.",
   "rec.discard": "تجاهل التسجيل",
   "rec.pause": "إيقاف مؤقت",
   "rec.more": "متابعة التسجيل",

@@ -30,11 +30,12 @@ const mic = (start: () => Promise<boolean>) => {
   return { rec, log, on: () => recording }
 }
 
+const nobody = () => {}
+
 test("a release before the mic has started stops it once it does", async () => {
   const g = gate()
   const m = mic(() => g.p)
-  void m.rec.begin()
-  const ended = m.rec.end(true)
+  const ended = m.rec.begin(nobody).end(true)
   g.open(true)
   await ended
   expect(m.on()).toBe(false)
@@ -44,23 +45,33 @@ test("a release before the mic has started stops it once it does", async () => {
 test("a press that starts after a quick tap waits for the first to stop", async () => {
   const g = gate()
   const m = mic(() => g.p)
-  void m.rec.begin()
-  void m.rec.end(false)
-  const second = m.rec.begin()
+  void m.rec.begin(nobody).end(false)
+  const second = m.rec.begin(nobody)
   g.open(true)
-  expect(await second).toBe(true)
+  expect(await second.started).toBe(true)
   expect(m.log).toEqual(["start", "stop+discard", "start"])
-  expect(await m.rec.end(true)).toBe("voice")
+  expect(await second.end(true)).toBe("voice")
+})
+
+test("a second recording ends the first, whose maker gets it; the first can't end the second", async () => {
+  const m = mic(async () => true)
+  let kept: Promise<string | null> | null = null
+  const first = m.rec.begin((v) => (kept = v as Promise<string | null>))
+  await first.started
+  const second = m.rec.begin(nobody)
+  expect(await second.started).toBe(true)
+  expect(await kept).toBe("voice")
+  expect(await first.end(true)).toBe(null)
+  expect(m.on()).toBe(true)
+  await second.end(false)
+  expect(m.on()).toBe(false)
+  expect(m.log).toEqual(["start", "stop+send", "start", "stop+discard"])
 })
 
 test("a denied mic ends with nothing to stop", async () => {
   const m = mic(async () => false)
-  expect(await m.rec.begin()).toBe(false)
-  expect(await m.rec.end(true)).toBe(null)
+  const take = m.rec.begin(nobody)
+  expect(await take.started).toBe(false)
+  expect(await take.end(true)).toBe(null)
   expect(m.log).toEqual([])
-})
-
-test("end without a press does nothing", async () => {
-  const m = mic(async () => true)
-  expect(await m.rec.end(true)).toBe(null)
 })

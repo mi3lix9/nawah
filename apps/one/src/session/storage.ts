@@ -18,12 +18,14 @@ const get = (key: string): string | null => {
   }
 }
 
-const set = (key: string, value: string | null): void => {
+/** False when it isn't there afterwards: storage is full, or not to be had. The value then lasts until reload. */
+const set = (key: string, value: string | null): boolean => {
   try {
     if (value === null) store()?.removeItem(key)
     else store()?.setItem(key, value)
+    return true
   } catch {
-    // storage unavailable: the value lasts until reload
+    return false
   }
 }
 
@@ -34,8 +36,18 @@ export const writeToken = (token: string | null) => set(TOKEN, token)
 export const readPref = (key: string) => get(`nawah.${key}`)
 export const writePref = (key: string, value: string | null) => set(`nawah.${key}`, value)
 
+/** The names of the preferences there are. */
+export const prefKeys = (): ReadonlyArray<string> => {
+  try {
+    const keys = process.env.ONE_PLATFORM === "web" ? Object.keys(globalThis.localStorage) : One.Storage.getAllKeys()
+    return keys.flatMap((k) => (k.startsWith("nawah.") ? [k.slice(6)] : []))
+  } catch {
+    return []
+  }
+}
+
 /** The one session of this device, for `layerReal`. */
 export const localTokens: TokenStore = {
   get: Effect.sync(readToken),
-  set: (token) => Effect.sync(() => writeToken(token)),
+  set: (token) => Effect.sync(() => void writeToken(token)),
 }

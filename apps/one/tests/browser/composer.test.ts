@@ -223,3 +223,33 @@ test(
   },
   LONG,
 )
+
+test(
+  "a photo that didn't go is there after a restart, goes on Retry, and its copy is cleared away",
+  async () => {
+    const app = await chat()
+    const copies = () =>
+      app.read<number>(
+        'return new Promise((ok) => { const r = indexedDB.open("nawah-unsent", 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => { const c = r.result.transaction("files").objectStore("files").count(); c.onsuccess = () => { r.result.close(); ok(c.result) } } })',
+      )
+    const before = await copies()
+    await net(app, { refuse: "Not now." })
+    await app.read(
+      `const c = document.createElement("canvas"); c.width = 60; c.height = 40; c.getContext("2d").fillRect(0, 0, 60, 40); c.toBlob((b) => { const d = new DataTransfer(); d.items.add(new File([b], "p.png", { type: "image/png" })); document.querySelector("${EDITOR}").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })) })`,
+    )
+    await until("the sheet", () => app.has("Add more"))
+    await sleep(700)
+    await app.read(
+      '[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()',
+    )
+    await comes(() => unsent(app), "failed")
+    await comes(copies, before + 1)
+    await reload(app)
+    expect(await unsent(app)).toBe("failed")
+    await comes(() => app.read<boolean>('return document.querySelector("[data-album] img")?.naturalWidth === 60'), true)
+    await app.tap("Retry")
+    await comes(() => app.has("Open photo 1 of 1"), true)
+    await comes(copies, before)
+  },
+  LONG,
+)

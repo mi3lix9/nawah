@@ -2,3 +2,5 @@
 export const touchKeyboard = () => true
 /** Something else is being typed in, or stands over the page. */
 export const busyElsewhere = () => true
+/** Nothing has the keyboard: what had it was taken away. */
+export const focusLost = () => false

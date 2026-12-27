@@ -290,6 +290,8 @@ export interface Ui {
   readonly botDrawer: boolean
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
+  /** A recording I walked away from, by the draft key it was made under: it waits there to be sent or thrown away. */
+  readonly voiceDrafts: Readonly<Record<string, Picked>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
   /** The message being edited, and the composer (its draft key) that edits it. Its text is the draft under
@@ -369,8 +371,13 @@ export interface Pending {
   readonly topicId?: string | null
   /** The link to preview: null when the composer's × took it away; absent lets the server pick the first. */
   readonly linkPreview?: LinkChoice
-  /** "internal": a note for the room's members, never sent through a Connection. */
-  readonly visibility?: "internal"
+  /** "internal": a note for the room's members, never sent through a Connection. Always said, so no kind of message can
+   *  forget it. */
+  readonly visibility: "internal" | null
+  /** Its server may have it: it was asked, and the answer didn't come. */
+  readonly tried?: boolean
+  /** The part of a long text before this one: this goes after it. */
+  readonly after?: string
   /** Stickers over their emoji in `body`. */
   readonly stickers?: ReadonlyArray<MessageSticker>
 }
@@ -408,6 +415,7 @@ let state: Ui = {
   botThreadsQuery: "",
   botDrawer: false,
   replyingTo: {},
+  voiceDrafts: {},
   linkDismissed: {},
   editing: null,
   goneIds: [],

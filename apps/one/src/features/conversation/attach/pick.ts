@@ -177,6 +177,6 @@ export const stopRecording = async (send: boolean): Promise<Picked | null> => {
     size: r.size,
     kind: "voice",
     durationMs: r.durationMs,
-    waveform: waveformFromSamples(await samplesOf(blob)),
+    waveform: waveformFromSamples(await samplesOf(blob).catch(() => new Float32Array(0))),
   }
 }

@@ -19,19 +19,25 @@ const run = async <A>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
   })
 }
 
-// Private mode or a full disk: the file then lasts until the page closes.
 const quietly = (p: Promise<unknown>) => p.then(() => {}).catch(() => {})
 
 export const keptFiles: KeptFiles = {
-  keep: (id, uri) =>
-    quietly(
-      fetch(uri)
-        .then((r) => r.blob())
-        .then((b) => run("readwrite", (s) => s.put(b, id))),
-    ),
+  keep: async (id, uri, room) => {
+    const blob = await (await fetch(uri)).blob()
+    if (blob.size > room) return false
+    await run("readwrite", (s) => s.put(blob, id))
+    return true
+  },
   open: async (id) => {
     const blob = await run<Blob | undefined>("readonly", (s) => s.get(id))
     return blob ? URL.createObjectURL(blob) : null
   },
   drop: (id) => quietly(run("readwrite", (s) => s.delete(id))),
+  list: async () => {
+    const [ids, blobs] = await Promise.all([
+      run("readonly", (s) => s.getAllKeys()),
+      run<Array<Blob>>("readonly", (s) => s.getAll()),
+    ])
+    return ids.map((id, i) => ({ id: String(id), size: blobs[i]?.size ?? 0 }))
+  },
 }

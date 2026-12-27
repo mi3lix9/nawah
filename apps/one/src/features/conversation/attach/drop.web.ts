@@ -28,7 +28,8 @@ const toPicked = async (f: File): Promise<Picked> => {
 
 interface Taker {
   readonly pane: RefObject<HTMLElement | null>
-  readonly take: (files: ReadonlyArray<Picked>) => void
+  /** Asked as the files land: they belong to the conversation that is open then. */
+  readonly taker: () => (files: ReadonlyArray<Picked>) => void
   readonly over: (over: boolean) => void
 }
 /** The conversations on screen that take files, the first drawn first. */
@@ -48,7 +49,8 @@ const show = (x: Taker | null) => {
 const take = (x: Taker | undefined, list: FileList | null | undefined) => {
   const files = [...(list ?? [])]
   if (!x || files.length === 0) return false
-  void Promise.all(files.map(toPicked)).then(x.take)
+  const give = x.taker()
+  void Promise.all(files.map(toPicked)).then(give)
   return true
 }
 
@@ -97,7 +99,7 @@ export const useFileDrop = (
   latest.current = onFiles
   useEffect(() => {
     if (!enabled) return
-    const mine: Taker = { pane, take: (files) => latest.current(files), over: setOver }
+    const mine: Taker = { pane, taker: () => latest.current, over: setOver }
     if (takers.push(mine) === 1) listen(true)
     return () => {
       if (shown === mine) show(null)

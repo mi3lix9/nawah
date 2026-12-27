@@ -12,7 +12,7 @@ import {
   type Who,
 } from "@nawah/client"
 import { MAX_POLL_OPTIONS, MAX_TODO_ITEMS, type NewContent } from "@nawah/contracts"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Field, Icon, IconButton, press, pressRow, Row, RowGroup, SearchPill } from "../../../ui/index.ts"
@@ -249,21 +249,30 @@ const Opens = ({
   </button>
 )
 
-export const usePlace = (send: Send, onOff: () => void): StepParts => {
+/** `active`: this step is what the person has before them. A place found after that is not sent. */
+export const usePlace = (send: Send, onOff: () => void, active: boolean): StepParts => {
   const [point, setPoint] = useState("")
   const [name, setName] = useState("")
   const [other, setOther] = useState(false)
   const [state, setState] = useState<"idle" | "finding" | "unknown">("idle")
   const coords = parseCoords(point)
+  const asked = useRef(0)
+  useEffect(() => {
+    if (active) return
+    asked.current++
+    setState("idle")
+  }, [active])
   const go = (c: { latitude: number; longitude: number }) =>
     send({ _tag: "location", location: { ...c, title: name.trim().slice(0, 120) || null, address: null } })
   const here = () => {
     setState("finding")
+    const mine = ++asked.current
     const lost = () => {
+      if (asked.current !== mine) return
       setState("unknown")
       setOther(true)
     }
-    currentPosition().then((c) => (c ? go(c) : lost()), lost)
+    currentPosition().then((c) => (!c ? lost() : asked.current === mine ? go(c) : undefined), lost)
   }
   const typed = other && point.trim() !== ""
   return {
