@@ -4,7 +4,7 @@ import { dirOf, locale } from "@nawah/ui/i18n"
 import { One, useKeyboardValues, useWindowSize } from "one"
 import * as UI from "one/ui"
 import { useDerive, useValue, Values } from "one/values"
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
 import { smooth, snappy, spring, useReducedMotion, useRefs } from "../motion/index.ts"
 import { enter, focused, useCovered } from "./behind" // no extension: the platform file wins
@@ -13,6 +13,8 @@ import { pushDismiss } from "./dismiss.ts"
 import { KeepLive } from "./KeepLive.tsx"
 import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
+import { useNoticePlace } from "./noticePlace.ts"
+import { NOTICE, Notices, useNotices } from "./Notices.tsx"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
 import { word } from "./words.ts"
@@ -48,8 +50,12 @@ export interface SurfaceProps {
 }
 
 const NATIVE = process.env.ONE_PLATFORM !== "web"
+const ANDROID = process.env.ONE_PLATFORM === "android"
 /** Out of sight. On native it has a size, or a screen reader passes over it: as tall as the room over the content. */
 const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-2 overflow-hidden text-transparent" : "sr-only"
+
+/** Less than this is left of the window: one notice at a time, and no space round a card. */
+const SHORT = 320
 
 const isAnchor = (a: unknown): a is Anchor => typeof (a as Anchor | null)?.w === "number"
 /** The element behind a ref; an element or a press as it is. */
@@ -97,6 +103,17 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   const speed = useRef(0)
   const live = useRef(p)
   live.current = p
+  /** How much of the window the keyboard covers. */
+  const [keys, setKeys] = useState(0)
+
+  // The notices stand in its own layout, where they cover none of it.
+  const holds = useNoticePlace(p.open)
+  const notices = useNotices().length
+  const noticesId = useId()
+  // Room once made is kept until it closes: nothing moves under a finger because a notice has gone.
+  const most = useRef(0)
+  most.current = p.open ? Math.max(most.current, holds ? notices * NOTICE : 0) : 0
+  const room = most.current
   const [placed, setPlaced] = useState<Placed | null>(null)
 
   /** How far down a sheet still is. */
@@ -153,16 +170,18 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
       w: el.w / scale.get(),
       h: el.h / scale.get() + (inner ? inner.scrollHeight - inner.clientHeight : 0),
     }
-    setPlaced(place(at, size, { w: win.width, h: win.height }, { rtl, side: p.side, align: p.align }))
-  }, [beside, p.open, p.sizeKey, win.width, win.height])
+    setPlaced(
+      place(at, size, { w: win.width, h: win.height - keys, keep: room }, { rtl, side: p.side, align: p.align }),
+    )
+  }, [beside, p.open, p.sizeKey, win.width, win.height, keys, room])
 
   useLayoutEffect(() => {
     if (!lifts) return setLifted(null)
     const at = lifted ?? anchorOf(opener)
-    const to = liftTo(at, win.height - height.current)
+    const to = liftTo(at, win.height - height.current - room)
     setLifted({ ...at, maxHeight: to.maxHeight })
     void spring(rise, p.open ? to.top - at.y : 0, snappy)
-  }, [lifts, p.open, p.sizeKey, win.height])
+  }, [lifts, p.open, p.sizeKey, win.height, room])
 
   useLayoutEffect(() => (p.open ? enter(box.current, opener, p.had) : undefined), [p.open])
   useEffect(() => (p.open ? pushDismiss(() => live.current.onClose()) : undefined), [p.open])
@@ -182,12 +201,16 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
-  const lift = useDerive(() => (process.env.ONE_PLATFORM === "android" ? 0 : keyboard.height.get()), [keyboard])
+  const lift = useDerive(() => (ANDROID ? 0 : keyboard.height.get()), [keyboard])
   const field = useRef<{ scrollIntoView?: (o: { block: "center" }) => unknown } | null>(null)
-  useEffect(
-    () => One.Keyboard.onEvent("keyboardDidShow", () => void field.current?.scrollIntoView?.({ block: "center" })),
-    [],
-  )
+  useEffect(() => {
+    const ends = [
+      One.Keyboard.onEvent("keyboardDidShow", () => void field.current?.scrollIntoView?.({ block: "center" })),
+      One.Keyboard.onEvent("keyboardDidChangeFrame", (e) => setKeys(ANDROID ? 0 : e.endCoordinates.height)),
+      One.Keyboard.onEvent("keyboardDidHide", () => setKeys(0)),
+    ]
+    return () => ends.forEach((end) => end())
+  }, [])
 
   // A screen reader on a phone has no Escape, and no way to the scrim.
   const close =
@@ -196,6 +219,8 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         {word("close")}
       </button>
     ) : null
+  const full = docked && p.full
+  const tight = win.height - keys < SHORT
   return (
     <>
       <div
@@ -229,7 +254,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
         className={cn(
           "pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center",
           docked ? "justify-end" : "justify-center",
-          !docked && !beside && "p-3",
+          !docked && !beside && (tight ? "px-3" : "p-3"),
         )}
         motion={{ bottom: lift }}
       >
@@ -240,6 +265,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             tabIndex={-1}
             role={p.role ?? "dialog"}
             aria-modal
+            {...(holds ? { "aria-owns": noticesId } : {})}
             inert={covered}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
@@ -285,11 +311,38 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
               <KeepLive />
               {p.children}
             </div>
+            {holds && full ? (
+              <Notices
+                id={noticesId}
+                latest={tight}
+                className={cn(
+                  "shrink-0 px-3",
+                  notices > 0 && "py-2",
+                  p.foot == null && "mb-[env(safe-area-inset-bottom)]",
+                )}
+              />
+            ) : null}
             {p.foot == null ? null : (
               <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
             {docked && !p.full ? null : close}
           </div>
+          {/* After the box, so that Tab and the focus reach what is open first; drawn above it. */}
+          {holds && !full ? (
+            <Notices
+              id={noticesId}
+              latest={tight}
+              className={cn(
+                "w-full shrink-0",
+                beside ? "absolute inset-x-0 bottom-3" : "order-first px-3",
+                // Empty it has no size, or TalkBack would stop on it.
+                !beside && notices > 0 && "pt-[env(safe-area-inset-top)] pb-2",
+              )}
+              minHeight={docked || beside ? 0 : room}
+            />
+          ) : null}
+          {/* As much under a card as over it: it stays in the middle, still, when a notice comes or goes. */}
+          {docked || beside || room === 0 ? null : <div className="shrink-1000" style={{ height: room }} />}
         </UI.Focus.Scope>
       </div>
     </>

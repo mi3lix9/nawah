@@ -1,8 +1,8 @@
 // Dragging a bottom sheet down. Its top bar always takes the finger; its content does once it is scrolled to its top.
 import { type GestureControl, type GestureEvent, Gestures, useGesture } from "one/gestures"
 import type { Value } from "one/values"
-import { useRef } from "react"
-import { byMouse, useDrag } from "../motion/index.ts"
+import { useRef, useState } from "react"
+import { byMouse, speedometer, useDrag } from "../motion/index.ts"
 import { closes } from "./closes.ts"
 
 /** One's web recognizer compares a touch with the box from before it moved (see src/motion/drag.ts). */
@@ -35,6 +35,7 @@ export const useSheetDrag = (
   )
 
   const pull = useRef({ on: false, from: 0 })
+  const [speed] = useState(() => speedometer())
   const scroll = useRef<ReturnType<GestureControl["scroll"]>>(null)
   const take = (moved: number) => {
     y.stopAnimation()
@@ -56,9 +57,11 @@ export const useSheetDrag = (
       },
       // Still on its way: it stops under the finger, wherever that is.
       onBegin: () => {
+        speed.start()
         if (y.velocity() !== 0 && !byMouse()) take(0)
       },
       onChange: (e: GestureEvent) => {
+        speed.move(e.translation)
         if (!pull.current.on) {
           if (byMouse() || e.delta.y <= 0 || (scroll.current?.offset.y ?? 0) > 0) return
           take(e.translation.y - e.delta.y)
@@ -72,8 +75,8 @@ export const useSheetDrag = (
         const pulled = pull.current.on
         letGo()
         scroll.current = null
-        if (pulled)
-          live.current.onRelease(ok && closes(y.get(), live.current.height(), e.velocity.y), ok ? e.velocity.y : 0)
+        const fast = ok ? speed.release(e.translation).y : 0
+        if (pulled) live.current.onRelease(ok && closes(y.get(), live.current.height(), fast), fast)
       },
     }),
   )

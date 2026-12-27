@@ -55,7 +55,11 @@ test(
     await sleep(SHEET)
     const rest = await top(app)
     await touch(app, "touchStart", 195, 500)
-    for (let y = 510; y <= 600; y += 10) await touch(app, "touchMove", 195, y)
+    // Slowly: a flick would close it, and the speed is remembered for a moment after the finger rests.
+    for (let y = 510; y <= 600; y += 10) {
+      await touch(app, "touchMove", 195, y)
+      await sleep(40)
+    }
     await sleep(100)
     expect(await top(app)).toBeGreaterThan(rest + 40)
     await app.resize(394, 844)

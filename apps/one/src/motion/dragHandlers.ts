@@ -1,6 +1,7 @@
 // The logic of `useDrag`, without One's recognizer, so tests can drive it.
 import type { GestureEvent, Gestures } from "one/gestures"
 import type { Value } from "one/values"
+import { speedometer } from "./speed.ts"
 
 export interface DragRelease {
   /** Where the value is. */
@@ -30,18 +31,20 @@ export interface Drag extends Pick<
 
 /** The pan's callbacks. They set the value themselves: bound through `outputs`, a value that is springing ignores the
  *  finger on the web. */
-export const dragHandlers = (options: () => Drag) => {
+export const dragHandlers = (options: () => Drag, now?: () => number) => {
   let from = 0
   /** How far the finger went before the pan took the touch; left out, so the value doesn't jump by it. */
   let slop = 0
   let caught = false
   let dragging = false
   let ignored = false
+  const speed = speedometer(now)
   return {
     onBegin: () => {
       const { value, ignore } = options()
       ignored = ignore?.() === true
       if (ignored) return
+      speed.start()
       caught = value.velocity() !== 0
       dragging = false
       value.stopAnimation()
@@ -55,6 +58,7 @@ export const dragHandlers = (options: () => Drag) => {
     onChange: (e: GestureEvent) => {
       if (ignored) return
       const { value, axis, limit, onMove } = options()
+      speed.move(e.translation)
       const to = from + e.translation[axis] - slop
       const at = limit ? limit(to) : to
       value.set(at)
@@ -65,7 +69,7 @@ export const dragHandlers = (options: () => Drag) => {
       const { value, axis, onRelease } = options()
       const dragged = dragging && success
       caught = dragging = false
-      onRelease({ at: value.get(), velocity: dragged ? e.velocity[axis] : 0, dragged }, e)
+      onRelease({ at: value.get(), velocity: dragged ? speed.release(e.translation)[axis] : 0, dragged }, e)
     },
   }
 }

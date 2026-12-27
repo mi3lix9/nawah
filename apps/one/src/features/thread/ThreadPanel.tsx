@@ -1,6 +1,6 @@
 // A Thread: the first message, its replies and a composer, in the side pane, or as the page itself in a Bot chat with
 // Threads (`full`). A Bot answers here: each reply carries what it did, and Approvals sit in place.
-import { botOwnerId, makeReadMarker, sameId, streamingKey } from "@nawah/client"
+import { botOwnerId, channelById, makeReadMarker, sameId, streamingKey } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { closeSide } from "../../app/nav.ts"
@@ -23,6 +23,7 @@ import { SelectBar, SelectTools, useSelected } from "../conversation/select.tsx"
 import { Talk, TalkSpace } from "../conversation/Talk.tsx"
 import { TalkSkeleton } from "../conversation/TalkSkeleton.tsx"
 import { BarGlass, TopBar } from "../conversation/topbar.tsx"
+import { PostCard } from "../channels/PostCard.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
 import { ClosedBanner, ThreadMenuButton, ThreadMutedMark } from "./threads.tsx"
@@ -173,7 +174,9 @@ export const ThreadPanel = ({
   if (!full && pinsHere && root) return <PinsList conversationId={root.conversationId} threadRootId={rootId} />
 
   const isTask = root?.kind === "bot-reply"
-  const label = isTask ? t("thread.task") : t("title.thread")
+  // Under a Channel's post they are its comments.
+  const channel = root ? channelById(store, root.channelId) : null
+  const label = channel ? t("post.comments") : isTask ? t("thread.task") : t("title.thread")
   const place = root ? placeName(store, root.conversationId) : null
   const bar = selected ? (
     <SelectBar count={selected.length} />
@@ -195,12 +198,12 @@ export const ThreadPanel = ({
         <div className="flex min-w-0 flex-1 flex-col px-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <h2 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
-              {(root && threadName(root)) || label}
+              {(root && !channel && threadName(root)) || label}
             </h2>
             <ThreadMutedMark rootId={rootId} />
           </span>
           <span dir="auto" className="truncate text-meta leading-tight text-ink-2">
-            {place ? t("talk.threadIn", { name: place }) : label}
+            {channel ? channel.name : place ? t("talk.threadIn", { name: place }) : label}
           </span>
         </div>
       }
@@ -241,7 +244,9 @@ export const ThreadPanel = ({
                     name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
                   }),
                 }
-              : {})}
+              : channel
+                ? { placeholder: t("post.writeComment") }
+                : {})}
           />
         ) : null
       }
@@ -265,16 +270,24 @@ export const ThreadPanel = ({
             head={
               full ? null : (
                 <>
-                  <div className="-mx-3">
-                    <MessageRow
-                      message={root}
-                      conversationId={root.conversationId}
-                      context="root"
-                      previous={null}
-                      newest={talk.length === 0}
-                    />
-                  </div>
-                  <CountLine>{t("replies.count", { count: talk.length })}</CountLine>
+                  {channel ? (
+                    <PostCard m={root} channel={channel} quote />
+                  ) : (
+                    <div className="-mx-3">
+                      <MessageRow
+                        message={root}
+                        conversationId={root.conversationId}
+                        context="root"
+                        previous={null}
+                        newest={talk.length === 0}
+                      />
+                    </div>
+                  )}
+                  <CountLine>
+                    {channel && talk.length === 0
+                      ? t("post.noComments")
+                      : t(channel ? "channel.comments" : "replies.count", { count: talk.length })}
+                  </CountLine>
                 </>
               )
             }
