@@ -260,20 +260,32 @@ test(
     await app.tap("Open photo 1 of 3")
     await comes(() => viewed(app), "1 / 3")
     await sleep(700)
-    const mouse = (type: string, x: number, y: number) =>
-      app.view.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 })
-    for (const [dx, dy] of [
-      [0, 80],
-      [-70, 0],
-    ] as const) {
-      await mouse("mousePressed", 195, 400)
-      for (let i = 1; i <= 4; i++) await mouse("mouseMoved", 195 + (dx * i) / 4, 400 + (dy * i) / 4)
-      await sleep(400)
-      await mouse("mouseMoved", 195 + dx + Math.sign(dx), 400 + dy + Math.sign(dy))
-      await mouse("mouseReleased", 195 + dx + Math.sign(dx), 400 + dy + Math.sign(dy))
+    // Every event says when it happened, so the finger is as fast on a busy machine as on an idle one.
+    const drag = async (dx: number, dy: number, rest: boolean) => {
+      const press = Date.now()
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", ms: number, far = 0) =>
+        app.view.cdp("Input.dispatchTouchEvent", {
+          type,
+          timestamp: (press + ms) / 1000,
+          touchPoints: type === "touchEnd" ? [] : [{ x: 195 + dx * far, y: 400 + dy * far }],
+        })
+      await touch("touchStart", 0)
+      // 1000 px/s, under a quarter of the way across.
+      for (let ms = 8; ms <= 80; ms += 8) await touch("touchMove", ms, ms)
+      // It rests, and twitches as it lifts.
+      if (rest) await touch("touchMove", 380, 84)
+      await touch("touchEnd", rest ? 382 : 82)
       await sleep(700)
-      expect(await viewed(app)).toBe("1 / 3")
     }
+    await drag(0, 1, true)
+    expect(await viewed(app)).toBe("1 / 3")
+    await drag(-1, 0, true)
+    expect(await viewed(app)).toBe("1 / 3")
+    // The same without the rest is a flick.
+    await drag(-1, 0, false)
+    expect(await viewed(app)).toBe("2 / 3")
+    await drag(0, 1, false)
+    expect(await viewed(app)).toBe("closed")
   },
   LONG,
 )
