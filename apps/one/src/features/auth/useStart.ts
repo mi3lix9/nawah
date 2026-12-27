@@ -145,7 +145,8 @@ export const useStart = () => {
   // A Group's invite lets them into the server too; a Channel's or a person's doesn't.
   const invited = going !== null && linked?.kind === "group"
   const first = firstScreen(info, linked !== null && !a.accepted)
-  const stage = a.stage === "start" ? first : a.stage
+  // A link opened on the "Signed out" page shows what it opens.
+  const stage = a.stage === "start" || (a.stage === "out" && first === "invite") ? first : a.stage
   const steps = signUpSteps(info, { by: a.by, notOwner: a.notOwner, invited })
   const step = a.step && steps.includes(a.step) ? a.step : steps[0]!
   const at = steps.indexOf(step)
@@ -268,11 +269,11 @@ export const useStart = () => {
   }
 
   /** Signs in or up. An invite that was accepted here is then joined without asking again (features/join). */
-  const enter = (call: () => Promise<Person>, otherwise: (e: unknown) => void = failed) => {
+  const enter = (call: () => Promise<Person>, otherwise: (e: unknown) => void = failed, signedUp = false) => {
     patch({ busy: true, errors: {}, error: null })
     // A phone's keyboard would stay up over the first page of the app. An error brings it back with its field.
     if (process.env.ONE_PLATFORM !== "web") for (const f of fields) refs.current[f]?.blur()
-    setUi({ joined: a.accepted && linked ? linked.code : null })
+    setUi({ joined: a.accepted && linked ? { code: linked.code, signedUp } : null })
     call().catch((e) => {
       setUi({ joined: null })
       otherwise(e)
@@ -319,12 +320,15 @@ export const useStart = () => {
     }
     const all = steps.reduce<AuthErrors>((x, s) => ({ ...x, ...stepErrors(info, s, form) }), {})
     if (Object.keys(all).length > 0) return showErrors(all)
-    enter(() =>
-      auth.signUp(signUpWith(steps, invited, form)).then((person) => {
-        setUi({ firstRun: person.id })
-        if (!linked) void replace(homeHref)
-        return person
-      }),
+    enter(
+      () =>
+        auth.signUp(signUpWith(steps, invited, form)).then((person) => {
+          setUi({ firstRun: person.id })
+          if (!linked) void replace(homeHref)
+          return person
+        }),
+      failed,
+      true,
     )
   }
 
@@ -345,6 +349,7 @@ export const useStart = () => {
     preview,
     going,
     stage,
+    steps,
     step,
     setup,
     askInvite,

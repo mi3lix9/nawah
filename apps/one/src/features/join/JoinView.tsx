@@ -24,7 +24,8 @@ export const JoinView = ({ code }: { code: string }) => {
   const [by, setBy] = useState<InviteFace | null>(null)
   const photo = usePhoto(preview?.group ?? NO_PHOTO, true)
   // Read once: accepted before signing in, so there is nothing left to ask.
-  const [accepted] = useState(() => getUi().joined === code)
+  const [came] = useState(() => (getUi().joined?.code === code ? getUi().joined : null))
+  const accepted = came !== null
 
   const load = useCallback(() => {
     setProblem(null)
@@ -46,14 +47,13 @@ export const JoinView = ({ code }: { code: string }) => {
       .then(replace, (e: Failure) => {
         setBusy(false)
         const why = inviteProblem(e)
-        if (accepted && why === "used-up" && getUi().firstRun !== null)
-          return onlyGroupHref(session).then(replace, goHome)
+        if (came?.signedUp && why === "used-up") return onlyGroupHref(session).then(replace, goHome)
         if (why !== "other") return setProblem(why)
         setWords(e.message)
         // Nothing was looked up yet for an accepted invite: the page comes with what went wrong and its button.
         if (accepted) void load()
       })
-  }, [session, code, accepted, load])
+  }, [session, code, came, accepted, load])
 
   useEffect(() => {
     if (getUi().joined !== null) setUi({ joined: null })

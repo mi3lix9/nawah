@@ -3,7 +3,7 @@
 import { can, groupOfConversation } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
 import { canPush, type PushAnswer, pushState, turnOnPush } from "../../app/push"
-import { openSheet, setDraft, setUi, useUi } from "../../app/ui.ts"
+import { getUi, openSheet, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, IconButton, type IconName, Sheet, useToast } from "../../ui/index.ts"
@@ -39,19 +39,20 @@ const Ask = ({
 )
 
 /** `null`: the question. Then what the browser said. */
-const Notify = () => {
+const Notify = ({ me }: { me: string }) => {
   const session = useSession()
   const [answer, setAnswer] = useState<PushAnswer | null>(() => (pushState() === "blocked" ? "blocked" : null))
   const [busy, setBusy] = useState(false)
   const [how, setHow] = useState(false)
   const [still, setStill] = useState(false)
-  const done = () => setUi({ notifyAsked: true })
+  const done = () => setUi({ notifyAsked: me })
   const turnOn = () => {
     setBusy(true)
     void turnOnPush(session).then((said) => {
       setBusy(false)
       if (said === "later") return done()
       setAnswer(said)
+      if (said === "on") setUi({ pushFor: me })
       if (said === "on") setHow(false)
       setStill(said === "blocked")
     })
@@ -130,18 +131,20 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   const fresh = useUi((u) => u.firstRun !== null && u.firstRun === me)
   const typing = useUi((u) => (u.drafts[conversationId] ?? "") !== "")
   const sending = useUi((u) => Object.values(u.pending).some((p) => p.conversationId === conversationId))
-  const asked = useUi((u) => u.notifyAsked)
+  const asked = useUi((u) => u.notifyAsked !== null && u.notifyAsked === me)
   // Asked of the server once per chat, and only for someone new. Turning them on here must not take the answer away.
   const [able, setAble] = useState(false)
   useEffect(() => {
-    if (!fresh || asked || pushState() === "none" || pushState() === "on") return
+    // The browser may allow them because of the person before: this one is asked too.
+    const on = pushState() === "on" && getUi().pushFor === me
+    if (!fresh || asked || on || pushState() === "none") return
     let live = true
     void canPush(session).then((yes) => live && setAble(yes))
     return () => {
       live = false
     }
-  }, [session, fresh, asked])
-  if (!fresh) return null
+  }, [session, fresh, asked, me])
+  if (!fresh || me === undefined) return null
   const group = groupOfConversation(store, conversationId)?.view
   const view = store.conversations[conversationId]
   const said =
@@ -176,7 +179,7 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
           </Button>
         </Ask>
       ) : (
-        <Notify />
+        <Notify me={me} />
       )}
     </div>
   )

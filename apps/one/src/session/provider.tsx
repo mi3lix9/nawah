@@ -13,6 +13,7 @@ import {
 import type { EmailCodePurpose, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { dropPush } from "../app/push" // no extension: the platform file wins
 import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
@@ -120,6 +121,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
       toasts.forget()
+      dropPush()
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -191,6 +193,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         // "session ended" notice its closing socket would raise.
         if (current.current && old) {
           await settleUndo()
+          dropPush()
           void current.current.dispose()
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
@@ -220,6 +223,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       ask: () => getRuntime().then((rt) => run(rt, (c) => c.restore)),
       found: (person) => void getRuntime().then((rt) => live && actions.start(rt, person)),
       none: () => {
+        // Also a session that ended while the app was closed.
+        dropPush()
         // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
         if (savedInfo(server)) settled("signed-out")
         else

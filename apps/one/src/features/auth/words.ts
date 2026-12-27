@@ -49,6 +49,7 @@ export const startEn = {
 
   "start.nameTitle": "What should people call you?",
   "start.nameSub": "This is the name others see. You can change it later.",
+  "start.newAccount": "A new account for {email}. Others see this name.",
   "start.name": "Your name",
   "start.handle": "Your @handle",
   "start.handleHint": "People can find and mention you with it. Leave it empty and we choose one.",
@@ -234,6 +235,7 @@ export const startAr: Translation<typeof startEn> = {
 
   "start.nameTitle": "ماذا يناديك الناس؟",
   "start.nameSub": "هذا الاسم الذي يراه الآخرون. يمكنك تغييره لاحقًا.",
+  "start.newAccount": "حساب جديد باسم البريد {email}. هذا الاسم يراه الآخرون.",
   "start.name": "اسمك",
   "start.handle": "معرّفك",
   "start.handleHint": "به يجدك الناس ويشيرون إليك. اتركه فارغًا وسنختار لك واحدًا.",

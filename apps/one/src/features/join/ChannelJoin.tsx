@@ -17,7 +17,7 @@ export const ChannelJoin = ({ code }: { code: string }) => {
   const { store } = useSessionState()
   const act = useChannelActions()
   const [state, setState] = useState<ChannelPreview | "dead" | { readonly failed: string } | null>(null)
-  const [accepted] = useState(() => getUi().joined === code)
+  const [accepted] = useState(() => getUi().joined?.code === code)
   const [pressed, setPressed] = useState(accepted)
 
   const load = useCallback(() => {

@@ -11,8 +11,11 @@ export const pushState = (): PushState => "none"
 export const canPush = (_session: Session): Promise<boolean> => Promise.resolve(false)
 /** Asks the person, and signs this device up. */
 export const turnOnPush = (_session: Session): Promise<PushAnswer> => Promise.resolve("failed")
-/** At every start: the server learns this device's address again (it can change, and belongs to the session). */
+/** At every start of someone who turned them on here: the server learns this device's address again (it can change, and
+ *  belongs to the session). */
 export const keepPush = (_session: Session): void => {}
+/** Nobody is signed in here any more: this device stops showing their messages, also when the server can't be told. */
+export const dropPush = (): void => {}
 /** A notification was pressed while the app is open: `open` gets the address of its chat. Returns how to stop. */
 export const onPushOpened =
   (_open: (path: string) => void): (() => void) =>

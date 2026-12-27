@@ -2,12 +2,15 @@
 import { useEffect } from "react"
 import { navigate } from "../../app/nav.ts"
 import { keepPush, onPushOpened } from "../../app/push"
-import { useSession } from "../../session/provider.tsx"
+import { useUi } from "../../app/ui.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
 
 export const usePush = () => {
   const session = useSession()
+  const me: string | undefined = useSessionState().store.me?.person.id
+  const mine = useUi((u) => u.pushFor !== null && u.pushFor === me)
   useEffect(() => {
-    keepPush(session)
-    return onPushOpened((path) => void navigate(path))
-  }, [session])
+    if (mine) keepPush(session)
+  }, [session, mine])
+  useEffect(() => onPushOpened((path) => void navigate(path)), [])
 }

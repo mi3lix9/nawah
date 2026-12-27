@@ -13,6 +13,14 @@ export interface Invite {
   readonly origin: string | null
 }
 
+const isAddress = (url: string) => {
+  try {
+    return new URL(url).host !== ""
+  } catch {
+    return false
+  }
+}
+
 /** The invite in what someone pasted: a link to a Group, a Channel or a person, with or without `https://`, or a Group's bare
  *  code; null when it is none of them. */
 export const inviteOf = (typed: string): Invite | null => {
@@ -20,10 +28,12 @@ export const inviteOf = (typed: string): Invite | null => {
   const link = /^(?:(https?:\/\/)?([^/\s]+))?\/(join|cj|u)\/([\w-]{1,64})\/?(?:[?#]\S*)?$/i.exec(text)
   if (link) {
     const [, scheme, host, path, code] = link
+    const origin = host ? `${scheme?.toLowerCase() ?? "https://"}${host.toLowerCase()}` : null
+    if (origin !== null && !isAddress(origin)) return null
     return {
       kind: ({ join: "group", cj: "channel", u: "person" } as const)[path!.toLowerCase() as "join" | "cj" | "u"],
       code: code!,
-      origin: host ? `${scheme?.toLowerCase() ?? "https://"}${host.toLowerCase()}` : null,
+      origin,
     }
   }
   return /^[\w-]{6,64}$/.test(text) ? { kind: "group", code: text, origin: null } : null

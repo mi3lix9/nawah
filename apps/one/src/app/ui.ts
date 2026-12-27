@@ -326,12 +326,15 @@ export interface Ui {
   } | null
   /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
   readonly storyComposer: { readonly groupId: string | null } | null
-  /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join. */
-  readonly joined: string | null
+  /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join.
+   *  `signedUp`: they made their account with it. */
+  readonly joined: { readonly code: string; readonly signedUp: boolean } | null
   /** The person who signed up on this device: their first chats come with a little help. Kept on this device. */
   readonly firstRun: string | null
-  /** They were asked about notifications, and answered. Kept on this device. */
-  readonly notifyAsked: boolean
+  /** The person who was asked about notifications here, and answered. Kept on this device. */
+  readonly notifyAsked: string | null
+  /** The person who turned notifications on in this browser: nobody else who signs in gets them. Kept on this device. */
+  readonly pushFor: string | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -411,7 +414,8 @@ let state: Ui = {
   storyComposer: null,
   joined: null,
   firstRun: readPref("firstRun"),
-  notifyAsked: readPref("notifyAsked") === "1",
+  notifyAsked: readPref("notifyAsked"),
+  pushFor: readPref("pushFor"),
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
@@ -432,7 +436,8 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
   firstRun: ["firstRun", (v) => v],
-  notifyAsked: ["notifyAsked", (v) => (v ? "1" : null)],
+  notifyAsked: ["notifyAsked", (v) => v],
+  pushFor: ["pushFor", (v) => v],
 }
 
 /** The state of an account that has done nothing here yet. */

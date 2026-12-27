@@ -20,7 +20,7 @@ export const PersonJoin = ({ code }: { code: string }) => {
   const [words, setWords] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const photo = usePhoto(who ? { id: who.personId, photoUpdatedAt: who.photoUpdatedAt } : NO_PHOTO)
-  const [accepted] = useState(() => getUi().joined === code)
+  const [accepted] = useState(() => getUi().joined?.code === code)
 
   const load = useCallback(() => {
     setProblem(null)

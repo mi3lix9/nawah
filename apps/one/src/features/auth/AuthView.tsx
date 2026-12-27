@@ -282,6 +282,12 @@ const page = (s: Start, label: string) => ({
   language: s.a.email === "" && s.a.password === "" && s.a.inviteCode === "" && s.a.setupCode === "",
 })
 
+const ForgotLink = ({ s }: { s: Start }) => (
+  <div className="-ms-1 -my-2">
+    <TextButton label={t("start.forgot")} onClick={() => s.open("forgot", { password: "" })} />
+  </div>
+)
+
 const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
   const { info, a } = s
   const open = canSignUp(info, a.notOwner)
@@ -313,9 +319,7 @@ const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
       <Email s={s} />
       <Password s={s} />
       {s.askInvite ? <InviteField s={s} /> : null}
-      <div className="-ms-1 -my-2">
-        <TextButton label={t("start.forgot")} onClick={() => s.open("forgot", { password: "" })} />
-      </div>
+      <ForgotLink s={s} />
     </StartPage>
   )
 }
@@ -377,6 +381,8 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
   const joinName = s.going && s.linked?.kind !== "person" ? s.going.name : company ? info.name : null
   const finish = joinName ? t("start.join", { name: iso(joinName) }) : t("start.create")
   const signIn = <Line words={t("start.already")} label={t("start.signIn")} onClick={() => s.open("sign-in")} />
+  // The door found no such account. A mistyped email looks the same, so the name page says which one it makes.
+  const fromDoor = s.steps.includes("account")
   switch (step) {
     case "setup":
       return (
@@ -500,6 +506,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
           acts={
             <>
               <Submit s={s} label={t("start.continue")} />
+              {signIn}
               {line}
             </>
           }
@@ -507,6 +514,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
           <Failure s={s} />
           <Email s={s} />
           <Password s={s} fresh />
+          <ForgotLink s={s} />
         </StartPage>
       )
     case "profile":
@@ -516,11 +524,12 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
           {...shared}
           art={<Going s={s} />}
           title={t("start.nameTitle")}
-          sub={t("start.nameSub")}
+          sub={fromDoor ? t("start.newAccount", { email: iso(a.email.trim()) }) : t("start.nameSub")}
           acts={
             <>
               <Submit s={s} label={finish} />
               {a.ownHandle ? null : <Line label={t("start.handleOwn")} onClick={() => s.patch({ ownHandle: true })} />}
+              {signIn}
             </>
           }
         >

@@ -30,7 +30,14 @@ describe("an invite as people paste it", () => {
     assert.deepStrictEqual(inviteOf("7s3x9h7qwk"), { ...group, origin: null })
   })
   it("is nothing else", () => {
-    for (const text of ["", "hello", "two words", "https://example.com/about", "https://example.com/join/"])
+    for (const text of [
+      "",
+      "hello",
+      "two words",
+      "https://example.com/about",
+      "https://example.com/join/",
+      "a%b/join/abcdef",
+    ])
       assert.isNull(inviteOf(text), text)
   })
   it("opens at its own address", () => {

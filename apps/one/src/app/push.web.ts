@@ -34,8 +34,22 @@ const same = (a: ArrayBuffer | null, b: Uint8Array) => {
   return x !== null && x.length === b.length && x.every((v, i) => v === b[i])
 }
 
+/** Counts the sign-outs: a sign-up that was still under way must not outlive one. */
+let drops = 0
+
+const unsubscribe = async () => {
+  const worker = await navigator.serviceWorker.getRegistration()
+  await (await worker?.pushManager.getSubscription())?.unsubscribe()
+}
+
+export const dropPush = (): void => {
+  drops++
+  if (supported()) void unsubscribe().catch(() => {})
+}
+
 /** This browser's address at its push service, told to the server. */
 const signUp = async (session: Session) => {
+  const before = drops
   const key = await webKey(session)
   if (key === null) throw new Error("this server sends no notifications")
   await navigator.serviceWorker.register(`/push-sw.web.js?lang=${locale()}&dir=${dirOf(locale())}`)
@@ -47,6 +61,10 @@ const signUp = async (session: Session) => {
   const { endpoint, keys } = (
     await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
   ).toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } }
+  if (drops !== before) {
+    await unsubscribe()
+    throw new Error("signed out meanwhile")
+  }
   await session.call("push.register", {
     device: { _tag: "web", endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } },
   })

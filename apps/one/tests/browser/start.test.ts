@@ -129,3 +129,51 @@ test("a silent server is said before anything is asked for", async () => {
   await comes(() => title(app), "Can't reach the server")
   await app.view.close?.()
 })
+
+test("a mistyped email says which new account it makes, and leads back to signing in", async () => {
+  const app = await start("/join/welcome?signedout")
+  await app.tap("Join Group")
+  await comes(() => focused(app), "email")
+  expect(await app.has("Sign in")).toBe(true)
+  expect(await app.has("Forgot password?")).toBe(true)
+  await app.type("samy@example.com")
+  await app.key("Enter")
+  await app.type("a good password")
+  await app.key("Enter")
+  await comes(() => focused(app), "displayName")
+  expect(await app.read<string>('return document.querySelector("main").textContent')).toContain("samy@example.com")
+  await app.tap("Sign in")
+  await comes(
+    () => app.read<string>(`return document.querySelector('[name="email"]')?.value ?? ""`),
+    "samy@example.com",
+  )
+  await app.view.close?.()
+})
+
+test("someone with an account who comes too late hears that the invite is used up", async () => {
+  const app = await start("/join/welcome?signedout")
+  await app.tap("Join Group")
+  await comes(() => focused(app), "email")
+  await app.read(
+    'const i = nawahFake.invites; i.set("welcome", { ...i.get("welcome"), maxUses: 1, uses: 1 }); return true',
+  )
+  await app.type("sami@example.com")
+  await app.key("Enter")
+  await app.type("a good password")
+  await app.key("Enter")
+  await until("why", () => app.read<boolean>('return document.body.textContent.includes("used")'))
+  expect(await app.path()).toContain("/join/welcome")
+  await app.view.close?.()
+})
+
+test("signing out ends this browser's notifications, whatever the server says", async () => {
+  const app = await start("/settings")
+  await app.read(`
+    window.ended = 0
+    const subscription = { unsubscribe: async () => { window.ended++; return true } }
+    navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => subscription } })
+    return true`)
+  await app.tap("Sign out")
+  await comes(() => app.read<number>("return window.ended"), 1)
+  await app.view.close?.()
+})
