@@ -55,25 +55,6 @@
   box-shadow: none !important;
 }
 
-/* Long-press menus: the screen behind dims in, the card grows out of the press (Telegram). */
-@keyframes scrim-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes menu-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.86);
-  }
-}
-.scrim-in {
-  animation: scrim-in 180ms ease-out both;
-}
-.menu-pop {
-  animation: menu-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-}
-
 /* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Quick in, eased out. */
 .side-row:active:not([aria-current="page"]),
 a:active:not([aria-current]) {
@@ -89,29 +70,6 @@ button {
     background-color 140ms ease-out,
     opacity 140ms ease-out,
     transform 160ms ease-out;
-}
-
-/* The floating tab bar's action button pops in when the tab changes. */
-@keyframes fab-in {
-  from {
-    opacity: 0;
-    transform: scale(0.6) rotate(-45deg);
-  }
-}
-.fab-in {
-  animation: fab-in 260ms cubic-bezier(0.3, 1.35, 0.5, 1) both;
-}
-/* The pressed message lifts over the blur: a slight grow that settles. */
-@keyframes lift-in {
-  from {
-    transform: scale(0.97);
-  }
-  60% {
-    transform: scale(1.02);
-  }
-}
-.lift-in {
-  animation: lift-in 240ms ease-out both;
 }
 
 /* The springs of tokens.css as cubic curves (within 5% and 3% of them): `linear()` is not documented for native. On the

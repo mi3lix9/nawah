@@ -6,11 +6,10 @@
   "src/features/group/square.web.ts": 1,
   "src/features/new/Preview.tsx": 1,
   "src/features/new/TemplateCard.tsx": 1,
-  "src/features/settings/parts.tsx": 11,
   "src/features/shell/avatars.tsx": 2,
   "src/styles/app.css": 11,
   "src/styles/browser.web.css": 4,
-  "src/styles/native.css": 16,
+  "src/styles/native.css": 8,
   "src/ui/Card.tsx": 1,
   "src/ui/Input.tsx": 2,
   "src/ui/Tooltip.tsx": 1
