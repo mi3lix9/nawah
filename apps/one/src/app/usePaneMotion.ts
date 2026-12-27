@@ -1,6 +1,7 @@
 // How the panes move. Each has one value: how far it is drawn from its own place. Opening and closing spring it, a
-// finger holds it, and a resize sets it. While anything moves the pane under it stays drawn; at rest nothing carries
-// a transform, so `position: fixed` inside a pane still means the window.
+// finger holds it, and a resize sets it; one that folds or unfolds the window (one pane to several, or back) springs it.
+// While anything moves the pane under it stays drawn; at rest nothing carries a transform, so `position: fixed` inside a
+// pane still means the window.
 import { type Value, Values } from "one/values"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
@@ -205,16 +206,23 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     if (was.key === key) return
     // A pane that is no longer pulled back may lose its finger without a word; one that still is says so again.
     holding.current = false
+    // Between one pane and several the panes slide to their new places; any other resize follows the window's edge.
+    const folds = was.layout.width !== width && (was.layout.panes === 1) !== single
+    const drew = still()
     const jump =
-      was.layout.width !== width ||
-      was.layout.height !== layout.height ||
-      was.layout.panes !== layout.panes ||
-      was.layout.listWidth !== layout.listWidth ||
-      was.layout.sideWidth !== layout.sideWidth ||
-      still()
+      drew ||
+      (!folds &&
+        (was.layout.width !== width ||
+          was.layout.height !== layout.height ||
+          was.layout.panes !== layout.panes ||
+          was.layout.listWidth !== layout.listWidth ||
+          was.layout.sideWidth !== layout.sideWidth))
     for (const id of PANES) {
-      const old = was.placed.boxes[id]
       const box = placed.boxes[id]
+      const before = was.placed.boxes[id]
+      // With one pane, what the one on top covered wasn't on screen: unfolding brings it in beside that one.
+      const covered = folds && !single && PANES.indexOf(id) < PANES.indexOf(was.placed.top)
+      const old = covered && box.away !== 0 ? { ...before, shown: false } : before
       const to = restOf(placed, id)
       const at = value[id].get()
       const flying = value[id].velocity() !== 0
@@ -225,8 +233,8 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       }
       // Its place may have moved under it: draw it where it was, or bring it in from where it would go.
       const from =
-        old.shown || flying || at !== old.away * SIGN
-          ? at + (startOf(old, width) - startOf(box, width)) * SIGN
+        !(covered && !old.shown) && (old.shown || flying || at !== old.away * SIGN)
+          ? at + (startOf(old, was.layout.width) - startOf(box, width)) * SIGN
           : box.away * SIGN
       if (from === at && aim.current[id] === to && (flying || at === to || fading.current.has(id))) continue
       const speed = value[id].velocity()

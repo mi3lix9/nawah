@@ -254,6 +254,50 @@ test(
 )
 
 test(
+  "folding and unfolding the window slides the panes, and keeps my chat, my words and the keyboard",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[data-editor]").focus()')
+    await app.view.cdp("Input.insertText", { text: "Not sent yet" })
+    const path = await app.path()
+    const watched = async (w: number) => {
+      await app.read(`
+        window.on = true
+        window.seenAt = []
+        const main = pane("main"), list = pane("list")
+        const step = () => {
+          const l = list.getBoundingClientRect(), m = main.getBoundingClientRect()
+          const listSeen = list.checkVisibility({ visibilityProperty: true })
+          seenAt.push([innerWidth, listSeen ? Math.round(l.right) : null, Math.round(m.x)])
+          if (on) requestAnimationFrame(step)
+        }
+        step()`)
+      await app.resize(w, 844)
+      await sleep(SLIDE)
+      return app.read<Array<[number, number | null, number]>>(`on = false; return seenAt.filter(([w]) => w === ${w})`)
+    }
+    const wide = await watched(844)
+    const at = wide.at(-1)![2]
+    expect(at).toBeGreaterThan(300)
+    expect(wide.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    // The list comes in beside the chat, never under its words.
+    expect(wide.filter(([, right, x]) => right !== null && right > x + 1)).toEqual([])
+    const narrow = await watched(390)
+    expect(narrow.at(-1)![2]).toBe(0)
+    expect(narrow.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    expect(await app.path()).toBe(path)
+    expect(
+      await app.read<string>(
+        'return document.activeElement.closest("[data-pane=main]") && document.activeElement.textContent',
+      ),
+    ).toBe("Not sent yet")
+  },
+  LONG,
+)
+
+test(
   "with reduced motion a chat fades in over a list that stands still",
   async () => {
     const app = await open("/", 390, 844)
