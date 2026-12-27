@@ -1,193 +1,209 @@
-// Port of apps/web/src/features/new/view.ts (+ its update and commands in apps/web/src/app): New Chat,
-// a popup over the current page. Open while ui.newOpen. Its Group and Bot tabs open those sheets in its place.
-import { channelsOn, can, homeGroup, presenceOf, type Store, shownName } from "@nawah/client"
+// New Chat: a person first, then what else can start. A Group, a Bot, a Channel, a Room and
+// an invite have sheets of their own. Open while `ui.newOpen`.
+import { can, channelsOn, homeGroup, isWorkspace, presenceOf, shownName, type Store } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
-import { useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openNewBot, openSheet, setUi, type Sheet as SheetOf } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import {
+  Empty,
+  Failed,
+  type IconName,
+  Row,
+  RowGroup,
+  SearchPill,
+  Section,
+  Sheet,
+  SkeletonRows,
+  useToast,
+} from "../../ui/index.ts"
+import { loadContactsList } from "../privacy/actions.ts"
 import { recentPeople } from "./recent.ts"
-import { Avatar, cn, Icon, IconButton, type IconName, SearchField, Sheet, useToast } from "../../ui/index.ts"
+import { PersonAvatar } from "../shell/avatars.tsx"
 
-type Kind = "chat" | "group" | "bot"
+const close = () => setUi({ newOpen: false })
 
-/** What I may make on this server. */
-const kindsOf = (store: Store): ReadonlyArray<Kind> => [
-  "chat",
-  ...(store.myServer.canCreateGroups ? (["group"] as const) : []),
-  ...(store.myServer.canCreateBots ? (["bot"] as const) : []),
-]
-const TAB_WORDS = { chat: "home.chat", group: "title.group", bot: "who.bot" } as const
+type Search =
+  | { readonly _tag: "none" }
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "failed" }
+  | { readonly _tag: "found"; readonly people: ReadonlyArray<PersonWithStatus> }
 
-export const NewDialog = () => {
+/** People on this server by name or @handle, from two characters on; a late answer to older words is dropped. */
+const usePeopleSearch = (query: string) => {
+  const session = useSession()
+  const [search, setSearch] = useState<Search>({ _tag: "none" })
+  const [turn, setTurn] = useState(0)
+  const q = query.trim()
+  useEffect(() => {
+    if (q.length < 2) return setSearch({ _tag: "none" })
+    let live = true
+    setSearch((s) => (s._tag === "found" ? s : { _tag: "loading" }))
+    const timer = setTimeout(
+      () =>
+        session.call("people.search", { query: q, limit: 20 }).then(
+          (people) => live && setSearch({ _tag: "found", people }),
+          () => live && setSearch({ _tag: "failed" }),
+        ),
+      150,
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [session, q, turn])
+  return { search, again: () => setTurn((n) => n + 1) }
+}
+
+/** Finding someone: recent chats and Contacts, or what the words find on the server. */
+const People = ({
+  onPick,
+  starts,
+}: {
+  onPick: (p: PersonWithStatus) => void
+  /** Over the people, until something is typed. */
+  starts?: ReactNode
+}) => {
   const { store } = useSessionState()
-  const tabs = kindsOf(store)
-  const close = () => setUi({ newOpen: false })
+  const session = useSession()
+  const [query, setQuery] = useState("")
+  const { search, again } = usePeopleSearch(query)
+  useEffect(() => void loadContactsList(session).catch(() => {}), [session])
+  const recent = recentPeople(store)
+  const known = new Set(recent.map((p) => p.person.id))
+  const contacts = store.contacts.filter((p) => !known.has(p.person.id))
+  const row = (p: PersonWithStatus) => {
+    const shared = {
+      label: <span dir="auto">{shownName(p.person)}</span>,
+      sub: iso(`@${p.person.handle}`),
+      lead: <PersonAvatar person={p.person} size={40} dot={presenceOf(store, p)} />,
+    }
+    return <Row key={p.person.id} {...shared} flat onClick={() => onPick(p)} />
+  }
+  const group = (title: string, people: ReadonlyArray<PersonWithStatus>) =>
+    people.length === 0 ? null : (
+      <Section title={title}>
+        <RowGroup>{people.map(row)}</RowGroup>
+      </Section>
+    )
   return (
-    <Sheet label={t("newChat")} open onCancel={close}>
-      <NewBody tabs={tabs} close={close} />
-    </Sheet>
+    <>
+      <SearchPill label={t("new.searchPeople")} placeholder={t("newp.find")} value={query} onChange={setQuery} />
+      {query.trim() === "" ? (
+        <>
+          {starts}
+          {group(t("newp.recent"), recent)}
+          {group(t("newp.contacts"), contacts)}
+          {recent.length + contacts.length === 0 ? (
+            <p className="m-0 px-4 py-6 text-center text-sub text-muted">{t("newp.nobodyYet")}</p>
+          ) : null}
+        </>
+      ) : search._tag === "failed" ? (
+        <Failed title={t("newp.failed")} onRetry={again} />
+      ) : search._tag === "loading" ? (
+        <SkeletonRows rows={3} photo />
+      ) : search._tag === "none" ? null : search.people.length === 0 ? (
+        <div role="status">
+          <Empty icon="search" title={t("newp.noneTitle")} text={t("newp.noneText")} />
+        </div>
+      ) : (
+        group(t("newp.onServer"), search.people)
+      )}
+    </>
   )
 }
 
-const NewBody = ({ tabs, close }: { tabs: ReadonlyArray<Kind>; close: () => void }) => {
+/** What else can start here, by what I may do on this server. */
+const startsOf = (store: Store, invite: () => void) => {
+  const home = homeGroup(store)
+  const sheet = (label: string, sub: string, icon: IconName, to: SheetOf) => ({
+    label,
+    sub,
+    icon,
+    go: () => {
+      close()
+      openSheet(to)
+    },
+  })
+  return [
+    // A company's people come by its own invite.
+    home || isWorkspace(store)
+      ? null
+      : {
+          label: t("invite.title"),
+          sub: t("invite.sub"),
+          icon: "userPlus" as const,
+          go: invite,
+        },
+    home && can(home.myPermissions, "CreateInvites")
+      ? sheet(t("group.invite"), t("newp.invite"), "userPlus", { _tag: "AddMembers", groupId: home.group.id })
+      : null,
+    store.myServer.canCreateGroups
+      ? {
+          label: t("newGroup"),
+          sub: t("newp.group"),
+          icon: "users" as const,
+          go: () => {
+            close()
+            openSheet({ _tag: "NewGroup" })
+          },
+        }
+      : null,
+    home && can(home.myPermissions, "ManageRooms")
+      ? sheet(t("list.addRoom"), t("newp.room"), "hash", { _tag: "AddRoom", groupId: home.group.id })
+      : null,
+    store.myServer.canCreateBots
+      ? { label: t("newBot"), sub: t("newp.bot"), icon: "bot" as const, go: () => openNewBot() }
+      : null,
+    channelsOn(store) ? sheet(t("channel.new"), t("newp.channel"), "megaphone", { _tag: "NewChannel" }) : null,
+    channelsOn(store) ? sheet(t("channel.find"), t("newp.findChannel"), "search", { _tag: "FindChannel" }) : null,
+  ].filter((x) => x !== null)
+}
+
+const body = "flex shrink-0 flex-col gap-3 px-3 pb-4"
+
+const NewChat = () => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
-  const [query, setQuery] = useState("")
-  const [results, setResults] = useState<ReadonlyArray<PersonWithStatus>>([])
-  const failed = (e: Error) => toast(e.message)
-
-  // People search: 2+ characters, after a short pause; a late answer to an older query is dropped.
-  const latest = useRef("")
-  const changeQuery = (value: string) => {
-    setQuery(value)
-    const q = value.trim()
-    latest.current = q
-    if (q.length < 2) return setResults([])
-    setTimeout(() => {
-      if (latest.current !== q) return
-      session
-        .call("people.search", { query: q, limit: 20 })
-        .then((people) => latest.current === q && setResults(people))
-        .catch(failed)
-    }, 150)
-  }
-
-  /** A Group and a Bot have sheets of their own. */
-  const changeKind = (k: Kind) => {
-    if (k === "bot") return openNewBot()
-    if (k === "chat") return
-    close()
-    openSheet({ _tag: "NewGroup" })
-  }
-
-  const openChat = (p: PersonWithStatus) =>
-    session
-      .call("chats.open", { personId: p.person.id })
-      .then((c) => {
+  const opening = useRef(false)
+  const open = (p: PersonWithStatus) => {
+    if (opening.current) return
+    opening.current = true
+    session.call("chats.open", { personId: p.person.id }).then(
+      (c) => {
         close()
         void navigate(conversationHref(c.id))
-      })
-      .catch(failed)
-
-  const typing = query.trim() !== ""
-  const people = typing ? results : recentPeople(store)
-  const peoplePicker = (
-    <div className="flex flex-col gap-3">
-      <SearchField
-        // Finding someone is all a Chat asks for.
-        // oxlint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus
-        label={t("new.searchPeople")}
-        placeholder={t("new.searchPlaceholder")}
-        value={query}
-        onChange={changeQuery}
-      />
-      {!typing && people.length > 0 ? (
-        <h3 className="-mb-2 px-2 text-xs font-medium text-[var(--muted)]">{t("recentPeople")}</h3>
-      ) : null}
-      {!typing && people.length === 0 ? null : (
-        <ul aria-label={typing ? t("new.people") : t("recentPeople")} className="flex flex-col">
-          {people.map((p) => {
-            return (
-              <li key={p.person.id}>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-start hover:bg-[var(--hover)]"
-                  onClick={() => void openChat(p)}
-                >
-                  <Avatar
-                    name={p.person.displayName}
-                    color={p.person.avatarColor}
-                    size={36}
-                    dot={presenceOf(store, p)}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-medium">
-                      <bdi>{shownName(p.person)}</bdi>
-                    </span>
-                    <span className="truncate text-sub text-muted">
-                      <bdi dir="ltr">@{p.person.handle}</bdi>
-                    </span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-          {query.trim().length >= 2 && results.length === 0 ? (
-            <li className="px-2 py-3 text-sm text-[var(--muted)]">{t("new.noOne")}</li>
-          ) : null}
-        </ul>
-      )}
-    </div>
-  )
-
-  const home = homeGroup(store)
-  // Above the people: a room or an invite in a workspace, and Channels while the server has them.
-  const starts: ReadonlyArray<{ readonly sheet: SheetOf; readonly label: string; readonly icon: IconName }> = [
-    ...(home && can(home.myPermissions, "ManageRooms")
-      ? [{ sheet: { _tag: "AddRoom", groupId: home.group.id }, label: t("newRoom"), icon: "hash" } as const]
-      : []),
-    ...(home && can(home.myPermissions, "CreateInvites")
-      ? [{ sheet: { _tag: "AddMembers", groupId: home.group.id }, label: t("group.invite"), icon: "userPlus" } as const]
-      : []),
-    ...(channelsOn(store)
-      ? ([
-          { sheet: { _tag: "NewChannel" }, label: t("channel.new"), icon: "megaphone" },
-          { sheet: { _tag: "FindChannel" }, label: t("channel.find"), icon: "search" },
-        ] as const)
-      : []),
-  ]
+      },
+      (e: Error) => {
+        opening.current = false
+        toast(e.message)
+      },
+    )
+  }
   return (
-    <div className="flex flex-col gap-4 p-5">
-      <header className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{t("newChat")}</h2>
-        <IconButton label={t("common.close")} icon="close" onClick={close} />
-      </header>
-      {tabs.length > 1 ? (
-        <div role="tablist" aria-label={t("new.what")} className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
-          {tabs.map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={k === "chat"}
-              className={cn(
-                "flex-1 rounded-md py-1.5 text-sm",
-                k === "chat" ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
-              )}
-              onClick={() => changeKind(k)}
-            >
-              {t(TAB_WORDS[k])}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div role="tabpanel">
-        {starts.length > 0 ? (
-          <div className={cn("mb-3 grid gap-2", starts.length > 1 && "grid-cols-2")}>
-            {starts.map(({ sheet, label, icon }) => (
-              <button
-                key={sheet._tag}
-                type="button"
-                data-new-channel={sheet._tag}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
-                onClick={() => {
-                  close()
-                  openSheet(sheet)
-                }}
-              >
-                <Icon name={icon} size={16} />
-                {label}
-              </button>
+    <div className={body}>
+      <People
+        onPick={open}
+        starts={
+          <RowGroup>
+            {startsOf(store, () => {
+              close()
+              openSheet({ _tag: "MyInvite" })
+            }).map((s) => (
+              <Row key={s.label} label={s.label} sub={s.sub} icon={s.icon} onClick={s.go} />
             ))}
-          </div>
-        ) : null}
-        <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
-        {peoplePicker}
-      </div>
+          </RowGroup>
+        }
+      />
     </div>
   )
 }
+
+export const NewDialog = () => (
+  <Sheet open label={t("newChat")} title={t("newChat")} onCancel={close} className="md:w-105">
+    <NewChat />
+  </Sheet>
+)

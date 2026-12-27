@@ -128,7 +128,7 @@ export const AddPerson = ({
                   icon="link"
                   label={t("con.someone")}
                   sub={t("con.someoneSub")}
-                  onClick={() => openSheet({ _tag: "InvitePerson" })}
+                  onClick={() => openSheet({ _tag: "MyInvite" })}
                 />
               </RowGroup>
             </Section>

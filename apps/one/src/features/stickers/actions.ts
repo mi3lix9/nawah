@@ -3,6 +3,7 @@
 import {
   dropPack,
   dropSticker,
+  moveItem,
   pushRecent,
   reorderPacks,
   stickerLibrary,
@@ -16,6 +17,7 @@ import { stickerPackHref } from "../../app/route.ts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import { useToast } from "../../ui/index.ts"
 import { appOrigin } from "../group/origin"
 
@@ -63,14 +65,19 @@ export const useStickerActions = () => {
         toast(t(added ? "stickers.packAdded" : "stickers.packRemoved"))
         return set(l)
       }, fail),
-    reorderPacks: (ids: ReadonlyArray<string>) => {
-      const before = library()
-      change((l) => reorderPacks(l, ids))
-      return session.call("stickers.reorderPacks", { ids: ids as never }).then(set, (e: Error) => {
-        change(() => before)
-        return fail(e)
-      })
-    },
+    /** Moves one; the others may be moving too. */
+    movePack: (packId: string, to: number) =>
+      saveInTurn(
+        inStore<ReadonlyArray<string>>(
+          session,
+          "packOrder",
+          (s) => stickerLibrary(s).packs.map((p) => p.id),
+          (s, ids) => withStickers(s, reorderPacks(stickerLibrary(s), ids)),
+        ),
+        (ids) => (ids.includes(packId) ? moveItem(ids, ids.indexOf(packId), to) : undefined),
+        (ids) =>
+          session.call("stickers.reorderPacks", { ids: ids as never }).then((l) => set(l).packs.map((p) => p.id)),
+      ).catch(fail),
     reorder: (pack: StickerPack, stickers: ReadonlyArray<Sticker>) => {
       change((l) => upsertPack(l, { ...pack, stickers }))
       return session.call("stickers.reorder", { packId: pack.id, ids: stickers.map((s) => s.id) }).then(

@@ -1,35 +1,30 @@
-// Port of apps/web/src/features/settings/profile.ts: Settings › Profile, after Telegram's Edit Profile. The photo
-// (View / Change / Remove from a menu on it) beside the name, then the @handle, each with a line on where it shows.
-import { applyLive, botHandleInput, isBotHandle } from "@nawah/client"
-import type { Person, PersonWithStatus } from "@nawah/contracts"
+// Settings › Profile: my photo, my name (it saves as I stop typing), my @handle and my status.
+import { applyLive, botHandleInput, isBotHandle, type Store } from "@nawah/client"
+import type { Person } from "@nawah/contracts"
 import { useState } from "react"
+import { navigate, settingsHref } from "../../app/nav.ts"
+import { customWords } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
-import { useSession } from "../../session/provider.tsx"
+import { iso, t } from "../../i18n.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
+import { inOrder } from "../../session/inOrder.ts"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
-import { Button, cn, Icon, Menu } from "../../ui/index.ts"
+import { Button, cn, Field, Icon, Menu, press, Row, RowGroup, Section, Sheet } from "../../ui/index.ts"
+import { dotLabel } from "@nawah/ui/names"
+import { PersonAvatar } from "../shell/avatars.tsx"
+import { useMyStatus } from "../status/rows.tsx"
 import { photoKey, pickPhoto, putPhoto } from "./photo.ts"
-import { MeAvatar } from "./SettingsNav.tsx"
+import { Lead, NotSaved, Page, useOffline, useSavedName } from "./pieces.tsx"
+import { markSaved, useSaves } from "./save.ts"
 
-const card = "rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-4 shadow-xs"
-const hint = "px-1 pt-2 text-xs leading-relaxed text-[var(--muted)]"
-const input =
-  "h-10 w-full min-w-0 bg-transparent text-[15px] outline-none placeholder:text-[var(--muted)] disabled:opacity-60"
-const box =
-  "flex h-10 items-center rounded-lg border bg-[var(--bg)] px-3 shadow-xs transition-[border-color,box-shadow] focus-within:ring-3 focus-within:ring-[var(--accent-soft)]"
+const withMe = (s: Store, person: Person) =>
+  applyLive(s, { _tag: "PersonChanged", person }, { openConversationId: null })
+const savedMe = (session: Session, person: Person) => session.update((s) => withMe(s, person))
+/** My name and my handle go to the server together. */
+const ME = "me"
 
-const savedMe = (session: Session, person: Person) =>
-  session.update((s) => applyLive(s, { _tag: "PersonChanged", person }, { openConversationId: null }))
-
-/** The server's answer to a failed photo upload, inline. */
-export const PhotoError = ({ reason }: { reason: string | null }) =>
-  reason ? (
-    <p role="alert" className="rounded-lg bg-[var(--warn-soft)] p-3 text-sm">
-      {reason}
-    </p>
-  ) : null
-
-/** Picks, uploads and shows my photo (or removes it with `remove`); a failure lands in `onError`. */
+/** Picks and saves my photo, or takes it away; what went wrong goes to `onError`. */
 const usePhotoActions = (onError: (reason: string | null) => void) => {
   const session = useSession()
   const set = (photo: { readonly contentType: "image/jpeg"; readonly data: string } | null) =>
@@ -37,6 +32,7 @@ const usePhotoActions = (onError: (reason: string | null) => void) => {
       (person) => {
         if (photo) putPhoto(photoKey(person), `data:image/jpeg;base64,${photo.data}`)
         savedMe(session, person)
+        markSaved()
       },
       (e: Error) => onError(e.message),
     )
@@ -55,210 +51,256 @@ const usePhotoActions = (onError: (reason: string | null) => void) => {
   }
 }
 
-/** The big avatar: a camera badge says it can change, a dark overlay on hover says how. */
-const PhotoButton = ({ me, onError }: { me: PersonWithStatus; onError: (r: string | null) => void }) => {
-  const actions = usePhotoActions(onError)
-  const key = photoKey(me.person)
-  const face = (
-    <>
-      <MeAvatar me={me} size={88} alt={t("myPhoto")} />
-      <span
-        aria-hidden="true"
-        className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-full bg-black/50 text-[11px] font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100"
-      >
-        <Icon name="camera" size={20} />
-        {t("settings.changePhoto")}
-      </span>
-      <span
-        aria-hidden="true"
-        className="absolute -end-0.5 -bottom-0.5 flex h-8 w-8 items-center justify-center rounded-full border-[3px] border-[var(--bg)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs"
-      >
-        <Icon name="camera" size={15} />
-      </span>
-    </>
-  )
-  const cls =
-    "group relative flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
-  // No photo: a menu of one item is a detour, so the photo is the picker itself.
-  if (!key)
-    return (
-      <button
-        type="button"
-        aria-label={t("settings.changePhoto")}
-        className={cn(cls, "cursor-pointer")}
-        onClick={() => void actions.change()}
-      >
-        {face}
-      </button>
-    )
-  return (
-    <Menu
-      label={t("settings.photoOptions")}
-      side="bottom"
-      align="start"
-      items={[
-        { value: "view", label: t("settings.viewPhoto"), icon: "image" },
-        { value: "change", label: t("settings.changePhoto"), icon: "camera" },
-        { value: "remove", label: t("settings.removePhoto"), icon: "trash", danger: true },
-      ]}
-      onPick={(v) =>
-        v === "view"
-          ? openSheet({ _tag: "PhotoView", key, name: me.person.displayName })
-          : v === "change"
-            ? void actions.change()
-            : actions.remove()
-      }
-      trigger={
-        <button type="button" aria-label={t("settings.photoOptions")} className={cls}>
-          {face}
-        </button>
-      }
-    />
-  )
-}
-
-export const ProfilePage = ({ me }: { me: PersonWithStatus }) => {
-  const session = useSession()
-  const p = me.person
-  const [nameDraft, setName] = useState<string | null>(null)
-  const [handleDraft, setHandle] = useState<string | null>(null)
-  const [handleTaken, setHandleTaken] = useState<string | null>(null)
+const MyPhoto = ({ me }: { me: Person }) => {
   const [error, setError] = useState<string | null>(null)
-  const [photoError, setPhotoError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const name = nameDraft ?? p.displayName
-  const handle = handleDraft ?? p.handle
-  const trimmed = name.trim()
-  const nameOk = trimmed !== "" && trimmed.length <= 60
-  const handleOk = isBotHandle(handle)
-  const changed = trimmed !== p.displayName || handle !== p.handle
-  const handleError = handleTaken ?? (handleOk ? null : t("mySettings.handleRule"))
-
-  /** Saves the name and, when changed, the @handle in one call. */
-  const submit = () => {
-    if (!changed || busy) return
-    if (!nameOk) return setError(t("mySettings.nameLength"))
-    if (!handleOk) return setHandleTaken(t("mySettings.handleRule"))
-    setBusy(true)
-    setError(null)
-    setHandleTaken(null)
-    session
-      .call(
-        "me.update",
-        handle === p.handle ? { displayName: trimmed } : { displayName: trimmed, handle: handle as never },
-      )
-      .then(
-        (person) => {
-          savedMe(session, person)
-          setName(null)
-          setHandle(null)
-        },
-        // A taken handle shows under the handle field.
-        (e: Error & { _tag?: string }) =>
-          e._tag === "Conflict" ? setHandleTaken(t("mySettings.handleTaken")) : setError(e.message),
-      )
-      .finally(() => setBusy(false))
-  }
-
-  return (
-    <form
-      aria-label={t("mySettings.profile")}
-      className="flex flex-col gap-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
+  const actions = usePhotoActions(setError)
+  const offline = useOffline()
+  const key = photoKey(me)
+  const face = (
+    <span className="relative inline-flex">
+      <PersonAvatar person={me} size={96} />
+      <span
+        aria-hidden="true"
+        className="absolute -end-1 -bottom-1 flex h-9 w-9 items-center justify-center rounded-pill border-2 border-bg bg-accent text-accent-ink"
+      >
+        <Icon name="camera" size={18} />
+      </span>
+    </span>
+  )
+  const photo = (label: string, onClick?: () => void) => (
+    <button
+      type="button"
+      disabled={offline}
+      className={cn("rounded-pill p-1", press)}
+      {...(onClick ? { onClick } : {})}
     >
-      <div>
-        <div className={cn(card, "flex items-center gap-5 max-sm:flex-col max-sm:items-stretch")}>
-          <div className="max-sm:self-center">
-            <PhotoButton me={me} onError={setPhotoError} />
-          </div>
-          <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium">
-            {t("mySettings.name")}
-            <span
-              className={cn(
-                box,
-                nameOk ? "border-[var(--rule-strong)] focus-within:border-[var(--accent)]" : "border-[var(--danger)]",
-              )}
-            >
-              <input
-                aria-label={t("displayName")}
-                aria-invalid={!nameOk}
-                maxLength={60}
-                autoComplete="name"
-                dir="auto"
-                className={input}
-                value={name}
-                onChange={(e) => {
-                  setName(e.currentTarget.value)
-                  setError(null)
-                }}
-              />
-            </span>
-          </label>
-        </div>
-        <p className={hint}>{t("mySettings.nameNote")}</p>
-      </div>
-      <PhotoError reason={photoError} />
-      <div>
-        <div className={card}>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            {t("mySettings.handle")}
-            <span
-              dir="ltr"
-              className={cn(
-                box,
-                handleError
-                  ? "border-[var(--danger)]"
-                  : "border-[var(--rule-strong)] focus-within:border-[var(--accent)]",
-              )}
-            >
-              <span aria-hidden="true" className="pe-0.5 text-[15px] text-[var(--muted)]">
-                @
-              </span>
-              <input
-                aria-label={t("mySettings.handle")}
-                aria-invalid={handleError !== null}
-                aria-describedby="handle-help"
-                maxLength={30}
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                className={input}
-                value={handle}
-                onChange={(e) => {
-                  setHandle(botHandleInput(e.currentTarget.value))
-                  setHandleTaken(null)
-                }}
-              />
-            </span>
-          </label>
-          <p
-            id="handle-help"
-            role={handleError ? "alert" : undefined}
-            className={cn("pt-2 text-xs", handleError ? "text-[var(--danger)]" : "text-[var(--muted)]")}
-          >
-            {handleError ?? t("mySettings.handleRule")}
-          </p>
-        </div>
-        <p className={hint}>{t("mySettings.handleNote", { handle: handleError ? p.handle : handle })}</p>
-      </div>
+      <span className="sr-only">{label}</span>
+      {face}
+    </button>
+  )
+  return (
+    <div className="flex flex-col items-center gap-2 py-3">
+      {key ? (
+        <Menu
+          label={t("settings.photoOptions")}
+          align="center"
+          items={[
+            { value: "view", label: t("settings.viewPhoto"), icon: "image" },
+            { value: "change", label: t("settings.changePhoto"), icon: "camera" },
+            { value: "remove", label: t("settings.removePhoto"), icon: "trash", danger: true, separated: true },
+          ]}
+          onPick={(v) =>
+            v === "view"
+              ? openSheet({ _tag: "PhotoView", key, name: me.displayName })
+              : v === "change"
+                ? void actions.change()
+                : actions.remove()
+          }
+          trigger={photo(t("settings.photoOptions"))}
+        />
+      ) : (
+        photo(t("settings.changePhoto"), () => void actions.change())
+      )}
+      <Button disabled={offline} onClick={() => void actions.change()}>
+        {t("settings.changePhoto")}
+      </Button>
       {error ? (
-        <p role="alert" className="rounded-xl bg-[var(--warn-soft)] p-3 text-sm">
+        <p role="alert" className="m-0 text-center text-sub wrap-anywhere text-danger">
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end">
-        <Button
-          variant="primary"
-          type="submit"
-          className="min-w-24"
-          disabled={!changed || !nameOk || !handleOk || busy}
-        >
-          {busy ? t("mySettings.saving") : t("common.save")}
+    </div>
+  )
+}
+
+const myName = (session: Session) =>
+  inStore<string>(
+    session,
+    "me:name",
+    (s) => s.me?.person.displayName,
+    (s, displayName) => (s.me ? withMe(s, { ...s.me.person, displayName }) : s),
+    ME,
+  )
+
+const NameField = ({ me }: { me: Person }) => {
+  const session = useSession()
+  const { save, row } = useSaves()
+  const name = useSavedName(
+    me.displayName,
+    (next) =>
+      void save("name", () =>
+        saveInTurn(
+          myName(session),
+          () => next,
+          (displayName) => session.call("me.update", { displayName }).then((person) => person.displayName),
+        ),
+      ),
+  )
+  return (
+    <div className="flex flex-col gap-2 py-1">
+      <Field
+        label={t("mySettings.name")}
+        value={name.value}
+        maxLength={60}
+        autoComplete="name"
+        disabled={useOffline()}
+        onChange={name.onChange}
+        hint={t("profile.nameHint")}
+        error={name.value.trim() === "" ? t("mySettings.nameLength") : null}
+      />
+      <NotSaved {...row("name")} />
+    </div>
+  )
+}
+
+const HandleSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void; me: Person }) => {
+  const session = useSession()
+  const [draft, setDraft] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const handle = draft ?? me.handle
+  const close = () => {
+    setDraft(null)
+    setError(null)
+    onClose()
+  }
+  const save = () => {
+    if (busy) return
+    if (handle === me.handle) return close()
+    if (!isBotHandle(handle)) return setError(t("mySettings.handleRule"))
+    setBusy(true)
+    // The server takes both: the name as it is once what was typed there is saved.
+    inOrder(ME, () =>
+      session.call("me.update", {
+        displayName: session.getState().store.me?.person.displayName ?? me.displayName,
+        handle: handle as never,
+      }),
+    )
+      .then(
+        (person) => {
+          savedMe(session, person)
+          markSaved()
+          close()
+        },
+        (e: Error & { _tag?: string }) =>
+          setError(
+            e._tag === "Conflict" ? t("profile.handleTaken", { a: `${handle}_1`, b: `the_${handle}` }) : e.message,
+          ),
+      )
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Sheet
+      open={open}
+      onCancel={close}
+      label={t("profile.handleTitle")}
+      title={t("profile.handleTitle")}
+      className="md:max-w-110"
+      foot={
+        <Button variant="main" wide busy={busy} disabled={useOffline()} onClick={save}>
+          {t("common.save")}
         </Button>
+      }
+    >
+      <form
+        className="px-3 pb-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <Field
+          label={t("mySettings.handle")}
+          value={handle}
+          maxLength={30}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          data-autofocus=""
+          onChange={(v) => {
+            setDraft(botHandleInput(v))
+            setError(null)
+          }}
+          hint={t("mySettings.handleRule")}
+          error={error}
+        />
+      </form>
+    </Sheet>
+  )
+}
+
+/** My card as somebody else sees it, with the way to Privacy, which decides who sees what. */
+const SeenSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void; me: Person }) => {
+  const status = useMyStatus()
+  const dot = status?.dnd ? "dnd" : (status?.presence ?? "offline")
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("profile.seenTitle")}
+      title={t("profile.seenTitle")}
+      className="md:max-w-110"
+      foot={
+        <Button
+          wide
+          onClick={() => {
+            onClose()
+            void navigate(settingsHref("privacy"))
+          }}
+        >
+          {t("profile.openPrivacy")}
+        </Button>
+      }
+    >
+      <div className="flex flex-col items-center gap-1 px-4 pb-3 text-center">
+        <PersonAvatar person={me} size={96} dot={dot} />
+        <b dir="auto" className="pt-2 text-title leading-tight font-bold wrap-anywhere">
+          {me.displayName}
+        </b>
+        <span className="text-sub text-muted">{iso(`@${me.handle}`)}</span>
+        <span dir="auto" className="text-sub wrap-anywhere">
+          {status?.custom ? customWords(status.custom) : dotLabel(dot)}
+        </span>
+        <Lead>{t("profile.seenHint")}</Lead>
       </div>
-    </form>
+    </Sheet>
+  )
+}
+
+export const ProfilePage = () => {
+  const me = useSessionState().store.me?.person
+  const custom = useMyStatus()?.custom
+  const offline = useOffline()
+  const [open, setOpen] = useState<"handle" | "seen" | null>(null)
+  if (!me) return null
+  const close = () => setOpen(null)
+  return (
+    <Page title={t("mySettings.profile")} root>
+      <MyPhoto me={me} />
+      <NameField me={me} />
+      <Section hint={t("profile.handleHint")}>
+        <RowGroup>
+          <Row
+            icon="user"
+            label={t("mySettings.handle")}
+            value={iso(`@${me.handle}`)}
+            disabled={offline}
+            onClick={() => setOpen("handle")}
+          />
+        </RowGroup>
+      </Section>
+      <RowGroup>
+        <Row
+          icon="smile"
+          label={t("me.status")}
+          {...(custom ? { sub: <bdi>{customWords(custom)}</bdi> } : { value: t("set.noStatus") })}
+          disabled={offline}
+          onClick={() => openSheet({ _tag: "Status" })}
+        />
+        <Row icon="eye" label={t("profile.seen")} onClick={() => setOpen("seen")} />
+      </RowGroup>
+      <HandleSheet open={open === "handle"} onClose={close} me={me} />
+      <SeenSheet open={open === "seen"} onClose={close} me={me} />
+    </Page>
   )
 }

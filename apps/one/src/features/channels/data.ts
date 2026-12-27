@@ -24,10 +24,11 @@ import { channelHref, navigate, type ChannelPage, withSide } from "../../app/nav
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { callOff, hold } from "../../session/held.ts"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
-import { loadOlder } from "../conversation/load.ts"
+import { loadOlder } from "../conversation/pages.ts"
 import { appOrigin } from "../group/origin"
 
 /** The channel (mine, a peek, or a linked Group's). It is asked for on every visit, so its settings are never stale. */
@@ -285,10 +286,18 @@ export const useChannelActions = () => {
         },
       )
     },
-    setPrefs: (prefs: FeedPrefs) => {
-      session.update((s) => ({ ...s, feedPrefs: prefs }))
-      return session.call("feed.setPrefs", { prefs }).catch(fail)
-    },
+    /** Saved whole, so each change is built on the one before. */
+    setPrefs: (patch: Partial<FeedPrefs>) =>
+      saveInTurn(
+        inStore<FeedPrefs>(
+          session,
+          "feedPrefs",
+          (st) => st.feedPrefs,
+          (st, feedPrefs) => ({ ...st, feedPrefs }),
+        ),
+        (prefs) => ({ ...prefs, ...patch }),
+        (prefs) => session.call("feed.setPrefs", { prefs }),
+      ),
   }
 }
 

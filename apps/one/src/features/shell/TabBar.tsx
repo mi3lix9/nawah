@@ -1,15 +1,6 @@
 // The tabs at the bottom of the list, on every platform: Chats, Feed (once I subscribe to a channel, per Settings ›
-// Feed), Contacts, Settings; a company server: Home, People, Settings. My photo is the Settings tab, with the account
-// menu on a right click or a long press.
-import {
-  channelMuted,
-  chatsChannelRows,
-  feedTabShown,
-  feedUnread,
-  homeUnread,
-  presenceOf,
-  type Store,
-} from "@nawah/client"
+// Feed), Contacts, Settings; a company server: Home, People, Settings.
+import { feedTabShown, feedUnread, type Store } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import {
@@ -22,14 +13,14 @@ import {
   useAddress,
 } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
-import { myStatus } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
-import { AccountMenu } from "./AccountMenu.tsx"
-import { PersonAvatar } from "./avatars.tsx"
 import { useMuteClock } from "./clock.ts"
+import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
+import { Said } from "./Said.tsx"
+import { chatsBadge } from "./requests.ts"
 import { homeTab, peopleTab, type Tab } from "./tabs.ts"
 
 /** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
@@ -75,7 +66,6 @@ const TabLink = (o: {
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
-      aria-label={o.badge ? t("withUnread", { label: o.label, count: o.badge }) : o.label}
       {...(o.active ? { onClick: o.onAgain } : {})}
       className={cn(
         "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
@@ -83,7 +73,7 @@ const TabLink = (o: {
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
     >
-      <span className="relative flex h-6 items-center justify-center">
+      <span aria-hidden="true" className="relative flex h-6 items-center justify-center">
         {o.icon}
         {o.dot && !o.badge ? (
           <span
@@ -98,7 +88,8 @@ const TabLink = (o: {
           </span>
         ) : null}
       </span>
-      {o.stacked ? null : <span className="w-full truncate text-center">{o.label}</span>}
+      <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>
+      {o.badge ? <Said words={[t("list.unreadCount", { count: o.badge })]} /> : null}
     </a>
   </Link>
 )
@@ -113,25 +104,18 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
       else listToTop(tab)
       if (side === null && path === ROOTS[tab]) e.preventDefault()
+      closeFind()
     },
   }
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
-  const me = store.me
-  const status = me ? myStatus(store, me) : null
   const settings = (
     <TabLink
       {...shared}
       href={settingsHref()}
       label={t("tabs.settings")}
       active={tab === "settings"}
-      icon={
-        me && status ? (
-          <PersonAvatar person={me.person} size={24} dot={status.dnd ? "dnd" : presenceOf(store, me)} />
-        ) : (
-          <Icon name="user" size={22} />
-        )
-      }
+      icon={<Icon name="gear" size={22} />}
     />
   )
   return (
@@ -149,10 +133,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
           label={homeTab(store).label}
           active={tab === "chats"}
           icon={<Icon name={homeTab(store).icon} size={22} />}
-          badge={
-            homeUnread(store, now) +
-            chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
-          }
+          badge={chatsBadge(store, now)}
         />
         {feedTabShown(store) ? (
           <TabLink
@@ -171,13 +152,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
           active={tab === "contacts"}
           icon={<Icon name={peopleTab(store).icon} size={22} />}
         />
-        {me ? (
-          <AccountMenu me={me} className="flex min-w-0 flex-1 outline-none">
-            {settings}
-          </AccountMenu>
-        ) : (
-          settings
-        )}
+        {settings}
       </div>
     </nav>
   )

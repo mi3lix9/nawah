@@ -1,28 +1,26 @@
-// What an open conversation does, from apps/web/src/app/App.ts (OpenConversation, LoadedConversation, readOpen,
-// settleUnread, LoadedOlder): load it, keep it read while it's open, and remember where "N new messages" starts.
+// What an open conversation does: load it, keep it read while it's open, and remember where "N new messages" starts.
 import {
+  type ConversationView,
   leaveAskBox,
   makeReadMarker,
   markConversationRead,
   needsOlder,
-  type Store,
   streamingKey,
   UNREAD_PAGES,
-  unknownApprovals,
   withLoaded,
 } from "@nawah/client"
-import type { Message as ChatMessage } from "@nawah/contracts"
-import { useContext, useEffect, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { replace, roomHref, sameSide, useAppRoute } from "../../app/nav.ts"
-import { setUi } from "../../app/ui.ts"
+import { getUi, setUi } from "../../app/ui.ts"
 import { OnScreen, useVisible } from "../../app/visible.ts"
-import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { loadPrivate } from "../summaries/data.ts"
+import { readTo, shownMessages } from "./onScreen.ts"
+import { loadApprovals, loadOlder, PAGE } from "./pages.ts"
 import { scrollToUnread } from "./reveal.ts"
 
-/** Messages a page (the web's). */
-export const PAGE = 100
+/** This long after opening, the list may still go back to the first unread message. */
+const SETTLING = 2000
 
 /** The read mark as it was when I opened the conversation, for the "N new messages" divider. */
 export interface Unread {
@@ -31,70 +29,56 @@ export interface Unread {
   readonly until: number
 }
 
-/** Merges an older page into the conversation's main flow. */
-const mergeOlder = (s: Store, conversationId: string, page: ReadonlyArray<ChatMessage>): Store => {
-  const list = s.messages[conversationId] ?? []
-  const merged = [...page.filter((m) => !list.some((x) => x.id === m.id)), ...list].sort((a, b) => a.seq - b.seq)
-  return { ...s, messages: { ...s.messages, [conversationId]: merged } }
-}
-
-/** An older page before `beforeSeq`; resolves to how many arrived (0: nothing older). */
-export const loadOlder = (session: Session, conversationId: string, beforeSeq: number) =>
-  session
-    .call("messages.list", { conversationId: conversationId as never, beforeSeq, limit: PAGE })
-    .then((page) => (session.update((s) => mergeOlder(s, conversationId, page)), page.length))
-
-/** Older pages until `seq` is loaded (at most 10 pages, 1,000 messages). */
-export const loadUntil = async (session: Session, conversationId: string, seq: number) => {
-  for (let i = 0; i < 10; i++) {
-    const before = session.getState().store.messages[conversationId]?.[0]?.seq ?? Number.MAX_SAFE_INTEGER
-    if (before <= seq) return
-    if ((await loadOlder(session, conversationId, before)) === 0) return
-  }
-}
-
-/** Approval cards of my Bots the store doesn't have: only the owner can read one. */
-export const loadApprovals = (session: Session, messages: ReadonlyArray<ChatMessage>) => {
-  const ids = unknownApprovals(session.getState().store, messages)
-  if (ids.length === 0) return
-  void Promise.all(ids.map((id) => session.call("approvals.get", { approvalId: id as never }).catch(() => null))).then(
-    (found) =>
-      session.update((s) => ({
-        ...s,
-        approvals: { ...Object.fromEntries(found.flatMap((a) => (a ? [[a.id, a]] : []))), ...s.approvals },
-      })),
-  )
+export interface OpenConversation {
+  readonly unread: Unread | null
+  /** The messages are here, back to the first unread one: the list can open where it will stay. */
+  readonly ready: boolean
+  /** They didn't load. */
+  readonly failed: boolean
+  readonly retry: () => void
+  /** What it was, when it went away while it was open: a request taken back, a Room I lost. */
+  readonly gone: ConversationView | null
+  /** The newest message on screen now (its `seq`): it is read up to there. */
+  readonly onSeen: (seq: number | null) => void
 }
 
 /**
  * Opens `conversationId`: loads it (every visit, so a reconnect or a stale cache heals), tells the session it's on
- * screen, marks it read as messages arrive and as Bot replies finish, but only while it can be seen, and returns
- * the unread mark as it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see
- * shows Not found.
+ * screen, marks it read as its messages come on screen and as Bot replies there finish, and remembers the unread mark as
+ * it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see shows Not found.
+ * `whole`: what shows it isn't its list of messages (a forum's Posts), so it is read once it is shown.
  */
-export const useOpenConversation = (conversationId: string): Unread | null => {
+export const useOpenConversation = (conversationId: string, whole = false): OpenConversation => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
+  const online = connection === "online"
   const route = useAppRoute()
   const [unread, setUnread] = useState<Unread | null>(null)
-  const settle = useRef({ pages: 0, loading: false, scrolled: false })
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   /** What only I see here is loaded: the server is told I read this only after that. */
   const privateLoaded = useRef<Promise<unknown>>(Promise.resolve())
   const visible = useVisible()
   const wasVisible = useRef(true)
   const shouldMark = useRef(makeReadMarker())
+  /** The newest message on screen now. */
+  const newest = useRef(0)
 
   // The visit starts over for another conversation.
-  useEffect(() => {
+  useLayoutEffect(() => {
     setUnread(null)
-    settle.current = { pages: 0, loading: false, scrolled: false }
+    setReady(false)
+    setFailed(false)
     shouldMark.current = makeReadMarker()
+    newest.current = 0
+    const opened = Date.now()
     // A private question belongs to the conversation it was started in.
     session.update((s) => leaveAskBox(s, conversationId))
     let live = true
     privateLoaded.current = loadPrivate(session, conversationId).then((topics) => {
-      // Topics just came in under the divider and pushed it up: bring it back to the top.
-      if (live && topics && settle.current.scrolled) scrollToUnread()
+      // Topics just came in under the "N new messages" line and pushed it up: back to the top, unless I went on reading.
+      if (live && topics && Date.now() - opened < SETTLING) scrollToUnread()
     })
     return () => {
       live = false
@@ -106,6 +90,7 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
   useEffect(() => {
     if (!onScreen) return
     session.setOpenConversation(conversationId)
+    look.current()
     return () => session.setOpenConversation(null)
   }, [session, conversationId, onScreen])
 
@@ -118,6 +103,7 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
     ]).then(
       ([view, messages]) => {
         if (!live) return
+        setFailed(false)
         session.update((s) => withLoaded(s, conversationId, view, messages))
         loadApprovals(session, messages)
         const last = messages.at(-1)?.seq
@@ -132,72 +118,109 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
         if (last !== undefined) setUnread((u) => (u && u.until < last && u.seq < last ? { ...u, until: last } : u))
       },
       (e: { _tag?: string }) => {
-        if (live && (e._tag === "NotFound" || e._tag === "Forbidden")) setUi({ missing: conversationId })
+        if (!live) return
+        if (e._tag === "NotFound" || e._tag === "Forbidden") setUi({ missing: conversationId })
+        else setFailed(true)
       },
     )
     return () => {
       live = false
     }
-    // The route only matters for the redirect on the first load.
+    // Asked again when the connection comes back: it may be gone since. The route only matters for the redirect on the first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, conversationId])
+  }, [session, conversationId, tries, online])
 
-  // readOpen: keep the first mark of the visit, then clear the mark here and on the server.
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
   const last = list?.at(-1)?.seq ?? 0
-  const writing = streamingKey(list ?? [])
-  useEffect(() => {
-    if (!view || !list) return
-    if (unread === null) {
-      setUnread({ seq: view.lastReadSeq, until: last })
+  const loaded = view !== undefined && list !== undefined
+
+  // The first mark of the visit, and the pages back to the first message after it (at most UNREAD_PAGES more). Before the
+  // screen is drawn when they are here already.
+  useLayoutEffect(() => {
+    if (!view || !list || unread !== null) return
+    setUnread({ seq: view.lastReadSeq, until: last })
+    if (!needsOlder(list, view.lastReadSeq)) return setReady(true)
+    let live = true
+    const reach = async () => {
+      for (let i = 0; live && i < UNREAD_PAGES; i++) {
+        const now = session.getState().store.messages[conversationId] ?? []
+        if (!needsOlder(now, view.lastReadSeq)) break
+        if ((await loadOlder(session, conversationId, now[0]!.seq)) === 0) break
+      }
+    }
+    void reach()
+      .catch(() => {})
+      .then(() => live && setReady(true))
+    return () => {
+      live = false
+    }
+    // Once a visit: `unread` is null only at its start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, conversationId, loaded])
+
+  // What is on screen is read, here and on the server. Asked on every rest of a scroll, so it only writes what is new.
+  const look = useRef(() => {})
+  look.current = () => {
+    const s = session.getState().store
+    const known = s.conversations[conversationId]?.lastReadSeq
+    const list = s.messages[conversationId]
+    if (known === undefined || !list || !ready) return
+    const { goneIds } = getUi()
+    const last = list.at(-1)?.seq ?? 0
+    const at = whole ? last : readTo(list, newest.current, (m) => shownMessages(s, [m], goneIds).length > 0)
+    // Further up, what arrives is unread.
+    if (onScreen) session.setOpenConversation(conversationId, at >= last)
+    if (!visible) {
+      wasVisible.current = false
+      shouldMark.current({ messages: list, visible, unread: false })
       return
     }
-    const s = session.getState().store
+    if (at === 0) return
+    const to = Math.max(known, at)
     const row = s.home.find(
       (r) =>
         (r.type === "conversation" && r.conversation.id === conversationId && r.unread) ||
         (r.type === "group" && (r.singleRoomConversationId === conversationId || r.unreadRooms > 0)),
     )
-    const known = s.conversations[conversationId]?.lastReadSeq ?? 0
-    const fresh = last > known || row !== undefined
-    const send = shouldMark.current({ messages: list, visible, unread: fresh })
-    const back = visible && !wasVisible.current
-    wasVisible.current = visible
-    if (!visible) return
+    const fresh = to > known || (to >= last && row !== undefined)
+    const send = shouldMark.current({ messages: list.filter((m) => m.seq <= to), visible, unread: fresh })
+    const back = !wasVisible.current
+    wasVisible.current = true
     // What came while I was away may be enough for Topics, which the server makes from the old mark.
-    if (back && last > known) privateLoaded.current = loadPrivate(session, conversationId)
-    session.update((x) => markConversationRead(x, conversationId, last))
-    if (send && last > 0)
+    if (back && to > known) privateLoaded.current = loadPrivate(session, conversationId)
+    if (fresh) session.update((x) => markConversationRead(x, conversationId, to))
+    if (send)
       void privateLoaded.current.then(() =>
-        session.call("conversations.markRead", { conversationId: conversationId as never, seq: last }).catch(() => {}),
+        session.call("conversations.markRead", { conversationId: conversationId as never, seq: to }).catch(() => {}),
       )
-  }, [session, conversationId, view !== undefined, list !== undefined, last, unread === null, writing, visible])
+  }
+  const writing = streamingKey(list ?? [])
+  useEffect(() => look.current(), [session, conversationId, loaded, ready, whole, last, writing, visible])
 
-  // settleUnread: load older pages to reach the first unread (at most UNREAD_PAGES), then scroll to it once.
+  const onSeen = useCallback((seq: number | null) => {
+    newest.current = seq ?? 0
+    if (seq !== null) look.current()
+  }, [])
+
+  // It was here and isn't any more. Back in my list, it opens again.
+  const had = useRef<{ readonly id: string; readonly view: ConversationView } | null>(null)
+  if (view) had.current = { id: conversationId, view }
+  const gone = !view && had.current?.id === conversationId ? had.current.view : null
+  const listed = store.home.some((r) => r.type === "conversation" && r.conversation.id === conversationId)
   useEffect(() => {
-    const st = settle.current
-    if (!unread || !list || st.scrolled || st.loading) return
-    if (needsOlder(list, unread.seq) && st.pages < UNREAD_PAGES) {
-      st.loading = true
-      st.pages++
-      loadOlder(session, conversationId, list[0]!.seq).then(
-        (n) => {
-          st.loading = false
-          // An empty page means there's nothing older: stop looking.
-          if (n === 0) st.pages = UNREAD_PAGES
-          setUnread((u) => (u ? { ...u } : u))
-        },
-        () => {
-          st.loading = false
-          st.pages = UNREAD_PAGES
-        },
-      )
-      return
-    }
-    st.scrolled = true
-    scrollToUnread()
-  }, [session, conversationId, unread, list])
+    if (gone !== null && listed) setTries((n) => n + 1)
+  }, [gone !== null && listed])
 
-  return unread
+  return {
+    unread,
+    ready: ready && loaded,
+    failed: failed && !loaded,
+    retry: () => {
+      setFailed(false)
+      setTries((n) => n + 1)
+    },
+    gone,
+    onSeen,
+  }
 }

@@ -5,7 +5,7 @@ import { findStory, type Store } from "@nawah/client"
 import { type StoryRef, storyOwnerKey } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import { Icon } from "../../ui/index.ts"
-import { QuoteFrame } from "../conversation/message/parts.tsx"
+import { QuoteFrame } from "../conversation/message/Quote.tsx"
 import { openStories, ownerView } from "./data.ts"
 import { StoryPicture } from "./parts.tsx"
 
@@ -20,9 +20,7 @@ export const StoryQuote = ({ quote, store, mine }: { quote: StoryRef; store: Sto
   return (
     <QuoteFrame
       data="data-story-quote"
-      className="mb-1"
       mine={mine ?? false}
-      color={owner.color}
       disabled={!live}
       label={`${owner.mine ? t("story.mine") : owner.name}: ${what}`}
       onClick={() => live && openStories(storyOwnerKey(quote.owner), { storyId: quote.storyId, only: true })}

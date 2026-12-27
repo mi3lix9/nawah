@@ -32,6 +32,7 @@ import {
   Segmented,
   Skeleton,
 } from "../../ui/index.ts"
+import type { Insets } from "../conversation/Talk.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
 
@@ -163,7 +164,7 @@ const Column = ({ children }: { children: ReactNode }) => (
   <div className="mx-auto w-full max-w-column px-3">{children}</div>
 )
 
-export const PostsList = ({ conversationId }: { conversationId: string }) => {
+export const PostsList = ({ conversationId, insets }: { conversationId: string; insets: Insets }) => {
   const { store } = useSessionState()
   const room = roomOfConversation(store, conversationId)
   const [tagId, setTagId] = useState<string | null>(null)
@@ -184,7 +185,13 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
   const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
   return (
-    <div data-forum="" role="region" aria-label={t("forum.list")} className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-forum=""
+      role="region"
+      aria-label={t("forum.list")}
+      className="flex min-h-0 flex-1 flex-col"
+      style={{ paddingTop: insets.top }}
+    >
       <Column>
         <div className="flex flex-wrap items-center gap-2 py-2">
           <Segmented
@@ -320,7 +327,8 @@ export const PostTagsBar = ({ root }: { root: ChatMessage | undefined }) => {
   const edit = canTagPost(store, root) && room.tags.length > 0
   if (tags.length === 0 && !edit) return null
   return (
-    <div data-post-tags="" className="flex flex-wrap items-center gap-2 border-b border-rule ps-4 pe-2">
+    // It floats over the replies, under the top bar.
+    <div data-post-tags="" className="glass mx-2 flex min-h-12 flex-wrap items-center gap-2 rounded-card ps-4 pe-2">
       {tags.length === 0 ? <span className="text-meta text-muted">{t("gs.noTags")}</span> : null}
       {tags.map((tag) => (
         <TagLabel key={tag.id} tag={tag} />

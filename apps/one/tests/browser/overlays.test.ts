@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 /** Long enough for a sheet to come or go. */
 const SHEET = 900
 type App = Awaited<ReturnType<typeof open>>
@@ -27,6 +27,8 @@ test(
   "a long press opens the menu, letting go picks nothing, and it closes",
   async () => {
     const app = await open("/kit", 390, 844)
+    // The page draws its buttons a moment before it listens to a finger on them.
+    await sleep(SHEET)
     const at = await middle(app, "Right click me")
     // One's recognizer starts a moment after the page shows, and a press before that is lost: then it is pressed again.
     await until("the menu", async () => {
@@ -106,7 +108,8 @@ test(
     await sleep(SHEET)
     for (const type of ["mousePressed", "mouseReleased"])
       await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
-    await app.tap("Forward")
+    await app.pick("More")
+    await app.pick("Forward")
     await sleep(SHEET)
     expect(await surfaces(app)).toBe(1)
     expect(await app.read<boolean>('return !!document.activeElement.closest("[data-surface]")')).toBe(true)

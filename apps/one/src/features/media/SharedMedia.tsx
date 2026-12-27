@@ -229,7 +229,7 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
             estimatedRowHeight={kind === "photos" ? 116 : 64}
             overscan={4}
             onEndReached={next}
-            footer={
+            end={
               <div className="flex justify-center p-4 text-meta text-muted">
                 {state === "moreFailed" ? (
                   <Button onClick={again}>{word("tryAgain")}</Button>

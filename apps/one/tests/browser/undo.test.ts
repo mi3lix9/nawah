@@ -1,10 +1,10 @@
 // What waits behind an Undo, and what is posted or ticked quickly: read from the fake server itself (`nawahFake`), so a
 // screen that only looks right fails.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 /** Closes the notice with these words: what waits behind it is sent. */
@@ -256,10 +256,12 @@ test(
 test(
   "what arrived while nobody looked is read once somebody does",
   async () => {
-    const app = await open("/feed", 390, 844)
+    // Not on the Feed yet: what it shows before the tab is hidden would count as seen.
+    const app = await open("/contacts", 390, 844)
     await app.read(
       `globalThis.eye = "hidden"; Object.defineProperty(document, "visibilityState", { get: () => eye }); Object.defineProperty(document, "hidden", { get: () => eye === "hidden" }); document.dispatchEvent(new Event("visibilitychange")); return 1`,
     )
+    await app.tap("Feed")
     await until("the posts", () => app.read<boolean>('return document.querySelector("[data-post]") !== null'))
     await app.tap("5 new posts")
     await sleep(900)

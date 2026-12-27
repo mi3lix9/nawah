@@ -12,7 +12,7 @@ import {
 import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
-import { useMobile } from "../../app/layout.ts"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import {
   back,
   groupChannelHref,
@@ -59,6 +59,8 @@ import { Offline } from "../group/settings/Page.tsx"
 import { SectionSheet } from "../group/SectionSheet.tsx"
 import { useThreadActions } from "../thread/actions.ts"
 import { GroupAvatar } from "./avatars.tsx"
+import { openFind } from "./findState.ts"
+import { SearchButton } from "./SearchButton.tsx"
 import { foldedAtFirst, MANY_ROOMS, type RoomItem, roomItems, UNREAD } from "./roomItems.ts"
 
 /** Threads shown under a Room; the rest are one press away, in the Room. */
@@ -489,7 +491,11 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const invites = can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots")
   const unread = view.rooms.filter((r) => r.unread)
   const groupId = view.group.id
+  /** Too narrow for the name and two buttons: Search is in the menu. */
+  const { listWidth } = useLayout()
+  const slim = !single && listWidth < 340
   const items = keep([
+    slim && { value: "search", label: t("list.search"), icon: "search" },
     invites && { value: "invite", label: addWords(store), icon: "userPlus" },
     unread.length > 0 && { value: "read", label: t("gs.markAllRead"), icon: "checkCheck" },
     notify && {
@@ -503,7 +509,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
     manage && view.rooms.length > 1 && { value: "order", label: t("gs.orderRooms"), icon: "arrowUpDown" },
   ])
   const pick = (v: string) => {
-    if (v === "invite") openSheet({ _tag: "AddMembers", groupId })
+    if (v === "search") openFind()
+    else if (v === "invite") openSheet({ _tag: "AddMembers", groupId })
     else if (v === "read") {
       markRoomsRead(session, unread)
       toast(t("gs.allRead"))
@@ -544,6 +551,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           <span className="sr-only">, {t("gs.settings")}</span>
         </a>
       </Link>
+      {slim ? null : <SearchButton />}
       <Menu
         label={t("gs.more")}
         items={items}
@@ -616,9 +624,10 @@ const Rooms = ({ view }: { view: GroupView }) => {
             overscan={4}
             initialRowCount={24}
             keyboardDismissMode="on-drag"
+            style={{ scrollbarWidth: single ? "none" : "thin" }}
             renderItem={draw}
             header={<KeepLive />}
-            footer={
+            end={
               <div className="px-2 pt-2 pb-6">
                 {adds ? (
                   <button

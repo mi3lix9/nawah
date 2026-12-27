@@ -32,6 +32,10 @@ interface Manual {
   readonly dnd: boolean
   /** When `dnd` ends by itself. */
   readonly dndUntil: number | null
+  /** I turned `dnd` on myself: it outlasts the rules. */
+  readonly dndByHand: boolean
+  /** The rules took the text over: only `dnd` still holds. */
+  readonly textOver: boolean
   /** The rule active when I set it; the status holds only while that rule is still the winner. */
   readonly heldRule: string | null
 }
@@ -59,7 +63,7 @@ export class FakeStatusRules {
   /** What I last set by hand (null: never). */
   manual: Manual | null = null
   /** What I last set by hand with no rule active: what I fall back to when nothing matches. */
-  base: Omit<Manual, "heldRule"> = { custom: null, dnd: false, dndUntil: null }
+  base: Pick<Manual, "custom" | "dnd" | "dndUntil"> = { custom: null, dnd: false, dndUntil: null }
   private last = ""
 
   constructor(private readonly db: FakeDb) {}
@@ -105,7 +109,7 @@ export class FakeStatusRules {
       // The status I had before any rule: what I set by hand, with no rule behind it.
       const cur = this.db.status.get(this.db.meId)!
       this.base = { custom: cur.custom, dnd: cur.dnd, dndUntil: cur.dndUntil }
-      this.manual = { ...this.base, heldRule: null }
+      this.manual = { ...this.base, dndByHand: cur.dnd, textOver: false, heldRule: null }
     }
     if (this.pausedUntil !== null && this.pausedUntil <= input.now) this.pausedUntil = null
     const next = evaluateRules(input)
@@ -127,17 +131,20 @@ export class FakeStatusRules {
     let dnd: boolean
     let dndUntil: number | null = null
     // Do not disturb ends at its time and leaves the text; with no text there is nothing left to hold.
-    const over = (s: Omit<Manual, "heldRule">) => s.dnd && s.dndUntil !== null && s.dndUntil <= now
+    const over = (s: Pick<Manual, "dnd" | "dndUntil">) => s.dnd && s.dndUntil !== null && s.dndUntil <= now
     if (over(this.base)) this.base = { ...this.base, dnd: false, dndUntil: null }
     if (this.manual && over(this.manual))
       this.manual = {
         ...this.manual,
         dnd: false,
         dndUntil: null,
+        textOver: false,
         heldRule: this.manual.custom === null ? ENDED : this.manual.heldRule,
       }
+    if (this.manual && !this.manual.textOver && !manualHolds(this.manual, this.active, now))
+      if (this.manual.dnd && this.manual.dndByHand) this.manual = { ...this.manual, custom: null, textOver: true }
     let away = false
-    if (manualHolds(this.manual, this.active, now)) {
+    if (!this.manual?.textOver && manualHolds(this.manual, this.active, now)) {
       custom = this.manual!.custom
       dnd = this.manual!.dnd
       dndUntil = this.manual!.dndUntil
@@ -150,6 +157,10 @@ export class FakeStatusRules {
       custom = expired ? null : this.base.custom
       dnd = this.base.dnd
       dndUntil = this.base.dndUntil
+    }
+    if (this.manual?.textOver) {
+      dnd = true
+      dndUntil = this.manual.dndUntil
     }
     const cur = this.db.status.get(this.db.meId)!
     const presence: Status["presence"] = cur.presence === "offline" ? "offline" : dnd ? "dnd" : away ? "away" : "online"
@@ -176,7 +187,11 @@ export class FakeStatusRules {
     // Left out (an older app): an end already set stays while Do not disturb stays on.
     const dndUntil = !dnd ? null : until === undefined ? this.db.status.get(this.db.meId)!.dndUntil : until
     const heldRule = this.active?.ruleId ?? null
-    this.manual = { custom, dnd, dndUntil, heldRule }
+    // On already because of a rule, and nothing said of an end: it is still the rule's.
+    const dndByHand =
+      dnd && (until !== undefined || !this.db.status.get(this.db.meId)!.dnd || (this.manual?.dndByHand ?? false))
+    this.manual = { custom, dnd, dndUntil, dndByHand, textOver: false, heldRule }
+    if (!dnd) this.base = { ...this.base, dnd: false, dndUntil: null }
     if (heldRule === null) this.base = { custom, dnd, dndUntil }
     this.evaluate()
     return this.db.status.get(this.db.meId)!
@@ -227,7 +242,14 @@ export class FakeStatusRules {
   pause(until: number | null): StatusRulesState {
     if (until !== null && until > this.db.now()) {
       const cur = this.db.status.get(this.db.meId)!
-      this.manual = { custom: cur.custom, dnd: cur.dnd, dndUntil: cur.dndUntil, heldRule: null }
+      this.manual = {
+        custom: cur.custom,
+        dnd: cur.dnd,
+        dndUntil: cur.dndUntil,
+        dndByHand: cur.dnd && (this.manual?.dndByHand ?? false),
+        textOver: false,
+        heldRule: null,
+      }
       this.pausedUntil = until
     } else this.pausedUntil = null
     return this.changed()

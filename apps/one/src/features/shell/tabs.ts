@@ -13,8 +13,5 @@ interface TabWords {
 export const homeTab = (store: Store): TabWords =>
   isWorkspace(store) ? { label: t("tabs.home"), icon: "home" } : { label: t("tabs.chats"), icon: "chat" }
 
-/** What the New button is called: a workspace has no New Group. */
-export const newWords = (store: Store): string => t(isWorkspace(store) ? "title.new" : "newWhat")
-
 export const peopleTab = (store: Store): TabWords =>
   isWorkspace(store) ? { label: t("tabs.people"), icon: "users" } : { label: t("contacts.title"), icon: "contacts" }

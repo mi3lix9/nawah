@@ -84,7 +84,7 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - Fonts: Inter (Latin) + IBM Plex Sans Arabic, bundled as TTF in `src/assets/fonts` (emoji codepoints stripped so Android falls back to colour emoji) and loaded from `src/styles/native.css`; the web loads the same pair from @fontsource.
 - With one pane Tailwind's `text-xs/sm/base` are 13/15/17px (app.css) and list rows 72px with a 54px photo (`.side-row`, `useRowAvatar`), bubbles 16.5px. `max-md:` is one pane.
 - CSS sizes ignore the system's text size on Android: `appearance.ts` multiplies the type tokens and `text-xs/sm/base` by it (`device.android.ts`). A size in brackets (`text-[15px]`) stays small.
-- Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
+- Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`message/useSwipe.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
 - Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.
 
 ## Limits of One 3.11.1, and what the kit does about them
@@ -101,7 +101,8 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **`:root` matches nothing natively**: app.css's rule for `dir="auto"` text on an Arabic page has its twin in native.css.
 - **A placeholder's color is the system's** (Android): on the black stage `StageHint` draws the hint.
 - **`One.Updates.reload()` rejects in a build without an update server**: `restart()` (`src/app/restart`) starts the app again.
-- **TalkBack reads a `VirtualList`'s `footer` before its rows** (Android): `PageList` makes it the last row.
+- **TalkBack reads a `VirtualList`'s `footer` before its rows** (Android): `PageList` makes its `end` the last row; `footer` is for space alone. A list inside a sheet stays `UI.VirtualList`.
+- **A box that fits its text can be one line too low** (Android) when the last line wraps only because of what follows the words (a bubble's time). On phones the time has its own line unless the message is short (`Text` in `MessageRow.tsx`).
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.

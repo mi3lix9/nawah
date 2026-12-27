@@ -9,7 +9,7 @@ import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index
 import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
-const invite = () => openSheet({ _tag: "InvitePerson" })
+const invite = () => openSheet({ _tag: "MyInvite" })
 const findPeople = () => openSheet({ _tag: "AddPerson" })
 
 /** `more`: under other chats, where inviting someone is one of the ways and not the main button. */

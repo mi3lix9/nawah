@@ -8,19 +8,17 @@ import {
   cleanDraft,
   dropFolder,
   markConversationRead,
-  muteUntil,
-  type MuteFor,
+  moveItem,
   pinsOf,
   reorderFolders,
-  homeRowRef,
-  setRowMuted,
   type Store,
   unreadConversationIds,
 } from "@nawah/client"
-import { type ChatRef, type FolderDraft, MAX_PINNED, sameChat } from "@nawah/contracts"
+import { type ChatRef, type FolderDraft, MAX_PINNED } from "@nawah/contracts"
 import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
+import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import { useToast } from "../../ui/index.ts"
 
 export const useFolderActions = () => {
@@ -47,10 +45,18 @@ export const useFolderActions = () => {
         if (getUi().folderId === folderId) setUi({ folderId: null })
         toast(t("folders.deleted"))
       }, fail),
-    reorder: (ids: ReadonlyArray<string>) => {
-      session.update((s) => reorderFolders(s, ids))
-      return session.call("folders.reorder", { ids: ids as never }).catch(fail)
-    },
+    /** Moves one; the others may be moving too. */
+    move: (folderId: string, to: number) =>
+      saveInTurn(
+        inStore<ReadonlyArray<string>>(
+          session,
+          "folderOrder",
+          (s) => s.folders.folders.map((f) => f.id),
+          reorderFolders,
+        ),
+        (ids) => (ids.includes(folderId) ? moveItem(ids, ids.indexOf(folderId), to) : undefined),
+        (ids) => session.call("folders.reorder", { ids: ids as never }).then(() => ids),
+      ).catch(fail),
     setChat: (folderId: string, chat: ChatRef, member: boolean) =>
       session.call("folders.setChat", { id: folderId as never, chat, member }).then((f) => {
         session.update((s) => applyFolder(s, f))
@@ -69,15 +75,6 @@ export const useFolderActions = () => {
       session
         .call("folders.reorderPins", { folderId: folderId as never, chats })
         .then((state) => session.update((s) => applyFolders(s, state)), fail),
-    mute: (chat: ChatRef, choice: MuteFor | null) => {
-      const until = choice === null ? null : muteUntil(choice, Date.now())
-      const before = store().home.find((r) => sameChat(homeRowRef(r), chat))?.mutedUntil
-      session.update((s) => setRowMuted(s, chat, until))
-      return session.call("chats.mute", { chat, until }).catch((e: Error) => {
-        session.update((s) => setRowMuted(s, chat, before ?? null))
-        fail(e)
-      })
-    },
     /** Reads every unread chat of the folder (All chats: null), here at once and then on the server. */
     markAllRead: async (folderId: string | null) => {
       // A Group's unread rooms are only known from its view: load every unread Group of the folder first, so one

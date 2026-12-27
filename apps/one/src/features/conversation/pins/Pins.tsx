@@ -1,16 +1,15 @@
-// Pinned messages (SPEC decision 15), Telegram macOS-style: the header's pin capsule, the Pinned side sheet (a full
-// page with Back on a phone), the Pin dialog with its one checkbox by chat type, and Unpin all's confirm.
+// Pinned messages: the line under a chat's name, and the list in the side pane.
 import {
   canPin,
   canUnpinAll,
   directory,
+  flowPinsOf,
+  homeRowTitle,
   messageText,
   nextPinIndex,
-  pinChoice,
-  flowPinsOf,
   rowTime,
   sameId,
-  shownName,
+  type Store,
   whoOf,
 } from "@nawah/client"
 import type { PinnedMessage } from "@nawah/contracts"
@@ -19,49 +18,29 @@ import { useMobile } from "../../../app/layout.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, Checkbox, cn, Icon, IconButton } from "../../../ui/index.ts"
-import { GlassFill } from "../../../ui/GlassFill"
-import { WhoAvatar } from "../../shell/avatars.tsx"
-import { closePins, jumpToMessage, togglePins, usePinActions, usePins } from "./actions.ts"
+import { Button, cn, Empty, Icon, IconButton, press, SkeletonRows } from "../../../ui/index.ts"
+import { pressRow, ringInside } from "../../../ui/press.ts"
+import { jumpToMessage } from "../jump.ts"
+import { SidePage } from "../SidePage.tsx"
+import { closePins, togglePins, usePinActions, usePins } from "./actions.ts"
 
-/** At most this many segment marks; past it they window around the shown pin, like Telegram's. */
-const SEGMENTS = 4
-
-/** The vertical marks: one per pin, oldest at the top; the shown one is solid. */
-const Segments = ({ count, shown }: { count: number; shown: number }) => {
-  const n = Math.min(count, SEGMENTS)
-  // `shown` counts from the oldest (0); keep it inside the window.
-  const start = Math.min(Math.max(shown - (n - 1), 0), count - n)
-  return (
-    <span aria-hidden="true" className="flex h-8 w-[3px] shrink-0 flex-col gap-[2px]">
-      {Array.from({ length: n }, (_, i) => (
-        <span
-          key={i}
-          className={cn(
-            "min-h-0 flex-1 rounded-full",
-            start + i === shown ? "bg-[var(--accent)]" : "bg-[color-mix(in_srgb,var(--accent)_40%,transparent)]",
-          )}
-        />
-      ))}
-    </span>
-  )
+/** A conversation's name, for the line under a side page's title. */
+export const placeName = (store: Store, conversationId: string): string | null => {
+  const c = store.conversations[conversationId]?.conversation
+  const group = c?.groupId ? store.groups[c.groupId] : undefined
+  if (group)
+    return group.rooms.length === 1
+      ? group.group.name
+      : (group.rooms.find((r) => r.room.conversationId === conversationId)?.room.name ?? null)
+  const row = store.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+  return row ? homeRowTitle(row) : null
 }
 
 /**
- * The header's middle capsule: the flow's newest pin first ("Pinned message 3 of 3"), a click jumps to it and steps to
- * the next older one; the list icon at the end opens the Pinned side sheet. Nothing when the flow has no pins. On a
- * phone it sits on its own line under the header (TopBar places it).
+ * Under the name in the top bar: the newest pinned message. A press goes to it and brings up the one before; with more
+ * than one, the button at its end lists them all. Nothing when nothing is pinned.
  */
-export const PinCapsule = ({
-  conversationId,
-  threadRootId,
-  standalone,
-}: {
-  conversationId: string
-  threadRootId: string | null
-  /** Its own line in the layout (a room's thread panel), not in a TopBar. */
-  standalone?: boolean
-}) => {
+export const PinLine = ({ conversationId, threadRootId }: { conversationId: string; threadRootId: string | null }) => {
   const session = useSession()
   const { store } = useSessionState()
   usePins(conversationId, threadRootId)
@@ -71,43 +50,30 @@ export const PinCapsule = ({
   if (pins.length === 0) return null
   const index = Math.min(at, pins.length - 1)
   const pin = pins[index]!
-  const number = pins.length - index
+  const text = messageText(pin.message) || t("pins.empty")
   return (
-    <div
-      data-pin-capsule={standalone ? "standalone" : ""}
-      data-glass=""
-      className={cn(
-        "pin-capsule relative flex min-w-0 items-center gap-1 ps-3.5 pe-1.5",
-        standalone && "pin-capsule-line",
-      )}
-    >
-      <GlassFill strong />
+    <div data-pin-line="" className="relative flex min-h-hit items-center border-t border-glass-border">
       <button
         type="button"
-        aria-label={t("pins.showPinned", { text: messageText(pin.message) })}
-        className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-start"
+        className={cn(
+          "flex min-h-hit min-w-0 flex-1 items-center gap-2 px-4 text-start text-meta",
+          pressRow,
+          ringInside,
+        )}
         onClick={() => {
           jumpToMessage(session, pin.message)
           setAt(nextPinIndex(pins.length, index))
         }}
       >
-        <Segments count={pins.length} shown={number - 1} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] leading-4 font-semibold text-[var(--accent)]">
-            {pins.length === 1 ? t("pins.one") : t("pins.nOfCount", { n: number, count: pins.length })}
-          </span>
-          <span dir="auto" className="block truncate text-[13.5px] leading-5 text-[var(--ink-2)]">
-            {messageText(pin.message) || t("pins.empty")}
-          </span>
+        <Icon name="pin" size={18} className="text-ink-2" />
+        <b className="shrink-0 font-semibold text-accent-text">
+          {pins.length === 1 ? t("talk.pinned") : `${t("talk.pinned")} ${pins.length - index}/${pins.length}`}
+        </b>
+        <span dir="auto" className="min-w-0 flex-1 truncate">
+          {text}
         </span>
       </button>
-      <IconButton
-        label={t("pins.all")}
-        icon="pinList"
-        aria-pressed={open}
-        className={cn("shrink-0", open && "bg-[var(--hover)] text-[var(--ink)]")}
-        onClick={() => togglePins(threadRootId)}
-      />
+      <IconButton label={t("pins.all")} icon="pinList" aria-pressed={open} onClick={() => togglePins(threadRootId)} />
     </div>
   )
 }
@@ -118,195 +84,87 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
   const act = usePinActions()
   const mobile = useMobile()
   const dir = directory(store)
-  const who = whoOf(dir, pin.message.authorId)
-  const by = whoOf(dir, pin.pinnedBy)
-  const now = Date.now()
   const mine = sameId(pin.pinnedBy, store.me?.person.id)
+  const by = pin.onlyForMe
+    ? t("pins.onlyForYou")
+    : t("pins.pinnedBy", {
+        name: mine ? t("pins.you") : whoOf(dir, pin.pinnedBy).name,
+        time: rowTime(pin.pinnedAt, Date.now()),
+      })
+  const text = messageText(pin.message) || t("pins.empty")
   return (
-    <li className="group relative">
+    <li className="flex items-center gap-1 pe-2">
       <button
         type="button"
         data-pin-row={pin.message.id}
-        className={cn(
-          "flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-start transition hover:bg-[var(--hover)]",
-          (canUnpin || pin.onlyForMe) && "max-md:pe-12",
-        )}
+        className={cn("flex min-h-row min-w-0 flex-1 flex-col px-4 py-2 text-start text-ink", pressRow, ringInside)}
         onClick={() => {
           // With one pane the list covers the chat: it closes so the jump shows.
           if (mobile) closePins()
           jumpToMessage(session, pin.message)
         }}
       >
-        <WhoAvatar who={who} size={32} />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
-              {who.name}
-            </span>
-            <span className="shrink-0 text-[11px] text-[var(--muted)] tabular-nums md:group-hover:invisible">
-              {rowTime(pin.message.createdAt, now)}
-            </span>
-          </span>
-          <span dir="auto" className="line-clamp-2 text-[13px] leading-[18px] text-[var(--ink-2)]">
-            {messageText(pin.message) || t("pins.empty")}
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--muted)]">
-            {pin.onlyForMe ? (
-              <span className="font-medium text-[var(--accent)]">{t("pins.onlyForYou")}</span>
-            ) : (
-              <span>
-                {t("pins.pinnedBy", { name: mine ? t("pins.you") : by.name, time: rowTime(pin.pinnedAt, now) })}
-              </span>
-            )}
-          </span>
+        <span dir="auto" className="max-w-full truncate text-sub font-semibold">
+          {whoOf(dir, pin.message.authorId).name}
         </span>
+        <span dir="auto" className="line-clamp-2 text-body wrap-anywhere">
+          {text}
+        </span>
+        <span className="text-meta text-muted">{by}</span>
       </button>
       {canUnpin || pin.onlyForMe ? (
-        <IconButton
-          label={t("pins.unpin")}
-          icon="close"
-          size={14}
-          className="absolute end-2 top-2 h-7 w-7 bg-[var(--bg)] opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100 max-md:top-1/2 max-md:-translate-y-1/2 max-md:opacity-100 max-md:shadow-none"
+        <button
+          type="button"
+          aria-label={`${t("pins.unpin")}: ${text}`}
+          className={cn("min-h-hit shrink-0 rounded-pill px-3 text-sub font-semibold text-accent-text", press)}
           onClick={() => void act.unpin(pin)}
-        />
+        >
+          {t("pins.unpin")}
+        </button>
       ) : null}
     </li>
   )
 }
 
-/** The Pinned list: "N pinned messages", newest pin first, Unpin all at the bottom when I may. */
 export const PinsList = ({ conversationId, threadRootId }: { conversationId: string; threadRootId: string | null }) => {
   const { store } = useSessionState()
   usePins(conversationId, threadRootId)
   const pins = flowPinsOf(store, conversationId, threadRootId)
   const right = canPin(store, conversationId)
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-[65px] shrink-0 items-center gap-2 border-b border-[var(--rule)] ps-2 pe-2 md:ps-4">
-        <IconButton label={t("common.back")} icon="back" className="rtl:-scale-x-100 md:hidden" onClick={closePins} />
-        <span className="text-[var(--accent)] max-md:hidden">
-          <Icon name="pin" size={18} />
-        </span>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {pins === undefined || pins.length === 0 ? t("pins.titleBare") : t("pins.title", { count: pins.length })}
-        </h2>
-        <IconButton label={t("common.close")} icon="close" size={18} className="max-md:hidden" onClick={closePins} />
-      </header>
-      <div className="min-h-0 flex-auto overflow-y-auto px-2 py-2">
-        {pins === undefined ? (
-          <p role="status" className="p-4 text-sm text-[var(--muted)]">
-            {t("common.loading")}
-          </p>
-        ) : pins.length === 0 ? (
-          <p className="p-4 text-center text-sm text-[var(--muted)]">{t("pins.none")}</p>
-        ) : (
-          <ul aria-label={t("pins.titleBare")} className="flex flex-col gap-0.5">
-            {pins.map((p) => (
-              <PinRow key={`${p.message.id}-${p.onlyForMe}`} pin={p} canUnpin={right} />
-            ))}
-          </ul>
-        )}
-      </div>
-      {canUnpinAll(store, conversationId, threadRootId) ? (
-        <footer className="shrink-0 border-t border-[var(--rule)] p-2">
-          <button
-            type="button"
-            className="h-10 w-full rounded-lg text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
+    <SidePage
+      title={t("talk.pinnedMessages")}
+      sub={placeName(store, conversationId)}
+      onClose={closePins}
+      foot={
+        canUnpinAll(store, conversationId, threadRootId) ? (
+          <Button
+            wide
+            className="text-danger"
             onClick={() => openSheet({ _tag: "UnpinAll", conversationId, threadRootId })}
           >
             {t("pins.unpinAll")}
-          </button>
-        </footer>
-      ) : null}
-    </div>
+          </Button>
+        ) : null
+      }
+    >
+      {pins === undefined ? (
+        <SkeletonRows />
+      ) : pins.length === 0 ? (
+        <Empty icon="pin" title={t("talk.pinsNone")} text={t("talk.pinsNoneText")} />
+      ) : (
+        <ul aria-label={t("talk.pinnedMessages")} className="m-0 flex list-none flex-col p-0">
+          {pins.map((p) => (
+            <PinRow key={`${p.message.id}-${p.onlyForMe}`} pin={p} canUnpin={right} />
+          ))}
+        </ul>
+      )}
+    </SidePage>
   )
 }
 
-/** The side pane's Pinned list. A Thread shows its own pins inside its panel. */
+/** The side pane's Pinned list. A Thread shows its own pins inside its pane. */
 export const PinsPanel = () => {
   const p = useUi((u) => u.pinsPanel)
   return p ? <PinsList conversationId={p.conversationId} threadRootId={p.threadRootId} /> : null
-}
-
-/** "Pin this message?": "Notify members" in a room (on), "Also pin for Name" in a 1:1 Chat (on), nothing in a Bot chat. */
-export const PinMessageConfirm = ({ messageId }: { messageId: string }) => {
-  const { store } = useSessionState()
-  const act = usePinActions()
-  const [checked, setChecked] = useState(true)
-  const m = Object.values(store.messages)
-    .concat(Object.values(store.threads))
-    .flat()
-    .find((x) => x.id === messageId)
-  if (!m) return null
-  const choice = pinChoice(store, m.conversationId)
-  const view = store.conversations[m.conversationId]
-  const other = view?.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
-  const room =
-    choice === "notify" && view?.conversation.groupId
-      ? store.groups[view.conversation.groupId]?.rooms.find((r) => r.room.conversationId === m.conversationId)?.room
-      : undefined
-  const confirm = () => {
-    openSheet(null)
-    void act.pin(m, choice === "both" ? checked : true, choice === "notify" && checked)
-  }
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      {choice === "notify" ? (
-        <p className="text-sm text-[var(--ink-2)]">
-          {room ? t("pins.askRoom", { room: room.name }) : t("pins.askEveryone")}
-        </p>
-      ) : null}
-      {choice === "notify" ? (
-        <Checkbox label={t("pins.notify")} checked={checked} onToggle={setChecked} />
-      ) : choice === "both" && other ? (
-        <Checkbox
-          label={t("pins.alsoFor", { name: shownName(other.person) })}
-          checked={checked}
-          onToggle={setChecked}
-        />
-      ) : null}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => openSheet(null)}>
-          {t("common.cancel")}
-        </Button>
-        <Button variant="primary" onClick={confirm}>
-          <Icon name="pin" size={16} />
-          {t("pins.pin")}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** "Unpin all", asked once. */
-export const UnpinAllConfirm = ({
-  conversationId,
-  threadRootId,
-}: {
-  conversationId: string
-  threadRootId: string | null
-}) => {
-  const act = usePinActions()
-  const { store } = useSessionState()
-  const count = flowPinsOf(store, conversationId, threadRootId)?.length ?? 0
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-[var(--ink-2)]">{t("pins.unpinAllBody", { count })}</p>
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => openSheet(null)}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          variant="danger"
-          onClick={() => {
-            openSheet(null)
-            void act.unpinAll(conversationId, threadRootId)
-          }}
-        >
-          <Icon name="pinOff" size={16} />
-          {t("pins.unpinAll")}
-        </Button>
-      </div>
-    </div>
-  )
 }

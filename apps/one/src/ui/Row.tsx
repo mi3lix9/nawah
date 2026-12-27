@@ -77,20 +77,21 @@ export function Row(p: RowProps) {
     </>
   )
   const look = cn(
-    "flex min-h-13 w-full min-w-0 items-center gap-3 px-3 py-2 text-start",
-    // Only beside a control: in the column, Android counts a `flex-1` row as `min-h` tall and the card cuts its last line.
-    end != null && "flex-1",
+    // Not `flex-1`: Android would count only the smallest height, and the group would cut its last row.
+    "flex min-h-13 w-full min-w-0 flex-auto items-center gap-3 px-3 py-2 text-start",
     color,
     disabled && "opacity-55",
     current && "bg-selected",
     presses && !disabled && pressRow,
     ringInside,
   )
+  // The group cuts its corners round: the focus ring of its first and last row goes along.
+  const round = { borderRadius: "inherit" }
   const row = !presses ? (
     <div className={look}>{inner}</div>
   ) : p.href !== undefined && !disabled ? (
     <Link href={p.href as never} asChild>
-      <a href={p.href} aria-current={current ? "page" : undefined} className={look}>
+      <a href={p.href} aria-current={current ? "page" : undefined} className={look} style={round}>
         {inner}
       </a>
     </Link>
@@ -102,6 +103,7 @@ export function Row(p: RowProps) {
       {...(p.check === undefined ? {} : { role: "checkbox" as const, "aria-checked": p.check })}
       {...(current ? { "aria-current": "page" as const } : {})}
       className={look}
+      style={round}
       onClick={() => {
         if (p.on === undefined && p.check === undefined) return p.onClick?.()
         haptic("select")
@@ -116,7 +118,7 @@ export function Row(p: RowProps) {
       {end == null ? (
         row
       ) : (
-        <div className="flex items-center gap-1 pe-2">
+        <div className="flex items-center gap-1 pe-2" style={round}>
           {row}
           {end}
         </div>
@@ -147,7 +149,10 @@ export function RowGroup({
     <div
       {...(role || label ? { role: role ?? "group" } : {})}
       {...(label ? { "aria-label": label } : {})}
-      className={cn("flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble", className)}
+      className={cn(
+        "flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-bubble *:first:rounded-t-card *:last:rounded-b-card",
+        className,
+      )}
     >
       {children}
     </div>

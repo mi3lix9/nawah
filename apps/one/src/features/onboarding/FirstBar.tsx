@@ -6,7 +6,7 @@ import { canPush, type PushAnswer, pushState, turnOnPush } from "../../app/push"
 import { getUi, openSheet, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Icon, IconButton, type IconName, Sheet, useToast } from "../../ui/index.ts"
+import { Button, Icon, IconButton, type IconName, Sheet } from "../../ui/index.ts"
 import { newGroupOf } from "../group/GroupStart.tsx"
 import { focusComposer, submitDraft } from "../conversation/composer/send.ts"
 import { firstStep } from "./firstStep.ts"
@@ -127,7 +127,6 @@ const Notify = ({ me }: { me: string }) => {
 export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
   const me: string | undefined = store.me?.person.id
   const fresh = useUi((u) => u.firstRun !== null && u.firstRun === me)
   const typing = useUi((u) => (u.drafts[conversationId] ?? "") !== "")
@@ -168,7 +167,7 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
           className="mx-auto"
           onClick={() => {
             setDraft(conversationId, t(group ? "first.hiGroup" : "first.hiChat"))
-            submitDraft(session, conversationId, toast)
+            submitDraft(session, conversationId)
             focusComposer(conversationId)
           }}
         >

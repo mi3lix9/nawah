@@ -28,6 +28,7 @@ import {
   SkeletonRows,
 } from "../../ui/index.ts"
 import { loadBlockedList, loadContactsList } from "../privacy/actions.ts"
+import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 import { PersonAvatar, useRowAvatar } from "../shell/avatars.tsx"
 import { useListTopBy } from "../shell/listTop.ts"
 import { rowLook } from "../shell/rowLook.ts"
@@ -204,6 +205,7 @@ export const ContactsList = () => {
     <div className="flex min-h-0 flex-1 flex-col">
       <TabHeader
         title={t("contacts.title")}
+        lead={<MyPhotoButton />}
         action={<IconButton label={t("con.add")} icon="userPlus" className="text-ink" onClick={() => addPerson()} />}
       >
         <SearchPill label={t("contacts.search")} value={query} onChange={setQuery} className="flex-1" />
@@ -223,7 +225,7 @@ export const ContactsList = () => {
                 <Button variant="main" onClick={() => addPerson()}>
                   {t("con.add")}
                 </Button>
-                <Button onClick={() => openSheet({ _tag: "InvitePerson" })}>{t("con.someone")}</Button>
+                <Button onClick={() => openSheet({ _tag: "MyInvite" })}>{t("con.someone")}</Button>
               </>
             }
           />
@@ -243,7 +245,7 @@ export const ContactsList = () => {
             overscan={6}
             initialRowCount={16}
             header={top}
-            footer={bottom}
+            end={bottom}
             keyboardDismissMode="on-drag"
           />
         )}

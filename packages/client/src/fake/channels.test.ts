@@ -253,4 +253,19 @@ describe("fake channels", () => {
     ch.setPrefs({ ...ch.prefs, tab: "hidden" })
     assert.isTrue(events.some((e) => e._tag === "FeedPrefsChanged" && e.prefs.tab === "hidden"))
   })
+
+  it("its admins delete anybody's comment; a subscriber only their own", () => {
+    const { db } = fresh()
+    const comments = (channelId: string) =>
+      [...db.messages.values()]
+        .flat()
+        .filter(
+          (m) =>
+            m.conversationId === conv(db, channelId) && m.threadRootId !== null && (m.authorId as string) !== "p_ali",
+        )
+    const [mine, theirs] = [comments("ch_dev")[0]!, comments("ch_tech")[0]!]
+    db.delete(mine.id)
+    assert.isNotNull(comments("ch_dev").find((m) => m.id === mine.id)!.deletedAt)
+    throwsTag(() => db.delete(theirs.id), "Forbidden")
+  })
 })

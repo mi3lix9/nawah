@@ -124,6 +124,7 @@ import { FakeGroupLife } from "./groupLife.ts"
 import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
+import { FakePush } from "./push.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeTrouble } from "./trouble.ts"
 import { FakeAgents } from "./agents.ts"
@@ -294,6 +295,7 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  readonly push: FakePush = new FakePush(this)
   readonly trouble: FakeTrouble = new FakeTrouble()
   /** Sticker packs, and what is in my Stickers tab. */
   readonly stickers: FakeStickers = new FakeStickers(this)
@@ -314,7 +316,7 @@ export class FakeDb {
   myServer(): MyServer {
     const r = this.serverRules
     return {
-      owner: true,
+      owner: this.options.owner !== false,
       canCreateGroups: r.createGroups !== "off",
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
@@ -332,12 +334,22 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** How full the chat list is: `many` adds 1,200 chats, `long` one with a very long name, `one` and `none` leave that. */
+      readonly chats?: "many" | "long" | "one" | "none"
       /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
       readonly big?: boolean
       /** My Groups belong to someone else, and I hold no role in them. */
       readonly member?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
+      /** A Chat with Zahraa of this many messages, the last 40 unread. */
+      readonly longChat?: number
+      /** `false`: a server without push keys. */
+      readonly push?: boolean
+      /** `false`: somebody else runs the server. */
+      readonly owner?: boolean
+      /** This many people I blocked, for long lists. */
+      readonly blocked?: number
       /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
       readonly fresh?: boolean
       /** The server doesn't answer: every call before sign-in fails. */
@@ -345,6 +357,7 @@ export class FakeDb {
     } = {},
   ) {
     this.seed()
+    if (options.longChat) this.seedLongChat(options.longChat)
     if (options.big) seedBigGroup(this)
     if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
@@ -359,14 +372,51 @@ export class FakeDb {
     }
     this.channels.seed()
     this.seedFolders()
+    if (options.chats === "many") this.seedMany(1200)
+    if (options.chats === "long") this.seedLong()
     this.agents.seed()
     this.templates.seed()
     this.summaries = new FakeSummaries(this)
     this.summaries.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
+      ...[
+        ["Chrome on Windows", 24],
+        ["Firefox on Linux", 70],
+      ].map(([device, days], i) => ({
+        id: id<SessionInfo["id"]>(`ses_${i}`),
+        device: device as string,
+        createdAt: now() - Number(days) * DAY,
+        expiresAt: now() + 30 * DAY,
+        current: false,
+      })),
     ]
+    this.push.seed()
+    for (let i = 0; i < (options.blocked ?? 0); i++) this.addStranger(i)
     if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
+  }
+
+  /** Somebody made up whom I blocked. */
+  private addStranger(i: number) {
+    const p: Person = {
+      id: id(`p_stranger${i}`),
+      handle: `stranger_${i}`,
+      displayName: `Stranger ${i}`,
+      avatarColor: "#707579",
+      photoUpdatedAt: null,
+      createdAt: this.now(),
+      contact: null,
+    }
+    this.people.set(p.id, p)
+    this.status.set(p.id, {
+      personId: p.id,
+      presence: "offline",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
+    this.blocked.set(p.id, this.now() - i)
   }
 
   /** Someone signs up: from now on "me" is them, with nothing of Ali's. The people, Groups and invites are still there. */
@@ -393,6 +443,7 @@ export class FakeDb {
     this.inbox.length = 0
     this.approvals.clear()
     Object.assign(this.folders, { folders: [], pinned: [] })
+    this.push.devices = []
     return person
   }
 
@@ -418,6 +469,20 @@ export class FakeDb {
   nextId(prefix: string) {
     this.seq += 1
     return `${prefix}_${this.seq.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+  }
+
+  /** Whether the app reaches the server; `nawahFake.setOnline(false)` pulls the plug. */
+  online = true
+  /** The messages of a chat come only once this resolves: to look at a chat while it loads. */
+  hold: Promise<void> | null = null
+  private readonly plugs = new Set<(online: boolean) => void>()
+  setOnline(online: boolean) {
+    this.online = online
+    for (const f of this.plugs) f(online)
+  }
+  onPlug(f: (online: boolean) => void) {
+    this.plugs.add(f)
+    return () => this.plugs.delete(f)
   }
 
   listen(f: (e: LiveEvent) => void) {
@@ -566,7 +631,8 @@ export class FakeDb {
       if (!this.members.some((m) => m.groupId === g.id && m.memberId === this.meId)) continue
       rows.push(this.groupRow(g))
     }
-    return rows.sort((a, b) => activity(b) - activity(a))
+    const sorted = rows.sort((a, b) => activity(b) - activity(a))
+    return this.options.chats === "none" ? [] : this.options.chats === "one" ? sorted.slice(0, 1) : sorted
   }
 
   private groupRow(g: Group): HomeRow {
@@ -595,6 +661,39 @@ export class FakeDb {
       const g = this.groups.get(chat.id)
       if (g) this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(g) })
     } else this.emitHomeFor(chat.id)
+  }
+
+  /** A person I have a chat with, whose last message is this old. */
+  private addChat(key: string, name: string, body: string, minutes: number) {
+    const color = ["#2a7cab", "#c04a68", "#1c8274", "#b0602a", "#6a5fdb"][key.length % 5]!
+    const like = this.people.get("p_hussein")!
+    this.people.set(key, { ...like, id: id(key), handle: key, displayName: name, avatarColor: color })
+    this.status.set(key, this.status.get("p_hussein")!)
+    // Not through `openChat`: it tells the whole list of each new chat, and asks a stranger first.
+    const chat = this.addConversation("chat")
+    this.participants.get(chat.id)!.set(this.meId, 0).set(key, 0)
+    this.insertMessage({ conversationId: chat.id, authorId: key, body, createdAt: this.now() - minutes * 60_000 })
+    // Old news: read.
+    if (minutes % 9 !== 0) this.participants.get(chat.id)?.set(this.meId, Number.MAX_SAFE_INTEGER)
+  }
+  private seedMany(count: number) {
+    const said = [
+      "See you there 👍",
+      "Found it, thanks",
+      "Who brings the tent?",
+      "شكرًا، بقراها الليلة",
+      "The numbers are in",
+    ]
+    for (let i = 0; i < count; i++)
+      this.addChat(`p_many_${i}`, `Person ${i + 1}`, said[i % said.length]!, 2000 + i * 37)
+  }
+  private seedLong() {
+    this.addChat(
+      "p_long",
+      "Abdulrahman Alexander Konstantinopoulos-Featherstonehaugh of the Saturday Book Club",
+      "https://example.com/a/very/long/address/that/does/not/break/anywhere/at/all?with=many&other=parts",
+      1,
+    )
   }
 
   /** Two folders, a pin and a muted Group, so fake mode shows the folder bar. */
@@ -1549,14 +1648,15 @@ export class FakeDb {
       .map((m) => this.read(m))
   }
 
-  thread(rootId: string) {
+  thread(rootId: string, beforeSeq: number | null = null, limit = 100) {
     const root = this.find(rootId)
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
     return {
       root: this.hidden.has(root.id) ? this.tombstone(root) : this.read(root),
       replies: (this.messages.get(root.conversationId) ?? [])
-        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id))
+        .filter((m) => m.threadRootId === rootId && !this.hidden.has(m.id) && (beforeSeq === null || m.seq < beforeSeq))
+        .slice(-limit)
         .map((m) => this.read(m)),
       subscribed: this.following.has(rootId),
       mutedUntil: this.chats.threadMutedUntil(rootId),
@@ -2075,7 +2175,11 @@ export class FakeDb {
 
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
-    if (m.authorId !== this.meId) {
+    const channel = this.channels.byConversation(c.id)
+    if (m.authorId !== this.meId && channel) {
+      if (!this.channels.amAdmin(channel.id))
+        throw new FakeError("Forbidden", "Only the author can delete a message here")
+    } else if (m.authorId !== this.meId) {
       const groupId = this.groupOf(c)
       const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
       if (role !== "owner" && role !== "admin")
@@ -3226,6 +3330,29 @@ export class FakeDb {
 
   // ---- seed --------------------------------------------------------------------
 
+  /** Two people who never stop: short and long messages, runs, several days, Arabic, reactions and answers. */
+  private seedLongChat(count: number) {
+    const them = "p_zahraa"
+    const chat = this.addConversation("chat", { createdAt: this.now() - 400 * DAY })
+    const list: Array<Message> = []
+    this.messages.set(chat.id, list)
+    for (let i = 0; i < count; i++) {
+      const author = i % 7 < 4 || i >= count - 40 ? them : this.meId
+      const m = this.insertMessage({
+        conversationId: chat.id,
+        authorId: author,
+        body: `${LONG_LINES[(i * 7) % LONG_LINES.length]!} (${i + 1})`,
+        createdAt: this.now() - (count - i) * 9 * MIN,
+      })
+      if (i % 11 === 0) list[i] = { ...m, reactions: [{ emoji: "👍", memberIds: [id(this.meId)], sticker: null }] }
+      if (i % 17 === 5) this.replyToIds.set(m.id, list[i - 3]!.id)
+    }
+    this.participants
+      .get(chat.id)!
+      .set(this.meId, list.at(-41)?.seq ?? 0)
+      .set(them, list.at(-1)?.seq ?? 0)
+  }
+
   private seed() {
     const t0 = this.now()
     const person = (
@@ -3850,6 +3977,19 @@ export class FakeDb {
     void omar
   }
 }
+
+const LONG_LINES = [
+  "Morning!",
+  "Can you send me the photos from Friday?",
+  "The train is ten minutes late again, so I will walk from the old station and meet everyone at the corner.",
+  "Yes",
+  "هل وصلت الرسالة؟ سأكون هناك بعد الظهر إن شاء الله",
+  "I read the whole thing twice. The first part is good, the second part needs an example, and the last page can go: nobody will miss it, and the text gets easier to read without it.",
+  "Ok 👍",
+  "Dinner at eight?",
+  "تمام",
+  "Two things:\n- bring the charger\n- call Mama",
+] as const
 
 const activity = (row: HomeRow) =>
   row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)

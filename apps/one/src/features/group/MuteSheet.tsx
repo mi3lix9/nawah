@@ -4,9 +4,9 @@ import { type ChatRef, type GroupId, isMuted, type NotifyLevel, type RoomWithUnr
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Choice, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
+import { LEVELS } from "../shell/levels.ts"
+import { saveLevel } from "../shell/saveLevel.ts"
 import { reloadGroup } from "./data.ts"
-
-const LEVELS: ReadonlyArray<NotifyLevel> = ["all", "mentions", "nothing"]
 
 /** My mute and level of a Group, or of one of its Rooms (`room`); null for a Group that isn't in my list. */
 export const useNotify = (groupId: GroupId, room?: RoomWithUnread) => {
@@ -21,7 +21,7 @@ export const useNotify = (groupId: GroupId, room?: RoomWithUnread) => {
   const name = iso(room ? `#${room.room.name}` : row.group.name)
   const until = room ? room.mutedUntil : row.mutedUntil
   /** The Room's own fields live in its Group. */
-  const patch = (change: Partial<Pick<RoomWithUnread, "level" | "mutedUntil">>) =>
+  const patch = (change: Pick<RoomWithUnread, "mutedUntil">) =>
     session.update((s) => {
       const view = s.groups[groupId]
       if (!room || !view) return s
@@ -54,22 +54,7 @@ export const useNotify = (groupId: GroupId, room?: RoomWithUnread) => {
     /** null: the Room follows its Group. */
     level: room ? room.level : row.level,
     groupLevel: row.level,
-    setLevel: (level: NotifyLevel | null) => {
-      if (room) patch({ level })
-      else
-        session.update((s) => ({
-          ...s,
-          home: s.home.map((r) => (r === row || homeRowRef(r).id === groupId ? { ...r, level: level ?? "all" } : r)),
-        }))
-      session.call("chats.setLevel", { chat, level }).catch((e: Error) => {
-        if (!room)
-          session.update((s) => ({
-            ...s,
-            home: s.home.map((r) => (homeRowRef(r).id === groupId ? { ...r, level: row.level } : r)),
-          }))
-        fail(e)
-      })
-    },
+    setLevel: (level: NotifyLevel | null) => void saveLevel(session, chat, level).catch(fail),
   }
 }
 

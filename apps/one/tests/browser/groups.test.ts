@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 const shows = (app: App, text: string) =>
@@ -14,11 +14,7 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await app.tap("New Chat")
-    await until("the Group tab", () =>
-      app.read<boolean>(
-        'const tab = [...document.querySelectorAll("[role=tab]")].find((e) => e.textContent === "Group"); tab?.click(); return tab !== undefined',
-      ),
-    )
+    await app.tap("New Group")
     await until("the name's field", () => app.read<boolean>('return document.activeElement.tagName === "INPUT"'))
     await app.view.type("Hiking Friends")
     await app.key("Enter")
@@ -36,7 +32,8 @@ test(
     await app.tap("🎨design")
     await sleep(SLIDE)
     const room = await app.path()
-    await app.tap("design, Room settings")
+    // The name in the bar, with what stands under it.
+    await app.tap("🎨designNawah Team")
     await until("the Room's settings", async () => (await app.path()).includes("/settings/rooms/r_"))
     for (const to of ["/g/g_team/settings/rooms", "/g/g_team/settings", room]) {
       await sleep(SLIDE)

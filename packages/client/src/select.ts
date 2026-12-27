@@ -1,4 +1,5 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
+import { perStore } from "./perStore.ts"
 import {
   type Channel,
   type BotWithStatus,
@@ -76,7 +77,7 @@ export const botWho = (b: BotWithStatus): Who => ({
 })
 
 /** Everyone the store knows about, by member id. */
-export const directory = (store: Store): ReadonlyMap<string, Who> => {
+export const directory = perStore((store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {
@@ -123,7 +124,7 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
   store.bots.forEach(bot)
   if (store.me) person(store.me)
   return out
-}
+})
 
 export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
   dir.get(id) ?? {
@@ -188,8 +189,16 @@ export const dayLabel = (t: number, now: number) => {
   return new Date(t).toLocaleDateString(intlTag(), { weekday: "long", month: "short", day: "numeric" })
 }
 
-export const timeLabel = (t: number) =>
-  new Date(t).toLocaleTimeString(intlTag(), { hour: "2-digit", minute: "2-digit" })
+/** Made once a language: every message has a time, and making one costs far more than using it. */
+const clocks = new Map<string | undefined, Intl.DateTimeFormat>()
+const clock = () => {
+  const tag = intlTag()
+  const made = clocks.get(tag) ?? new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit" })
+  clocks.set(tag, made)
+  return made
+}
+
+export const timeLabel = (t: number) => clock().format(t)
 
 /** Home list time: hh:mm today, else a short date. */
 export const rowTime = (t: number, now: number) =>

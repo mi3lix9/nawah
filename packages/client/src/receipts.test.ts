@@ -288,4 +288,12 @@ describe("marks and loading", () => {
     )
     assert.deepStrictEqual(withLoaded(emptyStore, "c2", view, []).messages["c2"], [])
   })
+  it("withLoaded drops older pages the newest one doesn't reach: what is between would never load", () => {
+    const at = (seq: number) => msg({ id: `m${seq}` as never, seq })
+    const s = { ...emptyStore, messages: { c1: [at(1), at(2)] } }
+    const seqs = (page: ReadonlyArray<Message>) =>
+      withLoaded(s, "c1", {} as never, page).messages["c1"]!.map((m) => m.seq)
+    assert.deepStrictEqual(seqs([at(9), at(10)]), [9, 10])
+    assert.deepStrictEqual(seqs([at(2), at(3)]), [1, 2, 3])
+  })
 })

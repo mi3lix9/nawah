@@ -170,7 +170,7 @@ export const PostList = ({
         motion={STILL}
         {...(fromEnd ? { followEnd: true } : {})}
         header={<div style={{ paddingTop: top }}>{header}</div>}
-        footer={<div style={{ paddingBottom: bottom }}>{footer}</div>}
+        end={<div style={{ paddingBottom: bottom }}>{footer}</div>}
         keyboardDismissMode="on-drag"
         onViewportLayout={(e) => {
           view.current.height = e.height

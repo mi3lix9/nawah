@@ -48,12 +48,12 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
   const dragging = useFileDrop(drop && media, addFiles)
   const sendFiles = (picked: ReadonlyArray<Picked>, caption: string) => {
     const ok = fitting(picked)
-    if (ok.length > 0) sendContent(session, draftKey, { files: ok }, caption, toast)
+    if (ok.length > 0) sendContent(session, draftKey, { files: ok }, caption)
     setFiles([])
     setSheet(false)
   }
   const send = (content: NewContent) => {
-    sendContent(session, draftKey, { content }, "", toast)
+    sendContent(session, draftKey, { content }, "")
     setForm(null)
     setSheet(false)
   }

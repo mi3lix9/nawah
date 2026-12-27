@@ -7,7 +7,7 @@ import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/con
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
-import { onForgetAccount } from "../session/account.ts"
+import { onForgetAccount, onForgetPerson } from "../session/account.ts"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
@@ -52,14 +52,13 @@ export type SharePage =
   /** Pick a chat to put the link in. */
   | { readonly _tag: "chat" }
 
-/** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
-/** A new rule set, not saved yet: `rank` places it in my list on Save. */
-export type NewStatusRulesSheet = {
-  readonly _tag: "NewStatusRules"
+/** A rule set being made (a ready one's copy, or blank), not saved yet: `rank` places it in my list when it is. */
+export interface NewRuleSet {
   readonly draft: import("@nawah/contracts").StatusRuleGroupDraft
   readonly rank: import("@nawah/client").PresetRank
 }
 
+/** The open sheet or dialog: what it is about. Its form fields are the sheet's own state. */
 export type Sheet =
   /** Adding people to a Group. `first`: straight to its invite link, or to adding a Bot. */
   | { readonly _tag: "AddMembers"; readonly groupId: string; readonly first?: "link" | "bots" }
@@ -96,35 +95,19 @@ export type Sheet =
       readonly automationId: string | null
       readonly groupId?: string
     }
-  | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
-  /** Status rules (specs/status-rules): the template list; a new rule set being made (a template's copy or blank),
-   *  kept here until Save; a saved set's rules; a rule's editor (in a saved set, or in the new set `draft`, which it
-   *  returns to); a place's editor (`back`: the sheet to go back to; `slot`: the new set's rule place it fills). */
-  | { readonly _tag: "AddStatusRules" }
-  | NewStatusRulesSheet
-  | { readonly _tag: "StatusRuleGroup"; readonly groupId: string }
+  /** My account: status, Do not disturb, notifications and theme, from any screen (features/settings/AccountSheet.tsx). */
   | {
-      readonly _tag: "EditStatusRule"
-      readonly groupId: string
-      readonly ruleId: string | null
-      readonly draft?: undefined
-    }
-  | {
-      readonly _tag: "EditStatusRule"
-      readonly groupId: null
-      readonly ruleId: string | null
-      readonly draft: NewStatusRulesSheet
-    }
-  | {
-      readonly _tag: "EditPlace"
-      readonly placeId: string | null
-      readonly back?: Sheet
-      readonly slot?: import("@nawah/client").PlaceSlot
+      readonly _tag: "Account"
+      /** What was pressed: with room for it, the sheet stands beside it. */
+      readonly opener?: unknown
     }
   /** A photo, full size; `key` is its `photoKey`, null without a photo: then its initials on `color`. */
   | { readonly _tag: "PhotoView"; readonly key: string | null; readonly name: string; readonly color?: string }
   | { readonly _tag: "ChangePassword" }
+  | { readonly _tag: "SignOut" }
+  /** My personal invite link (features/settings/InviteSheet.tsx). */
+  | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
@@ -135,6 +118,12 @@ export type Sheet =
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   | { readonly _tag: "HtmlPage"; readonly messageId: string; readonly title: string }
   | { readonly _tag: "DeleteMessages"; readonly ids: ReadonlyArray<string> }
+  /** The photos or files of an album I sent, to take one out. */
+  | { readonly _tag: "AlbumItems"; readonly messageId: string }
+  /** Say no to somebody who asks to chat. */
+  | { readonly _tag: "DeleteRequest"; readonly conversationId: string; readonly name: string }
+  /** Who read my message, and whom it only reached. */
+  | { readonly _tag: "ReadBy"; readonly messageId: string }
   /** "Pin this message?" with its one checkbox by chat type. */
   | { readonly _tag: "PinMessage"; readonly messageId: string }
   /** "Unpin all", asked once, for a flow (a thread's when `threadRootId` is set). */
@@ -143,7 +132,6 @@ export type Sheet =
   | { readonly _tag: "Forward"; readonly ids: ReadonlyArray<string> }
   /** Add to contacts, or Edit contact: my name for them. */
   | { readonly _tag: "EditContact"; readonly personId: string }
-  | { readonly _tag: "ConfirmRemoveContact"; readonly personId: string; readonly name: string }
   /** Block (or unblock) someone, after a confirm. */
   | { readonly _tag: "ConfirmBlock"; readonly personId: string; readonly name: string; readonly block: boolean }
   /** A person picker: a privacy rule's "Always allow" / "Never allow" (`key`), Blocked people, or a new Contact. */
@@ -176,8 +164,6 @@ export type Sheet =
   | { readonly _tag: "PostEmoji"; readonly messageId: string }
   /** Find people, to write to or to add to my Contacts. */
   | { readonly _tag: "AddPerson"; readonly query?: string }
-  /** My own link: whoever opens it lands in a chat with me. */
-  | { readonly _tag: "InvitePerson" }
   /** How much a chat tells me. */
   | { readonly _tag: "ChatLevel"; readonly chat: import("@nawah/contracts").ChatRef; readonly name: string }
   /** My story: add one, look at what shows now, my past ones. `groupId`: one for that Group. */
@@ -205,6 +191,8 @@ export type Sheet =
 
 export interface Ui {
   readonly sheet: Sheet | null
+  /** The rule set being made, until it is turned on. */
+  readonly newRules: NewRuleSet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
   readonly missing: string | null
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
@@ -222,7 +210,8 @@ export interface Ui {
   /** The open Thread's root message. The address says it (`?thread=`, ./nav.ts) and the shell keeps it here for whoever
    *  reads one slice; in a threads-mode Bot chat, whose open Thread is the page itself, it lives only here. */
   readonly threadRootId: string | null
-  /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked, in pick order. */
+  /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked (nothing yet: `[]`), in pick
+   *  order. */
   readonly selecting: {
     readonly pane: "main" | "thread"
     readonly where: string
@@ -250,6 +239,14 @@ export interface Ui {
   readonly threadRename: string | null
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
+  /** Search from every screen, in the chat list's place; null while it is closed. */
+  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  /** What I looked for last, newest first. Kept on this device, and gone with the account. */
+  readonly lastSearches: ReadonlyArray<string>
+  /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
+  readonly picking: ReadonlyArray<string> | null
+  /** Which chats the list shows. */
+  readonly listKind: import("./select.ts").ListKind
   /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
   readonly search: {
     readonly conversationId: string
@@ -264,10 +261,17 @@ export interface Ui {
   readonly replyingTo: Readonly<Record<string, string>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
-  /** The message being edited in place, and its text so far. */
-  readonly editing: { readonly messageId: string; readonly body: string; readonly picks: StickerPicks } | null
+  /** The message being edited, and the composer (its draft key) that edits it. Its text is the draft under
+   *  `editKey(messageId)`, so what was being written there before is still there after. */
+  readonly editing: { readonly messageId: string; readonly key: string } | null
+  /** Messages deleted here whose Undo is still open: gone from every list, not yet from the server. */
+  readonly goneIds: ReadonlyArray<string>
+  /** The same for one photo or file of an album (its media id). */
+  readonly goneItems: ReadonlyArray<string>
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
   readonly pending: Readonly<Record<string, Pending>>
+  /** How many messages I sent in each conversation or Thread since the app started: its list goes to each one. */
+  readonly sentCounts: Readonly<Record<string, number>>
   /** The thread composer's "Also send to room". */
   readonly alsoSendToRoom: boolean
   /** Composers set to "Internal note" (a Room with a Connection), by draft key; absent: Reply, which goes out. */
@@ -329,6 +333,8 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId: string | null
   readonly failed: boolean
+  /** Why, in words. */
+  readonly error?: string
   /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
   readonly content?: NewContent | null
   /** Files to upload first (shown on the pending bubble), then sent as one media message. */
@@ -350,6 +356,7 @@ const wallpaperPref = readPref("chatWallpaper.image")
 
 let state: Ui = {
   sheet: null,
+  newRules: null,
   missing: null,
   newOpen: false,
   drafts: {},
@@ -373,13 +380,20 @@ let state: Ui = {
   pinsPanel: null,
   threadRename: null,
   startingThread: null,
+  find: null,
+  lastSearches: parseRecent(readPref("searches")),
+  picking: null,
+  listKind: "all",
   search: null,
   botThreadsQuery: "",
   botDrawer: false,
   replyingTo: {},
   linkDismissed: {},
   editing: null,
+  goneIds: [],
+  goneItems: [],
   pending: {},
+  sentCounts: {},
   alsoSendToRoom: false,
   internalNote: {},
   teamRunPanel: null,
@@ -408,6 +422,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
+  lastSearches: ["searches", (v) => (v.length === 0 ? null : JSON.stringify(v))],
   recentStickers: ["sticker.recent", (v) => JSON.stringify(v)],
   suggestStickers: ["sticker.suggest", (v) => (v ? "1" : "0")],
   panelTab: ["emoji.tab", (v) => v],
@@ -448,6 +463,7 @@ onForgetAccount(() => {
   const device = Object.fromEntries((Object.keys(persisted) as Array<keyof Ui>).map((k) => [k, state[k]]))
   setUi({ ...initial, ...device, joined })
 })
+onForgetPerson(() => setUi({ lastSearches: [] }))
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))

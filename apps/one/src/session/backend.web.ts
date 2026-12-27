@@ -1,9 +1,12 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
 // of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
-// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
-// `&fresh` (an account made a moment ago), `&down` (no answer).
+// More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
+// (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
+// `&pick` (the app lets me choose the server, as on a phone).
+// `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
+// `&long=10000`: a Chat of that many messages.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -31,7 +34,7 @@ const fakeRules = () =>
     ...(JSON.parse(query.get("rules") ?? "{}") as object),
   })
 
-export const pickable = false
+export const pickable = fake && query.has("pick")
 
 /** The server sheet never shows on the web (its server is the page origin); `?fake=1` is the web's demo. */
 export const demoAllowed = false
@@ -50,12 +53,23 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          longChat: Number(query.get("long")) || 0,
+          push: !query.has("nopush"),
+          owner: !query.has("guest"),
+          blocked: Number(query.get("blocked") ?? 0),
+          ...(query.has("chats") ? { chats: query.get("chats") as "many" } : {}),
           big: query.has("big"),
           member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
+        // Somebody I don't know asks to chat.
+        if (query.has("asks"))
+          db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
+        const net = query.get("net")
+        if (net === "down") db.trouble.setOnline(false)
+        if (net === "slow" || net === "error") db.trouble.all = net
         for (const tag of query.get("wait")?.split(",") ?? []) db.trouble.hold.add(tag)
         for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
         if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)

@@ -1,150 +1,405 @@
-// The message list's scroll area on Android/iOS: one/ui's VirtualList, starting at the end and following it, with the
-// day floating over it while it scrolls.
+// The message list, on every platform: One's VirtualList, which draws only the rows near the screen, starts at the end and
+// follows it, and holds the first message on screen where it is when older ones load, a picture gets its size or the
+// window is resized. Around it: the day that floats over it while it scrolls, and the way back to the newest message.
 import * as UI from "one/ui"
-import { type ReactNode, useEffect, useRef } from "react"
-import { cn } from "../../ui/index.ts"
-import { DayFloat, useFloatingDay } from "./DayFloat.tsx"
+import { Values } from "one/values"
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useVisible } from "../../app/visible.ts"
+import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
+import { KeepLive, PageList } from "../../ui/index.ts"
+import { DayFloat, type ShowDay } from "./DayFloat.tsx"
+import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
-import { mountList } from "./reveal.ts"
+import { setTabStop } from "./message/tabStop.ts"
+import { newestOnScreen } from "./onScreen.ts"
+import { mountList, type Where } from "./reveal.ts"
+import type { Insets } from "./Talk.tsx"
+import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
-export const Scroller = (o: {
+const web = process.env.ONE_PLATFORM === "web"
+
+/** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
+const motionOf = (atOnce: () => boolean) => {
+  const move = {
+    layout: () => {
+      if (atOnce()) return { progress: Values.value(1), finished: Promise.resolve() }
+      const progress = Values.value(0)
+      return { progress, finished: spring(progress, 1, snappy) }
+    },
+  }
+  // Older messages land at once: what I am reading stays where it is.
+  return { prepend: null, append: move, insert: move, remove: move, move, resize: move }
+}
+
+// The same function on every draw: with a new one the list would go through all of its rows again.
+const keyOf = (r: Row) => r.key
+
+interface Drawn {
+  readonly row: Row
+  readonly el: HTMLElement
+}
+/** A row of the list, known by its key in `drawn` for as long as it is drawn. */
+const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const mine = { row, el: box.current! }
+    drawn.set(row.key, mine)
+    return () => {
+      if (drawn.get(row.key) === mine) drawn.delete(row.key)
+    }
+  }, [row, drawn])
+  return <div ref={box}>{row.node}</div>
+}
+
+/** Further than this from the end, the way back shows. */
+const AWAY = 160
+const REST = 150
+/** How often what is on screen is looked at while the list moves. */
+const LOOK = 150
+/** Longer than the glide to the end. */
+const ARRIVE = 700
+/** From when the first unread message is drawn: long enough for the rows around it to be measured. */
+const SETTLE = 500
+/** If it is never drawn, the list shows as it is. */
+const GIVE_UP = 4000
+/** Space between the bar and the first message, and between the last one and the composer. */
+const GAP = 12
+
+export const Scroller = ({
+  rows,
+  pane,
+  label,
+  insets,
+  head,
+  empty,
+  onTop,
+  onSeen,
+  sent = 0,
+  wrote = false,
+}: {
   rows: ReadonlyArray<Row>
-  glass: boolean
+  pane: Where
   label: string
+  insets: Insets
+  /** Above the rows, scrolling with them (a Thread's first message). */
   head?: ReactNode
   empty?: ReactNode
-  className?: string
-  listClassName?: string
+  /** Near the top: load an older page. */
   onTop?: () => void
-  /** Web only (Scroller.web.tsx). */
-  keepScrollOn?: unknown
+  /** The newest message on screen (its `seq`; 0: none of them), while somebody can see it; null once the list is gone. */
+  onSeen?: (seq: number | null) => void
+  /** Goes up with every message I send: the list goes to it from wherever it was. */
+  sent?: number
+  /** I wrote here before the list was there: it opens at its end, not at the first unread message. */
+  wrote?: boolean
 }) => {
-  // Each row's top in the list, by key: rows shift when older ones load, and their frames come again.
-  const tops = useRef(new Map<string, number>())
-  const day = useFloatingDay()
-  const handle = useRef<UI.VirtualListHandle>(null)
-  const rows = useRef(o.rows)
-  rows.current = o.rows
-  useEffect(() => mountList({ rows: () => rows.current, handle: () => handle.current }), [])
-  // Unfolding or resizing wraps every message again: the one I was reading stays where it was, or the newest if I was
-  // there. Where I am is noted once the list rests, and not while a new width lays it out: the list moves by itself then.
-  const place = useRef<{ readonly key: string; readonly y: number } | null>(null)
-  const live = useRef({ offset: 0, atEnd: true, width: 0, fitting: false })
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const note = () => {
-    const { offset, atEnd } = live.current
-    let at: typeof place.current = null
-    if (!atEnd)
-      for (const r of rows.current) {
-        const top = tops.current.get(r.key)
-        if (top === undefined) continue
-        if (top > offset + under.top) break
-        at = { key: r.key, y: top - offset }
-      }
-    place.current = at
+  const list = useRef<UI.VirtualListHandle>(null)
+  const visible = useVisible()
+  // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
+  // they are drawn, and each one moves the rest.
+  const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
+  const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
+  latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
+  useEffect(
+    () =>
+      mountList({
+        pane,
+        rows: () => latest.current.rows,
+        handle: () => list.current,
+        top: () => latest.current.insets.top + GAP,
+      }),
+    [pane],
+  )
+
+  const box = useRef<HTMLDivElement>(null)
+  const [drawn] = useState(() => new Map<string, Drawn>())
+  const nodeOf = useCallback((r: Row) => <DrawnRow row={r} drawn={drawn} />, [drawn])
+  /** The rows from `first` up to `end` are drawn, or about to be. */
+  const range = useRef({ first: 0, end: 0 })
+  /** Where a row stands now, from the top of the list's window. Measured: `onRowFrame` tells a row's place when that row is
+   *  drawn, and not when the rows above it push it. */
+  const placeOf = (el: HTMLElement) => {
+    const { top, height } = el.getBoundingClientRect()
+    return { y: top - (box.current?.getBoundingClientRect().top ?? 0), height }
   }
-  const moved = () => {
-    if (live.current.fitting) return
-    clearTimeout(timer.current)
-    timer.current = setTimeout(note, 150)
+  const topOf = (i: number) => {
+    const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
+    return el && placeOf(el).y
+  }
+  /** The last row that starts above `line`, by halving; before the first drawn one: none. */
+  const rowAt = (line: number) => {
+    let from = range.current.first
+    let to = Math.min(range.current.end, latest.current.rows.length)
+    while (from < to) {
+      const middle = (from + to) >> 1
+      if ((topOf(middle) ?? Infinity) <= line) from = middle + 1
+      else to = middle
+    }
+    return from - 1
+  }
+  const height = useRef(0)
+  const width = useRef(0)
+  const [away, setAway] = useState(false)
+  /** The newest message that has been on screen, for the count on the way back. */
+  const [seen, setSeen] = useState(0)
+
+  useLayoutEffect(() => {
+    if (settled) return
+    let frame = 0
+    const start = performance.now()
+    /** When the first unread message was first drawn; until then there is nothing to stand still. */
+    let since = 0
+    let still = 0
+    let was = Number.NaN
+    const step = () => {
+      const index = latest.current.rows.findIndex((r) => r.unread)
+      if (index < 0) return setSettled(true)
+      const time = performance.now()
+      const now = topOf(index)
+      if (now !== undefined) {
+        since ||= time
+        still = Math.abs(now - was) < 1 ? still + 1 : 0
+        was = now
+      }
+      if (still >= 2 || (since > 0 && time - since > SETTLE) || time - start > GIVE_UP) return setSettled(true)
+      if (still === 0)
+        list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
+      frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [settled])
+
+  // What is on screen is seen, once the list stands where it opens and as it moves.
+  const looking = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const look = () => {
+    looking.current ??= setTimeout(() => {
+      looking.current = undefined
+      const { insets, onSeen, shown } = latest.current
+      if (!shown || !onSeen || height.current === 0) return
+      onSeen(newestOnScreen([...drawn.values()], placeOf, insets.top, height.current - insets.bottom))
+    }, LOOK)
+  }
+  useEffect(look, [rows, settled, visible, insets.bottom])
+  useEffect(
+    () => () => {
+      clearTimeout(looking.current)
+      latest.current.onSeen?.(null)
+    },
+    [],
+  )
+
+  // One says once that the start is near, and again only after it was left: somebody who waits up there gets page after page.
+  const offset = useRef(0)
+  const top = rows[0]?.key
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!following.current && offset.current < height.current / 2) latest.current.onTop?.()
+    }, LOOK)
+    return () => clearTimeout(timer)
+  }, [top])
+
+  // Another width wraps every message again, and the list holds its topmost row, which is under the bar: what is being
+  // read is the first one below it. Known once the list rests, it goes back to where it was; at the end the list stays there.
+  const start = useRef<HTMLDivElement>(null)
+  const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
+  const fitting = useRef(0)
+  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
+  const note = () => {
+    const { rows, insets } = latest.current
+    const i = rowAt(insets.top) + 1
+    const y = topOf(i)
+    reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
   }
   const fit = () => {
-    const at = place.current
-    if (at === null) return void handle.current?.scrollToEnd({ animated: false })
-    const index = rows.current.findIndex((r) => r.key === at.key)
-    if (index >= 0) void handle.current?.scrollToIndex({ index, viewPosition: 0, viewOffset: at.y, animated: false })
-  }
-  const resized = (e: { width: number }) => {
-    const before = live.current.width
-    live.current.width = e.width
-    if (before === 0 || before === e.width) return
-    clearTimeout(timer.current)
-    live.current.fitting = true
-    // Again once the rows around it have their new heights.
-    fit()
-    timer.current = setTimeout(() => {
-      fit()
-      timer.current = setTimeout(() => {
-        fit()
-        live.current.fitting = false
-      }, 250)
-    }, 120)
-  }
-  // The topmost message under the chip: the last measured row starting above it.
-  const topAt = (offset: number) => {
-    let at: number | undefined
-    for (const r of o.rows) {
-      const y = tops.current.get(r.key)
-      if (y === undefined || r.at === undefined) continue
-      if (at !== undefined && y > offset + 40) break
-      at = r.at
+    const place = reading.current
+    if (!place) return
+    const began = performance.now()
+    let still = 0
+    cancelAnimationFrame(fitting.current)
+    const step = () => {
+      const index = latest.current.rows.findIndex((r) => r.key === place.key)
+      const want = latest.current.insets.top + place.y
+      const now = topOf(index)
+      still = now !== undefined && Math.abs(now - want) <= 1 ? still + 1 : 0
+      const time = performance.now() - began
+      // Rows around it may still be measured after it first stands right.
+      if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
+      // By what is measured, while it is drawn: the way to a row by its number is a guess until all before it are measured,
+      // and the list says how far it is scrolled only later, so its start is measured too.
+      const from = start.current && -placeOf(start.current).y
+      if (now === undefined || from === null) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
+      else if (still === 0) list.current?.scrollTo({ y: from + now - want, animated: false })
+      fitting.current = requestAnimationFrame(step)
     }
-    return at
+    // After the list's own hold: both at once would go twice as far.
+    fitting.current = requestAnimationFrame(step)
   }
-  // Glass (a chat over its wallpaper): the list runs under the top bar and the composer, as on the web (app.css
-  // `.glass-scroll`), with spacers keeping the first and last message clear at rest, and fades out under both.
-  const list = (
-    <UI.VirtualList
-      ref={handle}
-      items={o.rows}
-      itemKey={(r) => r.key}
-      renderItem={(r) => r.node}
-      estimatedRowHeight={72}
-      overscan={6}
-      followEnd
-      // New messages, edits and removals animate into place (One's defaults); a page of older ones loading above
-      // lands at once, so what I'm reading doesn't move.
-      motion={{ prepend: null }}
-      header={
-        <div className={o.listClassName} style={o.glass ? { paddingTop: under.top } : undefined}>
-          {o.head}
-        </div>
-      }
-      {...(o.glass ? { footer: <div style={{ height: under.bottom }} /> } : {})}
-      empty={o.empty}
-      keyboardDismissMode="interactive"
-      style={{ flex: 1 }}
-      onRowFrame={(i, frame) => {
-        const r = o.rows[i]
-        if (r) tops.current.set(r.key, frame.y)
-      }}
-      onScrollOffsetChange={(offset) => {
-        day.show(topAt(offset))
-        live.current.offset = offset
-        moved()
-      }}
-      onScroll={(e) => {
-        live.current.atEnd = e.followingEnd
-        moved()
-      }}
-      onViewportLayout={resized}
-      {...(o.onTop ? { onStartReached: o.onTop } : {})}
-    />
-  )
+  useEffect(() => () => cancelAnimationFrame(fitting.current), [])
+
+  // Once the list rests, Tab leads to the last message on screen; the arrow keys walk from there.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const rest = () => {
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      if (fitting.current === 0) note()
+      const { rows, insets } = latest.current
+      const lowest = rowAt(height.current - insets.bottom - 24)
+      const last = rows.findLastIndex((r, i) => r.id !== undefined && i <= lowest)
+      setTabStop(pane, rows[last]?.id ?? rows.findLast((r) => r.id !== undefined)?.id ?? null)
+    }, REST)
+  }
+  useEffect(() => {
+    if (settled) rest()
+    return () => clearTimeout(resting.current)
+  }, [settled, rows.length])
+
+  /** Goes to the newest message, and sees that it gets there: on a slow device rows still being measured move the end. */
+  const following = useRef(true)
+  const arriving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const toEnd = (animated: boolean) => {
+    list.current?.scrollToEnd({ animated })
+    let tries = 0
+    const check = () => {
+      if (following.current || ++tries > 6) return
+      list.current?.scrollToEnd({ animated: false })
+      arriving.current = setTimeout(check, ARRIVE)
+    }
+    clearTimeout(arriving.current)
+    arriving.current = setTimeout(check, ARRIVE)
+  }
+  useEffect(() => () => clearTimeout(arriving.current), [])
+
+  const first = useRef(sent)
+  useEffect(() => {
+    if (sent === first.current) return
+    first.current = sent
+    // Still on its way to the first unread message: what I just wrote comes first.
+    setSettled(true)
+    toEnd(settled && !reducedMotion())
+  }, [sent])
+
+  /** Its state is its own: a scroll must not draw the list again. */
+  const showDay = useRef<ShowDay>(() => {})
+  /** The day of the topmost message under the bar. */
+  const topDay = () => {
+    const { rows, insets } = latest.current
+    const line = insets.top + 40
+    const i = rowAt(line)
+    // The day's own line is right here and says it.
+    for (const j of [i - 1, i, i + 1]) {
+      const y = rows[j]?.day ? topOf(j) : undefined
+      if (y !== undefined && y > insets.top - 20 && y < line + 20) return undefined
+    }
+    return rows[i]?.at
+  }
+
+  const newer = away ? countNewer(rows, seen) : 0
   return (
-    <div
-      aria-label={o.label}
-      className={cn("relative flex min-h-0 flex-1 flex-col", o.className)}
-      style={o.glass ? { marginTop: -under.top, marginBottom: -under.bottom } : undefined}
-    >
-      {o.glass ? (
-        // Around a plain view, not the list itself: the fade then always applies, as the web's mask does.
-        <UI.EdgeFade
-          top={{ size: under.top + 56 }}
-          bottom={{ size: under.bottom + 16 }}
-          curve="smooth"
-          style={{ flex: 1 }}
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <Fade>
+        <div
+          ref={box}
+          role="log"
+          aria-live="off"
+          aria-label={label}
+          inert={!settled}
+          className="flex min-h-0 flex-1 flex-col"
+          style={{ opacity: settled ? 1 : 0 }}
         >
-          <div className="flex min-h-0 flex-1 flex-col">{list}</div>
-        </UI.EdgeFade>
-      ) : (
-        list
+          <PageList
+            ref={list}
+            items={rows}
+            itemKey={keyOf}
+            renderItem={nodeOf}
+            estimatedRowHeight={56}
+            overscan={web ? 8 : 6}
+            initialRowCount={16}
+            followEnd
+            // A Thread reads from its first message down, however short.
+            {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
+            {...(settled ? { motion } : {})}
+            header={
+              <div ref={start} className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
+                <KeepLive />
+                {head}
+              </div>
+            }
+            footer={<div style={{ height: insets.bottom + GAP }} />}
+            empty={empty}
+            keyboardDismissMode="interactive"
+            // One grew or shrank: others may have come on screen.
+            onRowFrame={look}
+            onRange={({ first, end }) => {
+              range.current = { first, end }
+              // On its way to the first unread message it passes the last ones: nobody saw those.
+              if (!settled) return
+              const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
+              setSeen((n) => Math.max(n, newest))
+            }}
+            onScrollOffsetChange={(y) => {
+              offset.current = y
+              rest()
+              look()
+            }}
+            onViewportLayout={(e) => {
+              height.current = e.height
+              if (width.current !== 0 && width.current !== e.width) fit()
+              width.current = e.width
+              rest()
+              look()
+            }}
+            onScroll={(e) => {
+              // Somebody's own scroll, not the list following its end.
+              if (e.userInitiated) {
+                clearTimeout(arriving.current)
+                cancelAnimationFrame(fitting.current)
+                fitting.current = 0
+                showDay.current(topDay())
+              }
+              following.current = e.followingEnd
+              setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
+            }}
+            {...(onTop ? { onStartReached: onTop } : {})}
+          />
+        </div>
+      </Fade>
+      {settled ? null : (
+        <div className="absolute inset-0 flex">
+          <TalkSkeleton insets={insets} />
+        </div>
       )}
-      <DayFloat label={day.label} shown={day.shown} />
+      <DayFloat show={showDay} top={insets.top} />
+      <JumpButton
+        shown={away && settled}
+        newer={newer}
+        bottom={insets.bottom}
+        onClick={() => {
+          haptic("select")
+          toEnd(!reducedMotion())
+        }}
+      />
     </div>
   )
 }
 
-/** How far the list runs under the top bar (its capsule row) and under the composer (one line, with its margin). */
-const under = { top: 64, bottom: 76 }
+/** How many of the unread messages are still below. */
+const countNewer = (rows: ReadonlyArray<Row>, seen: number) => {
+  let n = 0
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.seq !== undefined && row.seq <= seen) break
+    if (row.fresh) n++
+  }
+  return n
+}
+
+/** The messages dissolve under the top bar. The web does it with a mask (app.css); Android has none. */
+const Fade = ({ children }: { children: ReactNode }) =>
+  web ? (
+    <div className="talk-fade flex min-h-0 flex-1 flex-col">{children}</div>
+  ) : (
+    <UI.EdgeFade top={{ size: 72 }} curve="smooth" style={{ flex: 1 }}>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+    </UI.EdgeFade>
+  )

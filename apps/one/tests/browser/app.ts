@@ -1,6 +1,7 @@
 // The production build in a headless Chrome, for what One's own locators can't do: resizing the window in the middle of
 // a slide, the mouse, keys. `bun test tests/browser`.
-import { expect } from "bun:test"
+import { expect, test as bunTest } from "bun:test"
+import { AsyncLocalStorage } from "node:async_hooks"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -16,6 +17,9 @@ const freePort = () => {
   return port
 }
 const serve = async () => {
+  // A build that is served already, to run the tests again and again.
+  const given = process.env["APP_URL"]
+  if (given) return { url: given, stop: () => {} }
   const out = mkdtempSync(join(tmpdir(), "nawah-shell-"))
   const url = `http://localhost:${freePort()}`
   if ((await run("build", "--outdir", out).exited) !== 0) throw new Error("one build failed")
@@ -33,17 +37,34 @@ export const stop = async () => {
   served = null
 }
 
+/** What a test opened, to close when it is over: a page is 200 MB, and a run opens more than a hundred. */
+const opened = new AsyncLocalStorage<Array<{ close: () => void }>>()
+
+/** Bun's `test`, which closes the pages it opened. */
+export const test = (name: string, body: () => Promise<unknown>, timeout?: number) =>
+  bunTest(
+    name,
+    () => {
+      const mine: Array<{ close: () => void }> = []
+      return opened.run(mine, body).finally(() => mine.forEach((v) => v.close()))
+    },
+    timeout,
+  )
+
 export const sleep = (ms: number) => Bun.sleep(ms)
 /** Long enough for a pane to slide and its page to be drawn. */
 export const SLIDE = 900
 
-/** Waits until `f` gives something; fails with `what` after 8 s. */
+/** How long a step may take. Only what fails waits this long; a busy machine needs it. */
+const PATIENCE = 25_000
+
+/** Waits until `f` gives something; fails with `what` after 25 s. */
 export const until = async <A>(what: string, f: () => Promise<A>): Promise<NonNullable<A>> => {
-  for (const end = Date.now() + 8000; Date.now() < end; await sleep(40)) {
+  for (const end = Date.now() + PATIENCE; Date.now() < end; await sleep(40)) {
     const got = await f().catch(() => null)
     if (got) return got
   }
-  throw new Error(`waited 8 s for ${what}`)
+  throw new Error(`waited 25 s for ${what}`)
 }
 
 /** Expects `f` to give this, waiting for it while something still moves or draws. */
@@ -55,26 +76,41 @@ export const comes = async <A extends string | number | boolean>(f: () => Promis
 /** What the tests read in the page: the visible things by name, and the panes. */
 const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
-  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && (e.getAttribute("aria-label") ?? e.textContent).startsWith(name))
+  // With or without what is hidden from a screen reader: a photo's initials, a Room's icon.
+  const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
+  const named = (name) => [...document.querySelectorAll("a, button, [role]:not([role=list], [role=listitem])")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
 
-/** Every page starts as on a new device, and keeps what it saves to itself. */
-const OWN_STORAGE = `
-  const kept = new Map()
+/** Every page starts as on a new device, or with `kept` on it, and keeps what it saves to itself. */
+const ownStorage = (kept: Readonly<Record<string, string>>) => `
+  const kept = new Map(Object.entries(${JSON.stringify(kept)}))
   Object.defineProperty(window, "localStorage", { value: {
     getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k),
     clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size },
   } })
 `
 
-export const open = async (path: string, width: number, height: number) => {
+/** With `device`, what this device has kept: the app then talks to a real server, and there is none at this address. */
+export const open = async (
+  path: string,
+  width: number,
+  height: number,
+  device?: (server: string) => Readonly<Record<string, string>>,
+) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
+  opened.getStore()?.push(view)
   const resize = (w: number, h: number) =>
     view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
   const read = <A>(body: string): Promise<A> => view.evaluate(`(() => { ${HELPERS} ${body} })()`) as Promise<A>
+  /** 1 once the page has drawn, 0 when it doesn't get to it. */
+  const frame = () =>
+    Promise.race([
+      view.evaluate("new Promise((r) => requestAnimationFrame(() => r(1)))") as Promise<number>,
+      sleep(1000).then(() => 0),
+    ])
   const mouse = (type: string, x: number, y: number) =>
     view.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 })
   const app = {
@@ -85,16 +121,27 @@ export const open = async (path: string, width: number, height: number) => {
      *  for a moment before it slides in). */
     tap: async (name: string) => {
       let last = ""
+      let calm = 0
       const at = await until(name, async () => {
         const now = await read<{ x: number; y: number; w: number; h: number } | null>(
           `const e = named(${JSON.stringify(name)}); e?.scrollIntoView({ block: "nearest" }); if (!e) return null; const r = box(e); return e.contains(document.elementFromPoint(r.x + r.w / 2, r.y + r.h / 2)) ? r : null`,
         )
-        const still = JSON.stringify(now) === last
+        // On a stalled page a sheet that is about to slide stands as still as one that has arrived: frames must pass too.
+        calm = JSON.stringify(now) === last ? calm + (await frame()) : 0
         last = JSON.stringify(now)
-        return now && still ? now : null
+        return now && calm >= 3 ? now : null
       })
       await mouse("mousePressed", at.x + at.w / 2, at.y + at.h / 2)
       await mouse("mouseReleased", at.x + at.w / 2, at.y + at.h / 2)
+    },
+    /** Picks what starts with this in the open menu ("More" is also the start of "More reactions"). */
+    pick: async (name: string) => {
+      await until(name, () =>
+        read<boolean>(
+          `const i = [...document.querySelectorAll("[role^=menuitem]")].find((e) => seen(e) && e.textContent.startsWith(${JSON.stringify(name)})); i?.click(); return i !== undefined`,
+        ),
+      )
+      await sleep(400)
     },
     drag: async (from: readonly [number, number], by: number) => {
       const [x, y] = from
@@ -124,8 +171,10 @@ export const open = async (path: string, width: number, height: number) => {
   // Several run side by side: each page behaves as the one in front.
   await view.cdp("Emulation.setFocusEmulationEnabled", { enabled: true })
   await until("the server", async () => (await fetch(url)).ok)
-  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: OWN_STORAGE })
-  await view.navigate(`${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
-  await until("the app", () => read<boolean>('return document.querySelector("[data-pane=list], main h1") !== null'))
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? {}) })
+  await view.navigate(device ? `${url}${path}` : `${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
+  await until("the app", () =>
+    read<boolean>('return document.querySelector("[data-pane=list], main h1, [role=alert]") !== null'),
+  )
   return app
 }

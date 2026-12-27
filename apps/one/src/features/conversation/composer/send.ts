@@ -32,14 +32,25 @@ import type { Session } from "../../../session/session.ts"
 import { t } from "../../../i18n.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
+import { findMessage } from "../message/find.ts"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
+/** The draft of a message being changed. */
+export const editKey = (messageId: string) => `e:${messageId}`
 
-/** Where a draft goes: `t:<rootId>` is a thread, anything else a conversation id. */
+/** The row of each message I sent from here: it stays the same row once the server has it, so nothing blinks. */
+const rows = new Map<string, string>()
+export const sentAs = (messageId: string) => rows.get(messageId)
+
+/** Where a draft goes: `t:<rootId>` is a thread, `e:<id>` a message being changed, anything else a conversation id. */
 export const draftTarget = (
   store: Store,
   key: string,
 ): { readonly conversationId: string; readonly threadRootId: string | null } | null => {
+  if (key.startsWith("e:")) {
+    const m = findMessage(store, key.slice(2))
+    return m ? { conversationId: m.conversationId, threadRootId: m.threadRootId } : null
+  }
   if (!key.startsWith("t:")) return { conversationId: key, threadRootId: null }
   const rootId = key.slice(2)
   for (const [conversationId, list] of Object.entries(store.messages)) {
@@ -100,6 +111,11 @@ const chatModeOf = (store: Store, conversationId: string) => {
   return (store.bots.find((b) => sameId(b.bot.id, member?.bot.id)) ?? member)?.bot.chatMode ?? "threads"
 }
 
+const counted = (counts: Readonly<Record<string, number>>, p: Pending) => {
+  const where = p.threadRootId ?? p.conversationId
+  return { ...counts, [where]: (counts[where] ?? 0) + 1 }
+}
+
 const setPending = (clientId: string, f: (p: Pending) => Partial<Pending>) =>
   setUi((u) => {
     const q = u.pending[clientId]
@@ -152,13 +168,7 @@ export const reloadStickers = async (
 }
 
 /** `refitted`: this is the second try, with the stickers' new emoji. */
-const post = (
-  session: Session,
-  p: Pending,
-  draftKey: string,
-  toast: (text: string) => void,
-  refitted = false,
-): Promise<void> => {
+const post = (session: Session, p: Pending, draftKey: string, refitted = false): Promise<void> => {
   // What went up already, so a second try sends it instead of uploading every file again.
   let uploaded: NewContent | null = null
   return mediaOf(session, p)
@@ -188,12 +198,12 @@ const post = (
           const next = { ...p, ...refitStickers({ body: p.body, stickers: p.stickers }, fresh) }
           if (next.body !== p.body) {
             setPending(p.clientId, () => ({ body: next.body, stickers: next.stickers }))
-            return post(session, { ...next, content: uploaded, files: [] }, draftKey, toast, true)
+            return post(session, { ...next, content: uploaded, files: [] }, draftKey, true)
           }
         }
         if (!getUi().pending[p.clientId]) return // its sender signed out
-        setPending(p.clientId, () => ({ failed: true }))
-        toast(moved ? t("stickers.moved") : e.message)
+        // Said on the message itself: a toast would lie over it.
+        setPending(p.clientId, () => ({ failed: true, error: moved ? t("stickers.moved") : e.message }))
       },
     )
 }
@@ -201,6 +211,7 @@ const post = (
 /** The server confirmed a send. The message may already be here from the live stream. */
 const sent = (session: Session, clientId: string, message: Message, draftKey: string) => {
   if (!getUi().pending[clientId]) return // its sender signed out
+  rows.set(message.id, `pending-${clientId}`)
   session.update((s) =>
     applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
   )
@@ -238,10 +249,10 @@ export const resolveDraft = (store: Store, key: string, draft: string): StickerB
   resolveStickers(draft, getUi().stickerPicks[key] ?? {}, stickerLibrary(store))
 
 /** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
-export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
+export const submitDraft = (session: Session, key: string) => {
   const store = session.getState().store
   const what = resolveDraft(store, key, getUi().drafts[key] ?? "")
-  if (!sendBody(session, key, what, toast)) return false
+  if (!sendBody(session, key, what)) return false
   what.stickers.forEach((s) => usedSticker(s.sticker.id))
   const { [key]: _, ...stickerPicks } = getUi().stickerPicks
   const { [key]: _gone, ...linkDismissed } = getUi().linkDismissed
@@ -250,13 +261,13 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
 }
 
 /** Sends one sticker big from the composer under `key`; its draft stays. */
-export const sendSticker = (session: Session, key: string, sticker: Sticker, toast: (text: string) => void) => {
+export const sendSticker = (session: Session, key: string, sticker: Sticker) => {
   usedSticker(sticker.id)
-  return sendBody(session, key, bigSticker(sticker), toast)
+  return sendBody(session, key, bigSticker(sticker))
 }
 
 /** A text message from the composer under `key`, with the reply, topic and note it was set to. */
-const sendBody = (session: Session, key: string, what: StickerBody, toast: (text: string) => void) => {
+const sendBody = (session: Session, key: string, what: StickerBody) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
   const { body, stickers } = what
@@ -279,8 +290,9 @@ const sendBody = (session: Session, key: string, what: StickerBody, toast: (text
     replyingTo,
     alsoSendToRoom: false,
     pending: { ...u.pending, [p.clientId]: p },
+    sentCounts: counted(u.sentCounts, p),
   }))
-  void post(session, p, key, toast)
+  void post(session, p, key)
   return true
 }
 
@@ -293,7 +305,6 @@ export const sendContent = (
   key: string,
   what: { readonly content?: NewContent; readonly files?: ReadonlyArray<Picked> },
   caption: string,
-  toast: (text: string) => void,
 ) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
@@ -313,17 +324,17 @@ export const sendContent = (
     topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
-  setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p } }))
-  void post(session, p, key, toast)
+  setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p }, sentCounts: counted(u.sentCounts, p) }))
+  void post(session, p, key)
   return true
 }
 
 /** Resends a failed message with the same clientId, so the server returns the first one if it did get it. */
-export const retrySend = (session: Session, clientId: string, toast: (text: string) => void) => {
+export const retrySend = (session: Session, clientId: string) => {
   const p = getUi().pending[clientId]
   if (!p) return
   setUi((u) => ({ pending: { ...u.pending, [clientId]: { ...p, failed: false } } }))
-  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId, toast)
+  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
 }
 
 // Typing in a thread shows in that thread, not in the room; each place has its own 3 s cool-down.
