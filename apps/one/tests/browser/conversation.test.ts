@@ -201,7 +201,8 @@ test(
     const undone = await inChat<boolean>(
       app,
       `named("Delete for everyone").click()
-      const there = () => [...main.querySelectorAll("[data-message-id]")].some((e) => e.textContent.includes("From the keyboard"))
+      // Mine: the answer to it may quote its words.
+      const there = () => [...main.querySelectorAll("[data-side=me]")].some((e) => e.textContent.includes("From the keyboard"))
       return new Promise((done) => {
         const end = performance.now() + 5500
         const step = () => {
@@ -215,7 +216,14 @@ test(
     )
     // It had gone, and Undo was there to press.
     expect(undone).toBe(true)
-    await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'), true)
+    await comes(
+      () =>
+        inChat<boolean>(
+          app,
+          'return all.some((e) => e.dataset.side === "me" && e.textContent.includes("From the keyboard"))',
+        ),
+      true,
+    )
   },
   LONG,
 )
