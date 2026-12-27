@@ -1,3 +1,4 @@
+// What makes the room under the messages higher or lower, and how the list goes along.
 // The composer's pill grows by a row (what I reply to, a link's preview) and shrinks when that goes or is sent. It is laid out
 // once; its glass, the row and the list over it are drawn where they were and take the way together: all three follow one
 // value on the quick spring.
@@ -23,6 +24,25 @@ export const takeRaised = (from: { current: Raised | null }): Raised | null => {
   const raised = from.current
   from.current = null
   return raised && performance.now() - raised.at < SAME_FRAME ? raised : null
+}
+
+/** A line over the composer comes and goes: `box` has its height at once, or none, and the list takes that way on the spring. */
+export const useLineRaise = (shown: boolean) => {
+  const told = useContext(RaiseCtx)
+  const box = useRef<HTMLDivElement>(null)
+  const lift = useValue(0)
+  const was = useRef({ shown, height: 0 })
+  useLayoutEffect(() => {
+    const before = was.current
+    const height = Math.round(box.current?.getBoundingClientRect?.().height ?? 0)
+    was.current = { shown, height }
+    if (!web || shown === before.shown || reducedMotion()) return
+    const speed = lift.velocity()
+    lift.set(lift.get() + height - before.height)
+    told.current = { lift, at: performance.now() }
+    void spring(lift, 0, snappy, speed)
+  }, [shown])
+  return box
 }
 
 /** A message was sent this long ago at most when what it left makes the pill lower. */

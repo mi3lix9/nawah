@@ -62,6 +62,10 @@ test("a message's row keeps still while others change", () => {
   expect(sameForMessage(base, but({ pins: { c: { pins: [{ message: { id: "m1" } }] } } }), m)).toBe(false)
   // A part of the store the row may read.
   expect(sameForMessage(base, but({ savedPosts: ["m1"] }), m)).toBe(false)
+  // Who asks to use a Bot: only the notice about it shows that, and it may be there before the request is.
+  const asked = but({ botRequests: [{ id: "q1", state: "open" }] })
+  expect(sameForMessage(base, asked, m)).toBe(true)
+  expect(sameForMessage(base, asked, say("m1", { kind: "bot-request", ref: "q1" }))).toBe(false)
   // Somebody has another name, or is in my Contacts now.
   const people = (name: string, contact: object | null) => ({
     p_a: { person: { ...me.person, id: "p_a", displayName: name, contact } },

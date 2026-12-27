@@ -12,6 +12,7 @@ import { RaiseCtx, takeRaised } from "./composer/raise.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
 import { setTabStop } from "./message/tabStop.ts"
+import { ShapeCtx, useGlide } from "./glide.ts"
 import { newestOnScreen } from "./onScreen.ts"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
@@ -19,21 +20,17 @@ import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/**
- * What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. A row that grew shows its
- * new part as the spring goes; one that is being `written` grows again before that, and would never show its end.
- */
-const motionOf = (atOnce: () => boolean, written: () => boolean) => {
-  const on = (now: () => boolean) => ({
+/** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
+const motionOf = (atOnce: () => boolean) => {
+  const move = {
     layout: () => {
-      if (now()) return { progress: Values.value(1), finished: Promise.resolve() }
+      if (atOnce()) return { progress: Values.value(1), finished: Promise.resolve() }
       const progress = Values.value(0)
       return { progress, finished: spring(progress, 1, snappy) }
     },
-  })
-  const move = on(atOnce)
+  }
   // Older messages land at once: what I am reading stays where it is.
-  return { prepend: null, append: move, insert: move, remove: move, move, resize: on(() => atOnce() || written()) }
+  return { prepend: null, append: move, insert: move, remove: move, move, resize: move }
 }
 
 // The same function on every draw: with a new one the list would go through all of its rows again.
@@ -43,7 +40,13 @@ interface Drawn {
   readonly row: Row
   readonly el: HTMLElement
 }
-/** A row of the list, known by its key in `drawn` for as long as it is drawn. */
+/** How long a row that was being written still takes a new size at once: its end comes with its last words. */
+const WRITTEN = 400
+/**
+ * A row of the list, known by its key in `drawn` for as long as it is drawn. A row that grew shows its new part as the
+ * list's spring goes; one that is being written grows again before that, and would never show its end: it has its size
+ * at once.
+ */
 const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -53,7 +56,19 @@ const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
       if (drawn.get(row.key) === mine) drawn.delete(row.key)
     }
   }, [row, drawn])
-  return <div ref={box}>{row.node}</div>
+  const writing = row.writing === true
+  const [atOnce, setAtOnce] = useState(writing)
+  if (writing && !atOnce) setAtOnce(true)
+  useEffect(() => {
+    if (writing || !atOnce) return
+    const timer = setTimeout(() => setAtOnce(false), WRITTEN)
+    return () => clearTimeout(timer)
+  }, [writing, atOnce])
+  return (
+    <UI.VirtualList.ItemTransition layoutKey={0} {...(atOnce || row.shapes ? { resize: null } : {})}>
+      <div ref={box}>{row.node}</div>
+    </UI.VirtualList.ItemTransition>
+  )
 }
 
 /** Further than this from the end, the way back shows. */
@@ -224,12 +239,7 @@ export const Scroller = ({
   const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
-  const [motion] = useState(() =>
-    motionOf(
-      () => fitting.current !== 0,
-      () => latest.current.rows.some((r) => r.writing),
-    ),
-  )
+  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
   /** Where what a row says begins: its bubble, under the gap over it. */
   const saidAt = (i: number) => {
     const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
@@ -323,17 +333,51 @@ export const Scroller = ({
     const pill = takeRaised(raised)
     if (!web || !settled || by === 0 || reducedMotion()) return
     if (pill) {
-      above.set(pill.lift.get())
+      above.set(above.get() - by)
       void spring(above, 0, snappy, pill.lift.velocity())
     }
     if (!following.current || !(pill || (mine && by > 0))) return
     const { classList } = sinking.current as unknown as { classList: Record<"add" | "remove", (name: string) => void> }
     // It would go to its new end by itself, but a frame later.
     list.current?.scrollToEnd({ animated: false })
-    sink.set(pill ? pill.lift.get() : -by)
+    // From where it is drawn: a line over the composer may come while the composer still grows.
+    sink.set(sink.get() - by)
     classList.remove("at-rest")
     void spring(sink, 0, snappy, pill?.lift.velocity() ?? 0).then((there) => there && classList.add("at-rest"))
   }, [insets.bottom])
+
+  /** How high each row was when the list last measured it. */
+  const [heights] = useState(() => new Map<string, number>())
+  const glide = useGlide()
+  /** The row `key` has another shape now. At its end the list stands on it: all over it, and the row, are moved by that. */
+  const reshaped = (key: string) => {
+    const el = drawn.get(key)?.el
+    const before = heights.get(key)
+    if (!web || !el || before === undefined) return
+    const { height, y } = placeOf(el)
+    heights.set(key, height)
+    // Out of sight above it moves nothing that is seen.
+    if (!settled || !following.current || Math.max(y + height, y + before) < latest.current.insets.top) return
+    const { rows } = latest.current
+    const upTo = rows.findIndex((r) => r.key === key)
+    glide(
+      rows.slice(0, upTo + 1).flatMap((r) => drawn.get(r.key)?.el ?? []),
+      before - height,
+    )
+  }
+  const onShape = useCallback((within: HTMLElement) => {
+    for (const { row, el } of drawn.values()) if (el.contains(within)) return shape.current(row.key)
+  }, [])
+  const shape = useRef(reshaped)
+  shape.current = reshaped
+  // A Bot begins to write, or is done.
+  const last = rows.at(-1)
+  const turn = useRef({ key: last?.key, writing: last?.writing === true })
+  useLayoutEffect(() => {
+    const before = turn.current
+    turn.current = { key: last?.key, writing: last?.writing === true }
+    if (last && before.key === last.key && before.writing !== turn.current.writing) reshaped(last.key)
+  }, [last])
 
   const first = useRef(sent)
   useEffect(() => {
@@ -376,65 +420,75 @@ export const Scroller = ({
             aria-label={label}
             inert={!settled}
             className="flex min-h-0 flex-1 flex-col"
-            style={{ opacity: settled ? 1 : 0 }}
+            style={{ opacity: settled ? 1 : 0, ["--under" as string]: `${insets.bottom + GAP}px` }}
           >
-            <PageList
-              ref={list}
-              items={rows}
-              itemKey={keyOf}
-              renderItem={nodeOf}
-              estimatedRowHeight={56}
-              // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
-              overscan={web ? (settled ? 3 : 0) : 6}
-              initialRowCount={16}
-              {...(begin === null ? {} : { initialIndex: begin })}
-              followEnd
-              // A Thread reads from its first message down, however short.
-              {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
-              {...(settled ? { motion } : {})}
-              header={
-                <div ref={start} className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
-                  <KeepLive />
-                  {head}
-                </div>
-              }
-              footer={<div style={{ height: insets.bottom + GAP }} />}
-              empty={empty}
-              keyboardDismissMode="interactive"
-              // One grew or shrank: others may have come on screen.
-              onRowFrame={look}
-              onRange={({ first, end }) => {
-                range.current = { first, end }
-                // On its way to the first unread message it passes the last ones: nobody saw those.
-                if (!settled) return
-                const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
-                setSeen((n) => Math.max(n, newest))
-              }}
-              onScrollOffsetChange={(y) => {
-                offset.current = y
-                rest()
-                look()
-              }}
-              onViewportLayout={(e) => {
-                height.current = e.height
-                if (width.current !== 0 && width.current !== e.width) fit()
-                width.current = e.width
-                rest()
-                look()
-              }}
-              onScroll={(e) => {
-                // Somebody's own scroll, not the list following its end.
-                if (e.userInitiated) {
-                  clearTimeout(arriving.current)
-                  cancelAnimationFrame(fitting.current)
-                  fitting.current = 0
-                  showDay.current(topDay())
+            <ShapeCtx value={onShape}>
+              <PageList
+                ref={list}
+                items={rows}
+                itemKey={keyOf}
+                renderItem={nodeOf}
+                estimatedRowHeight={56}
+                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
+                overscan={web ? (settled ? 3 : 0) : 6}
+                initialRowCount={16}
+                {...(begin === null ? {} : { initialIndex: begin })}
+                followEnd
+                // A Thread reads from its first message down, however short.
+                {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
+                {...(settled ? { motion } : {})}
+                header={
+                  <div
+                    ref={start}
+                    className="mx-auto w-full max-w-column px-3"
+                    style={{ paddingTop: insets.top + GAP }}
+                  >
+                    <KeepLive />
+                    {head}
+                  </div>
                 }
-                following.current = e.followingEnd
-                setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
-              }}
-              {...(onTop ? { onStartReached: onTop } : {})}
-            />
+                footer={<div style={{ height: insets.bottom + GAP }} />}
+                empty={empty}
+                keyboardDismissMode="interactive"
+                // One grew or shrank: others may have come on screen.
+                onRowFrame={(index, frame) => {
+                  const key = latest.current.rows[index]?.key
+                  if (key !== undefined) heights.set(key, frame.height)
+                  look()
+                }}
+                onRange={({ first, end }) => {
+                  range.current = { first, end }
+                  // On its way to the first unread message it passes the last ones: nobody saw those.
+                  if (!settled) return
+                  const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
+                  setSeen((n) => Math.max(n, newest))
+                }}
+                onScrollOffsetChange={(y) => {
+                  offset.current = y
+                  rest()
+                  look()
+                }}
+                onViewportLayout={(e) => {
+                  height.current = e.height
+                  if (width.current !== 0 && width.current !== e.width) fit()
+                  width.current = e.width
+                  rest()
+                  look()
+                }}
+                onScroll={(e) => {
+                  // Somebody's own scroll, not the list following its end.
+                  if (e.userInitiated) {
+                    clearTimeout(arriving.current)
+                    cancelAnimationFrame(fitting.current)
+                    fitting.current = 0
+                    showDay.current(topDay())
+                  }
+                  following.current = e.followingEnd
+                  setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
+                }}
+                {...(onTop ? { onStartReached: onTop } : {})}
+              />
+            </ShapeCtx>
           </div>
         </div>
       </Fade>

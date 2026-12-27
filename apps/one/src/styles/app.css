@@ -214,6 +214,18 @@ button:not(:disabled) {
 .talk-fade {
   mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
+/* One cuts off what a list draws outside its rows, where a row on its way is for a moment (features/conversation/glide.ts).
+   Below them it may go as far as the list's own room under the last one: further, it would make the page longer, and the
+   list would go to that end. */
+.talk-fade [style*="overflow: clip"] {
+  overflow-clip-margin: var(--under, 0px);
+}
+.talk-fade [style*="overflow: clip"]:has([data-gliding="up"]) {
+  overflow-clip-margin: 100vh;
+}
+.talk-fade [data-one-list-key]:has(> [data-gliding]) {
+  clip-path: none !important;
+}
 /* The bar and the composer lie right over text: more of the page's color than the lists' glass. */
 [data-topbar].glass,
 .talk-foot .glass {

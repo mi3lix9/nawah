@@ -569,3 +569,85 @@ test("the reply count of a Thread where an Approval waits says whose OK, before 
     ),
   )
 }, 90_000)
+
+/** In a Bot's Thread with many messages, while the Bot asks for an OK in another one: "1 Approval waiting" comes. */
+const asksElsewhere = async (width: number, height: number) => {
+  const app = await open("/", width, height)
+  await openChat(app, "Atlas, Bot")
+  await app.read(`
+    const d = nawahFake
+    const bot = [...d.bots.values()].find((b) => b.handle === "atlas")
+    const chat = [...d.conversations.values()].find((c) => c.botId === bot.id)
+    const say = (body, threadRootId = null) => {
+      const m = d.insertMessage({ conversationId: chat.id, threadRootId, authorId: d.meId, body })
+      d.emit({ _tag: "MessageUpserted", message: m })
+      return m
+    }
+    const open = document.querySelector("[data-thread=full] [data-message-id]").dataset.messageId
+    for (let i = 0; i < 40; i++) say("Note number " + i, open)
+    window.ask = () => d.startTurn(bot.id, chat, say("check the site"))
+    window.answer = () => d.decide([...d.approvals.values()].findLast((a) => a.state === "pending" && a.botId === bot.id).id, "deny")`)
+  await until("the notes", () => inChat<boolean>(app, 'return msgWith("Note number 39") !== undefined'))
+  await sleep(800)
+  return app
+}
+/** From `what` until the line is there (or gone), frame by frame: where a message that is on screen and the header stand,
+ *  and how much of the line is seen. */
+const whileLine = (app: App, what: "ask" | "answer") =>
+  inChat<ReadonlyArray<{ y: number; bar: number; line: number }>>(
+    app,
+    `const read = all.findLast((e) => e.getBoundingClientRect().bottom < innerHeight - 160)
+    const bar = main.querySelector("[data-topbar]")
+    const lineNow = () => [...main.querySelectorAll("button")].find((e) => e.textContent.includes("Approval waiting"))
+    const frames = []
+    return new Promise((done) => {
+      const end = performance.now() + 15000
+      let still = 0
+      const step = () => {
+        const line = lineNow()
+        const seen = line ? Number(getComputedStyle(line.parentElement).opacity) : 0
+        frames.push({ y: read.getBoundingClientRect().y, bar: bar.getBoundingClientRect().y, line: seen })
+        still = seen === ${what === "ask" ? 1 : 0} ? still + 1 : 0
+        if (still > 30 || performance.now() > end) done(frames)
+        else requestAnimationFrame(step)
+      }
+      window.${what}()
+      ${what === "answer" ? "setTimeout(step, 0)" : "step()"}
+    })`,
+  )
+
+test(
+  "a Bot that asks for an OK moves neither its header nor what I read further up",
+  async () => {
+    const app = await asksElsewhere(390, 844)
+    await app.view.cdp("Input.synthesizeScrollGesture", {
+      ...{ x: 195, y: 400, yDistance: 900, speed: 4000, gestureSourceType: "mouse" },
+    })
+    await sleep(400)
+    for (const what of ["ask", "answer"] as const) {
+      const frames = await whileLine(app, what)
+      expect(frames.at(-1)!.line).toBe(what === "ask" ? 1 : 0)
+      expect([...new Set(frames.map((f) => `${Math.round(f.bar)} ${Math.round(f.y)}`))]).toHaveLength(1)
+    }
+  },
+  LONG,
+)
+
+test(
+  "at the end of a chat the messages rise with the line of an Approval, and sink with it, without a jump",
+  async () => {
+    const app = await asksElsewhere(390, 844)
+    for (const what of ["ask", "answer"] as const) {
+      const frames = await whileLine(app, what)
+      expect(new Set(frames.map((f) => f.bar)).size).toBe(1)
+      const way = frames.at(-1)!.y - frames[0]!.y
+      expect(Math.round(way)).toBe(what === "ask" ? -50 : 50)
+      // It is on its way for some frames, never further than its end by more than the spring's own swing, and so is the line.
+      const [low, high] = [Math.min(...frames.map((f) => f.y)), Math.max(...frames.map((f) => f.y))]
+      expect(high - low).toBeLessThan(60)
+      expect(frames.filter((f) => f.y > low + 2 && f.y < high - 2).length).toBeGreaterThan(2)
+      expect(frames.filter((f) => f.line > 0.02 && f.line < 0.98).length).toBeGreaterThan(2)
+    }
+  },
+  LONG,
+)

@@ -21,12 +21,13 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Approval, ApprovalDecision, Message } from "@nawah/contracts"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { Button, Choice, cn, Icon, type IconName, press, Sheet } from "../../../ui/index.ts"
+import { ShapeCtx } from "../../conversation/glide.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadBotPlaces } from "../settings/Groups.tsx"
 import { ActionDetails } from "./ActionDetails.tsx"
@@ -270,6 +271,23 @@ const Theirs = ({ m, store, asks }: { m: Message; store: Store; asks: boolean })
   )
 }
 
+/** What a card is now. As it becomes another, what is over it in the list takes the way on the spring. */
+const Shape = ({ is, children }: { is: "card" | "line" | "answered" | "theirs"; children: ReactNode }) => {
+  const told = useContext(ShapeCtx)
+  const el = useRef<HTMLDivElement>(null)
+  const was = useRef(is)
+  useLayoutEffect(() => {
+    if (was.current === is) return
+    was.current = is
+    if (el.current) told(el.current)
+  }, [is])
+  return (
+    <div ref={el} className="contents">
+      {children}
+    </div>
+  )
+}
+
 export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
   const session = useSession()
   const [busy, setBusy] = useState<ApprovalDecision | "answer" | null>(null)
@@ -298,8 +316,18 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
   // Only the owner can read an Approval. Everyone else has the card's message, which the server rewrites once it closes.
   const asks = a ? a.questions !== null : m.body === QUESTION_BODY
   const pending = a ? a.state === "pending" : m.body === "Needs approval" || m.body === QUESTION_BODY
-  if (!pending) return <Answered m={m} {...(a ? { a } : {})} mine={mine} bot={bot} focus={answered} />
-  if (!mine || !a) return <Theirs m={m} store={store} asks={asks} />
+  if (!pending)
+    return (
+      <Shape is="answered">
+        <Answered m={m} {...(a ? { a } : {})} mine={mine} bot={bot} focus={answered} />
+      </Shape>
+    )
+  if (!mine || !a)
+    return (
+      <Shape is="theirs">
+        <Theirs m={m} store={store} asks={asks} />
+      </Shape>
+    )
 
   const run = (what: ApprovalDecision | "answer", call: Promise<Approval>) => {
     setBusy(what)
@@ -324,20 +352,22 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
   // One at a time: those behind the first are a line each, and open when asked to.
   if (at > 0 && !shown)
     return (
-      <button
-        type="button"
-        id={`approval-${m.ref ?? m.id}`}
-        aria-expanded={false}
-        className={cn(card, "flex-row items-center gap-3 px-4 py-2 text-start", press)}
-        onClick={() => setShown(true)}
-      >
-        <Icon name="shield" size={20} className="text-warn" />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-meta text-muted">{t("apv.after")}</span>
-          <bdi className="truncate text-sub">{approvalWords(a)}</bdi>
-        </span>
-        <span className="text-sub font-semibold text-accent-text">{t("apv.show")}</span>
-      </button>
+      <Shape is="line">
+        <button
+          type="button"
+          id={`approval-${m.ref ?? m.id}`}
+          aria-expanded={false}
+          className={cn(card, "flex-row items-center gap-3 px-4 py-2 text-start", press)}
+          onClick={() => setShown(true)}
+        >
+          <Icon name="shield" size={20} className="text-warn" />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-meta text-muted">{t("apv.after")}</span>
+            <bdi className="truncate text-sub">{approvalWords(a)}</bdi>
+          </span>
+          <span className="text-sub font-semibold text-accent-text">{t("apv.show")}</span>
+        </button>
+      </Shape>
     )
 
   const why = whyWords(store, a, bot, view)
@@ -351,19 +381,21 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
   const reason = whole === null ? a.detail : null
   const answers = a.questions ? answersOf(a.questions, draft) : null
   const labelled = (children: ReactNode) => (
-    <div
-      id={`approval-${m.ref ?? m.id}`}
-      role="group"
-      aria-label={t("approvalLabel", { what, time: timeLabel(m.createdAt) })}
-      className={cn(card, "gap-3 p-4 outline-2 -outline-offset-2 outline-warn outline-solid")}
-    >
-      {children}
-      {error ? (
-        <p role="alert" className="m-0 text-sub text-danger">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    <Shape is="card">
+      <div
+        id={`approval-${m.ref ?? m.id}`}
+        role="group"
+        aria-label={t("approvalLabel", { what, time: timeLabel(m.createdAt) })}
+        className={cn(card, "gap-3 p-4 outline-2 -outline-offset-2 outline-warn outline-solid")}
+      >
+        {children}
+        {error ? (
+          <p role="alert" className="m-0 text-sub text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Shape>
   )
   if (a.questions)
     return labelled(

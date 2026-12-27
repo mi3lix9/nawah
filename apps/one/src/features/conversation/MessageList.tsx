@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import { useUi } from "../../app/ui.ts"
 import { StoreGate } from "../../session/gate.tsx"
 import { useSessionState } from "../../session/provider.tsx"
-import { waitingRow } from "../bot/turn/Waiting.tsx"
+import { waitedRow, waitingRow } from "../bot/turn/Waiting.tsx"
 import { sameForMessage } from "../../session/rowParts.ts"
 import { pendingIn, sentAs } from "./composer/send.ts"
 import { DayLine, UnreadLine } from "./message/lines.tsx"
@@ -33,6 +33,8 @@ export interface Row {
   readonly fresh?: boolean
   /** A Bot is still writing it. */
   readonly writing?: boolean
+  /** It changes its shape in one step, and says so itself (./glide.ts): the list has no movement of its own for it. */
+  readonly shapes?: boolean
 }
 
 export const messageRows = (
@@ -45,13 +47,14 @@ export const messageRows = (
     if (p.kind === "unread") return { key: p.key, unread: true, node: <UnreadLine count={p.count} /> }
     const m = p.message
     return {
-      key: sentAs(m.id) ?? m.id,
+      key: (m.kind === "bot-reply" && p.previous && waitedRow(p.previous.id)) || (sentAs(m.id) ?? m.id),
       id: m.id,
       seq: m.seq,
       ref: m.ref,
       at: m.createdAt,
       fresh: p.fresh,
       writing: m.streaming,
+      shapes: m.kind === "approval",
       // Made only for the rows on screen.
       get node() {
         return (
