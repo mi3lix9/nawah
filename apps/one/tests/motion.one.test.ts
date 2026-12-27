@@ -117,12 +117,13 @@ test("the setting is read live, not once", async () => {
 let time = 0
 const at = (ms: number) => void (time = ms)
 
-const dragged = (options: Partial<Drag> = {}) => {
+const dragged = (options: Partial<Drag> = {}, late = 1) => {
   const value = options.value ?? Values.value(0)
   const releases: DragRelease[] = []
   const handlers = dragHandlers(
     () => ({ axis: "x", onRelease: (r) => releases.push(r), ...options, value }),
     () => time,
+    late,
   )
   at(0)
   return { value, releases, handlers }
@@ -175,6 +176,37 @@ test("the speed at the release is that of the last 100 ms", () => {
       [400, 40],
     ),
   ).toBe(100)
+})
+
+test("a phone that hears of the last moves late still knows a flick from a finger that rested", () => {
+  const PHONE = 4
+  const speed = (moves: ReadonlyArray<readonly [ms: number, x: number]>, ones: number) => {
+    const { releases, handlers } = dragged({}, PHONE)
+    handlers.onBegin(event(0))
+    handlers.onStart(event(0))
+    for (const [ms, x] of moves) {
+      at(ms)
+      handlers.onChange(event(x))
+    }
+    handlers.onFinalize(event(moves.at(-1)![1], ones), true)
+    return Math.round(releases[0]!.velocity)
+  }
+  // As a phone reported it: 108 px in 120 ms, the last 71 ms of it at once.
+  const flick = [
+    [33, 30],
+    [49, 45],
+    [66, 60],
+    [83, 75],
+    [99, 90],
+    [170, 106],
+    [186, 108],
+  ] as const
+  expect(speed(flick, 902)).toBe(902)
+  // The same finger rested, and twitched as it lifted: One still says 902.
+  expect(speed([...flick, [700, 110]], 902)).toBe(80)
+  // One's speed is of a way it no longer goes, or slower than what was measured.
+  expect(speed([...flick, [260, 60]], 902)).toBe(-300)
+  expect(speed(flick, 100)).toBe(330)
 })
 
 test("the speed counts from the press, not from where the pan took the touch", () => {
