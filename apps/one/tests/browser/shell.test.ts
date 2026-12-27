@@ -921,7 +921,7 @@ test(
   "the chat list's search has recent Rooms too",
   async () => {
     const app = await open("/", 390, 844)
-    await app.read('pane("list").querySelector("input").focus()')
+    await app.read('const e = pane("list").querySelector("input"); e.focus(); e.click(); return 1')
     await until("a Room", async () => (await listed(app, "Recent Rooms")).length > 0)
     await app.tap((await listed(app, "Recent Rooms"))[0]!)
     await comes(async () => /^\/g\/[^/]+\/r\//.test(await app.path()), true)

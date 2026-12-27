@@ -6,6 +6,21 @@ const EVERY_DAY = "[0,1,2,3,4,5,6]"
 const ATLAS = `const atlas = [...db.bots.values()].find((b) => b.handle === "atlas"), chat = [...db.conversations.values()].find((c) => c.botId === atlas.id);`
 const PHOTO = `const c = document.createElement("canvas"); c.width = c.height = 200; const g = c.getContext("2d"); g.fillStyle = "#3a7bd5"; g.fillRect(0, 0, 200, 200); g.fillStyle = "#ffd36e"; g.fillRect(50, 50, 100, 100);
   const photo = { contentType: "image/jpeg", data: c.toDataURL("image/jpeg").split(",")[1] };`
+const HUSSEIN = `const chat = db.openChat("p_hussein"), me = db.meId;`
+/** Says something in `chat`, as it does when it arrives. */
+const SAY = `const say = (who, body, more) => { const message = db.insertMessage({ conversationId: chat.id, authorId: who, body, ...more }); db.emit({ _tag: "MessageUpserted", message }); return message };`
+const ROOM = (name: string) =>
+  `const r = [...db.rooms.values()].find((x) => x.name === "${name}"), chat = { id: r.conversationId }, me = db.meId;`
+const DRAWN = `const draw = (sky, hill) => "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="' + sky + '"/><circle cx="600" cy="160" r="70" fill="#fff3c4"/><path d="M0 420L220 240L420 420L560 300L800 460V600H0Z" fill="' + hill + '"/></svg>');
+  const pic = (sky, hill) => db.addMedia({ name: "photo.svg", kind: "image", width: 800, height: 600 }, "image/svg+xml", 4e5, draw(sky, hill));
+  const five = () => [["#2d2a4a","#3d3a6b"],["#8fd0ea","#2f8bb8"],["#f3b57a","#c9682f"],["#cfe6da","#3f7d63"],["#e9b36a","#b9682c"]].map(([a, b]) => pic(a, b)); const media = (...items) => ({ content: { _tag: "media", items } });`
+/** Files put into the message box, as by a paste. */
+const PASTE = (files: string) =>
+  `const d = new DataTransfer(); for (const x of await (async () => { ${files} })()) d.items.add(x); document.querySelector("[data-composer] [data-editor]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }))`
+const PHOTOS = (n: number) =>
+  `const c = document.createElement("canvas"); c.width = 800; c.height = 600; const g = c.getContext("2d"), out = []; for (let i = 0; i < ${n}; i++) { g.fillStyle = ["#3d3a6b", "#2f8bb8", "#c9682f", "#3f7d63"][i % 4]; g.fillRect(0, 0, 800, 600); g.fillStyle = "#fff3c4"; g.beginPath(); g.arc(600, 160, 70, 0, 7); g.fill(); const b = await new Promise((r) => c.toBlob(r)); out.push(new File([b], "p" + i + ".png", { type: "image/png" })) } return out`
+/** A file that says it is bigger than it is. */
+const BIG = `const f = new File(["x"], "trip-film.mov", { type: "video/quicktime" }); const real = Object.getOwnPropertyDescriptor(Blob.prototype, "size").get; Object.defineProperty(Blob.prototype, "size", { configurable: true, get() { return this.name === "trip-film.mov" ? 240 * 1048576 : real.call(this) } });`
 
 export const SEEDS: Readonly<Record<string, string>> = {
   granted: push(
@@ -74,4 +89,43 @@ export const SEEDS: Readonly<Record<string, string>> = {
     db.saveBot({ ...db.bots.get(atlas.id), template: ts.info(kept, ts.made.get(atlas.id)) })`,
   noupdate: `db.trouble.fail.add("templates.updateFor")`,
   inbox: `history.pushState(null, "", "/inbox" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
+  // ── a chat with every kind of message ──
+  media: `${HUSSEIN} ${SAY} ${DRAWN} say(me, "The valley at night", media(...five()));
+    say("p_hussein", "", media(db.addMedia({ name: "night.mp4", kind: "video", width: 1280, height: 720, durationMs: 24000 }, "video/mp4", 9e6, "")));
+    say("p_hussein", "", media(db.addMedia({ name: "voice.webm", kind: "voice", durationMs: 18000, waveform: Array.from({ length: 48 }, (_, i) => Math.round(16 + 15 * Math.sin(i * 0.9))) }, "audio/webm", 9e4, "")))`,
+  files: `${HUSSEIN} ${SAY} ${DRAWN} say("p_hussein", "", media(db.addMedia({ name: "Quarterly report with the final numbers.pdf", kind: "file" }, "application/pdf", 2516582, "")));
+    const link = say("p_hussein", "Look at this place https://camps.example/valley"); db.replace({ ...link, linkPreview: { url: "https://camps.example/valley", title: "The quiet valley camp", description: "Open all winter, tents and fire places", siteName: "camps.example", image: pic("#cfe6da", "#3f7d63") } });
+    say(me, "", media(db.addMedia({ name: "morning-song.mp3", kind: "audio", durationMs: 192000 }, "audio/mpeg", 4299161, "")))`,
+  cards: `${ROOM("general")} ${SAY} const poll = say("p_zahraa", "", { content: { _tag: "poll", poll: { question: "Where do we go on Saturday?", options: [{ id: "a", text: "The valley" }, { id: "b", text: "The sea" }, { id: "c", text: "The farm" }], multiple: false, anonymous: true }, tallies: [], mine: [], voters: 0, closed: false } });
+    db.votes.set(poll.id, new Map([[me, ["a"]], ["p_hussein", ["a"]], ["p_omar", ["a"]], ["p_hassan", ["b"]]])); db.replace(poll);
+    const list = say("p_hassan", "", { content: { _tag: "todo", todo: { title: "Things to bring", items: [{ id: "a", text: "Tent" }, { id: "b", text: "Water" }, { id: "c", text: "Big blanket" }], othersCanMark: true }, done: [] } });
+    db.marks.set(list.id, [{ itemId: "a", by: "p_hassan", at: Date.now() }]); db.replace(list)`,
+  places: `${HUSSEIN} ${SAY} say("p_hussein", "", { content: { _tag: "location", location: { latitude: 24.7, longitude: 46.6, title: "The quiet valley camp", address: null } } });
+    say("p_hussein", "", { content: { _tag: "contact", contact: { name: "Omar Haddad", phone: null, email: null, memberId: "p_omar" } } })`,
+  // ── writing and sending ──
+  slowsend: `db.trouble.slow.set("messages.send", 60000)`,
+  refused: `db.trouble.refuse = "You were muted here."`,
+  slowup: `db.trouble.upload = 60000`,
+  upfails: `db.trouble.upload = 400; setTimeout(() => db.trouble.setOnline(false), 200); setTimeout(() => db.trouble.setOnline(true), 1200)`,
+  paste3: PASTE(PHOTOS(3)),
+  paste14: PASTE(PHOTOS(14)),
+  pastefiles: PASTE(
+    `return [new File(["x".repeat(49152)], "Packing list for the trip.xlsx"), new File(["x".repeat(2516582)], "Quarterly report with the final numbers.pdf", { type: "application/pdf" })]`,
+  ),
+  pastebig: `${BIG} ${PASTE('return [f, new File(["x".repeat(2516582)], "Quarterly report with the final numbers.pdf", { type: "application/pdf" })]')}`,
+  pasteonlybig: `${BIG} ${PASTE("return [f]")}`,
+  mic: `navigator.permissions.query = async () => ({ state: "granted", onchange: null, addEventListener() {}, removeEventListener() {} });
+    navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), o = c.createOscillator(), d = c.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream }`,
+  // ── Threads, requests, the list ──
+  replied: `const list = [...db.messages.values()].flat(), root = list.find((m) => m.body.startsWith("Plan for this week"));
+    const message = db.insertMessage({ conversationId: root.conversationId, authorId: db.meId, body: "Thanks! I'll use it", threadRootId: root.id }); db.publish(message)`,
+  blockomar: `db.openChat("p_omar"); db.addBlock("p_omar")`,
+  accepted: `const c = db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?"); db.accepted(c.id)`,
+  fewpins: `for (const r of db.homeRows().filter((r) => r.type === "group").slice(0, 2)) db.folders.pin(null, { _tag: "Group", id: r.group.id }, true)`,
+  // ── Bots ──
+  storynot: `db.trouble.fail.add("stories.post")`,
+  nearlimit: `document.execCommand("insertText", false, "The valley is two hours away, and Hassan brings the food. ".repeat(133) + "We meet at eight.")`,
+  gosettings: `history.pushState(null, "", "/settings" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
+  shortlink: `const real = db.createLink.bind(db); db.createLink = () => ({ ...real(), expiresAt: Date.now() + 900 })`,
+  rulespaused: `db.statusRules.pause(Date.now() + 2 * 3600e3)`,
 }
