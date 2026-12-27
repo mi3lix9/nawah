@@ -83,6 +83,7 @@ export const Pane = ({
         !single && (card || ground === "inside") && "overflow-hidden",
         card && "pane-card",
         single && moving && id !== "list" && "pane-lifted",
+        moving && "pane-moving",
       )}
       style={{
         insetInlineStart: box.start ?? "auto",

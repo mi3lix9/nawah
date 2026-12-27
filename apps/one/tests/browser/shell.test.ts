@@ -59,6 +59,35 @@ test(
 )
 
 test(
+  "Back while a chat still slides in turns it around where it is",
+  async () => {
+    const app = await open("/", 390, 844)
+    // In the page: from here a press can come after the slide has landed.
+    const places = await app.read<Array<number | null>>(`
+      const main = pane("main")
+      const x = () => (main.checkVisibility({ visibilityProperty: true }) ? main.getBoundingClientRect().x : null)
+      named("Hussein Al-Hakim").click()
+      return new Promise((done) => {
+        const seen = []
+        let left = false
+        const step = () => {
+          const at = x()
+          if (!left && at !== null && at < 300) { left = true; history.back() }
+          if (left) seen.push(at)
+          if (left && (at === null || seen.length > 600)) done(seen)
+          else requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })`)
+    // It was seen all the way out, not gone from the middle of the window.
+    expect(places.at(-1)).toBe(null)
+    expect(places.at(-2)!).toBeGreaterThan(380)
+    await comes(() => app.has("Hussein Al-Hakim"), true)
+  },
+  LONG,
+)
+
+test(
   "a chat under its side pane isn't read: it stays unread in the list",
   async () => {
     // 700 wide: the list, and the Threads over the conversation.

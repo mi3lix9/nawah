@@ -54,13 +54,15 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
   const last = useRef({ placed, layout, key })
   /** Every pane that has been open since things last stood still. */
   const drawn = useRef(new Set<PaneId>())
-  if (key === atRest && !finger) drawn.current = new Set()
-  for (const id of PANES) if (placed.boxes[id].shown) drawn.current.add(id)
-  const aim = useRef(each((id) => restOf(placed, id)))
-
   /** Movements that haven't ended, and whether a finger holds a pane. */
   const running = useRef(0)
   const holding = useRef(false)
+  // Gone back before it landed, the arrangement is the one it last stood still in, and the panes still move.
+  const moving = key !== atRest || finger || running.current > 0
+  if (!moving) drawn.current = new Set()
+  for (const id of PANES) if (placed.boxes[id].shown) drawn.current.add(id)
+  const aim = useRef(each((id) => restOf(placed, id)))
+
   const settle = () => {
     const moves = PANES.some((id) => Math.abs(value[id].get() - aim.current[id]) > 0.5)
     if (running.current > 0 || holding.current || moves) return
@@ -115,6 +117,8 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       else run(id, to, smooth, speed)
     }
     settle()
+    // So that landing there is a change, and draws the panes at rest.
+    if (running.current > 0) setAtRest((k) => (k === key ? "" : k))
     // Everything this reads belongs to the arrangement `key` names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
@@ -142,7 +146,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
   }, [single, value, width])
 
   return {
-    moving: key !== atRest || finger,
+    moving,
     drawn: (id) => drawn.current.has(id),
     offset,
     value,

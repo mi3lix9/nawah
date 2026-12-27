@@ -11,6 +11,13 @@
   initial-value: 1;
 }
 
+/* A layer of its own while it slides, or the browser draws all of it again on every frame, wallpaper and messages. Not at
+   rest: what is `fixed` inside a pane belongs to the window. */
+.pane-moving,
+[data-surface="sheet"] {
+  will-change: transform;
+}
+
 /* A row that scrolls sideways has no bar (shell.css `.fade-end`). */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
