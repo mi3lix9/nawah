@@ -66,6 +66,17 @@ test("popover: taller than either side, it slides over its opener", () => {
   expect([p.top, p.maxHeight]).toEqual([88, 776])
 })
 
+test("popover: it leaves the foot of the window free where notices stand", () => {
+  const keep = { ...win, keep: 56 }
+  // It would fit under its opener, but for the notice; and over one that stands beside the notice.
+  const h = win.h - 12 - size.h - 46
+  expect(place({ x: 100, y: h, w: 80, h: 40 }, size, win, { rtl: false }).top).toBe(h + 46)
+  expect(place({ x: 100, y: h, w: 80, h: 40 }, size, keep, { rtl: false }).bottom).toBe(win.h - h + 6)
+  expect(place({ x: 100, y: win.h - 40, w: 80, h: 40 }, size, keep, { rtl: false }).bottom).toBe(68)
+  const p = place({ x: 100, y: 380, w: 80, h: 40 }, { w: 300, h: 2000 }, keep, { rtl: false })
+  expect([p.top, p.maxHeight]).toEqual([12, win.h - 80])
+})
+
 test("sheet: past a third or flicked it closes; flicked back up it stays", () => {
   expect(closes(150, 300, 0)).toBe(true)
   expect(closes(50, 300, 0)).toBe(false)

@@ -8,6 +8,7 @@ export { haptic, setHaptics, useHaptics } from "./haptic.ts"
 export { byMouse } from "./pointer" // no extension: the platform file wins
 export { reducedMotion } from "./reduced.ts"
 export { SharedElement } from "./shared.tsx"
+export { speedometer } from "./speed.ts"
 export { fadeOf, spring } from "./spring.ts"
 export { useRefs } from "./useRefs.ts"
 export { useReducedMotion } from "./useReducedMotion.ts"
