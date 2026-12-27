@@ -34,12 +34,25 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { onForgetAccount } from "../../../session/account.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, cn, Confirm, Field, Icon, Select, useToast } from "../../../ui/index.ts"
+import { Button, cn, Confirm, Field, Icon, Segmented, Select, useToast } from "../../../ui/index.ts"
 import { deviceZone, draftOf, loadRuns, saveAutomation, useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, outcomeWords, useBotPlaces } from "../../agents/parts.tsx"
 import { SecretLink } from "../../agents/SecretLink.tsx"
 import { DateTimeField, DayChips, localDate, TimeSelect } from "../../statusRules/fields.tsx"
-import { Chips, Heading, List, More, NoRows, Note, Page, SmallButton, SwitchRow, TextArea } from "./parts.tsx"
+import {
+  Chips,
+  Heading,
+  List,
+  More,
+  NoRows,
+  Note,
+  Page,
+  PickRow,
+  RadioRows,
+  SmallButton,
+  SwitchRow,
+  TextArea,
+} from "./parts.tsx"
 import { trackSave, useSaveBot } from "./save.ts"
 
 type Kind = AutomationTrigger["_tag"]
@@ -337,7 +350,7 @@ export const TaskEditor = ({
           </Note>
         </div>
       ) : null}
-      <p className="m-0 rounded-card bg-surface-2 p-4 text-name leading-loose">
+      <p className="m-0 px-1 text-name leading-loose">
         {taskSentence(d, iso(bot.displayName), names).map((p, i) =>
           p.field ? (
             // Not a <button>: those don't wrap with the sentence.
@@ -391,12 +404,16 @@ export const TaskEditor = ({
       ) : null}
 
       <Step title={t("ag.when")}>
-        <Chips
-          label={t("bs.family")}
-          value={family}
-          options={(Object.keys(FAMILIES) as Array<Family>).map((f) => [f, t(`bs.family.${f}`)] as const)}
-          pick={(f) => f !== family && setDraft(withKind(d, FAMILIES[f], context))}
-        />
+        <List>
+          <li>
+            <PickRow
+              title={t("bs.family")}
+              value={family}
+              options={(Object.keys(FAMILIES) as Array<Family>).map((f) => ({ value: f, label: t(`bs.family.${f}`) }))}
+              pick={(f) => f !== family && setDraft(withKind(d, FAMILIES[f as Family], context))}
+            />
+          </li>
+        </List>
         <div ref={whenRef} className="flex flex-col gap-3">
           {w._tag === "weekly" || w._tag === "interval" ? (
             <>
@@ -429,14 +446,17 @@ export const TaskEditor = ({
             </>
           ) : null}
           {w._tag === "interval" || w._tag === "check-in" ? (
-            <div className="w-48">
-              <Select
-                label={t("ag.every")}
-                value={String(w.minutes)}
-                options={minuteOptions(EVERY, w.minutes)}
-                onPick={(v) => set({ when: { ...w, minutes: Number(v) } })}
-              />
-            </div>
+            <List>
+              <li>
+                <PickRow
+                  lead={<Icon name="clock" size={22} className="text-ink-2" />}
+                  title={t("ag.every")}
+                  value={String(w.minutes)}
+                  options={minuteOptions(EVERY, w.minutes)}
+                  pick={(v) => set({ when: { ...w, minutes: Number(v) } })}
+                />
+              </li>
+            </List>
           ) : null}
           {w._tag === "check-in" ? <p className={hint}>{t("ag.checkInHint")}</p> : null}
           {w._tag === "once" ? (
@@ -451,31 +471,47 @@ export const TaskEditor = ({
               <p className={hint}>{t("ag.noGroups")}</p>
             ) : (
               <>
-                <Select
-                  label={t("ag.event")}
-                  value={w.event}
-                  options={EVENTS.map((e) => ({ value: e, label: t(`ag.event.${e}`) }))}
-                  onPick={(v) => set({ when: { ...w, event: v as GroupEventKind } })}
-                />
-                <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
-                  <Select
-                    label={t("ag.group")}
-                    value={w.groupId}
-                    options={groups.map((g) => ({ value: g.id, label: g.name }))}
-                    onPick={(v) => set({ when: { ...w, groupId: v as never, roomId: null } })}
-                  />
-                  <Select
-                    label={t("ag.room")}
-                    value={w.roomId ?? "any"}
-                    options={[
-                      { value: "any", label: t("ag.anyRoom") },
-                      ...rooms
-                        .filter((r) => r.groupId === w.groupId)
-                        .map((r) => ({ value: r.roomId, label: iso(`#${r.name}`) })),
-                    ]}
-                    onPick={(v) => set({ when: { ...w, roomId: (v === "any" ? null : v) as never } })}
-                  />
-                </div>
+                <List>
+                  <li>
+                    <PickRow
+                      title={t("ag.event")}
+                      value={w.event}
+                      options={EVENTS.map((e) => ({ value: e, label: t(`ag.event.${e}`) }))}
+                      pick={(v) => set({ when: { ...w, event: v as GroupEventKind } })}
+                    />
+                  </li>
+                  <li>
+                    <PickRow
+                      title={t("ag.group")}
+                      value={w.groupId}
+                      options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                      pick={(v) => set({ when: { ...w, groupId: v as never, roomId: null } })}
+                    />
+                  </li>
+                  <li>
+                    <PickRow
+                      title={t("ag.room")}
+                      value={w.roomId ?? "any"}
+                      options={[
+                        { value: "any", label: t("ag.anyRoom") },
+                        ...rooms
+                          .filter((r) => r.groupId === w.groupId)
+                          .map((r) => ({ value: r.roomId, label: iso(`#${r.name}`) })),
+                      ]}
+                      pick={(v) => set({ when: { ...w, roomId: (v === "any" ? null : v) as never } })}
+                    />
+                  </li>
+                  {w.event === "no-reply" ? (
+                    <li>
+                      <PickRow
+                        title={t("ag.idle")}
+                        value={String(w.idleMinutes ?? 60)}
+                        options={minuteOptions(IDLE, w.idleMinutes ?? 60)}
+                        pick={(v) => set({ when: { ...w, idleMinutes: Number(v) } })}
+                      />
+                    </li>
+                  ) : null}
+                </List>
                 {w.event === "tag-added" ? (
                   <Field
                     label={t("ag.tag")}
@@ -488,26 +524,18 @@ export const TaskEditor = ({
                     }}
                   />
                 ) : null}
-                {w.event === "no-reply" ? (
-                  <Select
-                    label={t("ag.idle")}
-                    value={String(w.idleMinutes ?? 60)}
-                    options={minuteOptions(IDLE, w.idleMinutes ?? 60)}
-                    onPick={(v) => set({ when: { ...w, idleMinutes: Number(v) } })}
-                  />
-                ) : null}
               </>
             )
           ) : null}
           {w._tag === "connection" || (w._tag === "webhook" && connectionsOn(store)) ? (
-            <Chips
+            <Segmented
               label={t("bs.family.app")}
               value={w._tag}
               options={[
-                ["webhook", t("bs.app.webhook")],
-                ["connection", t("bs.app.connection")],
+                { value: "webhook", label: t("bs.app.webhook") },
+                { value: "connection", label: t("bs.app.connection") },
               ]}
-              pick={(k) => k !== w._tag && setDraft(withKind(d, k, context))}
+              onPick={(k) => k !== w._tag && setDraft(withKind(d, k, context))}
             />
           ) : null}
           {w._tag === "webhook" ? <WebhookUrl automation={saved?.when._tag === "webhook" ? saved : undefined} /> : null}
@@ -558,7 +586,7 @@ export const TaskEditor = ({
       {family === "app" ? <div className="mt-4">{sampleField}</div> : null}
 
       <Step title={t("ag.where")} box={whereRef}>
-        <Chips
+        <RadioRows
           label={t("ag.where")}
           value={d.target._tag}
           options={(
@@ -569,7 +597,11 @@ export const TaskEditor = ({
               ...(w._tag === "event" || w._tag === "connection" ? (["in-place"] as const) : []),
               "quiet",
             ] as const
-          ).map((k) => [k, t(`ag.target.${k}`)] as const)}
+          ).map((k) => ({
+            value: k,
+            title: t(`ag.target.${k}`),
+            ...(k === "conversation" && rooms.length > 0 ? { sub: t("ag.roomGate") } : {}),
+          }))}
           pick={(k) =>
             k !== d.target._tag &&
             set({
@@ -594,7 +626,6 @@ export const TaskEditor = ({
                 }))}
                 onPick={(v) => set({ target: { _tag: "conversation", conversationId: v as never } })}
               />
-              <p className={hint}>{t("ag.roomGate")}</p>
             </>
           )
         ) : null}

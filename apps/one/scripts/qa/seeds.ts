@@ -128,4 +128,31 @@ export const SEEDS: Readonly<Record<string, string>> = {
   gosettings: `history.pushState(null, "", "/settings" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
   shortlink: `const real = db.createLink.bind(db); db.createLink = () => ({ ...real(), expiresAt: Date.now() + 900 })`,
   rulespaused: `db.statusRules.pause(Date.now() + 2 * 3600e3)`,
+  // ── a Bot's turn, held where it is ──
+  botstart: `const later = db.later; db.later = function (ms, f) { return ms > 150 ? 0 : later.call(this, ms, f) }`,
+  botearly: `const later = db.later; db.later = function (ms, f) { return ms > 1500 ? 0 : later.call(this, ms, f) }`,
+  onlyfiles: `const ask = db.requestApproval; db.requestApproval = function (turn, tool, ...x) { return tool === "file_change" ? ask.call(this, turn, tool, ...x) : undefined }`,
+  bottable: `${ATLAS} const root = db.insertMessage({ conversationId: chat.id, authorId: db.meId, body: "Who does what this week?" }); db.publish(root);
+    db.publish(db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "bot-reply", threadRootId: root.id, body: "Three things are open. Icons need a decision.\n\n| Task | Who | Due | State |\n|---|---|---|---|\n| Login fix | Hussein Al-Hakim | Thu | Ready |\n| Icons | Zahraa Ali | Fri | Needs you |\n| News page | Omar Haddad | Mon | Not started |" }))`,
+  slowask: `db.trouble.hold.add("summaries.ask")`,
+  // ── Stories ──
+  storyhangs: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "http://10.255.255.1/x.jpg" })`,
+  storybroken: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" })`,
+  storyoffline: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" }); db.trouble.setOnline(false)`,
+  storygone: `for (const s of [...db.storyBook.stories.values()]) if ((s.story ?? s).owner?.personId === db.meId || JSON.stringify(s).includes(db.meId)) try { db.storyBook.delete((s.story ?? s).id) } catch {}`,
+  // ── files picked in the system's own window ──
+  picksphoto: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(1)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
+  picksmany: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(5)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
+  film: `const c = document.createElement("canvas"); c.width = 640; c.height = 360; const g = c.getContext("2d"), rec = new MediaRecorder(c.captureStream(20), { mimeType: "video/webm" }), parts = []; rec.ondataavailable = (e) => parts.push(e.data); rec.start();
+    for (let i = 0; i < 30; i++) { g.fillStyle = "#2d2a4a"; g.fillRect(0, 0, 640, 360); g.fillStyle = "#fff3c4"; g.beginPath(); g.arc(100 + i * 12, 110, 40, 0, 7); g.fill(); await new Promise((r) => setTimeout(r, 40)) } await new Promise((r) => { rec.onstop = r; rec.stop() }); window.filmed = new Blob(parts, { type: "video/webm" });
+    ${HUSSEIN} ${SAY} say("p_hussein", "", { content: { _tag: "media", items: [db.addMedia({ name: "night.webm", kind: "video", width: 640, height: 360, durationMs: 1200 }, "video/webm", 9e6, URL.createObjectURL(window.filmed))] } })`,
+  picksfilm: `HTMLInputElement.prototype.click = function () { if (this.type !== "file") return; const d = new DataTransfer(); d.items.add(new File([window.filmed], "sea.webm", { type: "video/webm" })); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
+  // ── a Bot's settings, changed from two sides ──
+  botnosave: `for (const x of ["bots.update", "agents.setNotes"]) db.trouble.fail.add(x)`,
+  botsaves: `db.trouble.fail.clear()`,
+  notechanged: `const b = [...db.bots.values()].find((x) => x.handle === "atlas"); db.agents.setNotes(b.id, db.agents.getNotes(b.id).replace("on Thursdays", "every second Thursday") + "\n- Omar is away until Sunday."); db.saveBot(db.bots.get(b.id))`,
+  askclosed: `db.summaries.ask = () => { throw Object.assign(new Error("Atlas doesn't take questions here any more"), { _tag: "Forbidden", tag: "Forbidden" }) }`,
+  upbroken: `db.trouble.upload = 3000; setTimeout(() => db.trouble.setOnline(false), 900)`,
+  gofolders: `history.pushState(null, "", "/settings/folders" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
+  up: `document.querySelector("[data-pane=main] [role=log]").closest("[style*=overflow], .overflow-y-auto")?.scrollBy(0, -900); for (const e of document.querySelectorAll("[data-pane=main] *")) if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollBy(0, -900)`,
 }

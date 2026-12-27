@@ -4,6 +4,7 @@
 //   right Label      its context menu, by the right button
 //   message words    the menu of the message with these words
 //   hold Label       a finger on it that stays there
+//   lift             that finger off again
 //   drag Label = 84  a finger that has dragged it that far sideways, and stays
 //   hover Label      the pointer on it, for what shows only then
 //   type Label = x   write x in that field ("type = x": in the one with the focus)
@@ -100,6 +101,10 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       if (await tab.run(`[${there.join(", ")}].some(Boolean)`)) continue
     }
     const { verb, rest } = parse(step)
+    if (step === "lift") {
+      await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      continue
+    }
     if (verb === "press") await press(named(rest))
     else if (verb === "message") await press(`qa.message(${JSON.stringify(rest)})`, "right")
     else if (verb === "right") await press(named(rest), "right")
@@ -110,7 +115,11 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       await tab.hover(at.x, at.y)
     } else if (verb === "hold" || verb === "drag") {
       const [label, by] = rest.split(" = ")
-      const at = await until(rest, () => tab.run<{ x: number; y: number } | null>(`qa.spot(${named(label!)})`))
+      const at = await until(rest, () =>
+        tab.run<{ x: number; y: number } | null>(
+          `qa.spot(${label!.startsWith("css ") ? selector(label!.slice(4)) : named(label!)})`,
+        ),
+      )
       const touch = (type: string, x: number) =>
         tab.cdp("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y: at.y }] })
       await tab.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })

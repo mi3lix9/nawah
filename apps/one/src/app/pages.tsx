@@ -81,7 +81,7 @@ export const pageOf = (
     case "Room": {
       const view = store.groups[route.groupId]
       return view && !view.rooms.some((r) => r.room.id === route.roomId)
-        ? pane(`r:${route.roomId}`, <RoomClosed view={view} />)
+        ? { key: `r:${route.roomId}`, kind: "chat", node: <RoomClosed view={view} /> }
         : { key: "loading", kind: "chat", node: <RoomLoading groupId={route.groupId} /> }
     }
     // Still loading.
