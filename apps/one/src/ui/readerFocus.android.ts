@@ -6,6 +6,7 @@ import { Rect } from "one/android/android.graphics"
 import { Build_VERSION } from "one/android/android.os"
 import { type AccessibilityManager, AccessibilityNodeInfo } from "one/android/android.view.accessibility"
 import { activity } from "one/android-runtime"
+import { useEffect, useState } from "react"
 
 interface Spot {
   readonly node: AccessibilityNodeInfo
@@ -34,6 +35,20 @@ export const readerAt = (): Spot | null => {
   if (!reader.isTouchExplorationEnabled() || Build_VERSION.SDK_INT < 34) return null
   const node = page().findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
   return node && { node, says: says(node), top: topOf(node) }
+}
+
+/** What the reader is on says, looked up each second while `on`: it moves without an event for the app. */
+export const useReader = (on: boolean): string | null => {
+  const [at, setAt] = useState<string | null>(null)
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(() => setAt(readerAt()?.says ?? null), 1000)
+    return () => {
+      clearInterval(timer)
+      setAt(null)
+    }
+  }, [on])
+  return at
 }
 
 /** It is still drawn, as the same thing. */

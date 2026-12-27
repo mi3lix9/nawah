@@ -127,8 +127,8 @@ export type Sheet =
       readonly back?: Sheet
       readonly slot?: import("@nawah/client").PlaceSlot
     }
-  /** A photo, full size; `key` is its `photoKey`. */
-  | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
+  /** A photo, full size; `key` is its `photoKey`, null without a photo: then its initials on `color`. */
+  | { readonly _tag: "PhotoView"; readonly key: string | null; readonly name: string; readonly color?: string }
   | { readonly _tag: "ChangePassword" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
   /** A forum room's New post. */
@@ -159,24 +159,34 @@ export type Sheet =
       readonly preset?: import("@nawah/contracts").FolderDraft
       readonly pick?: "include" | "exclude"
     }
-  /** Channels: create, settings, "Show it in" (on join, or ⋯ › Show in), topics I follow, the admins' topic list, link
-   *  one into a Group, move a post to another topic. */
+  /** Channels: make one, find one, mine, "Show it in" (also as I join, by id or by `code`), the Topics I follow, linking one
+   *  into a Group (from the Group, or from the Channel). */
   | { readonly _tag: "NewChannel" }
   | { readonly _tag: "FindChannel" }
-  /** The channels I'm in: mute, Show it in, topics, leave. */
   | { readonly _tag: "ManageChannels" }
-  | { readonly _tag: "ChannelSettings"; readonly channelId: string }
   | {
       readonly _tag: "ShowIn"
       readonly channelId: string
-      /** Joining: the sheet's Done joins (by id, or by `code`). */
       readonly join: boolean
       readonly code?: string | null
     }
   | { readonly _tag: "FollowTopics"; readonly channelId: string }
-  | { readonly _tag: "ManageTopics"; readonly channelId: string }
   | { readonly _tag: "LinkChannel"; readonly groupId: string }
-  | { readonly _tag: "MovePost"; readonly messageId: string; readonly channelId: string }
+  | { readonly _tag: "ShowInGroup"; readonly channelId: string }
+  | { readonly _tag: "SearchChannel"; readonly channelId: string }
+  /** A post: its Topic (`messageId` null: of the one being written), its text, deleting it, any emoji for it. */
+  | { readonly _tag: "PostTopic"; readonly messageId: string | null; readonly channelId: string }
+  | { readonly _tag: "EditPost"; readonly message: import("@nawah/contracts").Message }
+  | { readonly _tag: "DeletePost"; readonly messageId: string }
+  | { readonly _tag: "PostEmoji"; readonly messageId: string }
+  /** Find people, to write to or to add to my Contacts. */
+  | { readonly _tag: "AddPerson"; readonly query?: string }
+  /** My own link: whoever opens it lands in a chat with me. */
+  | { readonly _tag: "InvitePerson" }
+  /** How much a chat tells me. */
+  | { readonly _tag: "ChatLevel"; readonly chat: import("@nawah/contracts").ChatRef; readonly name: string }
+  /** My story: add one, look at what shows now, my past ones. `groupId`: one for that Group. */
+  | { readonly _tag: "MyStory"; readonly groupId?: string }
   /** A pack, from a tapped sticker or a pack link (`sticker` null). Only the sticker shows when the pack is private. */
   | { readonly _tag: "StickerPack"; readonly packId: string; readonly sticker: Sticker | null }
   /** Making a sticker from one of `sources`, or editing `sticker`. `packId` null asks for the pack at the end.
@@ -298,7 +308,11 @@ export interface Ui {
     readonly stories?: ReadonlyArray<import("@nawah/contracts").Story>
   } | null
   /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
-  readonly storyComposer: { readonly groupId: string | null } | null
+  readonly storyComposer: {
+    readonly groupId: string | null
+    /** What it starts with: a photo or video already picked, else a text. */
+    readonly file: Picked | null
+  } | null
   /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join.
    *  `signedUp`: they made their account with it. */
   readonly joined: { readonly code: string; readonly signedUp: boolean } | null

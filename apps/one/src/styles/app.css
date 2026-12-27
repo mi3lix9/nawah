@@ -487,25 +487,9 @@ dialog[open],
   }
 }
 
-/* A channel post: a solid card over the wallpaper (channels and the Feed), easier to read than a bubble. */
-.post-card {
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  backdrop-filter: blur(12px) saturate(1.2);
-  box-shadow:
-    0 0 0 1px var(--glass-border),
-    0 1px 2px rgb(0 0 0 / 0.06);
-}
-
-/* The Feed runs under its floating top bar on desktop and dissolves before the bar's capsules, as a chat does; behind
-   the "new posts" pill it dissolves too, so no text shows around it. */
-.feed-scroll-pill {
-  mask-image: linear-gradient(to bottom, transparent 8px, #000 56px);
-}
-:where([data-panes="2"], [data-panes="3"]) .feed-scroll {
-  mask-image: linear-gradient(to bottom, transparent 40px, #000 76px);
-}
-:where([data-panes="2"], [data-panes="3"]) .feed-scroll-pill {
-  mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
+/* Posts under a floating bar dissolve before its edge. */
+.post-fade {
+  mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
 
 /* A Bot chat's header is one card of two lines; the messages run under its lower edge. */

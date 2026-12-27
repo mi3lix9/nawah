@@ -1,6 +1,7 @@
 // Port of apps/web/src/features/group/sheets.ts (SheetView): frames `ui.sheet` in the app's Sheet (a native sheet on
 // Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
 import { useMobile } from "../../app/layout.ts"
+import { FeedSheets, isFeedSheet } from "../../app/FeedSheets.tsx"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -13,7 +14,6 @@ import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
-import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
@@ -30,9 +30,8 @@ import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx
 import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/TemplateSheets.tsx"
 import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
 import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
-import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
-import { ConfirmRevoke, PhotoView } from "./sheets.tsx"
+import { ConfirmRevoke } from "./sheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
@@ -81,12 +80,8 @@ const titleOf = (s: SheetT, store: Store) => {
       return t("threads.delete")
     case "ChangePassword":
       return t("mySettings.changePassword")
-    case "PhotoView":
-      return s.name
     case "HtmlPage":
       return s.title
-    case "Profile":
-      return t("profile.title")
     case "DeleteMessages":
       return t("select.deleteTitle", { count: s.ids.length })
     case "PinMessage":
@@ -110,7 +105,7 @@ const titleOf = (s: SheetT, store: Store) => {
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     default:
-      return channelSheetTitle(s) ?? ""
+      return ""
   }
 }
 
@@ -144,10 +139,6 @@ const Body = ({ s }: { s: SheetT }) => {
       return <HtmlPageSheet />
     case "EditAutomation":
       return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
-    case "PhotoView":
-      return <PhotoView s={s} />
-    case "Profile":
-      return <ProfileSheet key={s.id} id={s.id} />
     case "ConfirmRevoke":
       return <ConfirmRevoke s={s} />
     case "EditContact":
@@ -173,7 +164,7 @@ const Body = ({ s }: { s: SheetT }) => {
     case "MySummaries":
       return <MySummariesSheet key={s.groupId} groupId={s.groupId} />
     default:
-      return <ChannelSheetBody s={s} />
+      return null
   }
 }
 
@@ -237,7 +228,8 @@ const backOf = (s: SheetT) =>
 
 export const SheetHost = () => {
   const asked = useUi((u) => u.sheet)
-  const s = isGroupSheet(asked) ? null : asked
+  // Those draw their own frame.
+  const s = isGroupSheet(asked) || isFeedSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
@@ -296,17 +288,6 @@ export const SheetHost = () => {
             s?._tag === "EditStatusRule" ||
             s?._tag === "EditPlace") &&
             "md:max-w-[520px]",
-          (s?._tag === "NewChannel" ||
-            s?._tag === "FindChannel" ||
-            s?._tag === "ManageChannels" ||
-            s?._tag === "ShowIn" ||
-            s?._tag === "FollowTopics" ||
-            s?._tag === "ManageTopics" ||
-            s?._tag === "MovePost" ||
-            s?._tag === "LinkChannel" ||
-            s?._tag === "ChannelSettings") &&
-            "md:max-w-[480px]",
-          s?._tag === "Profile" && "md:max-w-[420px]",
           (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
           (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
             "md:max-w-[480px]",
@@ -328,6 +309,7 @@ export const SheetHost = () => {
           </>
         ) : null}
       </Sheet>
+      <FeedSheets />
       <GroupSheets />
       {newOpen ? <NewDialog /> : null}
     </>

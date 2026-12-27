@@ -205,7 +205,7 @@ test(
   async () => {
     const app = await open("/?fail=threads.list,threads.inConversation", 1024, 768)
     /** The server is well again. */
-    const heal = () => app.read("nawahFake.options.fail.length = 0")
+    const heal = () => app.read("nawahFake.trouble.fail.clear()")
     await app.tap("Atlas")
     const failed = (id: string) => () =>
       app.read<boolean>(`return pane("${id}").innerText.includes("Couldn't load this")`)
@@ -232,7 +232,7 @@ test(
     await app.tap("Atlas settings")
     await app.tap("Connections")
     await shows(app, "Couldn't load this")
-    await app.read("nawahFake.options.fail.length = 0")
+    await app.read("nawahFake.trouble.fail.clear()")
     await app.tap("Try again")
     await comes(() => app.read<boolean>('return document.body.innerText.includes("Couldn\'t load this")'), false)
   },
@@ -246,7 +246,7 @@ test(
     await app.tap("Atlas settings")
     await app.tap("More options")
     await shows(app, "Couldn't load this")
-    await app.read("nawahFake.options.fail.length = 0")
+    await app.read("nawahFake.trouble.fail.clear()")
     await app.tap("Try again")
     await comes(() => app.read<boolean>('return document.body.innerText.includes("Couldn\'t load this")'), false)
   },

@@ -13,11 +13,13 @@ declare module 'one' {
         | `/kit`
         | `/me`
         | `/settings`
+        | `/stories`
       DynamicRoutes:
         | `/bots/t/${OneRouter.SingleRoutePart<T>}`
         | `/c/${OneRouter.SingleRoutePart<T>}`
         | `/ch/${OneRouter.SingleRoutePart<T>}`
         | `/cj/${OneRouter.SingleRoutePart<T>}`
+        | `/contacts/${OneRouter.SingleRoutePart<T>}`
         | `/feed/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}/ch/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}/r/${OneRouter.SingleRoutePart<T>}`
@@ -34,6 +36,7 @@ declare module 'one' {
         | `/c/[conversationId]`
         | `/ch/[channelId]`
         | `/cj/[code]`
+        | `/contacts/[personId]`
         | `/feed/[channelId]`
         | `/g/[groupId]/ch/[channelId]`
         | `/g/[groupId]/r/[roomId]`
@@ -51,6 +54,7 @@ declare module 'one' {
         "/c/[conversationId]": RouteInfo<{ "conversationId": string }, "/c/[conversationId]">
         "/ch/[channelId]": RouteInfo<{ "channelId": string }, "/ch/[channelId]">
         "/cj/[code]": RouteInfo<{ "code": string }, "/cj/[code]">
+        "/contacts/[personId]": RouteInfo<{ "personId": string }, "/contacts/[personId]">
         "/feed/[channelId]": RouteInfo<{ "channelId": string }, "/feed/[channelId]">
         "/g/[groupId]": RouteInfo<{ "groupId": string }, "/g/[groupId]">
         "/g/[groupId]/ch/[channelId]": RouteInfo<{ "groupId": string; "channelId": string }, "/g/[groupId]/ch/[channelId]">
