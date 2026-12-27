@@ -11,7 +11,7 @@ import { pendingIn, sentAs } from "./composer/send.ts"
 import { DayLine, UnreadLine } from "./message/lines.tsx"
 import { PendingMessage } from "./message/PendingMessage.tsx"
 import { TypingLine } from "./message/TypingLine.tsx"
-import { MessageRow } from "./MessageRow.tsx"
+import { MessageRow, runs } from "./MessageRow.tsx"
 import { type Places, placeRows } from "./placeRows.ts"
 
 export interface Row {
@@ -66,15 +66,27 @@ export const messageRows = (
     }
   })
 
-/** The rows under the messages: my sends on their way, then who is typing. */
-export const useTailRows = (conversationId: string, threadRootId: string | null): Array<Row> => {
+/** The rows under the messages, whose last is `newest`: my sends on their way, then who is typing. */
+export const useTailRows = (
+  conversationId: string,
+  threadRootId: string | null,
+  newest?: ChatMessage | undefined,
+): Array<Row> => {
   const { store } = useSessionState()
   const pending = useUi((u) => u.pending)
   const where = threadRootId ?? conversationId
+  const mine = pendingIn(pending, conversationId, threadRootId)
+  const me = store.me?.person.id
+  const goesOn =
+    me !== undefined &&
+    newest !== undefined &&
+    runs(newest, { authorId: me as never, createdAt: Date.now(), kind: "text" })
   return [
-    ...pendingIn(pending, conversationId, threadRootId).map((p) => ({
+    ...mine.map((p, i) => ({
       key: `pending-${p.clientId}`,
-      node: <PendingMessage p={p} summary={pendingSummary(p)} />,
+      node: (
+        <PendingMessage p={p} summary={pendingSummary(p)} first={i === 0 && !goesOn} last={i === mine.length - 1} />
+      ),
     })),
     ...(store.typing[where] ? [{ key: "typing", node: <TypingLine where={where} /> }] : []),
   ]

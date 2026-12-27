@@ -70,6 +70,66 @@ test(
   LONG,
 )
 
+/** Sends two lines, and tells for every frame until it stands: where the message above is, and the new one's height and
+ *  opacity. */
+const sendTwoLines = async (app: App) => {
+  await openChat(app, "Hussein Al-Hakim")
+  await sleep(600)
+  await app.read('pane("main").querySelector("[data-editor]").focus()')
+  await type(app, "Two lines of words that go up from the composer")
+  await sleep(600)
+  return inChat<Array<{ y: number; h: number; o: number }>>(
+    app,
+    `const above = [...main.querySelectorAll("[data-bubble]")].at(-1)
+    const seenOf = (e) => { let o = 1; for (let x = e; x && x !== main; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o }
+    const at = () => {
+      const mine = [...main.querySelectorAll("[data-bubble]")].findLast((e) => e.textContent.includes("from the composer"))
+      return { y: Math.round(above.getBoundingClientRect().y), h: mine ? Math.round(mine.getBoundingClientRect().height) : 0, o: mine ? seenOf(mine) : 0 }
+    }
+    const frames = [at()]
+    const end = performance.now() + 900
+    named("Send").click()
+    return new Promise((done) => {
+      const step = () => { frames.push(at()); if (performance.now() < end) requestAnimationFrame(step); else done(frames) }
+      requestAnimationFrame(step)
+    })`,
+  )
+}
+
+test(
+  "what I send goes up in one movement, as tall from the first frame as it stays",
+  async () => {
+    const app = await open("/", 390, 844)
+    const frames = await sendTwoLines(app)
+    const ys = frames.map((f) => f.y)
+    // Up, and never down on the way (2: the spring's own overshoot).
+    expect(ys.at(-1)!).toBeLessThan(ys[0]!)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(ys[0]! + 2)
+    expect([...new Set(frames.map((f) => f.h).filter((h) => h > 0))]).toHaveLength(1)
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion the list stands at once where it goes, and what I send fades in",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    const frames = await sendTwoLines(app)
+    // One step, to where it stays, but for the lines the composer gives back (24 px): that is read before it is laid out.
+    const places = frames.map((f) => f.y).filter((y, i, all) => y !== all[i - 1])
+    expect(places.length).toBeLessThanOrEqual(3)
+    expect(Math.min(...places.slice(1))).toBeGreaterThanOrEqual(Math.min(places.at(-1)!, places[0]!) - 30)
+    // It comes from nothing, and never goes back; a busy machine may draw few of the steps.
+    const faded = frames.map((f) => f.o).filter((o) => o > 0)
+    expect(faded[0]!).toBeLessThan(0.9)
+    expect(faded.every((o, i) => i === 0 || o >= faded[i - 1]! - 0.01)).toBe(true)
+  },
+  LONG,
+)
+
 test(
   "the message I read stays on top when the window changes",
   async () => {

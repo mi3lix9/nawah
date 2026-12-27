@@ -134,7 +134,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
     if (went) closeSide()
   }, [went !== null])
   const selected = useSelected("main", conversationId)
-  const tail = useTailRows(conversationId, null)
+  const tail = useTailRows(conversationId, null, store.messages[conversationId]?.at(-1))
   const sent = useSentCount(conversationId, null)
   const opened = useRef({ conversationId, sent })
   if (opened.current.conversationId !== conversationId) opened.current = { conversationId, sent }

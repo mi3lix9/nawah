@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { type Value, Values } from "one/values"
-import { fadeOf, smooth, snappy, spring } from "../../../motion/index.ts"
+import { fadeMs } from "@nawah/ui/tokens"
+import { fadeOf, reducedMotion, smooth, snappy, spring } from "../../../motion/index.ts"
 import { atRest } from "./atRest.ts"
 
 /** Rows that have come in already: scrolling back to one doesn't play it again. */
@@ -35,9 +36,11 @@ export const useArrival = (key: string, at: number | null) => {
     if (!arrived.has(key)) {
       arrived.add(key)
       const { grow, x, y } = now
-      void Promise.all([spring(grow, 1, snappy), spring(x, 0, smooth), spring(y, 0, smooth)]).then(() =>
-        coming.delete(key),
-      )
+      void Promise.all([spring(grow, 1, snappy), spring(x, 0, smooth), spring(y, 0, smooth)]).then(async () => {
+        // Under reduced motion it has jumped, and fades in where it is: also in the row that takes its place.
+        if (reducedMotion()) await new Promise<void>((faded) => setTimeout(() => faded(), fadeMs))
+        coming.delete(key)
+      })
     }
     // It may have been started by the row this one replaces, so it is asked, not awaited.
     const timer = setInterval(() => {

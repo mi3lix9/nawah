@@ -27,7 +27,6 @@ import {
   whoOf,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { dirOf, locale } from "@nawah/ui/i18n"
 import { memo, type ReactNode, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -50,12 +49,13 @@ import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
 import { type MessageActions, type Pane, useMessageActions } from "./message/actions.ts"
-import { bubbleClass, runsRtl } from "./message/bubble.ts"
+import { bubbleClass } from "./message/bubble.ts"
+import { BubbleWords } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
 import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
 import { LinkCard } from "./message/LinkCard.tsx"
-import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
+import { type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
@@ -85,7 +85,7 @@ export interface MessageRowProps {
 const web = process.env.ONE_PLATFORM === "web"
 
 /** `b` continues `a`'s run: the same person, the same day, within 5 minutes, plain messages. */
-const runs = (a: Message, b: Message) =>
+export const runs = (a: Message, b: Pick<Message, "authorId" | "createdAt" | "kind">) =>
   a.authorId === b.authorId &&
   sameDay(a.createdAt, b.createdAt) &&
   b.createdAt - a.createdAt < 5 * 60_000 &&
@@ -127,55 +127,35 @@ const searchTag = (conversationId: string) => (tag: string) =>
 /** Longer than this, a person's message starts folded. */
 const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.body.split("\n").length > 16)
 const unfolded = new Set<string>()
-/** Letters that surely leave room for the time after them, on a narrow phone too. */
-const SHORT = 20
-
-/** The words, with the small print on their last line when both run the same way, else under them. */
+/** The words; a long message starts folded. */
 const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
   const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
-  const blocks = parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)
-  const tucked =
-    !folded &&
-    blocks.at(-1)?.type === "paragraph" &&
-    runsRtl(m.body) === (dirOf(locale()) === "rtl") &&
-    // Android counts one line too few for a bubble whose last line the time doesn't fit on, and it falls out below.
-    (web || (m.body.length <= SHORT && !m.body.includes("\n")))
   return (
-    <>
-      <div className={cn("relative min-w-0", folded && "max-h-60 overflow-hidden")}>
-        <div className={cn("flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text", m.streaming && "caret")}>
-          <Markdown
-            blocks={blocks}
-            stickers={m.stickers}
-            onSticker={act.openSticker}
-            mentioned={bodyMentions(store, m)}
-            onHashtag={searchTag(m.conversationId)}
-            // Holds the small print's place at the end of the last line; it is drawn over it, in the corner.
-            tail={
-              tucked ? (
-                <span aria-hidden="true" className="invisible ms-3 inline-flex h-0 overflow-hidden align-bottom">
-                  {meta}
-                </span>
-              ) : null
-            }
-          />
-        </div>
-        {tucked ? <span className="absolute end-0 -bottom-0.75 flex">{meta}</span> : null}
-      </div>
-      {folded ? (
-        <button
-          type="button"
-          className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
-          onClick={() => {
-            unfolded.add(m.id)
-            setFolded(false)
-          }}
-        >
-          {t("talk.readMore")}
-        </button>
-      ) : null}
-      {tucked ? null : <span className="-mt-0.5 flex justify-end">{meta}</span>}
-    </>
+    <BubbleWords
+      body={m.body}
+      blocks={parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)}
+      meta={meta}
+      folded={folded}
+      writing={m.streaming}
+      stickers={m.stickers}
+      onSticker={act.openSticker}
+      mentioned={bodyMentions(store, m)}
+      onHashtag={searchTag(m.conversationId)}
+      more={
+        folded ? (
+          <button
+            type="button"
+            className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
+            onClick={() => {
+              unfolded.add(m.id)
+              setFolded(false)
+            }}
+          >
+            {t("talk.readMore")}
+          </button>
+        ) : null
+      }
+    />
   )
 }
 
