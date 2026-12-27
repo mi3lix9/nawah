@@ -29,6 +29,12 @@ export const SEEDS: Readonly<Record<string, string>> = {
       R("r_way", "🚌", "On the way", { _tag: "between", fromPlaceId: home.id, toPlaceId: office.id, maxMinutes: 60 }, { dnd: true })] })`,
   levels: `const g = [...db.groups.values()].find((x) => x.name === "Nawah Team"), rs = [...db.rooms.values()].filter((r) => r.groupId === g.id);
     db.chats.setLevel({ _tag: "Group", id: g.id }, "mentions"); db.chats.setLevel({ _tag: "Conversation", id: rs.at(-1).conversationId }, "nothing")`,
+  nomic: `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError") }`,
+  drag: `const data = new DataTransfer(); data.items.add(new File(["x"], "sea.jpg", { type: "image/jpeg" }));
+    for (const type of ["dragenter", "dragover"]) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))`,
+  poll: `const c = [...db.rooms.values()].find((r) => r.name === "family").conversationId;
+    db.emit({ _tag: "MessageUpserted", message: db.insertMessage({ conversationId: c, authorId: db.meId, body: "", content: { _tag: "poll", poll: { question: "Where to on Friday?", options: [{ id: "a", text: "The sea" }, { id: "b", text: "The desert" }], multiple: false, anonymous: false, quiz: false }, tallies: [], mine: [], voters: 0, closedAt: null } }) })`,
+  packgone: `const [id] = [...db.stickers.packs].find(([, p]) => JSON.stringify(p).includes("Shape crew")); db.stickers.deletePack(id)`,
   offline: `db.trouble.setOnline(false)`,
   openask: `const c = [...db.conversations.values()].find((x) => x.request); history.pushState(null, "", "/c/" + c.id + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
   read: `const room = [...db.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId;
