@@ -14,12 +14,13 @@ const queue = [ring(true, true), ring(true, false, false), ring(true)]
 
 test("the next person's Story comes though the first frame hadn't moved yet, and not when a finger caught it", async () => {
   // A slow phone: the spring's own first frame comes after ours, so nothing has moved and its speed is still 0.
+  const frame = (look: () => void) => setTimeout(look, 1)
   let looks = 0
   const slow = { get: () => (++looks < 4 ? 0 : -400), velocity: () => 0 }
-  expect(await passes(slow, -360, new Promise(() => {}))).toBe(true)
-  expect(await passes({ get: () => -120 }, -360, Promise.resolve(false))).toBe(false)
+  expect(await passes(slow, -360, new Promise(() => {}), frame)).toBe(true)
+  expect(await passes({ get: () => -120 }, -360, Promise.resolve(false), frame)).toBe(false)
   // At rest at its end before a frame was drawn.
-  expect(await passes({ get: () => 0 }, -360, Promise.resolve(true))).toBe(true)
+  expect(await passes({ get: () => 0 }, -360, Promise.resolve(true), frame)).toBe(true)
 })
 
 test("a Story leads to the next one, then to the next person from the first I haven't seen", () => {
