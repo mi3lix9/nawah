@@ -320,30 +320,6 @@ export const FindChannelSheet = () => {
   )
 }
 
-/** `/cj/:code`: an invite link's preview with Join. */
-export const ChannelInvitePane = ({ code }: { code: string }) => {
-  const session = useSession()
-  const [p, setP] = useState<ChannelPreview | null | "none">(null)
-  useEffect(() => {
-    session.call("channels.previewInvite", { code }).then(setP, () => setP("none"))
-  }, [session, code])
-  return (
-    <div className="flex flex-1 items-center justify-center p-4">
-      <div className="post-card w-full max-w-[420px] rounded-2xl p-2">
-        {p === "none" ? (
-          <p className="p-6 text-center text-sm text-[var(--muted)]">{t("channel.inviteGone")}</p>
-        ) : p ? (
-          <PreviewCard p={p} code={code} />
-        ) : (
-          <p role="status" className="p-6 text-center text-sm text-[var(--muted)]">
-            {t("common.loading")}
-          </p>
-        )}
-      </div>
-    </div>
-  )
-}
-
 // ---- Show it in -----------------------------------------------------------------------------------------
 
 export const ShowInSheet = ({ s }: { s: Of<"ShowIn"> }) => {

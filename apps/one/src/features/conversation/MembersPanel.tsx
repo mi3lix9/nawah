@@ -32,7 +32,7 @@ import {
   StatusDot,
   useToast,
 } from "../../ui/index.ts"
-import { useEscape } from "../auth/story.ts"
+import { useEscape } from "../../ui/escape.ts"
 import { homePlace } from "../bot/home.ts"
 import { AskMember, type Asked, useCanAct } from "../group/MemberActions.tsx"
 import { headWords, MemberFace, useMemberLine } from "../group/MemberFace.tsx"

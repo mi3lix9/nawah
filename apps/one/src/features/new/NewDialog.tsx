@@ -77,6 +77,9 @@ const NewBody = ({ tabs, close }: { tabs: ReadonlyArray<Kind>; close: () => void
   const peoplePicker = (
     <div className="flex flex-col gap-3">
       <SearchField
+        // Finding someone is all a Chat asks for.
+        // oxlint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus
         label={t("new.searchPeople")}
         placeholder={t("new.searchPlaceholder")}
         value={query}
@@ -101,12 +104,12 @@ const NewBody = ({ tabs, close }: { tabs: ReadonlyArray<Kind>; close: () => void
                     size={36}
                     dot={presenceOf(store, p)}
                   />
-                  <span className="flex-1">
-                    <span dir="auto" className="font-medium">
-                      {shownName(p.person)}
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate font-medium">
+                      <bdi>{shownName(p.person)}</bdi>
                     </span>
-                    <span dir="ltr" className="ms-2 text-sm text-[var(--muted)]">
-                      @{p.person.handle}
+                    <span className="truncate text-sub text-muted">
+                      <bdi dir="ltr">@{p.person.handle}</bdi>
                     </span>
                   </span>
                 </button>

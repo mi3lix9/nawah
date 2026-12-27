@@ -15,7 +15,6 @@ import {
 } from "@nawah/client"
 import type { BotWithStatus, PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
-import { useMobile } from "../../app/layout.ts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -134,7 +133,6 @@ const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode
 export const PeopleList = () => {
   const top = useListTop("contacts")
   const { store } = useSessionState()
-  const mobile = useMobile()
   const view = useHomeGroup()
   const members = useGroupMembers(view)
   const [query, setQuery] = useState("")

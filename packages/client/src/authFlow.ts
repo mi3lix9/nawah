@@ -2,10 +2,11 @@
 // takes on this server, and what each step needs before the next.
 import { emailDomainAllowed, type ServerInfo } from "@nawah/contracts"
 import type { SignIn, SignUp, SignUpField } from "./NawahClient.ts"
-import { signInErrors, signUpErrors, type SignUpForm, signUpRequest } from "./forms.ts"
+import { inviteOf } from "./invites.ts"
+import { botHandleInput, isBotHandle, signInErrors, signUpErrors, type SignUpForm, signUpRequest } from "./forms.ts"
 import { tClient } from "./messages.ts"
 
-export type SignUpStep = "setup" | "invite" | "workEmail" | "code" | "account" | "profile"
+export type SignUpStep = "setup" | "invite" | "workEmail" | "code" | "account" | "profile" | "last"
 export type AuthErrors = Partial<Record<SignUpField, string>>
 
 export interface AuthForm extends SignUpForm {
@@ -21,6 +22,8 @@ export interface AuthChoice {
   readonly by: "invite" | "email" | null
   /** An open server that needs an owner: this person isn't it. */
   readonly notOwner: boolean
+  /** They come from an invite that works: it is their way in, so nothing else is asked for. */
+  readonly invited: boolean
 }
 
 /** The server waits for its owner, and this person may be it. In a workspace nobody else gets in before. */
@@ -32,25 +35,31 @@ export const emailIsWayIn = (info: ServerInfo): boolean =>
   info.rules.signUp !== "closed" && info.rules.email && info.rules.emailDomains.length > 0
 
 /** The first screen for someone who never signed in here. `invited`: they opened an invite link. */
-export const firstScreen = (info: ServerInfo, invited: boolean): "welcome" | "sign-up" | "sign-in" =>
+export const firstScreen = (info: ServerInfo, invited: boolean): "welcome" | "invite" | "sign-up" | "sign-in" =>
   info.needsSetup
     ? "sign-up"
     : info.rules.signUp === "closed"
       ? "sign-in"
-      : info.rules.mode === "workspace" || (invited && info.rules.signUp === "invite")
-        ? "sign-up"
-        : "welcome"
+      : invited
+        ? "invite"
+        : info.rules.mode === "workspace"
+          ? "sign-up"
+          : "welcome"
 
 /** Whether new accounts can be made at all (the setup code works even when sign-up is closed). */
 export const canSignUp = (info: ServerInfo, notOwner: boolean): boolean =>
   settingUp(info, notOwner) || info.rules.signUp !== "closed"
 
-/** The steps of sign-up, in order. An open server that sets nothing: account, then profile. */
+/**
+ * The steps of sign-up, in order. `account` is the one door: an email and password that exist sign in there, and only
+ * new ones go on to `profile`. After an emailed code the email is known, so the name and password share a `last` step.
+ */
 export const signUpSteps = (info: ServerInfo, choice: AuthChoice): ReadonlyArray<SignUpStep> => {
   if (settingUp(info, choice.notOwner)) return ["setup", "account", "profile"]
+  if (choice.invited) return ["account", "profile"]
   const email = emailIsWayIn(info)
   const first = info.rules.signUp === "invite" ? "invite" : "email"
-  if (email && (choice.by ?? first) === "email") return ["workEmail", "code", "account", "profile"]
+  if (email && (choice.by ?? first) === "email") return ["workEmail", "code", "last"]
   if (info.rules.signUp === "invite" || (email && choice.by === "invite")) return ["invite", "account", "profile"]
   return ["account", "profile"]
 }
@@ -63,13 +72,13 @@ export const STEP_FIELDS: Readonly<Record<SignUpStep, ReadonlyArray<SignUpField>
   code: ["emailCode"],
   account: ["email", "password"],
   profile: ["displayName", "handle"],
+  last: ["displayName", "password"],
 }
 
-/** The code in what someone pasted: a full `…/join/<code>` link or the code itself; null when it is neither. */
+/** The Group code in what someone pasted: a full `…/join/<code>` link or the code itself; null when it is neither. */
 export const inviteCodeOf = (typed: string): string | null => {
-  const text = typed.trim()
-  const code = /\/join\/([^/?#\s]+)/.exec(text)?.[1] ?? text
-  return /^[\w-]{1,64}$/.test(code) ? code : null
+  const invite = inviteOf(typed)
+  return invite?.kind === "group" ? invite.code : null
 }
 
 /** "@acme.com, @acme.sa", each kept left to right inside Arabic. */
@@ -106,7 +115,8 @@ export const stepErrors = (info: ServerInfo, step: SignUpStep, f: AuthForm): Aut
     case "code":
       return emailCodeError(f.emailCode)
     case "account":
-    case "profile": {
+    case "profile":
+    case "last": {
       const all = signUpErrors(f)
       return Object.fromEntries(STEP_FIELDS[step].flatMap((k) => (all[k] ? [[k, all[k]]] : [])))
     }
@@ -117,13 +127,13 @@ export const stepErrors = (info: ServerInfo, step: SignUpStep, f: AuthForm): Aut
 export const stepOfErrors = (steps: ReadonlyArray<SignUpStep>, errors: AuthErrors): SignUpStep | null =>
   steps.find((s) => STEP_FIELDS[s].some((k) => errors[k] !== undefined)) ?? null
 
-/** What sign-up sends: the account, and the one proof its steps asked for. */
-export const signUpWith = (steps: ReadonlyArray<SignUpStep>, f: AuthForm): SignUp => {
+/** What sign-up sends: the account, and the one proof its steps asked for (or the invite that skipped them). */
+export const signUpWith = (steps: ReadonlyArray<SignUpStep>, invited: boolean, f: AuthForm): SignUp => {
   const invite = inviteCodeOf(f.inviteCode)
   return {
     ...signUpRequest(f),
     ...(steps.includes("setup") ? { setupCode: f.setupCode.trim() } : {}),
-    ...(steps.includes("invite") && invite ? { inviteCode: invite } : {}),
+    ...((invited || steps.includes("invite")) && invite ? { inviteCode: invite } : {}),
     ...(steps.includes("code") ? { emailCode: f.emailCode } : {}),
   }
 }
@@ -148,9 +158,13 @@ export const signInFormErrors = (info: ServerInfo, notOwner: boolean, invite: bo
   ...(settingUp(info, notOwner) ? stepErrors(info, "setup", f) : invite ? stepErrors(info, "invite", f) : {}),
 })
 
-/** The server's words for a right password outside the workspace's Group (403): an invite would let them in. */
-export const needsInvite = (e: { readonly message?: string; readonly field?: string | undefined }): boolean =>
-  e.field === "inviteCode" || (e.message ?? "").startsWith("You're not in this workspace")
+/** Handles to offer when one is taken, made from it and the person's name: "sami" → sami_n, sami_nasser, sami_2. */
+export const handleIdeas = (taken: string, displayName: string): ReadonlyArray<string> => {
+  const base = botHandleInput(taken)
+  const last = botHandleInput(displayName.trim().split(/\s+/).slice(1).at(-1) ?? "")
+  const ideas = [...(last ? [`${base}_${last[0]}`, `${base}_${last}`] : []), `${base}_2`, `the_${base}`]
+  return [...new Set(ideas)].filter((h) => h !== base && isBotHandle(h)).slice(0, 2)
+}
 
 /** A new password with the emailed code. */
 export const resetErrors = (f: AuthForm): AuthErrors => {
