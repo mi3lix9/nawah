@@ -14,7 +14,7 @@ import {
   type Store,
 } from "@nawah/client"
 import { One } from "one"
-import { memo, useMemo, useState } from "react"
+import { memo, useMemo, useState, useRef, useEffect } from "react"
 import { EDGE } from "../../app/layout.ts"
 import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -86,7 +86,17 @@ export const leaveSender = () => {
   setTimeout(() => token === hoverToken && getUi().memberCard?.x !== undefined && setUi({ memberCard: null }), 250)
 }
 const enterCard = () => void ++hoverToken
-const closeCard = () => setUi({ memberCard: null })
+
+/** The row whose card is open: a card from the list takes the focus, and gives it back. A hovered one never has it. */
+let opener: { focus?: (o: { preventScroll: boolean }) => void } | null = null
+const giveBack = () => {
+  if (getUi().memberCard?.x === undefined) opener?.focus?.({ preventScroll: true })
+  opener = null
+}
+const closeCard = () => {
+  giveBack()
+  setUi({ memberCard: null })
+}
 
 /** "Message": a chat with a person who isn't me, or with a Bot I own; null otherwise. */
 const useMessage = (store: Store, row: Member) => {
@@ -110,6 +120,8 @@ const useMessage = (store: Store, row: Member) => {
 /** The full profile, closing (and cancelling) any card. */
 export const openMemberProfile = (id: string) => {
   ++hoverToken
+  // First, so that the profile gives it back to the row in turn.
+  if (getUi().memberCard) giveBack()
   setUi({ memberCard: null, sheet: { _tag: "Profile", id } })
 }
 
@@ -147,13 +159,19 @@ const Card = ({
   const band = `linear-gradient(120deg, ${tint}, color-mix(in srgb, ${tint} 55%, var(--bot)))`
   const { sideWidth } = useShell()
   useEscape(closeCard)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!hover) box.current?.focus?.({ preventScroll: true })
+  }, [hover, row.id])
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       role="dialog"
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 overflow-hidden rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
+        "enter-rise z-40 w-72 overflow-hidden outline-none rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
         over ? "mt-1" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
@@ -302,10 +320,12 @@ const MemberRow = ({
     }
   }
   const label = t("gs.optionsFor", { name: m.name })
+  const button = useRef<HTMLButtonElement>(null)
   return (
     <div className="group/row relative px-2">
       <ContextMenu label={label} items={items} onPick={pick}>
         <button
+          ref={button}
           type="button"
           aria-expanded={open}
           data-member={m.id}
@@ -314,9 +334,10 @@ const MemberRow = ({
             pressRow,
             open && "bg-selected",
           )}
-          onClick={(e) =>
+          onClick={(e) => {
+            opener = open ? null : button.current
             setUi({ memberCard: open ? null : { id: m.id, y: (e as unknown as { clientY: number }).clientY } })
-          }
+          }}
         >
           <MemberFace m={m} size={36} />
           <span className="min-w-0 flex-1">

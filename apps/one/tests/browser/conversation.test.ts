@@ -254,3 +254,44 @@ test(
   },
   LONG,
 )
+
+test(
+  "a member's card takes the focus from its row and gives it back, also after the full profile",
+  async () => {
+    for (const [w, h] of [
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/g/g_team", w, h)
+      await openChat(app, "general")
+      const row = () =>
+        app.read<boolean>('return document.activeElement === document.querySelector("[data-member=p_hussein]")')
+      const inCard = () =>
+        app.read<boolean>(
+          'const d = document.activeElement.closest("[role=dialog]"); return d !== null && !d.matches("[data-surface]") && d.getAttribute("aria-label") === "Hussein Al-Hakim"',
+        )
+      // Beside a wide conversation the list is open already.
+      if (w === 390) {
+        await app.tap("More about this chat")
+        await app.pick("Members")
+      }
+      await until("the list", () =>
+        app.read<boolean>('const r = document.querySelector("[data-member=p_hussein]"); r?.focus(); return !!r'),
+      )
+      await app.key("Enter")
+      await comes(inCard, true)
+      await app.key("Escape")
+      await comes(row, true)
+      await app.key("Enter")
+      await comes(inCard, true)
+      // Its first control: photo and name, which open the profile.
+      await app.key("Tab")
+      await app.key("Enter")
+      await until("the profile", () => app.read<boolean>('return document.querySelector("[data-surface]") !== null'))
+      await sleep(SLIDE)
+      await app.key("Escape")
+      await comes(row, true)
+    }
+  },
+  LONG,
+)
