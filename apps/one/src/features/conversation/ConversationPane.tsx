@@ -104,6 +104,8 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const selected = useSelected("main", conversationId)
   const tail = useTailRows(conversationId, null)
   const sent = useSentCount(conversationId, null)
+  const opened = useRef({ conversationId, sent })
+  if (opened.current.conversationId !== conversationId) opened.current = { conversationId, sent }
   const gone = useUi((u) => u.goneIds)
   const onTop = useLoadOlder(conversationId)
   const view = store.conversations[conversationId]
@@ -225,6 +227,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             label={t("body.messages")}
             rows={end.length > 0 ? [...rows, ...end] : rows}
             sent={sent}
+            wrote={sent !== opened.current.sent}
             onTop={onTop}
           />
         )

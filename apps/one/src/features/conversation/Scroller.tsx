@@ -33,6 +33,8 @@ const nodeOf = (r: Row) => r.node
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
 const REST = 150
+/** Longer than the glide to the end. */
+const ARRIVE = 700
 /** From when the first unread message is drawn: long enough for the rows around it to be measured. */
 const SETTLE = 500
 /** If it is never drawn, the list shows as it is. */
@@ -49,6 +51,7 @@ export const Scroller = ({
   empty,
   onTop,
   sent = 0,
+  wrote = false,
 }: {
   rows: ReadonlyArray<Row>
   pane: Where
@@ -61,6 +64,8 @@ export const Scroller = ({
   onTop?: () => void
   /** Goes up with every message I send: the list goes to it from wherever it was. */
   sent?: number
+  /** I wrote here before the list was there: it opens at its end, not at the first unread message. */
+  wrote?: boolean
 }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   const latest = useRef({ rows, insets })
@@ -85,7 +90,7 @@ export const Scroller = ({
 
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest.
-  const [settled, setSettled] = useState(() => !rows.some((r) => r.unread))
+  const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
   useLayoutEffect(() => {
     if (settled) return
     let frame = 0
@@ -138,11 +143,29 @@ export const Scroller = ({
     return () => clearTimeout(resting.current)
   }, [settled, rows.length])
 
+  /** Goes to the newest message, and sees that it gets there: on a slow device rows still being measured move the end. */
+  const following = useRef(true)
+  const arriving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const toEnd = (animated: boolean) => {
+    list.current?.scrollToEnd({ animated })
+    let tries = 0
+    const check = () => {
+      if (following.current || ++tries > 6) return
+      list.current?.scrollToEnd({ animated: false })
+      arriving.current = setTimeout(check, ARRIVE)
+    }
+    clearTimeout(arriving.current)
+    arriving.current = setTimeout(check, ARRIVE)
+  }
+  useEffect(() => () => clearTimeout(arriving.current), [])
+
   const first = useRef(sent)
   useEffect(() => {
     if (sent === first.current) return
     first.current = sent
-    list.current?.scrollToEnd({ animated: !reducedMotion() })
+    // Still on its way to the first unread message: what I just wrote comes first.
+    setSettled(true)
+    toEnd(settled && !reducedMotion())
   }, [sent])
 
   /** Its state is its own: a scroll must not draw the list again. */
@@ -227,7 +250,11 @@ export const Scroller = ({
             }}
             onScroll={(e) => {
               // Somebody's own scroll, not the list following its end.
-              if (e.userInitiated) showDay.current(dayAt(e.offset.y))
+              if (e.userInitiated) {
+                clearTimeout(arriving.current)
+                showDay.current(dayAt(e.offset.y))
+              }
+              following.current = e.followingEnd
               setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
             }}
             {...(onTop ? { onStartReached: onTop } : {})}
@@ -246,7 +273,7 @@ export const Scroller = ({
         bottom={insets.bottom}
         onClick={() => {
           haptic("select")
-          list.current?.scrollToEnd({ animated: !reducedMotion() })
+          toEnd(!reducedMotion())
         }}
       />
     </div>

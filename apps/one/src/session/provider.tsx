@@ -10,7 +10,7 @@ import {
   type SignIn,
   type SignUp,
 } from "@nawah/client"
-import type { EmailCodePurpose, Person, ServerInfo } from "@nawah/contracts"
+import type { EmailCodePurpose, Message, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { dropPush } from "../app/push" // no extension: the platform file wins
@@ -18,6 +18,7 @@ import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
 import { enterAccount, leaveAccount } from "./account.ts"
+import { calmState, liveMessage } from "./calm.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
@@ -295,8 +296,14 @@ export const useSession = (): Session => {
   return s
 }
 
-/** The session's store and connection; re-renders when either changes. */
+/** The session's store and connection; re-renders when either changes, but not as a Bot's reply grows (./calm.ts). */
 export const useSessionState = (): SessionState => {
   const s = useSession()
-  return useSyncExternalStore(s.subscribe, s.getState)
+  return useSyncExternalStore(s.subscribe, () => calmState(s))
+}
+
+/** A message with the words it has by now, while a Bot is still writing it. */
+export const useLiveMessage = (m: Message): Message => {
+  const s = useSession()
+  return useSyncExternalStore(s.subscribe, () => liveMessage(s, m))
 }

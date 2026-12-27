@@ -36,7 +36,8 @@ test(
     await app.tap("🎨design")
     await sleep(SLIDE)
     const room = await app.path()
-    await app.tap("design, Room settings")
+    // The name in the bar, with what stands under it.
+    await app.tap("🎨designNawah Team")
     await until("the Room's settings", async () => (await app.path()).includes("/settings/rooms/r_"))
     for (const to of ["/g/g_team/settings/rooms", "/g/g_team/settings", room]) {
       await sleep(SLIDE)

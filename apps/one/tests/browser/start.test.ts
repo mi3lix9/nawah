@@ -98,6 +98,10 @@ test("an invite shows its Group first and is joined by signing up, with no secon
   const app = await start("/join/welcome?signedout")
   await until("the Group", () => app.has("Join Group"))
   expect(await title(app)).toBe("Nawah Team")
+  // A Room where much has been said.
+  await app.read(
+    'const d = nawahFake; const c = [...d.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId; for (let k = 0; k < 100; k++) d.insertMessage({ conversationId: c, authorId: "p_hussein", body: "Note " + k + " long".repeat(k % 23) })',
+  )
   await app.tap("Join Group")
   await comes(() => focused(app), "email")
   await app.type("lina@example.com")
@@ -109,7 +113,11 @@ test("an invite shows its Group first and is joined by signing up, with no secon
   await app.key("Enter")
   await until("the first Room", async () => (await app.path()).includes("/r/"))
   await app.tap("Say hi")
-  await until("the message", () => app.read<boolean>('return pane("main").textContent.includes("Hi everyone")'))
+  await until("my message, in view above the composer", () =>
+    app.read<boolean>(
+      'const m = [...pane("main").querySelectorAll("[data-message-id]")].find((e) => e.textContent.includes("Hi everyone"))?.getBoundingClientRect(); return m !== undefined && m.top > 0 && m.bottom <= pane("main").querySelector(".talk-foot").getBoundingClientRect().top',
+    ),
+  )
   await app.view.close?.()
 })
 

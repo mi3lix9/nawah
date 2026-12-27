@@ -34,7 +34,7 @@ import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useAuth, useSessionState } from "../../session/provider.tsx"
+import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
@@ -234,7 +234,8 @@ const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   return undefined
 }
 
-export const MessageRow = (p: MessageRowProps) => {
+export const MessageRow = (props: MessageRowProps) => {
+  const p = { ...props, message: useLiveMessage(props.message) }
   const { store } = useSessionState()
   const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
   if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
