@@ -116,7 +116,10 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
         <button
           type="button"
           aria-label={`${t("pins.unpin")}: ${text}`}
-          className={cn("min-h-hit shrink-0 rounded-pill px-3 text-sub font-semibold text-accent-text", press)}
+          className={cn(
+            "flex min-h-hit items-center justify-center shrink-0 rounded-pill px-3 text-sub font-semibold text-accent-text",
+            press,
+          )}
           onClick={() => void act.unpin(pin)}
         >
           {t("pins.unpin")}

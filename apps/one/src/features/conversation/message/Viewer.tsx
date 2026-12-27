@@ -47,7 +47,10 @@ const Slide = ({ m, playing }: { m: Media; playing: boolean }) => {
         <span>{t("see.didntLoad")}</span>
         <button
           type="button"
-          className={cn("min-h-hit rounded-pill bg-stage-ctl px-5 text-sub font-semibold", press)}
+          className={cn(
+            "flex min-h-hit items-center justify-center rounded-pill bg-stage-ctl px-5 text-sub font-semibold",
+            press,
+          )}
           onClick={() => {
             setBroken(false)
             retry()

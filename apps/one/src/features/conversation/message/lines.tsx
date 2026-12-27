@@ -69,7 +69,10 @@ export const BlockedLine = ({ id }: { id: string }) => (
       <span className="relative min-w-0">{t("blocked.message")}</span>
       <button
         type="button"
-        className={cn("relative min-h-hit rounded-pill px-3 font-semibold text-accent-text", press)}
+        className={cn(
+          "relative flex min-h-hit items-center justify-center rounded-pill px-3 font-semibold text-accent-text",
+          press,
+        )}
         onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
       >
         {t("blocked.show")}

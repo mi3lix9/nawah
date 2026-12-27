@@ -53,7 +53,10 @@ export const AlbumItemsSheet = ({ messageId, open }: { messageId: string; open: 
                   <button
                     type="button"
                     aria-label={`${t("common.remove")}: ${m.name}, ${nth}`}
-                    className={cn("min-h-hit shrink-0 rounded-pill px-3 text-sub font-semibold text-danger", press)}
+                    className={cn(
+                      "flex min-h-hit items-center justify-center shrink-0 rounded-pill px-3 text-sub font-semibold text-danger",
+                      press,
+                    )}
                     onClick={() => {
                       if (items.length === 2) close()
                       act.removeItem(messageId, m.id)

@@ -174,7 +174,7 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
       {folded ? (
         <button
           type="button"
-          className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
+          className="-mb-2 flex min-h-hit items-center self-start text-sub font-semibold text-accent-text"
           onClick={() => {
             unfolded.add(m.id)
             setFolded(false)
