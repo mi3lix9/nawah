@@ -6,11 +6,14 @@ import { Icon, type IconName } from "../../ui/index.ts"
 import { BarTitle, rowClass, WindowBar, Words } from "../bot/settings/parts.tsx"
 
 /** Loads my Groups that aren't in the store yet, for a list of them; whether some are still on their way. */
-export const useAllGroups = (): boolean => {
+export const useAllGroups = () => {
   const session = useSession()
   const { store } = useSessionState()
   const [done, setDone] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
+    let live = true
+    setDone(false)
     const { home, groups } = session.getState().store
     const missing = home.flatMap((r) => (r.type === "group" && !groups[r.group.id] ? [r.group.id] : []))
     void Promise.all(
@@ -20,9 +23,13 @@ export const useAllGroups = (): boolean => {
           () => {},
         ),
       ),
-    ).then(() => setDone(true))
-  }, [session])
-  return !done && store.home.some((r) => r.type === "group" && !store.groups[r.group.id])
+    ).then(() => live && setDone(true))
+    return () => {
+      live = false
+    }
+  }, [session, tries])
+  const lacking = store.home.some((r) => r.type === "group" && !store.groups[r.group.id])
+  return { loading: lacking && !done, failed: lacking && done, retry: () => setTries((n) => n + 1) }
 }
 
 /** The heading that takes the focus when another page (`place`) opens in the window. */

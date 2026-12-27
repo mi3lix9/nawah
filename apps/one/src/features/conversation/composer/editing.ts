@@ -18,11 +18,12 @@ export const runs = (text: string, spans: ReadonlyArray<Mark>) => {
   return out
 }
 
-/** The format a ⌘/Ctrl shortcut applies: B, I, K, E, and ⇧X for strike. */
-export const formatForKey = (key: string, shift: boolean): Format | null => {
+/** The format a ⌘/Ctrl shortcut applies: B, I, K, E, and ⇧X for strike. K makes a link of the `chosen` words; without
+ *  any it stays the search's. */
+export const formatForKey = (key: string, shift: boolean, chosen: boolean): Format | null => {
   const k = key.toLowerCase()
   if (shift) return k === "x" ? "strike" : null
-  return k === "b" ? "bold" : k === "i" ? "italic" : k === "k" ? "link" : k === "e" ? "code" : null
+  return k === "b" ? "bold" : k === "i" ? "italic" : k === "k" && chosen ? "link" : k === "e" ? "code" : null
 }
 
 export type Sel = { readonly start: number; readonly end: number }

@@ -24,13 +24,14 @@ import {
   useToast,
 } from "../../../ui/index.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
+import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
 import { useDeleteGroup } from "../deleted.ts"
 import { MuteSheet, useNotify } from "../MuteSheet.tsx"
 import { useMemberTotal } from "../members.ts"
 import { addWords, memberCount } from "../say.ts"
-import { Loading, Offline } from "./Page.tsx"
+import { Offline, WaitingGroup } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
 
 const TILE = cn(
@@ -80,14 +81,16 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   useEffect(() => {
     if (open && named && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
   }, [open, named, ready])
-  const top: ReactNode = <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} />
+  const top: ReactNode = (
+    <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} end={<MyPhotoButton />} />
+  )
   if (!view)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {top}
         <div className="flex flex-col gap-2 px-3">
           <Offline />
-          <Loading />
+          <WaitingGroup groupId={groupId} />
         </div>
       </div>
     )

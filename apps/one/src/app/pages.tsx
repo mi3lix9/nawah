@@ -10,7 +10,10 @@ import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
 import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
+import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { later } from "./later.tsx"
+import { Failed } from "../ui/index.ts"
+import { useGroupFailed } from "./loads.ts"
 import { NotFoundPane } from "./NotFoundPane.tsx"
 import { type AppRoute, back, channelHref, conversationHref, replace, withSide } from "./nav.ts"
 
@@ -82,7 +85,7 @@ export const pageOf = (
       const view = store.groups[route.groupId]
       return view && !view.rooms.some((r) => r.room.id === route.roomId)
         ? pane(`r:${route.roomId}`, <RoomClosed view={view} />)
-        : { key: "loading", kind: "chat", node: <Loading /> }
+        : { key: "loading", kind: "chat", node: <RoomLoading groupId={route.groupId} /> }
     }
     // Still loading.
     case "Conversation":
@@ -129,6 +132,22 @@ const pageKey = (r: Extract<AppRoute, { _tag: "GroupSettings" }>) => [r.page, r.
 
 const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 
+/** Nothing of the chat is here: what happened, on the glass that a chat's notes stand on, with the way back. */
+const ChatFailed = ({ onRetry }: { onRetry: () => void }) => (
+  <>
+    <TopBar back={<BackPill />} title={null} actions={null} />
+    <div className="glass m-auto rounded-sheet">
+      <Failed title={t("talk.failedTitle")} onRetry={onRetry} />
+    </div>
+  </>
+)
+
+/** A Room whose Group isn't here yet. */
+const RoomLoading = ({ groupId }: { groupId: string }) => {
+  const { failed, retry } = useGroupFailed(groupId)
+  return failed ? <ChatFailed onRetry={retry} /> : <Loading />
+}
+
 const Loading = () => (
   <div role="status" className="flex flex-1 items-center justify-center text-sub text-muted">
     {t("common.loading")}
@@ -139,9 +158,11 @@ const Loading = () => (
  *  opens in its Channel, with its comments. */
 const ThreadLink = ({ rootId }: { rootId: string }) => {
   const session = useSession()
-  const [gone, setGone] = useState(false)
+  const [problem, setProblem] = useState<"gone" | "failed" | null>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
+    setProblem(null)
     session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
       ({ root }) =>
         live &&
@@ -152,11 +173,12 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
             pins: false,
           }),
         ),
-      () => live && setGone(true),
+      (e: { _tag?: string }) => live && setProblem(e._tag === "NotFound" || e._tag === "Forbidden" ? "gone" : "failed"),
     )
     return () => {
       live = false
     }
-  }, [session, rootId])
-  return gone ? <NotFoundPane /> : <Loading />
+  }, [session, rootId, tries])
+  if (problem === "failed") return <ChatFailed onRetry={() => setTries((n) => n + 1)} />
+  return problem === "gone" ? <NotFoundPane /> : <Loading />
 }

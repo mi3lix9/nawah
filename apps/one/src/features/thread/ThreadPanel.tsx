@@ -140,7 +140,7 @@ const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
           }}
         />
         <IconButton label={t("common.cancel")} icon="close" onClick={() => setUi({ threadRename: null })} />
-        <IconButton label={t("settings.saveName")} icon="check" type="submit" className="text-accent-text" />
+        <IconButton label={t("settings.saveName")} icon="check" changes type="submit" className="text-accent-text" />
       </form>
     </BarGlass>
   )

@@ -18,7 +18,7 @@ import { useMobile } from "../../../app/layout.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, cn, Empty, Icon, IconButton, press, SkeletonRows } from "../../../ui/index.ts"
+import { Button, cn, Empty, Failed, Icon, IconButton, press, SkeletonRows } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { jumpToMessage } from "../jump.ts"
 import { SidePage } from "../SidePage.tsx"
@@ -131,7 +131,7 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
 
 export const PinsList = ({ conversationId, threadRootId }: { conversationId: string; threadRootId: string | null }) => {
   const { store } = useSessionState()
-  usePins(conversationId, threadRootId)
+  const { failed, retry } = usePins(conversationId, threadRootId)
   const pins = flowPinsOf(store, conversationId, threadRootId)
   const right = canPin(store, conversationId)
   return (
@@ -152,7 +152,11 @@ export const PinsList = ({ conversationId, threadRootId }: { conversationId: str
       }
     >
       {pins === undefined ? (
-        <SkeletonRows />
+        failed ? (
+          <Failed title={t("talk.pinsFailed")} onRetry={retry} />
+        ) : (
+          <SkeletonRows />
+        )
       ) : pins.length === 0 ? (
         <Empty icon="pin" title={t("talk.pinsNone")} text={t("talk.pinsNoneText")} />
       ) : (

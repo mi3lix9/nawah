@@ -1,7 +1,7 @@
 // Pinned messages (SPEC decision 15): loading a flow's pins, pinning and unpinning.
 import { pinFlowKey, withPins } from "@nawah/client"
 import type { Message, PinnedMessage } from "@nawah/contracts"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { back, closeSide, openSide, sideNow } from "../../../app/nav.ts"
 import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
@@ -18,12 +18,20 @@ export const usePins = (conversationId: string | null, threadRootId: string | nu
   const session = useSession()
   const { store: s } = useSessionState()
   const loaded = conversationId !== null && s.pins[pinFlowKey(conversationId, threadRootId)] !== undefined
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (conversationId === null || loaded) return
+    let live = true
+    setFailed(false)
     session
       .call("messages.pinned", { conversationId: conversationId as never, threadRootId: threadRootId as never })
-      .then(store(session, conversationId, threadRootId), () => {})
-  }, [session, conversationId, threadRootId, loaded])
+      .then(store(session, conversationId, threadRootId), () => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [session, conversationId, threadRootId, loaded, tries])
+  return { failed, retry: () => setTries((n) => n + 1) }
 }
 
 /** Opens (or closes) a flow's Pinned list: in the side pane, or inside the open Thread when it is that Thread's. */

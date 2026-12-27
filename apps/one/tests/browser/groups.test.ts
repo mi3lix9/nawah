@@ -388,3 +388,28 @@ test(
   },
   LONG,
 )
+
+test(
+  "my status, notifications and theme are two presses from Group settings, on every page of it and at both widths",
+  async () => {
+    const cases = [
+      ["/g/g_team/settings", 390],
+      ["/g/g_team/settings/rooms", 390],
+      ["/g/g_team/settings/messages", 320],
+      ["/g/g_team/settings/rooms", 1440],
+    ] as const
+    for (const [path, width] of cases) {
+      const app = await open(path, width, 844)
+      await app.tap("My account")
+      await until("the theme", () => app.has("Dark"))
+      await until("the notifications", () => app.has("Notifications"))
+      await app.tap("🍽️")
+      const chip =
+        'return [...document.querySelectorAll("[role=dialog] button[aria-pressed=true]")].map((e) => e.textContent).join()'
+      await comes(async () => (await app.read<string>(chip)).includes("🍽️"), true)
+      // Where I was, under it.
+      expect(await app.path()).toContain(path)
+    }
+  },
+  LONG,
+)

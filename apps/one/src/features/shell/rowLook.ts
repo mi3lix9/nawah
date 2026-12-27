@@ -1,11 +1,12 @@
 // One look for a row of any list beside a conversation: chats, Channels, people.
-import { cn } from "../../ui/index.ts"
+import { cn, pressRow } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 
 /** `side-row` is what the strip of photos narrows (app/shell.css). */
 export const rowLook = cn(
   "side-row relative mx-2 flex min-h-row w-[calc(100%-16px)] items-center gap-3 rounded-control px-2 py-1.5 text-start text-ink",
-  "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] aria-[current=page]:bg-selected",
+  pressRow,
+  "aria-[current=page]:bg-selected",
   ringInside,
 )
 

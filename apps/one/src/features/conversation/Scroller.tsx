@@ -68,6 +68,8 @@ const SETTLE = 500
 const NEAR = 0.6
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
+/** The space inside a bubble, over its words: that much of it may be under the bar. */
+const EDGE = 10
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -227,10 +229,17 @@ export const Scroller = ({
       () => latest.current.rows.some((r) => r.writing),
     ),
   )
+  /** Where what a row says begins: its bubble, under the gap over it. */
+  const saidAt = (i: number) => {
+    const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
+    return el && placeOf(el.querySelector?.("[data-bubble]") ?? el).y
+  }
   const note = () => {
     const { rows, insets } = latest.current
-    const i = rowAt(insets.top) + 1
-    const y = topOf(i)
+    // A row that starts under the bar may show its whole message below it.
+    const above = rowAt(insets.top)
+    const i = (saidAt(above) ?? -Infinity) >= insets.top - EDGE ? above : above + 1
+    const y = saidAt(i)
     reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
   }
   const fit = () => {
@@ -242,7 +251,7 @@ export const Scroller = ({
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
-      const now = topOf(index)
+      const now = saidAt(index)
       still = now !== undefined && Math.abs(now - want) <= NEAR ? still + 1 : 0
       const time = performance.now() - began
       // Rows around it may still be measured after it first stands right.

@@ -12,13 +12,14 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
   const session = useSession()
   // Asked again when the connection comes back: it may be gone since.
   const online = useSessionState().connection === "online"
+  const tries = useUi((u) => u.groupTries)
   useEffect(() => {
     session.setOpenGroup(groupId)
     return () => session.setOpenGroup(null)
   }, [session, groupId])
   useEffect(() => {
     let live = true
-    setUi((u) => (u.missing === groupId ? { missing: null } : {}))
+    setUi((u) => ({ groupFailed: null, ...(u.missing === groupId ? { missing: null } : {}) }))
     session
       .call("groups.get", { groupId: groupId as never })
       .then((view) => {
@@ -26,15 +27,29 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
         session.update((s) => ({ ...s, groups: { ...s.groups, [view.group.id]: view } }))
       })
       .catch((e: { _tag?: string }) => {
-        // Other failures (offline) keep what the store has; the next visit tries again.
-        if (live && (e._tag === "NotFound" || e._tag === "Forbidden")) setUi({ missing: groupId })
+        if (!live) return
+        if (e._tag === "NotFound" || e._tag === "Forbidden") setUi({ missing: groupId })
+        // Other failures (offline) keep what the store has; with nothing there, its screens say so.
+        else setUi({ groupFailed: groupId })
       })
     return () => {
       live = false
     }
-  }, [session, groupId, roomId, online])
+  }, [session, groupId, roomId, online, tries])
   useCloseWhenGone(groupId)
   return { missing: useUi((u) => u.missing === groupId) }
+}
+
+/** For the screens of a Group that isn't here yet: whether it didn't load, and Try again. */
+export const useGroupFailed = (groupId: string) => {
+  const session = useSession()
+  return {
+    failed: useUi((u) => u.groupFailed === groupId),
+    retry: () => {
+      if (session.getState().chats === "failed") session.reload()
+      setUi((u) => ({ groupFailed: null, groupTries: u.groupTries + 1 }))
+    },
+  }
 }
 
 /** I left or was removed (the store forgot the Group): its screen closes, as Telegram's does, and a note says why. */

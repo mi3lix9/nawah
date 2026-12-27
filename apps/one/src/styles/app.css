@@ -272,8 +272,8 @@ button:not(:disabled) {
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------
-   Brief and quiet: small distances, content fades rather than travels, nothing
-   overshoots. Reduce Motion turns it off. */
+   Brief and quiet: small distances, content fades rather than travels, on the `snappy` spring. Reduce Motion turns it
+   off. */
 
 /* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
 @keyframes enter-rise {

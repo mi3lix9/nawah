@@ -175,6 +175,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicUp", { name: topic.name })}
         icon="arrowUp"
+        changes
         size={20}
         className="text-ink"
         disabled={offline || index === 0}
@@ -183,6 +184,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicDown", { name: topic.name })}
         icon="arrowDown"
+        changes
         size={20}
         className="text-ink"
         disabled={offline || index === count - 1}
@@ -191,6 +193,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicDelete", { name: topic.name })}
         icon="trash"
+        changes
         size={20}
         className="text-ink"
         disabled={offline}

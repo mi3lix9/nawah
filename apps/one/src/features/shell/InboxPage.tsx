@@ -150,7 +150,7 @@ export const InboxPage = () => {
           <>
             <SearchButton />
             {unread.length === 0 ? null : narrow ? (
-              <IconButton label={t("inbox.markAllRead")} icon="checkCheck" onClick={() => read(unread)} />
+              <IconButton label={t("inbox.markAllRead")} icon="checkCheck" changes onClick={() => read(unread)} />
             ) : (
               <Button variant="ghost" className="px-2 text-accent-text" onClick={() => read(unread)}>
                 {t("inbox.markAllRead")}

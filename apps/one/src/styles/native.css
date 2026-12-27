@@ -55,7 +55,7 @@
   box-shadow: none !important;
 }
 
-/* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Quick in, eased out. */
+/* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Down at once, back on the `snappy` spring. */
 .side-row:active:not([aria-current="page"]),
 a:active:not([aria-current]) {
   background-color: var(--hover);
@@ -67,8 +67,8 @@ button:active:not(:disabled, .side-row) {
 a,
 button {
   transition:
-    background-color var(--fade-time) var(--spring-snappy),
-    opacity var(--fade-time) var(--spring-snappy),
+    background-color var(--spring-snappy-time) var(--spring-snappy),
+    opacity var(--spring-snappy-time) var(--spring-snappy),
     transform var(--spring-snappy-time) var(--spring-snappy);
 }
 

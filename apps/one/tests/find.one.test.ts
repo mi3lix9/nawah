@@ -3,7 +3,7 @@ import { FakeDb, layerFake } from "@nawah/client/fake"
 import { NawahClient } from "@nawah/client"
 import { Effect, ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
-import { addSearch, findAll, placeOf, plain, unloadedGroups } from "../src/features/shell/find.ts"
+import { addSearch, findAll, placeOf, plain, recentPlaces, unloadedGroups } from "../src/features/shell/find.ts"
 import { inboxOf, needsOf, readItems, unreadItems } from "../src/features/shell/waiting.ts"
 
 /** Asks a fresh demo server, and lets go of it whatever happens: a live client keeps the run from ending. */
@@ -111,4 +111,18 @@ test("on a company server Rooms and everyone who works here are found, and its o
   expect(kinds("atlas")).toEqual(["bot"])
   expect(kinds("nawah team")).toEqual([])
   expect(findAll(s, "gener", null, members).rooms.length).toBe(1)
+})
+
+test("before anything is typed the recent chats and Rooms are there, and a Group with several Rooms is there as those", async () => {
+  const s = await store
+  const places = recentPlaces(s)
+  const rooms = places.flatMap((p) => (p._tag === "room" ? [p] : []))
+  expect(rooms.length).toBe(3)
+  expect(new Set(rooms.map((r) => r.groupId))).toEqual(new Set(["g_team"]))
+  // What is new for me comes first.
+  const isNew = (id: string) => s.groups["g_team"]!.rooms.find((r) => r.room.id === id)!.unread
+  const news = rooms.map((r) => isNew(r.room.id))
+  expect(news).toEqual([...news].sort((a, b) => Number(b) - Number(a)))
+  expect(places.some((p) => p._tag === "chat")).toBe(true)
+  expect(places.some((p) => p._tag === "chat" && p.row.type === "group" && p.row.group.id === "g_team")).toBe(false)
 })

@@ -212,6 +212,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
               <IconButton
                 label={t(saved ? "post.unsave" : "post.save")}
                 icon={saved ? "bookmarkOn" : "bookmark"}
+                changes
                 aria-pressed={saved}
                 className={saved ? "text-accent-text" : "text-ink"}
                 onClick={() => void setSaved(m.id, !saved)}

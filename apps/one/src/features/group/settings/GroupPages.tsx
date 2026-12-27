@@ -13,7 +13,7 @@ import { HandoverPage } from "./HandoverPage.tsx"
 import { InvitePage } from "./InvitePage.tsx"
 import { MembersPage } from "./MembersPage.tsx"
 import { MessagesPage } from "./MessagesPage.tsx"
-import { Denied, Loading, Page, allowed } from "./Page.tsx"
+import { allowed, Denied, Page, WaitingGroup } from "./Page.tsx"
 import { entryOf, opens } from "./pagesList.ts"
 import { RoomAccessPage } from "./RoomAccessPage.tsx"
 import { RoomCanPage } from "./RoomCanPage.tsx"
@@ -38,7 +38,7 @@ export const GroupPages = ({ route }: { route: Route }) => {
   if (!view)
     return (
       <Page title={entry ? t(entry.label) : t("gs.settings")}>
-        <Loading />
+        <WaitingGroup groupId={route.groupId} {...(page === "members" ? { title: t("gs.membersFailed") } : {})} />
       </Page>
     )
   if (entry?.needs && !opens(view, entry)) return <Denied view={view} title={t(entry.label)} flag={entry.needs} />

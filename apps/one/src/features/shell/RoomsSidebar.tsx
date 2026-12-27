@@ -13,6 +13,7 @@ import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
+import { useGroupFailed } from "../../app/loads.ts"
 import {
   back,
   groupChannelHref,
@@ -38,12 +39,14 @@ import {
   Confirm,
   ContextMenu,
   Empty,
+  Failed,
   Icon,
   IconButton,
   KeepLive,
   Menu,
   type MenuItem,
   PageList,
+  pressRow,
   SearchPill,
   Skeleton,
   useToast,
@@ -122,14 +125,9 @@ const WithMenu = ({
   )
 }
 
-const ROW =
-  "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name transition-colors duration-snappy max-md:min-h-13"
+const ROW = "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name max-md:min-h-13"
 const look = (active: boolean, unread: boolean) =>
-  cn(
-    ROW,
-    active ? "bg-selected" : "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-    unread ? "font-semibold text-ink" : "text-ink-2",
-  )
+  cn(ROW, pressRow, active && "bg-selected", unread ? "font-semibold text-ink" : "text-ink-2")
 
 /** What is new: "@" when someone means me, else a dot. Said in words too. */
 const News = ({
@@ -565,21 +563,48 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   )
 }
 
-const RoomsBack = () =>
-  useMobile() ? <IconButton label={t("common.backToChats")} icon="back" className="-m-2" onClick={back} /> : null
-
 const WIDTHS = ["w-1/2", "w-2/3", "w-2/5", "w-3/5"]
 
 export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   const view = useSessionState().store.groups[groupId]
   if (view) return <Rooms key={groupId} view={view} />
+  return <NoRoomsYet groupId={groupId} />
+}
+
+/** The Group isn't here: its Rooms are on their way, or they didn't load. Its name is known from the chat list. */
+const NoRoomsYet = ({ groupId }: { groupId: string }) => {
+  const single = useMobile()
+  const { store } = useSessionState()
+  const { failed, retry } = useGroupFailed(groupId)
+  const group = store.home.flatMap((r) => (r.type === "group" && r.group.id === groupId ? [r.group] : []))[0]
   return (
-    <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
-      <RoomsBack />
-      <Offline />
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
-      ))}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-1 px-2 py-2">
+        {single ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
+        <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-1">
+          {group ? (
+            <>
+              <GroupAvatar group={group} size={40} />
+              <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+                {group.name}
+              </h1>
+            </>
+          ) : null}
+        </div>
+        <SearchButton />
+      </header>
+      <div className="px-3">
+        <Offline />
+      </div>
+      {failed ? (
+        <Failed title={t("gs.roomsFailed")} onRetry={retry} />
+      ) : (
+        <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }

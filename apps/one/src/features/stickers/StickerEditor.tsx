@@ -267,7 +267,7 @@ const SoundField = ({
             onClick={() => url && void One.Audio.play(url).catch(() => {})}
           />
           <span className="flex-1 tabular-nums">{formatDuration(Math.max(1000, sound.ms))}</span>
-          <IconButton label={t("stickers.removeSound")} icon="trash" onClick={() => set({ _tag: "none" })} />
+          <IconButton label={t("stickers.removeSound")} icon="trash" changes onClick={() => set({ _tag: "none" })} />
         </div>
       )}
       {sound._tag === "new" && sound.cut ? (

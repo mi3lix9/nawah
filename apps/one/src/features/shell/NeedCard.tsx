@@ -3,7 +3,7 @@ import { Link } from "one"
 import { inboxHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Icon } from "../../ui/index.ts"
+import { cn, Icon, press } from "../../ui/index.ts"
 import { needsOf } from "./waiting.ts"
 
 export const NeedCard = () => {
@@ -18,7 +18,10 @@ export const NeedCard = () => {
     <Link href={inboxHref as never} asChild>
       <a
         href={inboxHref}
-        className="mx-3 mt-1 mb-2 flex min-h-13 items-center gap-3 rounded-control bg-warn-soft px-3 py-2 text-sub text-ink"
+        className={cn(
+          "mx-3 mt-1 mb-2 flex min-h-13 items-center gap-3 rounded-control bg-warn-soft px-3 py-2 text-sub text-ink",
+          press,
+        )}
       >
         <Icon name="bell" size={22} className="text-warn" />
         <span className="flex min-w-0 flex-1 flex-col">
@@ -37,7 +40,7 @@ export const NeedChip = () => {
   if (needs.all === 0) return null
   return (
     <Link href={inboxHref as never} asChild>
-      <a href={inboxHref} className="flex min-h-hit shrink-0 items-center">
+      <a href={inboxHref} className={cn("flex min-h-hit shrink-0 items-center", press)}>
         <span className="flex h-9 items-center gap-1.5 rounded-pill bg-warn-soft px-3 text-sub font-bold text-warn">
           <Icon name="bell" size={18} />
           <span aria-hidden="true">{needs.all}</span>

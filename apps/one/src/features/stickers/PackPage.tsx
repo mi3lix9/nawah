@@ -89,12 +89,14 @@ const PackPage = ({ pack, groupId, open }: { pack: StickerPack; groupId: string 
               <IconButton
                 label={t("stick.earlier", { name: x.name })}
                 icon="arrowUp"
+                changes
                 disabled={i === 0}
                 onClick={() => void act.reorder(pack, moveItem(pack.stickers, i, i - 1))}
               />
               <IconButton
                 label={t("stick.later", { name: x.name })}
                 icon="arrowDown"
+                changes
                 disabled={i === pack.stickers.length - 1}
                 onClick={() => void act.reorder(pack, moveItem(pack.stickers, i, i + 1))}
               />

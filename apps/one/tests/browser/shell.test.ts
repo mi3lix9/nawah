@@ -903,3 +903,100 @@ test(
   },
   LONG,
 )
+
+/** As a real key: what it does by itself happens too. */
+const CTRL_K =
+  'const e = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return e.defaultPrevented'
+
+test(
+  "Ctrl+K in the message box opens the search, and makes a link of chosen words",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    const box = 'document.querySelector("[data-pane=main] [role=textbox][contenteditable]")'
+    await until("the message box", () => app.read<boolean>(`return ${box} !== null`))
+    await app.read(`${box}.focus()`)
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    expect(await app.read<string>(`return ${box}.textContent`)).toBe("")
+    await app.tap("Close search")
+    await app.read(`${box}.focus()`)
+    await app.type("our site")
+    await app.read("getSelection().selectAllChildren(document.activeElement)")
+    await app.read(CTRL_K)
+    await comes(() => app.read<string>(`return ${box}.textContent`), "[our site](url)")
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "Ctrl+K and / open the search on the pages of Group settings, and closing it leads back",
+  async () => {
+    const app = await open("/g/g_team/settings/rooms", 1440, 900)
+    await until("the page", () => app.has("Banned people"))
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    await comes(() => app.has("Banned people"), true)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    // While something is typed "/" is a letter.
+    await app.read('document.querySelector("[aria-label=\\"Search settings\\"]").focus()')
+    await app.key("/")
+    await sleep(300)
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
+
+/** What the search's list has under this heading, by name. */
+const listed = (app: Awaited<ReturnType<typeof open>>, heading: string) =>
+  app.read<ReadonlyArray<string>>(
+    `return [...document.querySelectorAll('section[aria-label="${heading}"] button')].filter(seen).map((e) => e.textContent)`,
+  )
+
+test(
+  "on a phone a Room is two presses from a chat, and a chat two from a Room: the search in the header lists them",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await app.tap("Search this chat")
+    await until("a Room", async () =>
+      (await listed(app, "Recent chats and Rooms")).some((x) => x.includes("Nawah Team")),
+    )
+    const names = await listed(app, "Recent chats and Rooms")
+    expect(names.some((x) => x.startsWith("Hussein"))).toBe(false)
+    await app.tap(names.find((x) => x.includes("Nawah Team"))!)
+    await comes(async () => /^\/g\/g_team\/r\//.test(await app.path()), true)
+    await sleep(SLIDE)
+    await app.tap("Search #")
+    await until("the list", async () => (await listed(app, "Recent chats and Rooms")).length > 0)
+    await app.tap("Hussein Al-Hakim")
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+    // Any other Room by its name.
+    await sleep(SLIDE)
+    await app.tap("Search this chat")
+    await comes(() => focused(app), "Search this chat")
+    await app.type("gener")
+    await until("general", async () => (await listed(app, "Chats and Rooms")).some((x) => x.includes("general")))
+    // Beside the chat list, which has them, the search is this chat's alone.
+    await app.resize(1440, 900)
+    await comes(async () => (await listed(app, "Chats and Rooms")).length, 0)
+  },
+  LONG,
+)
+
+test(
+  "the chat list's search has recent Rooms too",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.read(CTRL_K)
+    await until("a Room", async () => (await listed(app, "Recent Rooms")).length > 0)
+    await app.tap((await listed(app, "Recent Rooms"))[0]!)
+    await comes(async () => /^\/g\/[^/]+\/r\//.test(await app.path()), true)
+  },
+  LONG,
+)

@@ -19,7 +19,7 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, ContextMenu, IconButton, useToast, SearchPill, KeepLive } from "../../ui/index.ts"
+import { BotBadge, ContextMenu, Failed, IconButton, useToast, SearchPill, KeepLive } from "../../ui/index.ts"
 import { RoleTag } from "../group/RoleTag.tsx"
 import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 import { BotAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
@@ -129,9 +129,10 @@ const Section = ({ title, rows }: { title: string; rows: ReadonlyArray<ReactNode
 
 export const PeopleList = () => {
   const top = useListTop("contacts")
-  const { store } = useSessionState()
+  const session = useSession()
+  const { store, chats } = useSessionState()
   const view = useHomeGroup()
-  const members = useGroupMembers(view)
+  const { members, failed, retry } = useGroupMembers(view)
   const [query, setQuery] = useState("")
   const shown = members ? workspacePeople(store, members, query) : null
   const invite =
@@ -150,7 +151,9 @@ export const PeopleList = () => {
       </TabHeader>
       <nav ref={top} aria-label={t("tabs.people")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         <KeepLive />
-        {shown === null ? (
+        {shown === null && (failed || (!view && chats === "failed")) ? (
+          <Failed title={t("gs.membersFailed")} onRetry={view ? retry : session.reload} />
+        ) : shown === null ? (
           <p role="status" className="m-0 px-6 py-10 text-center text-sub text-muted">
             {t("common.loading")}
           </p>

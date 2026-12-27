@@ -1,0 +1,85 @@
+// Nothing stays a skeleton for ever: what didn't load says so, and Try again brings it.
+import { afterAll, expect } from "bun:test"
+import { open, stop, test, until } from "./app.ts"
+
+afterAll(stop)
+const LONG = 150_000
+type App = Awaited<ReturnType<typeof open>>
+
+const shows = (app: App, text: string) =>
+  until(text, () => app.read<boolean>(`return document.body.innerText.includes(${JSON.stringify(text)})`))
+const mended = (app: App) => app.read("nawahFake.trouble.all = null; nawahFake.trouble.hold.clear(); return true")
+
+/** The address of the Room `general`, which the fake server names itself. */
+const general = async () => {
+  const app = await open("/g/g_team", 390, 844)
+  await app.tap("general")
+  return until("the Room", async () => /^\/g\/g_team\/r\/[^?]+/.exec(await app.path())?.[0])
+}
+
+for (const [path, title, then] of [
+  ["/g/g_team", "The Rooms didn't load", "general"],
+  ["/g/g_team/settings", "This page didn't load", "Banned people"],
+  ["/g/g_team/settings/members", "The Members didn't load", "Omar"],
+  ["/g/g_team/settings/roles", "This page didn't load", "Admin"],
+  ["/settings/devices", "This didn't load", "This device"],
+  ["/stories", "didn't load", "Archive"],
+  ["/contacts/p_omar", "This didn't load", "Omar"],
+] as const)
+  test(
+    `${path}: a server that breaks is said, and Try again works`,
+    async () => {
+      const app = await open(`${path}?net=error`, 390, 844)
+      await shows(app, title)
+      await mended(app)
+      await app.tap("Try again")
+      await shows(app, then)
+      expect(await app.has("Try again")).toBe(false)
+    },
+    LONG,
+  )
+
+test(
+  "a Room opened by its address says so too, and has the way back",
+  async () => {
+    const app = await open(`${await general()}?net=error`, 390, 844)
+    await shows(app, "The messages didn't load")
+    expect(await app.has("Back")).toBe(true)
+    await mended(app)
+    await app.tap("Try again")
+    await until("the message box", () =>
+      app.read<boolean>('return pane("main").querySelector("[role=textbox]") !== null'),
+    )
+  },
+  LONG,
+)
+
+test(
+  "a server that never answers is given up on, and Try again works",
+  async () => {
+    const app = await open("/g/g_team?wait=groups.get", 390, 844)
+    await shows(app, "The Rooms didn't load")
+    await mended(app)
+    await app.tap("Try again")
+    await shows(app, "general")
+  },
+  LONG,
+)
+
+test(
+  "Pinned, Threads and a sticker pack say when they didn't load",
+  async () => {
+    const room = await general()
+    for (const [side, title] of [
+      ["pins", "The pinned messages didn't load"],
+      ["threads", "The Threads didn't load"],
+    ]) {
+      const app = await open(`${room}?fail=messages.pinned,threads.inConversation&side=${side}`, 390, 844)
+      await shows(app, title!)
+      expect(await app.has("Try again")).toBe(true)
+    }
+    const pack = await open("/stickers/nope?fail=stickers.pack", 390, 844)
+    await shows(pack, "Try again")
+  },
+  LONG,
+)

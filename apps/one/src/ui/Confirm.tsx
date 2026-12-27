@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { haptic } from "../motion/haptic.ts"
 import { Button } from "./Button.tsx"
 import { Surface } from "./Surface.tsx"
 import { toasts } from "./toasts.ts"
@@ -29,7 +30,11 @@ export function Confirm({
   onConfirm: () => void
 }) {
   useEffect(() => {
-    if (open) toasts.clear()
+    if (!open) return
+    toasts.clear()
+    if (danger) haptic("warning")
+    // As it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   return (
     <Surface

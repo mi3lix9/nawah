@@ -83,7 +83,13 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
             >
               {word("tryAgain")}
             </Button>
-            <IconButton label={t("sto.discard")} icon="trash" disabled={x.sending} onClick={() => discard(x.id)} />
+            <IconButton
+              label={t("sto.discard")}
+              icon="trash"
+              changes
+              disabled={x.sending}
+              onClick={() => discard(x.id)}
+            />
           </div>
         ))}
         {mine && store.me ? (

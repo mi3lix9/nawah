@@ -174,7 +174,8 @@ export function LiveEditor(p: EditorProps) {
         }
         return
       }
-      const format = mod ? formatForKey(e.key, e.shiftKey) : null
+      const at = now()
+      const format = mod ? formatForKey(e.key, e.shiftKey, at.start !== at.end) : null
       if (format) {
         e.preventDefault()
         report()
