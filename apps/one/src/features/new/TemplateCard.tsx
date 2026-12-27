@@ -44,7 +44,7 @@ export const TemplateCard = ({ id, otherwise }: { id: string; otherwise: ReactNo
     // As the sticker pack's card: a fixed height, and a clear button over it (Android sizes a <button> to its content).
     <div
       data-template-card=""
-      className="relative flex w-72 max-w-full shrink-0 items-center gap-3 overflow-hidden rounded-lg px-2.5"
+      className="relative flex w-72 max-w-full shrink-0 items-center gap-3 overflow-hidden rounded-control px-2.5"
       style={{ height: CARD }}
     >
       <span aria-hidden="true" className="absolute inset-0 bg-current opacity-10" />
@@ -56,10 +56,10 @@ export const TemplateCard = ({ id, otherwise }: { id: string; otherwise: ReactNo
         photo={pkg.photo ? `data:${pkg.photo.mediaType};base64,${pkg.photo.data}` : null}
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span dir="auto" className="truncate text-sm font-semibold">
+        <span dir="auto" className="truncate text-sub font-semibold">
           <Shown text={pkg.name} />
         </span>
-        <span className="truncate text-xs opacity-75">{t("gal.card")}</span>
+        <span className="truncate text-meta opacity-75">{t("gal.card")}</span>
       </span>
       <Icon name="chevronRight" size={16} className="opacity-60 rtl:-scale-x-100" />
       <button

@@ -6,8 +6,9 @@ import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
-import { NextCapsule } from "../agents/NextCapsule.tsx"
-import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
+import { BotHeader } from "../bot/chat/Header.tsx"
+import { NeedsYou } from "../bot/chat/NeedsYou.tsx"
+import { BotThreadsPage } from "../bot/chat/Page.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
@@ -26,7 +27,6 @@ import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
 import { Talk, TalkSpace } from "./Talk.tsx"
-import { BackPill } from "./topbar.tsx"
 
 /** In place of the composer, in a chat with someone I blocked. */
 const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
@@ -142,12 +142,12 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
   const me = store.me?.person.id ?? null
-  const { approvals, followUps } = store
+  const { followUps } = store
   const only = store.summaries.privateMessages[conversationId]
   // Every live event draws this again; the rows only when what they show has changed.
   const rows = useMemo(() => {
     if (!list || !unread) return []
-    const shown = shownMessages(store, list, gone)
+    const shown = shownMessages(list, gone)
     // What arrives while I'm here isn't new to me: the count stays as it opened.
     const until = list.filter((m) => m.seq <= unread.until)
     const divider = firstUnread(until, unread.seq, me)
@@ -170,7 +170,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       }),
       ...own.end,
     ]
-  }, [conversationId, list, unread, gone, me, approvals, followUps, only])
+  }, [conversationId, list, unread, gone, me, followUps, only])
 
   const request = useRequest(view)
   const starting = newGroupOf(store, conversationId) !== null
@@ -204,11 +204,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         ) : !view ? (
           <TalkSkeleton.Bar conversationId={conversationId} />
         ) : bot ? (
-          <>
-            <BotChatHeader conversationId={conversationId} back={<BackPill />} />
-            <NeedsYouStrip bot={bot} />
-            <NextCapsule bot={bot.bot} />
-          </>
+          <BotHeader bot={bot} conversationId={conversationId} rootId={null} />
         ) : (
           <ConversationHeader view={view} />
         )
@@ -227,6 +223,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
               <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
             ) : (
               <>
+                {bot ? <NeedsYou bot={bot} conversationId={conversationId} /> : null}
                 <OfflineNote />
                 <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}

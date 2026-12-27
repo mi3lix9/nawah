@@ -20,7 +20,7 @@ import { useSession, useSessionState } from "../../../session/provider.tsx"
 import type { Session } from "../../../session/session.ts"
 import { Button, Icon, IconButton, Textarea, useToast } from "../../../ui/index.ts"
 import type { useLoad } from "../../agents/data.ts"
-import { NoRows, Note, Page, PageHead, type PageProps, rowClass, SmallButton } from "./parts.tsx"
+import { NoRows, Note, Page, PageHead, type PageProps, rowClass, SmallButton, TextButton } from "./parts.tsx"
 import { draftText, dropDraft, setDraftText, trackSave, useSavedText } from "./save.ts"
 
 /** The newest text can't take this change: the item is gone from it, or (as text) the Bot wrote meanwhile. */
@@ -103,9 +103,7 @@ const ItemField = ({
         }}
       />
       {/* Pressing it leaves the field, which saves. */}
-      <Button variant="secondary" className="h-9 px-3 max-md:h-11" onClick={leave}>
-        {t("bs.done")}
-      </Button>
+      <Button onClick={leave}>{t("bs.done")}</Button>
     </div>
   )
 }
@@ -165,13 +163,8 @@ export const Memory = ({
         title={t("bs.memory")}
         lead={t(groupId === null ? "bs.memoryLead" : "bs.memoryLeadGroup", { name: iso(bot.displayName) })}
         action={
-          <Button
-            variant="secondary"
-            className="max-md:h-11"
-            disabled={notes === undefined}
-            onClick={() => setEditing(addKey)}
-          >
-            <Icon name="plus" size={15} />
+          <Button disabled={notes === undefined} onClick={() => setEditing(addKey)}>
+            <Icon name="plus" size={18} />
             {t("common.add")}
           </Button>
         }
@@ -196,7 +189,7 @@ export const Memory = ({
         </div>
       ) : null}
       {editing === addKey ? (
-        <div className="mb-3 rounded-xl border border-[var(--rule)] px-3.5 py-1.5">
+        <div className="mb-3 rounded-card bg-surface-2 px-3 py-2">
           <ItemField
             draftKey={addKey}
             text=""
@@ -210,20 +203,20 @@ export const Memory = ({
       ) : (
         <ul
           aria-label={t("bs.memory")}
-          className="flex flex-col divide-y divide-[var(--rule)] overflow-hidden rounded-xl border border-[var(--rule)]"
+          className="m-0 flex list-none flex-col divide-y divide-rule overflow-hidden rounded-card bg-surface-2 p-0"
         >
           {blocks.map((b) =>
             b._tag === "heading" ? (
-              <li key={b.start} className="bg-[var(--surface-2)] px-3.5 py-1.5">
-                <h4 dir="auto" className="text-[13px] font-semibold text-[var(--ink-2)]">
+              <li key={b.start} className="bg-surface-2 px-4 py-1.5">
+                <h4 dir="auto" className="text-meta font-semibold text-ink-2">
                   {b.text}
                 </h4>
               </li>
             ) : b._tag === "raw" ? (
-              <li key={b.start} className="px-3.5 py-2.5">
+              <li key={b.start} className="px-4 py-2.5">
                 <pre
                   dir="auto"
-                  className="font-mono text-xs leading-relaxed whitespace-pre-wrap text-[var(--ink-2)] [overflow-wrap:anywhere]"
+                  className="font-mono text-meta leading-relaxed whitespace-pre-wrap text-ink-2 wrap-anywhere"
                 >
                   {b.text}
                 </pre>
@@ -239,23 +232,28 @@ export const Memory = ({
                   />
                 ) : (
                   <>
-                    <span dir="auto" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
                       {b.text}
                     </span>
                     <span className="flex shrink-0">
                       <IconButton
                         icon="edit"
-                        size={16}
-                        className="h-8 w-8 max-md:h-11 max-md:w-11"
                         label={t("bs.memoryEdit", { text: b.text })}
                         onClick={() => setEditing(itemKey(key, b))}
                       />
                       <IconButton
                         icon="trash"
-                        size={16}
-                        className="h-8 w-8 max-md:h-11 max-md:w-11"
                         label={t("bs.memoryDelete", { text: b.text })}
-                        onClick={() => void change({ _tag: "delete", line: b.line, nth: b.nth })}
+                        onClick={() =>
+                          void change({ _tag: "delete", line: b.line, nth: b.nth }).then((ok) => {
+                            // The Bot reads its memory at any time, so it is gone at once; Undo writes it again.
+                            if (ok)
+                              toast(t("bs.memoryGone"), {
+                                label: t("bs.undo"),
+                                onClick: () => void change({ _tag: "add", text: b.text }),
+                              })
+                          })
+                        }
                       />
                     </span>
                   </>
@@ -265,15 +263,7 @@ export const Memory = ({
           )}
         </ul>
       )}
-      {notes !== undefined ? (
-        <button
-          type="button"
-          className="mt-3 self-start rounded-md py-1 text-[13px] text-[var(--accent)] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11"
-          onClick={() => setAsText(true)}
-        >
-          {t("bs.memoryAsText")}
-        </button>
-      ) : null}
+      {notes !== undefined ? <TextButton onClick={() => setAsText(true)}>{t("bs.memoryAsText")}</TextButton> : null}
     </Page>
   )
 }
@@ -332,15 +322,7 @@ const AsText = ({
         titleRef={titleRef}
         title={t("bs.memory")}
         lead={t("bs.memoryTextLead")}
-        action={
-          <Button
-            variant="secondary"
-            className="max-md:h-11"
-            onClick={() => void field.commit().then((ok) => ok && back())}
-          >
-            {t("bs.memoryAsItems")}
-          </Button>
-        }
+        action={<Button onClick={() => void field.commit().then((ok) => ok && back())}>{t("bs.memoryAsItems")}</Button>}
       />
       {clash ? (
         <div className="mb-3">
@@ -376,7 +358,7 @@ const AsText = ({
         dir="auto"
         aria-label={t("bs.memory")}
         maxLength={MAX_NOTES_LENGTH}
-        className="min-h-64 flex-1 resize-none font-mono text-[13px] leading-relaxed"
+        className="min-h-64 flex-1 resize-none font-mono text-meta leading-relaxed"
         value={field.value}
         onChange={(e) => {
           const text = e.currentTarget.value
@@ -391,7 +373,7 @@ const AsText = ({
         onBlur={() => void field.commit()}
       />
       {near ? (
-        <p className="mt-1 text-end text-xs text-[var(--muted)] tabular-nums">
+        <p className="mt-1 text-end text-meta text-muted tabular-nums">
           {t("recipe.chars", { count: formatNumber(field.value.length), max: formatNumber(MAX_NOTES_LENGTH) })}
         </p>
       ) : null}

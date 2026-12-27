@@ -154,7 +154,7 @@ export const SheetHost = () => {
           s?._tag === "MySummaries" && "md:max-w-[440px]",
           // One size, whatever the section holds or loads.
           (bot || own || s?._tag === "EditAutomation") &&
-            "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
+            "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))] md:max-w-none",
           s?._tag === "HtmlPage" &&
             "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",
         )}

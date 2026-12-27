@@ -1,5 +1,5 @@
 // Port of apps/web/src/features/bot/mode.ts: a Bot chat's mode, and its threads as the threads-mode list shows them.
-import { sameId, type Store } from "@nawah/client"
+import { sameId, type Store, unanswered } from "@nawah/client"
 import type { BotWithStatus, ChatMode, Message as ChatMessage } from "@nawah/contracts"
 import { threadName } from "../../app/select.ts"
 import { threadsOf } from "../thread/actions.ts"
@@ -39,9 +39,7 @@ export const botThreadRows = (
   const waiting = (store.messages[conversationId] ?? []).filter(
     (m) =>
       m.threadRootId === null &&
-      m.replyCount === 0 &&
-      m.kind === "text" &&
-      m.deletedAt === null &&
+      unanswered(m) &&
       !ids.has(m.id) &&
       sameId(m.authorId, store.me?.person.id) &&
       (q === "" || threadName(m).toLowerCase().includes(q)),
@@ -49,5 +47,5 @@ export const botThreadRows = (
   const at = (m: ChatMessage) => m.lastReplyAt ?? m.createdAt
   return [...listed, ...waiting]
     .sort((a, b) => at(b) - at(a))
-    .map((root) => ({ root, state: store.botThreads[root.id] ?? (root.replyCount === 0 ? "waiting" : null) }))
+    .map((root) => ({ root, state: store.botThreads[root.id] ?? (unanswered(root) ? "waiting" : null) }))
 }

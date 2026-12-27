@@ -60,7 +60,7 @@ export const TemplateNotice = ({ bot }: { bot: Bot }) => {
       }
     >
       {t("notice.from")} {name}
-      {newer ? <span className="block text-[var(--ink-2)]">{t("notice.newer")}</span> : null}
+      {newer ? <span className="block text-ink-2">{t("notice.newer")}</span> : null}
     </Note>
   )
 }

@@ -175,12 +175,6 @@ export const botOwnerId = (store: Store, botId: string) =>
       .find((b) => b.bot.id === botId)
   )?.bot.ownerId ?? null
 
-/** The turn a Bot is running in a conversation: its newest streaming reply that names a turn (Stop needs one). */
-export const runningTurn = (messages: ReadonlyArray<Message>, botId: string) => {
-  const m = [...messages].reverse().find((m) => m.authorId === botId && m.kind === "bot-reply" && m.streaming)
-  return m?.botTurnId ? { ...m, botTurnId: m.botTurnId } : null
-}
-
 export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
 export const dayLabel = (t: number, now: number) => {

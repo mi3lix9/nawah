@@ -1,25 +1,27 @@
 // Bot settings, the whole of sheet `BotSettings` (SheetHost only frames it): a side list of sections beside the open
 // one; on a phone the list is the first screen and each section its own page. The pop-up has one size, so nothing
 // moves when the section changes or loads. Where it is lives in `ui.sheet`, so links and Back work the same way.
-import { memoryItems, notesOf, openBotRequests, placesOf } from "@nawah/client"
+import { pressRow, ringInside } from "../../../ui/press.ts"
+import { connectionsOn, memoryItems, notesOf, openBotRequests, placesOf } from "@nawah/client"
 import type { GroupId, GuestAccess, Initiative } from "@nawah/contracts"
 import { useMobile } from "../../../app/layout.ts"
 import { useEffect, useRef } from "react"
 import { type BotSection, type BotTaskView, openSheet, type Sheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { cn, Icon, IconButton, type IconName } from "../../../ui/index.ts"
+import { cn, Icon, type IconName, KeepLive } from "../../../ui/index.ts"
 import { loadAutomations, loadGroupNotes, loadModels, loadNotes, useLoad } from "../../agents/data.ts"
 import { loadMePage } from "../../settings/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadRequests } from "../access.tsx"
 import { Activity } from "./Activity.tsx"
+import { Connections } from "./Connections.tsx"
 import { General } from "./General.tsx"
 import { Groups, loadBotPlaces, OnePlace } from "./Groups.tsx"
 import { Instructions } from "./Instructions.tsx"
 import { Memory } from "./Memory.tsx"
 import { Move } from "./Move.tsx"
-import { focusRing, type PageProps } from "./parts.tsx"
+import { Forward, type PageProps, WindowBar } from "./parts.tsx"
 import { People } from "./People.tsx"
 import { Permissions } from "./Permissions.tsx"
 import { useSaveState } from "./save.ts"
@@ -43,6 +45,7 @@ const NAV: ReadonlyArray<readonly ["bot" | "work" | "control", ReadonlyArray<rea
     [
       ["tasks", "clock"],
       ["team", "bot"],
+      ["connections", "link"],
       ["activity", "activity"],
     ],
   ],
@@ -91,11 +94,11 @@ const SaveState = ({ botId }: { botId: string }) => {
     <span
       role="status"
       className={cn(
-        "flex shrink-0 items-center gap-1 text-xs",
-        s === "failed" ? "font-medium text-[var(--danger)]" : "text-[var(--muted)]",
+        "flex shrink-0 items-center gap-1 px-1 text-meta",
+        s === "failed" ? "font-medium text-danger" : "text-muted",
       )}
     >
-      {s === "saved" ? <Icon name="check" size={14} className="text-[var(--ok)]" /> : null}
+      {s === "saved" ? <Icon name="check" size={14} className="text-ok" /> : null}
       {s === "idle" ? null : t(`bs.save.${s}`)}
     </span>
   )
@@ -152,25 +155,28 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
       className={cn(
         "flex shrink-0 flex-col overflow-y-auto",
         phone
-          ? "min-h-0 flex-1 p-3.5 pb-[max(14px,env(safe-area-inset-bottom))]"
-          : "w-[196px] border-e border-[var(--rule)] bg-[var(--surface-2)]/50 px-2 py-3",
+          ? "min-h-0 flex-1 p-3 pb-[max(var(--space-3),env(safe-area-inset-bottom))]"
+          : "w-56 border-e border-rule px-2 py-3",
       )}
     >
-      <div className="flex items-center gap-2.5 px-2 pb-3">
-        <BotAvatar bot={bot} size={34} />
-        <span className="flex min-w-0 flex-col leading-tight">
-          <span dir="auto" className="truncate text-sm font-semibold">
+      <KeepLive />
+      <div className="flex shrink-0 items-center gap-3 px-3 pb-2">
+        <BotAvatar bot={bot} size={40} />
+        <span className="flex min-w-0 flex-col">
+          <b dir="auto" className="truncate text-name font-semibold">
             {bot.displayName}
-          </span>
-          <span className="text-xs text-[var(--muted)]">{t(bot.paused ? "bs.isPaused" : "bs.isWorking")}</span>
+          </b>
+          <span className="text-meta text-muted">{t(bot.paused ? "bs.isPaused" : "bs.isWorking")}</span>
         </span>
       </div>
       {NAV.map(([group, items]) => (
-        <section key={group} aria-label={t(`bs.group.${group}`)}>
-          <h3 className="px-2 pt-2.5 pb-1 text-xs font-medium text-[var(--muted)]">{t(`bs.group.${group}`)}</h3>
-          <ul className="flex flex-col">
+        <section key={group} aria-label={t(`bs.group.${group}`)} className="shrink-0">
+          <h3 className="m-0 px-3 pt-3 pb-1 text-meta font-semibold text-muted">{t(`bs.group.${group}`)}</h3>
+          <ul className="m-0 flex list-none flex-col p-0">
             {items.map(([section, icon]) => {
               if (section === "groups" && bot.kind === "me") return null
+              // Connections come into a Group's Rooms.
+              if (section === "connections" && (bot.kind === "me" || !connectionsOn(store))) return null
               const on = section === tab
               const count = counts[section] ?? 0
               return (
@@ -180,27 +186,26 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
                     data-section={section}
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm transition-colors max-md:min-h-[46px]",
-                      focusRing,
-                      on ? "bg-[var(--accent-soft)] font-semibold" : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
+                      "flex min-h-hit w-full items-center gap-3 rounded-control px-3 py-1 text-start text-sub text-ink max-md:min-h-13 max-md:text-body",
+                      pressRow,
+                      ringInside,
+                      on && "bg-selected font-semibold",
                     )}
                     onClick={() => go(section)}
                   >
-                    <Icon name={icon} size={17} className={cn(on && "text-[var(--accent)]")} />
+                    <Icon name={icon} size={20} className="text-ink-2" />
                     <span className="min-w-0 flex-1">{word(section)}</span>
                     {section === "people" && waiting > 0 ? (
                       <span
                         aria-label={t("bs.waiting", { count: waiting })}
-                        className="min-w-[18px] rounded-full bg-[var(--warn)] px-1.5 text-center text-[11px] leading-[18px] font-semibold text-[var(--warn-ink)]"
+                        className="min-w-5 rounded-pill bg-warn px-1.5 text-center text-tiny leading-5 font-semibold text-warn-ink"
                       >
                         {waiting}
                       </span>
                     ) : count > 0 ? (
-                      <span className="text-xs font-normal text-[var(--muted)] tabular-nums">{count}</span>
+                      <span className="text-meta font-normal text-muted tabular-nums">{count}</span>
                     ) : null}
-                    {phone ? (
-                      <Icon name="chevronRight" size={14} className="text-[var(--muted)] rtl:-scale-x-100" />
-                    ) : null}
+                    {phone ? <Forward /> : null}
                   </button>
                 </li>
               )
@@ -238,6 +243,8 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
         )
       case "team":
         return <Team {...page} />
+      case "connections":
+        return <Connections {...page} />
       case "activity":
         return <Activity {...page} />
       case "people":
@@ -257,46 +264,16 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
 
   return (
     <>
-      <header className="flex h-[54px] shrink-0 items-center gap-2 border-b border-[var(--rule)] ps-5 pe-3 max-md:px-2">
-        {phone && back ? (
-          <IconButton
-            icon="back"
-            label={t("common.back")}
-            className="max-md:h-11 max-md:w-11"
-            onClick={() => openSheet(back)}
-          />
-        ) : null}
-        <h2 className={cn("min-w-0 flex-1 truncate text-base font-semibold", phone && !back && "ps-3")}>
-          {phone && tab ? word(tab) : t("title.botSettings")}
-        </h2>
-        <SaveState botId={bot.id} />
-        <IconButton
-          icon="close"
-          label={t("common.close")}
-          className="max-md:h-11 max-md:w-11"
-          onClick={() => openSheet(null)}
-        />
-      </header>
+      <WindowBar
+        title={phone && tab ? word(tab) : t("title.botSettings")}
+        back={back && (() => openSheet(back))}
+        end={<SaveState botId={bot.id} />}
+      />
       <div className="flex min-h-0 flex-1">
         {phone && tab ? null : side}
         {tab ? (
           // Keyed by page: each opens at its top, and one left behind saves what was typed.
           <main key={`${tab} ${pageKey(s)}`} className="flex min-w-0 flex-1 flex-col">
-            {!phone && back ? (
-              <button
-                type="button"
-                className={cn(
-                  "mx-5 mt-4 -mb-3 flex items-center gap-1 self-start rounded-md py-1 text-[13px] text-[var(--accent)]",
-                  focusRing,
-                )}
-                onClick={() => openSheet(back)}
-              >
-                <Icon name="back" size={15} />
-                {s.memory && groupId
-                  ? (placesOf(store, bot.id)?.find((p) => p.groupId === groupId)?.groupName ?? word("groups"))
-                  : t(s.groupId ? "bs.allGroups" : s.move ? "bs.general" : back.task ? "bs.allKinds" : "bs.tasks")}
-              </button>
-            ) : null}
             {open(tab)}
           </main>
         ) : null}

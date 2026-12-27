@@ -37,7 +37,7 @@ const Part = ({
       </li>
     </List>
     {edited ? (
-      <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--muted)]">
+      <p className="flex flex-wrap items-center gap-2 text-meta text-muted">
         <Tag tone="warn">{t("upd.edited")}</Tag>
         {t("upd.editedHint")}
       </p>
@@ -73,7 +73,7 @@ const Body = ({ bot }: { bot: Bot }) => {
     try {
       session.update(await session.run((call) => takeTemplateUpdate(call, bot.id, update, chosen)))
       toast(t(chosen.fields.length + chosen.skills.length > 0 ? "upd.done" : "upd.skipped"))
-      openSheet(null)
+      openSheet({ _tag: "BotSettings", botId: bot.id, tab: "general" })
     } catch (e) {
       const { message } = e as Error
       // It may be another version by now: show that one.
@@ -95,20 +95,24 @@ const Body = ({ bot }: { bot: Bot }) => {
   const nothing: UpdateParts = { fields: [], skills: [] }
 
   return (
-    <Window title={t("upd.title")} back={null} backLabel="" place="update">
+    <Window
+      title={t("upd.title")}
+      back={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "general" })}
+      place="update"
+    >
       <Page
         footer={
           update ? (
             <>
               <Button
-                variant="primary"
-                className="max-md:h-11 max-md:flex-1"
+                variant="main"
+
                 disabled={busy || picked === 0}
                 onClick={() => void apply(parts)}
               >
                 {t("upd.apply", { count: picked })}
               </Button>
-              <Button className="max-md:h-11" disabled={busy} onClick={() => void apply(nothing)}>
+              <Button disabled={busy} onClick={() => void apply(nothing)}>
                 {t("upd.skip")}
               </Button>
             </>
@@ -130,8 +134,8 @@ const Body = ({ bot }: { bot: Bot }) => {
             </Note>
           ) : (
             <div role="status" aria-label={t("common.loading")} className="flex flex-col gap-3">
-              <Skeleton className="h-12 rounded-xl" />
-              <Skeleton className="h-40 rounded-xl" />
+              <Skeleton className="h-12 rounded-card" />
+              <Skeleton className="h-40 rounded-card" />
             </div>
           )
         ) : update === null ? (
@@ -141,7 +145,7 @@ const Body = ({ bot }: { bot: Bot }) => {
             {update.texts.map((x) => (
               <Part key={x.field} title={t(`share.part.${x.field}`)} edited={x.edited} {...field(x.field)}>
                 {x.field === "chatMode" ? (
-                  <p className="text-[13px]">{t(x.to === "single" ? "botChat.single" : "botChat.threads")}</p>
+                  <p className="text-meta">{t(x.to === "single" ? "botChat.single" : "botChat.threads")}</p>
                 ) : (
                   <TextChange label={t(`share.part.${x.field}`)} from={x.now} to={x.to ?? ""} />
                 )}
@@ -169,12 +173,12 @@ const Body = ({ bot }: { bot: Bot }) => {
                 {...field("automations")}
               >
                 {update.automations.map((a, i) => (
-                  <div key={i} className="flex flex-col gap-1 text-[13px]">
+                  <div key={i} className="flex flex-col gap-1 text-meta">
                     <p>
                       <span className="font-semibold" dir="auto">
                         <Shown text={a.automation.name} />
                       </span>{" "}
-                      <span className="text-[var(--muted)]">
+                      <span className="text-muted">
                         {t(`upd.auto.${a.change}`)} · {triggerWords(a.automation.when)}
                       </span>
                     </p>
@@ -189,10 +193,10 @@ const Body = ({ bot }: { bot: Bot }) => {
               <>
                 <Heading>{t("gal.needs")}</Heading>
                 {update.connect.length === 0 ? (
-                  <p className="text-[13px] text-[var(--muted)]">{t("upd.needsNothing")}</p>
+                  <p className="text-meta text-muted">{t("upd.needsNothing")}</p>
                 ) : (
                   update.connect.map((c, i) => (
-                    <p key={i} dir="auto" className="text-[13px]">
+                    <p key={i} dir="auto" className="text-meta">
                       <Shown text={`${c.name}: ${c.why}`} />
                     </p>
                   ))

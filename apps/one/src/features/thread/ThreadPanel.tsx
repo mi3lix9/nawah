@@ -64,7 +64,7 @@ const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
     if (!list) return
     if (visible) {
       const { goneIds } = getUi()
-      const shows = (m: ChatMessage) => shownMessages(store, [m], goneIds).length > 0
+      const shows = (m: ChatMessage) => shownMessages([m], goneIds).length > 0
       // The server only knows a Thread as read to its end.
       if (newest.current === null || readTo(list, newest.current, shows) < (list.at(-1)?.seq ?? 0)) return
     }
@@ -184,7 +184,7 @@ export const ThreadPanel = ({
 }: {
   rootId: string
   /** A Bot chat with Threads: the Thread is the page, under the Bot's own bar. */
-  full?: { readonly header: ReactNode; readonly below?: ReactNode }
+  full?: { readonly header: ReactNode; /** Right over the composer. */ readonly above?: ReactNode }
 }) => {
   const { store } = useSessionState()
   const { single } = useShell()
@@ -202,8 +202,7 @@ export const ThreadPanel = ({
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   const sent = useSentCount(root?.conversationId ?? "", rootId)
   const me = store.me?.person.id ?? null
-  const { approvals } = store
-  const talk = useMemo(() => shownMessages(store, replies ?? [], gone), [replies, gone, approvals])
+  const talk = useMemo(() => shownMessages(replies ?? [], gone), [replies, gone])
   const rows = useMemo(() => {
     if (!root) return []
     return messageRows(full ? [root, ...talk] : talk, {
@@ -268,7 +267,6 @@ export const ThreadPanel = ({
       head={
         <>
           {bar}
-          {full?.below}
           {root && !full ? <OwnerBar root={root} /> : null}
           {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
@@ -279,20 +277,23 @@ export const ThreadPanel = ({
         selected ? (
           <SelectTools list={selected} />
         ) : root ? (
-          <Composer
-            conversationId={root.conversationId}
-            threadRootId={rootId}
-            // A Bot's Thread is the conversation: no "Reply in Thread".
-            {...(botPage
-              ? {
-                  placeholder: t("placeholder.botThread", {
-                    name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
-                  }),
-                }
-              : channel
-                ? { placeholder: t("post.writeComment") }
-                : {})}
-          />
+          <>
+            {full?.above}
+            <Composer
+              conversationId={root.conversationId}
+              threadRootId={rootId}
+              // A Bot's Thread is the conversation: no "Reply in Thread".
+              {...(botPage
+                ? {
+                    placeholder: t("placeholder.botThread", {
+                      name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
+                    }),
+                  }
+                : channel
+                  ? { placeholder: t("post.writeComment") }
+                  : {})}
+            />
+          </>
         ) : null
       }
     >

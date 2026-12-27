@@ -12,17 +12,6 @@ import { SearchBar } from "./Search.tsx"
 
 export { RoomGlyph } from "../group/RoomIcon.tsx"
 
-/** "› Release plan", after a title; nothing without a name. */
-export const ThreadCrumb = ({ name }: { name: string | null }) =>
-  name === null ? null : (
-    <>
-      <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
-      <span dir="auto" aria-current="page" data-crumb="thread" className="min-w-0 truncate text-ink-2">
-        {name}
-      </span>
-    </>
-  )
-
 /** The glass itself, for what stands in the bar's place too (the selection, the search). */
 export const BarGlass = ({
   below,

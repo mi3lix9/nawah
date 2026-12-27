@@ -34,12 +34,12 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { onForgetAccount } from "../../../session/account.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { AlertDialog, Button, cn, Icon, Input, Select, Textarea, useToast } from "../../../ui/index.ts"
+import { Button, cn, Confirm, Field, Icon, Select, useToast } from "../../../ui/index.ts"
 import { deviceZone, draftOf, loadRuns, saveAutomation, useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, outcomeWords, useBotPlaces } from "../../agents/parts.tsx"
-import { CommandBox } from "../../group/sheets.tsx"
+import { SecretLink } from "../../agents/SecretLink.tsx"
 import { DateTimeField, DayChips, localDate, TimeSelect } from "../../statusRules/fields.tsx"
-import { Chips, List, More, NoRows, Note, Page, SmallButton, SwitchRow } from "./parts.tsx"
+import { Chips, Heading, List, More, NoRows, Note, Page, SmallButton, SwitchRow, TextArea } from "./parts.tsx"
 import { trackSave, useSaveBot } from "./save.ts"
 
 type Kind = AutomationTrigger["_tag"]
@@ -85,32 +85,15 @@ const minutesLabel = (m: number) =>
 const minuteOptions = (usual: ReadonlyArray<number>, has: number) =>
   [...new Set([...usual, has])].sort((a, b) => a - b).map((m) => ({ value: String(m), label: minutesLabel(m) }))
 
-/** One step: its name beside its fields (over them on a phone). */
-const Step = ({
-  title,
-  first,
-  box,
-  children,
-}: {
-  title: string
-  first?: boolean
-  box?: Ref<HTMLElement>
-  children: ReactNode
-}) => (
-  <section
-    ref={box}
-    aria-label={title}
-    className={cn(
-      "grid grid-cols-[56px_1fr] gap-x-3 gap-y-1.5 py-3.5 max-md:grid-cols-1",
-      !first && "border-t border-[var(--rule)]",
-    )}
-  >
-    <h4 className="pt-1.5 text-sm font-semibold text-[var(--ink-2)] max-md:pt-0">{title}</h4>
+/** One step: its name over its fields. */
+const Step = ({ title, box, children }: { title: string; box?: Ref<HTMLElement>; children: ReactNode }) => (
+  <section ref={box} aria-label={title}>
+    <Heading>{title}</Heading>
     <div className="flex min-w-0 flex-col gap-3">{children}</div>
   </section>
 )
 
-const hint = "text-[12.5px] text-[var(--muted)]"
+const hint = "m-0 px-1 text-meta text-muted"
 
 /**
  * Unfinished tasks, until they are started, saved, cancelled or deleted: another section, Back or closing the pop-up
@@ -177,6 +160,8 @@ export const TaskEditor = ({
   const [sample, setSample] = useState("")
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  /** Pressed before it was ready: what is missing is said beside it. */
+  const [asked, setAsked] = useState(false)
   const whenRef = useRef<HTMLDivElement | null>(null)
   const timeRef = useRef<HTMLDivElement | null>(null)
   const whatRef = useRef<HTMLTextAreaElement | null>(null)
@@ -192,7 +177,7 @@ export const TaskEditor = ({
   const noRoom = draft.target._tag === "conversation" && draft.target.conversationId === ""
   const d: AutomationDraft = { ...draft, when: w, ...(noRoom && own ? { target: own } : {}) }
   const set = (patch: Partial<AutomationDraft>) => setDraft((x) => ({ ...x, ...patch }))
-  const ready = taskReady(d) && !busy
+  const ready = taskReady(d)
   const isNew = id === null
 
   /** To the field a part of the sentence stands for: its picked choice, or its first control. */
@@ -230,6 +215,11 @@ export const TaskEditor = ({
   /** One press at a time, to its very end. */
   const pressed = (run: () => Promise<unknown>) => {
     if (busy) return
+    if (!ready) {
+      setAsked(true)
+      if (d.prompt.trim() === "") whatRef.current?.focus?.()
+      return
+    }
     setBusy(true)
     void run().finally(() => setBusy(false))
   }
@@ -282,33 +272,42 @@ export const TaskEditor = ({
     set({ when: r === "chosen" ? weekly : { ...weekly, days: r === "daily" ? EVERY_DAY : TASK_WORK_WEEK } })
   }
 
+  const sampleField = (
+    <TextArea
+      label={t("bs.sample")}
+      hint={t("bs.sampleHint")}
+      rows={2}
+      max={4000}
+      placeholder={t("ag.samplePlaceholder")}
+      value={sample}
+      onChange={setSample}
+    />
+  )
+
   return (
     <Page
       footer={
         <>
+          <Button disabled={busy} onClick={() => pressed(tryNow)}>
+            {t(isNew ? "bs.try" : "ag.runNow")}
+          </Button>
           <Button
-            variant="primary"
-            className="max-md:h-11"
-            disabled={!ready}
+            variant="main"
+            className="min-w-45"
+            disabled={busy}
             onClick={() => pressed(isNew ? start : () => keep(d.enabled).then((a) => a && done()))}
           >
             {isNew ? t(block === "off" || block === "full" ? "bs.allowStart" : "bs.start") : t("common.save")}
           </Button>
-          <Button variant="secondary" className="max-md:h-11" disabled={!ready} onClick={() => pressed(tryNow)}>
-            {t(isNew ? "bs.try" : "ag.runNow")}
-          </Button>
-          <Button variant="ghost" className="ms-auto max-md:h-11" onClick={done}>
-            {t("common.cancel")}
-          </Button>
         </>
       }
     >
-      <div className="mb-2.5 flex min-h-11 items-center gap-3">
+      <div className="mb-3 flex items-center gap-3">
         <h3
           ref={titleRef}
           tabIndex={-1}
           dir="auto"
-          className="min-w-0 flex-1 text-[17px] leading-snug font-semibold outline-none"
+          className="min-w-0 flex-1 text-title leading-snug font-semibold outline-none"
         >
           {isNew ? t(`bs.preset.${preset}`) : (saved?.name ?? t("bs.taskGone"))}
         </h3>
@@ -334,7 +333,7 @@ export const TaskEditor = ({
           </Note>
         </div>
       ) : null}
-      <p className="mb-1 rounded-xl bg-[var(--surface-2)] p-3.5 text-[15px] leading-loose">
+      <p className="m-0 rounded-card bg-surface-2 p-4 text-name leading-loose">
         {taskSentence(d, iso(bot.displayName), names).map((p, i) =>
           p.field ? (
             // Not a <button>: those don't wrap with the sentence.
@@ -343,7 +342,7 @@ export const TaskEditor = ({
               role="button"
               tabIndex={0}
               dir="auto"
-              className="cursor-pointer rounded-sm border-b-[1.5px] border-dashed border-[var(--accent)] text-[var(--accent)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="cursor-pointer rounded-sm border-b-2 border-dotted border-accent font-semibold text-accent-text"
               onClick={() => p.field && go(p.field)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return
@@ -387,7 +386,7 @@ export const TaskEditor = ({
         </div>
       ) : null}
 
-      <Step title={t("ag.when")} first>
+      <Step title={t("ag.when")}>
         <Chips
           label={t("bs.family")}
           value={family}
@@ -474,19 +473,16 @@ export const TaskEditor = ({
                   />
                 </div>
                 {w.event === "tag-added" ? (
-                  <label className="flex flex-col gap-1.5 text-sm font-medium">
-                    {t("ag.tag")}
-                    <Input
-                      dir="auto"
-                      maxLength={40}
-                      value={w.tag ?? ""}
-                      onChange={(e) => {
-                        const tag = e.currentTarget.value.replace(/^#/, "")
-                        const { tag: _old, ...rest } = w
-                        set({ when: tag ? { ...rest, tag } : rest })
-                      }}
-                    />
-                  </label>
+                  <Field
+                    label={t("ag.tag")}
+                    maxLength={40}
+                    value={w.tag ?? ""}
+                    onChange={(v) => {
+                      const tag = v.replace(/^#/, "")
+                      const { tag: _old, ...rest } = w
+                      set({ when: tag ? { ...rest, tag } : rest })
+                    }}
+                  />
                 ) : null}
                 {w.event === "no-reply" ? (
                   <Select
@@ -530,22 +526,32 @@ export const TaskEditor = ({
         {next !== null && enabled && block === null ? (
           <p className={hint}>{t("ag.nextRun", { when: taskMoment(next) })}</p>
         ) : w._tag === "once" && next === null ? (
-          <p className="text-[12.5px] text-[var(--warn)]">{t("bs.oncePassed")}</p>
+          <p role="alert" className="m-0 px-1 text-meta font-semibold text-warn">
+            {t("bs.oncePassed")}
+          </p>
         ) : null}
       </Step>
 
       <Step title={t("bs.what")}>
-        <Textarea
-          ref={whatRef}
-          dir="auto"
+        <TextArea
+          field={whatRef}
+          label={t("ag.botDoes")}
+          hideLabel
           rows={3}
-          maxLength={MAX_PROMPT_LENGTH}
-          value={d.prompt}
-          aria-label={t("ag.botDoes")}
+          max={MAX_PROMPT_LENGTH}
           placeholder={t(`bs.whatPlaceholder.${family}`)}
-          onChange={(e) => set({ prompt: e.currentTarget.value })}
+          value={d.prompt}
+          onChange={(prompt) => set({ prompt })}
+          error={asked && d.prompt.trim() === "" ? t("bs.needWhat") : null}
         />
+        {asked && !ready && d.prompt.trim() !== "" ? (
+          <p role="alert" className="m-0 px-1 text-meta font-semibold text-danger">
+            {t("bs.needRest")}
+          </p>
+        ) : null}
       </Step>
+
+      {family === "app" ? <div className="mt-4">{sampleField}</div> : null}
 
       <Step title={t("ag.where")} box={whereRef}>
         <Chips
@@ -607,7 +613,7 @@ export const TaskEditor = ({
               set={(on) => set({ activeHours: on ? { days: TASK_WORK_WEEK, start: "09:00", end: "18:00" } : null })}
             />
             {d.activeHours ? (
-              <div className="flex flex-col gap-3 px-3.5 pb-3.5">
+              <div className="flex flex-col gap-3 px-4 pb-4">
                 <DayChips
                   label={t("ag.days")}
                   days={d.activeHours.days}
@@ -639,29 +645,14 @@ export const TaskEditor = ({
             />
           </li>
         </List>
-        <label className="flex flex-col gap-1.5 text-sm font-semibold">
-          {t("ag.name")}
-          <Input
-            dir="auto"
-            maxLength={60}
-            className="font-normal max-md:h-11"
-            value={d.name}
-            placeholder={d.prompt.trim() ? taskName(d.prompt) : t("bs.nameAuto")}
-            onChange={(e) => set({ name: e.currentTarget.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm font-semibold">
-          {t("bs.sample")}
-          <Textarea
-            dir="auto"
-            rows={2}
-            maxLength={4000}
-            className="font-normal"
-            value={sample}
-            placeholder={t("ag.samplePlaceholder")}
-            onChange={(e) => setSample(e.currentTarget.value)}
-          />
-        </label>
+        <Field
+          label={t("ag.name")}
+          maxLength={60}
+          value={d.name}
+          placeholder={d.prompt.trim() ? taskName(d.prompt) : t("bs.nameAuto")}
+          onChange={(name) => set({ name })}
+        />
+        {family === "app" ? null : sampleField}
       </More>
 
       {savedId ? (
@@ -670,19 +661,17 @@ export const TaskEditor = ({
         </More>
       ) : null}
       {savedId ? (
-        <Button variant="danger" className="mt-3 self-start max-md:h-11" onClick={() => setDeleting(true)}>
-          <Icon name="trash" size={15} />
+        <Button className="mt-6 self-start text-danger" onClick={() => setDeleting(true)}>
+          <Icon name="trash" size={18} />
           {t("bs.deleteTask")}
         </Button>
       ) : null}
-      <AlertDialog
+      <Confirm
         open={deleting}
-        onOpenChange={setDeleting}
+        onClose={() => setDeleting(false)}
         title={t("bs.deleteTaskAsk", { name: iso(saved?.name ?? "") })}
-        description={t("bs.deleteTaskSure")}
-        confirmLabel={t("bs.deleteTask")}
-        cancelLabel={t("common.cancel")}
-        danger
+        text={t("bs.deleteTaskSure")}
+        action={t("bs.deleteTask")}
         onConfirm={() => void remove()}
       />
     </Page>
@@ -698,10 +687,10 @@ const Runs = ({ id }: { id: string }) => {
   return (
     <List label={t("bs.history")}>
       {runs.slice(0, 8).map((r) => (
-        <li key={r.id} className="flex items-baseline gap-3 px-3.5 py-2 text-[13px]">
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" dir="auto">
+        <li key={r.id} className="flex min-h-13 items-center gap-3 px-4 py-2 text-sub">
+          <span className="min-w-0 flex-1 wrap-anywhere" dir="auto">
             {r.summary ? runSummaryWords(r.summary) : reasonWords(r.reason)}
-            <span className="block text-xs text-[var(--muted)]">{taskMoment(r.startedAt)}</span>
+            <span className="block text-meta text-muted">{taskMoment(r.startedAt)}</span>
           </span>
           <span className={cn("shrink-0 font-medium", OUTCOME_CLASS[r.outcome])}>{outcomeWords(r.outcome)}</span>
         </li>
@@ -710,25 +699,27 @@ const Runs = ({ id }: { id: string }) => {
   )
 }
 
-/** A webhook's secret URL with Copy and New URL; a new task gets one when saved. */
+/** A webhook's secret link, hidden until asked for; a new task gets one when saved. */
 const WebhookUrl = ({ automation: a }: { automation: Automation | undefined }) => {
   const session = useSession()
   const toast = useToast()
-  if (!a?.webhookUrl) return <p className={hint}>{t("ag.webhookAfterSave")}</p>
+  if (!a?.webhookUrl)
+    return (
+      <Note tone="info" icon="link">
+        {t("ag.webhookAfterSave")}
+      </Note>
+    )
   return (
-    <div className="flex flex-col items-start gap-2 [&>div]:mt-0 [&>div]:w-full">
-      <CommandBox text={a.webhookUrl} label={t("bs.app.webhook")} />
-      <SmallButton
-        onClick={() =>
-          void trackSave(a.botId, session.call("automations.rotateWebhook", { id: a.id })).then(
-            (next) => session.update((s) => upsertAutomation(s, next)),
-            (e: Error) => toast(e.message),
-          )
-        }
-      >
-        {t("ag.rotate")}
-      </SmallButton>
-      <p className={hint}>{t("ag.webhookHint")}</p>
-    </div>
+    <SecretLink
+      text={a.webhookUrl}
+      label={t("bs.app.webhook")}
+      hint={t("bs.secretHint")}
+      renew={() =>
+        trackSave(a.botId, session.call("automations.rotateWebhook", { id: a.id })).then(
+          (next) => session.update((s) => upsertAutomation(s, next)),
+          (e: Error) => toast(e.message),
+        )
+      }
+    />
   )
 }

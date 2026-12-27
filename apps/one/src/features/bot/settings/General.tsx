@@ -7,9 +7,9 @@ import { type ReactNode, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { AlertDialog, Button, cn, Icon, Input, useToast } from "../../../ui/index.ts"
+import { Button, cn, Confirm, Field, Icon, useToast } from "../../../ui/index.ts"
 import { PhotoError, PhotoMenu } from "../../group/PhotoMenu.tsx"
-import { runSetting } from "../../new/BotFields.tsx"
+import { ModelsNote, runSetting } from "../../new/BotFields.tsx"
 import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
@@ -18,9 +18,12 @@ import { Kind } from "./Kind.tsx"
 import { useAskToOpen } from "./modes.tsx"
 import {
   ComputerName,
-  KeptNote,
   Heading,
+  Hint,
+  KeptNote,
   List,
+  More,
+  OthersUse,
   Page,
   PageHead,
   type PageProps,
@@ -29,42 +32,21 @@ import {
   rowClass,
   SmallButton,
   SwitchRow,
-  Tile,
+  TextButton,
   Words,
 } from "./parts.tsx"
 import { useSaveBot, useSavedText } from "./save.ts"
 
-const line = "h-1.5 rounded-full bg-[var(--rule-strong)]"
-const dot = "h-2 w-2 shrink-0 rounded-full"
-
-/** A list of threads. */
-const ThreadsArt = (
-  <span className="flex flex-1 flex-col justify-center gap-2.5">
-    {[70, 52, 62].map((width, i) => (
-      <span key={width} className="flex items-center gap-1.5">
-        <span className={cn(dot, i === 0 ? "bg-[var(--accent)]" : "bg-[var(--rule-strong)]")} />
-        <span className={line} style={{ width: `${width}%` }} />
-      </span>
-    ))}
-  </span>
-)
-
-/** One run of bubbles. */
-const SingleArt = (
-  <span className="flex flex-1 flex-col justify-center gap-1.5">
-    <span className="ms-auto h-3 w-[45%] rounded-full bg-[var(--accent)]" />
-    <span className="h-3 w-[60%] rounded-full bg-[var(--rule-strong)]" />
-    <span className="ms-auto h-3 w-[35%] rounded-full bg-[var(--accent)]" />
-  </span>
-)
+const line = "h-1.5 rounded-pill bg-rule-strong"
+const dot = "h-2 w-2 shrink-0 rounded-pill"
 
 /** Two chats side by side: its own, with the Bot in it; another, where it comes only when guest mode is on. */
 const GuestArt = ({ on }: { on: boolean }) => {
   const chat = (inside: boolean, first: ReactNode, second: ReactNode) => (
     <span
       className={cn(
-        "flex min-w-0 flex-1 flex-col justify-center gap-2.5 rounded-md border-[1.5px] px-2",
-        inside ? "border-[var(--accent)] bg-[var(--bg)]" : "border-dashed border-[var(--rule-strong)]",
+        "flex min-w-0 flex-1 flex-col justify-center gap-2.5 rounded-control border-[1.5px] px-2",
+        inside ? "border-accent bg-bg" : "border-dashed border-rule-strong",
       )}
     >
       {first}
@@ -73,14 +55,14 @@ const GuestArt = ({ on }: { on: boolean }) => {
   )
   const row = (bot: boolean, width: string) => (
     <span className="flex items-center gap-1.5">
-      <span className={cn(dot, "h-2.5 w-2.5", bot ? "bg-[var(--accent)]" : "bg-[var(--rule-strong)]")} />
+      <span className={cn(dot, "h-2.5 w-2.5", bot ? "bg-accent" : "bg-rule-strong")} />
       <span className={cn(line, width)} />
     </span>
   )
   const asks = (
     <span className="flex items-center gap-1.5">
-      <span className={cn(dot, "h-2.5 w-2.5 bg-[var(--rule-strong)]")} />
-      <span className="flex h-3.5 items-center rounded-full bg-[var(--accent)] px-2 text-[10px] leading-none font-bold text-[var(--accent-ink)]">
+      <span className={cn(dot, "h-2.5 w-2.5 bg-rule-strong")} />
+      <span className="flex h-3.5 items-center rounded-pill bg-accent px-2 text-tiny leading-none font-bold text-accent-ink">
         @
       </span>
     </span>
@@ -101,14 +83,12 @@ const Name = ({ bot, save }: { bot: Bot; save: ReturnType<typeof useSaveBot> }) 
     clean: (s) => s.trim() || null,
   })
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <Input
-        aria-label={t("new.name")}
+    <div className="flex flex-col gap-2">
+      <Field
+        label={t("new.name")}
         maxLength={60}
-        dir="auto"
-        className="max-md:h-11"
         value={field.value}
-        onChange={(e) => field.set(e.currentTarget.value)}
+        onChange={field.set}
         onBlur={() => void field.commit()}
         onKeyDown={(e) => {
           if (e.key === "Enter") void field.commit()
@@ -174,40 +154,56 @@ export const General = ({
 
   return (
     <Page>
-      <PageHead
-        titleRef={titleRef}
-        title={t("bs.general")}
-        lead={t("bs.generalLead")}
-        action={
-          <Button
-            variant="secondary"
-            className="max-md:h-11"
-            onClick={() => openSheet({ _tag: "ShareBotTemplate", botId: bot.id })}
-          >
-            <Icon name="share" size={15} />
-            {t("bs.share")}
-          </Button>
-        }
-      />
-      <div className="mb-5 empty:hidden">
+      <PageHead titleRef={titleRef} title={t("bs.general")} lead={t("bs.generalLead")} />
+      <div className="mb-4 empty:hidden">
         <TemplateNotice bot={bot} />
       </div>
-      <h4 className="mb-2 text-sm font-semibold">{t("bot.kind")}</h4>
+      <div className="flex items-start gap-4">
+        <PhotoMenu
+          avatar={<BotAvatar bot={bot} size={72} live alt={t("groupPhoto", { name: bot.displayName })} />}
+          pick={() => void pick()}
+          choose={() => setChoosing(true)}
+          view={key && !bot.avatar ? () => openSheet({ _tag: "PhotoView", key, name: bot.displayName }) : null}
+          remove={bot.avatar ? () => void save({ avatar: null }) : key ? () => setPhoto(null) : null}
+          {...(bot.avatar ? { removeLabel: t("ava.remove") } : {})}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Name bot={bot} save={save} />
+          <TextButton open={choosing} onClick={() => setChoosing(!choosing)}>
+            {t("bs.look")}
+          </TextButton>
+        </div>
+      </div>
+      {choosing ? (
+        <div className="flex flex-col">
+          <AvatarPicker value={bot.avatar} pick={(avatar) => void save({ avatar })} />
+          <TextButton icon="camera" onClick={() => void pick()}>
+            {t("newBot.photo")}
+          </TextButton>
+        </div>
+      ) : null}
+      {photoError ? <PhotoError reason={photoError} /> : null}
+
+      <Heading>{t("bot.kind")}</Heading>
       <Kind bot={bot} />
 
       <Heading>{t("bs.runsOn")}</Heading>
       <List>
-        <li className={cn(rowClass, "flex-wrap")}>
-          <Tile icon="laptop" />
+        <li className={rowClass}>
+          <Icon name="laptop" size={22} className="text-ink-2" />
           <Words
             title={
               <>
                 <ComputerName name={home.computer ?? t("bs.myComputer")} online={online} />
-                {" · "}
-                {home.project === null ? t("bs.ownFolder") : <span dir="auto">{home.project}</span>}
+                {home.project === null ? null : (
+                  <>
+                    {" · "}
+                    <span dir="auto">{home.project}</span>
+                  </>
+                )}
               </>
             }
-            sub={t(online ? "bs.runsOnline" : "bs.offline")}
+            sub={t(online ? "bs.runsOnline" : "newBot.off")}
           />
           <SmallButton
             label={t("bs.moveTitle")}
@@ -217,46 +213,6 @@ export const General = ({
           </SmallButton>
         </li>
       </List>
-      <p className="mt-2 px-1 text-[12.5px] text-[var(--muted)]">{t("bs.moveNote")}</p>
-
-      <Heading>{t("bs.nameAndPhoto")}</Heading>
-      <div className="flex items-center gap-3">
-        <PhotoMenu
-          avatar={<BotAvatar bot={bot} size={60} live alt={t("groupPhoto", { name: bot.displayName })} />}
-          pick={() => void pick()}
-          choose={() => setChoosing(true)}
-          view={key && !bot.avatar ? () => openSheet({ _tag: "PhotoView", key, name: bot.displayName }) : null}
-          remove={bot.avatar ? () => void save({ avatar: null }) : key ? () => setPhoto(null) : null}
-          {...(bot.avatar ? { removeLabel: t("ava.remove") } : {})}
-        />
-        <Name bot={bot} save={save} />
-      </div>
-      {choosing ? (
-        <div className="mt-3">
-          <AvatarPicker value={bot.avatar} pick={(avatar) => void save({ avatar })} />
-        </div>
-      ) : null}
-      {photoError ? (
-        <div className="mt-3">
-          <PhotoError reason={photoError} />
-        </div>
-      ) : null}
-
-      {has.botChat ? (
-        <>
-          <Heading>{t("botChat.mode")}</Heading>
-          <PictureCards
-            label={t("botChat.mode")}
-            value={bot.chatMode}
-            options={[
-              { value: "threads", title: t("botChat.threads"), sub: t("botChat.threadsHint"), art: ThreadsArt },
-              { value: "single", title: t("botChat.single"), sub: t("botChat.singleHint"), art: SingleArt },
-            ]}
-            pick={(chatMode) => void save({ chatMode })}
-          />
-          <p className="mt-2 text-[12.5px] text-[var(--muted)]">{t("botChat.switchNote")}</p>
-        </>
-      ) : null}
 
       {has.guestMode ? (
         <>
@@ -274,12 +230,11 @@ export const General = ({
             }}
           />
           {bot.guestAccess !== "off" ? (
-            <div className="mt-2.5">
+            <div className="mt-3">
               <List>
                 <li>
                   <PickRow
                     title={t("bs.guestWho")}
-                    sub={t("bs.guestSees")}
                     value={bot.guestAccess}
                     options={[
                       { value: "contacts", label: t("access.guest.contacts") },
@@ -290,64 +245,90 @@ export const General = ({
                   />
                 </li>
               </List>
+              <Hint>{t("bs.guestSees")}</Hint>
             </div>
           ) : null}
+          <OthersUse bot={bot} />
         </>
       ) : null}
 
-      <Heading>{t("bs.replies")}</Heading>
-      <List>
-        <li>
-          <SwitchRow
-            title={t("bs.working")}
-            sub={t("bs.workingHint")}
-            on={!bot.paused}
-            set={(on) => void save({ paused: !on })}
-          />
-        </li>
-        {bot.kind === "me" ? null : (
+      <div className="mt-6">
+        <List>
           <li>
-            <PickRow
-              title={t("new.replyWhen")}
-              value={bot.replyIn}
-              options={[
-                { value: "mention", label: t("new.replyMention") },
-                { value: "mention-or-reply", label: t("new.replyMentionOrReply") },
-              ]}
-              pick={(v) => void save({ replyIn: v as ReplyIn })}
+            <SwitchRow
+              title={t("bs.working")}
+              sub={t("bs.workingHint")}
+              on={!bot.paused}
+              set={(on) => void save({ paused: !on })}
             />
           </li>
-        )}
-        <li>
-          <PickRow
-            title={t("model.title")}
-            value={picked ? modelKey(picked.selection) : "default"}
-            options={[
-              { value: "default", label: t("model.projectDefault") },
-              ...models.map((x) => ({ value: modelKey(x.selection), label: `${x.label} · ${x.provider}` })),
-            ]}
-            pick={(v) => {
-              // Another model's provider may do for others what this one always asked about.
-              const patch = runSetting(store, connectorId, "model", v)
-              guard({ bot: patch }, () => void save(patch))
-            }}
-          />
-        </li>
-      </List>
+        </List>
+      </div>
+      <More title={t("bs.more")}>
+        <List>
+          {has.botChat ? (
+            <li>
+              <PickRow
+                title={t("bs.itsChat")}
+                sub={t("botChat.switchNote")}
+                value={bot.chatMode}
+                options={[
+                  { value: "threads", label: t("bs.chatThreads") },
+                  { value: "single", label: t("chat.one") },
+                ]}
+                pick={(chatMode) => void save({ chatMode: chatMode as Bot["chatMode"] })}
+              />
+            </li>
+          ) : null}
+          {bot.kind === "me" ? null : (
+            <li>
+              <PickRow
+                title={t("new.replyWhen")}
+                value={bot.replyIn}
+                options={[
+                  { value: "mention", label: t("new.replyMention") },
+                  { value: "mention-or-reply", label: t("new.replyMentionOrReply") },
+                ]}
+                pick={(v) => void save({ replyIn: v as ReplyIn })}
+              />
+            </li>
+          )}
+          <li>
+            <PickRow
+              title={t("model.title")}
+              value={picked ? modelKey(picked.selection) : "default"}
+              options={[
+                { value: "default", label: t("newBot.modelDefault") },
+                ...models.map((x) => ({ value: modelKey(x.selection), label: `${x.label} · ${x.provider}` })),
+              ]}
+              pick={(v) => {
+                // Another model's provider may do for others what this one always asked about.
+                const patch = runSetting(store, connectorId, "model", v)
+                guard({ bot: patch }, () => void save(patch))
+              }}
+            />
+          </li>
+        </List>
+        <ModelsNote connectorId={connectorId} />
+      </More>
 
-      <Button variant="danger" className="mt-6 self-start max-md:h-11" onClick={() => setDeleting(true)}>
-        <Icon name="trash" size={15} />
-        {t("botSettings.delete")}
-      </Button>
+      <div className="mt-6 flex flex-wrap gap-2">
+        <Button onClick={() => openSheet({ _tag: "ShareBotTemplate", botId: bot.id })}>
+          <Icon name="share" size={18} />
+          {t("bs.share")}
+        </Button>
+        <Button className="text-danger" onClick={() => setDeleting(true)}>
+          <Icon name="trash" size={18} />
+          {t("botSettings.delete")}
+        </Button>
+      </div>
       {dialog}
-      <AlertDialog
+      <Confirm
         open={deleting}
-        onOpenChange={setDeleting}
+        onClose={() => setDeleting(false)}
         title={t("bs.deleteAsk", { name: iso(bot.displayName) })}
-        description={t("bs.deleteSure")}
-        confirmLabel={t("botSettings.delete")}
-        cancelLabel={t("common.cancel")}
-        danger
+        text={t("bs.deleteSure")}
+        action={t("botSettings.delete")}
         onConfirm={() => void remove()}
       />
     </Page>

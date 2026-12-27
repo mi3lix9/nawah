@@ -131,12 +131,12 @@ export const Kind = ({ bot }: { bot: Bot }) => {
           ref={askRef}
           role="group"
           aria-label={t("bs.kind.ask", { kind: t(`bot.kind.${asking.kind}`) })}
-          className="mt-2.5 flex flex-col gap-2 rounded-xl bg-[var(--warn-soft)] px-3.5 py-3 text-[13px]"
+          className="mt-2.5 flex flex-col gap-2 rounded-card bg-warn-soft px-3.5 py-3 text-meta"
         >
           <p className="font-semibold">{t("bs.kind.ask", { kind: t(`bot.kind.${asking.kind}`) })}</p>
           {fields === null ? null : changes === null ? (
             <div role="status" aria-label={t("common.loading")}>
-              <Skeleton className="h-5 w-3/4 rounded-md" />
+              <Skeleton className="h-5 w-3/4 rounded-control" />
             </div>
           ) : (
             <ul role="status" className="flex list-disc flex-col gap-0.5 ps-4">
@@ -147,19 +147,19 @@ export const Kind = ({ bot }: { bot: Bot }) => {
           )}
           <div className="flex flex-wrap gap-2 pt-1">
             <Button
-              variant="primary"
+              variant="main"
               disabled={busy || fields === null || changes === null}
               onClick={() => fields && apply(fields)}
             >
               {t("bs.change")}
             </Button>
-            <Button variant="secondary" disabled={busy} onClick={close}>
+            <Button disabled={busy} onClick={close}>
               {t("common.cancel")}
             </Button>
           </div>
         </div>
       ) : asking === null && bot.kind !== "everywhere" ? (
-        <p className="mt-2 px-1 text-[12.5px] text-[var(--muted)]">{t(`bs.kind.${bot.kind}Lacks`)}</p>
+        <p className="mt-2 px-1 text-meta text-muted">{t(`bs.kind.${bot.kind}Lacks`)}</p>
       ) : null}
     </>
   )

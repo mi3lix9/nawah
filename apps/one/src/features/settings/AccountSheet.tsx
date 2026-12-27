@@ -162,21 +162,3 @@ export const MyPhotoButton = () => {
     </button>
   )
 }
-
-/** More, in a Bot chat's top bar, which has no menu of its own: My account is there, where my photo isn't on screen. */
-export const ChatMoreButton = () => {
-  const { listShown } = useShell()
-  const el = useRef<HTMLSpanElement>(null)
-  if (listShown) return null
-  return (
-    <span ref={el} className="flex shrink-0">
-      <Menu
-        label={t("set.more")}
-        align="end"
-        items={[{ value: "account", label: t("account.title"), icon: "user" }]}
-        onPick={() => openAccount(el.current)}
-        trigger={<IconButton label={t("set.more")} icon="more" />}
-      />
-    </span>
-  )
-}
