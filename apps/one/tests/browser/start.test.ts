@@ -197,6 +197,12 @@ test("signing out ends this browser's notifications, whatever the server says", 
     navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => subscription } })
     return true`)
   await app.tap("Sign out")
+  // Settings asks first: the answer is in the sheet.
+  await until("the question", () =>
+    app.read<boolean>(
+      'const yes = [...document.querySelectorAll("[data-surface] button")].find((b) => b.textContent.trim() === "Sign out"); yes?.click(); return yes !== undefined',
+    ),
+  )
   await comes(() => app.read<number>("return window.ended"), 1)
   await app.view.close?.()
 })
