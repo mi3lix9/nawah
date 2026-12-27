@@ -9,6 +9,7 @@ import { menuKey } from "./menuKeys.ts"
 import { useMobile } from "../app/layout.ts"
 import { pressRow, ringInside } from "./press.ts"
 import { Surface } from "./Surface.tsx"
+import { showItem } from "./showItem" // no extension: the platform file wins
 import { word } from "./words.ts"
 
 export interface MenuItem {
@@ -89,6 +90,12 @@ export function MenuSurface({
     if (!open) return
     setSub(null)
     haptic("select")
+  }, [open])
+
+  // A long list of choices (the times of a day) opens at the picked one, once the menu has its height.
+  useEffect(() => {
+    const at = open ? items.findIndex((i) => i.checked) : -1
+    if (at > 0) requestAnimationFrame(() => showItem(refs.current[at]))
   }, [open])
 
   const into = (i: MenuItem) => {

@@ -158,3 +158,19 @@ test(
   },
   LONG,
 )
+
+test(
+  "a long menu opens at the picked choice",
+  async () => {
+    const app = await open("/settings/status-rules", 390, 844)
+    await app.tap("Choose a ready one")
+    await app.tap("Make my own")
+    await app.tap("Starts: ")
+    const at = () =>
+      app.read<number>(
+        `const m = document.querySelector("[data-surface]").getBoundingClientRect(), r = document.querySelector("[data-surface] [aria-checked=true]").getBoundingClientRect(); return r.top > m.top && r.bottom < m.bottom ? 1 : 0`,
+      )
+    await comes(at, 1)
+  },
+  LONG,
+)
