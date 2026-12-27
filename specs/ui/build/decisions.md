@@ -63,3 +63,18 @@ Taken while the shipped screens were compared with their mockups (2026-12-28).
 | Share as template | GitHub is a third answer; category, licence, first task and the file are behind More choices | nothing is lost |
 | Delete my photos | "Only this photo" under the main button | one photo of an album can go alone today |
 | Connect a computer | "until 12:15" in place of "for 10 minutes" | the server says when it ends |
+
+### All 446 mockups, at 390 and 1440
+
+Each one was put beside the app. What still differs, by kind:
+
+| Kind | Why it stays |
+|---|---|
+| The app has more: rows, a second answer, ideas, a drawing | what it does today is not lost (SPEC §6) |
+| A page of Settings or of Group settings instead of a sheet; a Bot's task or a visitor's question in a Thread | it has an address and one place; that is how the server keeps it |
+| A step, a number or a switch the mockup has | the server gives none: steps of past turns, a count of unread messages in a Room, the quality of photos, when a computer was last on, one answer for who sees my Stories |
+| The camera, the last photos, sample chats, saving where I am, Share | phone only, or only where the browser has it |
+| Album tiles keep each photo's own shape; the command of an Approval is always shown; a photo's Delete also has "Only this photo" | on purpose |
+| Folding phones | One 3.11.1 reports no fold (SPEC §2) |
+| Buttons in a message, a helper app for computers, asking in a chat with somebody else's Bot | not there yet |
+

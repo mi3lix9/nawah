@@ -141,7 +141,6 @@ export const SEEDS: Readonly<Record<string, string>> = {
   storyhangs: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "http://10.255.255.1/x.jpg" })`,
   storybroken: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" })`,
   storyoffline: `for (const [k, v] of db.media) db.media.set(k, { ...v, url: "/nothing-here.jpg" }); db.trouble.setOnline(false)`,
-  storygone: `for (const k of [...db.storyBook.stored.keys()]) if (JSON.stringify(db.storyBook.stored.get(k)).includes(db.meId)) db.storyBook.stored.delete(k)`,
   // ── files picked in the system's own window ──
   picksphoto: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(1)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
   picksmany: `HTMLInputElement.prototype.click = async function () { if (this.type !== "file") return; const d = new DataTransfer(); for (const f of await (async () => { ${PHOTOS(5)} })()) d.items.add(f); this.files = d.files; this.dispatchEvent(new Event("input", { bubbles: true })); this.dispatchEvent(new Event("change", { bubbles: true })) }`,
@@ -170,4 +169,13 @@ export const SEEDS: Readonly<Record<string, string>> = {
   grouppicture: `${ROOM("family")} ${SAY} ${DRAWN} say("p_mama", "Look who came to visit", media(pic("#f3b57a", "#c9682f"))); say(me, "So big already!")`,
   banned: `db.roleBook.ban("g_team", "p_omar", "Ads"); db.emitGroup("g_team")`,
   listdown: `document.querySelector("[data-pane=list] nav[aria-label] > div").scrollTo(0, 500)`,
+  asks: `const ask = db.requestApproval; db.requestApproval = function (turn) { ask.call(this, turn, "messages_send", "Send a message", ""); const a = { ...[...this.approvals.values()].at(-1), similar: null, action: { tool: "messages_send", input: { conversationId: "c_omar", body: "The login fix ships on Thursday. Zahraa needs a decision on the icons. Two people are away next week." }, names: { c_omar: { kind: "chat", name: "Omar Haddad" } } } }; this.approvals.set(a.id, a); this.emit({ _tag: "ApprovalUpserted", approval: a }) }`,
+  taskwaits: `${ATLAS} const root = db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "system", ref: "automation-run", body: "Weekly summary · Thursday 16:00" }); Object.assign(root, { threadTitle: "Weekly summary" }); db.publish(root);
+    db.publish(db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "bot-reply", threadRootId: root.id, body: "The summary of the week is ready. It goes to Product team once you allow it." }));
+    const like = { id: "t_waits", botId: atlas.id, conversationId: chat.id, rootId: root.id, replyId: root.id, text: "", approvalId: null, todos: [], done: false, timers: [] }; db.turns.set("t_waits", like); db.requestApproval(like, "command", "Post the weekly summary in Product team", "Its automatic task asks before it writes to a Group")`,
+  guests: `for (const b of db.bots.values()) if (b.handle === "coder") db.saveBot({ ...b, guestAccess: "everyone", kind: "everywhere" })`,
+  addtext: `document.execCommand("insertText", false, " can you check this?")`,
+  widelist: `const e = document.querySelector("[role=separator]"); e?.focus(); e?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }))`,
+  // Turned on here, by me.
+  pushhere: `localStorage.setItem("nawah.pushFor", "p_ali")`,
 }

@@ -35,6 +35,7 @@ import {
   Confirm,
   IconButton,
   type IconName,
+  Note,
   Row,
   RowGroup,
   SearchPill,
@@ -416,6 +417,7 @@ export const EditFolderSheet = ({
           )
         }
       >
+        {offline ? <Note className="mx-3 mb-2">{t("con.offlineTitle")}</Note> : null}
         {step === "more" ? (
           <More draft={draft} set={set} onPick={setStep} />
         ) : step ? (

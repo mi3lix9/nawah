@@ -97,6 +97,15 @@ const KEYS: ReadonlyArray<readonly [title: AllKey, keys: ReadonlyArray<readonly 
       ["keys.undo", ["Ctrl", "Z"]],
     ],
   ],
+  [
+    "keys.menu",
+    [
+      ["body.reply", ["R"]],
+      ["body.replyInThread", ["T"]],
+      ["talk.copy", ["C"]],
+      ["body.edit", ["E"]],
+    ],
+  ],
 ]
 
 const Shortcut = ({ label, keys }: { label: ReactNode; keys: ReadonlyArray<string> }) => (
