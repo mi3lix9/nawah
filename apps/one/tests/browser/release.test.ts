@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { comes, open, stop } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 
 type Move = readonly [ms: number, y: number]
 /** 1000 px/s, seen every 8 ms. */

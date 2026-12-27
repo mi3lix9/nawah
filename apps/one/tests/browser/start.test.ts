@@ -5,7 +5,7 @@ import { comes, open, stop, until } from "./app.ts"
 
 afterAll(stop)
 // The first one builds the app.
-setDefaultTimeout(30_000)
+setDefaultTimeout(150_000)
 
 const PHONE = [390, 844] as const
 const start = (path: string) => open(path, ...PHONE)

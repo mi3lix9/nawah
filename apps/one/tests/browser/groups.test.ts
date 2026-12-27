@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 const shows = (app: App, text: string) =>

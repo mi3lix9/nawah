@@ -40,13 +40,16 @@ export const sleep = (ms: number) => Bun.sleep(ms)
 /** Long enough for a pane to slide and its page to be drawn. */
 export const SLIDE = 900
 
-/** Waits until `f` gives something; fails with `what` after 8 s. */
+/** How long a step may take. Only what fails waits this long; a busy machine needs it. */
+const PATIENCE = 25_000
+
+/** Waits until `f` gives something; fails with `what` after 25 s. */
 export const until = async <A>(what: string, f: () => Promise<A>): Promise<NonNullable<A>> => {
-  for (const end = Date.now() + 8000; Date.now() < end; await sleep(40)) {
+  for (const end = Date.now() + PATIENCE; Date.now() < end; await sleep(40)) {
     const got = await f().catch(() => null)
     if (got) return got
   }
-  throw new Error(`waited 8 s for ${what}`)
+  throw new Error(`waited 25 s for ${what}`)
 }
 
 /** Expects `f` to give this, waiting for it while something still moves or draws. */

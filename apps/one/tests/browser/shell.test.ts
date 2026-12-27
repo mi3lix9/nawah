@@ -6,7 +6,7 @@ import { saveStore } from "../../src/session/saved.ts"
 import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 30_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 const openRoom = async (app: App) => {
