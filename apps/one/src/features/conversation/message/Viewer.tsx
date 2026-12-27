@@ -262,7 +262,7 @@ export const Viewer = ({
     },
     onChange: (e) => {
       const h = held.current
-      speed.move(e.translation)
+      speed.move(e)
       if (zoomed) {
         const most = (v: number, room: number) => Math.max(-room, Math.min(room, v))
         pan.x.set(most(h.x + e.translation.x, (win.width * (zoom.get() - 1)) / 2))
@@ -277,7 +277,7 @@ export const Viewer = ({
     },
     onFinalize: (e, ok) => {
       if (zoomed || held.current.axis === null) return
-      const v = ok ? speed.release(e.translation) : { x: 0, y: 0 }
+      const v = ok ? speed.release(e) : { x: 0, y: 0 }
       if (held.current.axis === "y") {
         if (Math.abs(pull.get()) > 110 || Math.abs(v.y) > 900) return live.current()
         return void spring(pull, 0, snappy, v.y)

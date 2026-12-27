@@ -20,48 +20,24 @@ import {
 } from "@nawah/client"
 import type { BotWithStatus, HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect, useMemo } from "react"
-import {
-  channelHref,
-  groupChannelHref,
-  conversationHref,
-  navigate,
-  roomHref,
-  settingsHref,
-  type SettingsPage,
-  withSide,
-} from "../../app/nav.ts"
+import { channelHref, groupChannelHref, conversationHref, navigate, roomHref, withSide } from "../../app/nav.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, cn, Empty, Icon, type IconName, useToast, KeepLive } from "../../ui/index.ts"
+import { Button, Chip, cn, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
 import { showMessage } from "../conversation/jump.ts"
 import { snippet, splitHits } from "../conversation/Search.tsx"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
-import { pageShown, titleOf } from "../settings/SettingsNav.tsx"
+import { openSetting, settingsFor } from "../settings/SettingsNav.tsx"
 import { BotAvatar, ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
 import { hrefOf, RowPhoto } from "./ChatRow.tsx"
-import { FIND_KINDS, findAll, type FoundChat, placeOf, plain, unloadedGroups, wordsOf } from "./find.ts"
+import { FIND_KINDS, findAll, type FoundChat, placeOf, unloadedGroups, wordsOf } from "./find.ts"
 import { foundIt, setFind } from "./findState.ts"
 import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useSearchAll } from "./useSearchAll.ts"
 
 const PHOTO = 40
-const PAGES: ReadonlyArray<readonly [SettingsPage, IconName]> = [
-  ["profile", "user"],
-  ["chat", "chat"],
-  ["folders", "folder"],
-  ["stickers", "sticker"],
-  ["feed", "megaphone"],
-  ["stories", "camera"],
-  ["language", "globe"],
-  ["computers", "laptop"],
-  ["bots", "bot"],
-  ["security", "shield"],
-  ["blocked", "ban"],
-  ["contacts", "contacts"],
-]
-
 const whoIs = (p: PersonWithStatus): Who => ({
   id: p.person.id,
   name: shownName(p.person),
@@ -138,10 +114,7 @@ export const FindPage = ({ now }: { now: number }) => {
   const members = useGroupMembers(useHomeGroup())
   const found = findAll(store, query, kind, members)
   const recent = store.home.filter((r) => !company || r.type !== "group")
-  const pages =
-    q === "" || kind !== null
-      ? []
-      : PAGES.filter(([p]) => pageShown(p, store.server) && plain(titleOf(p)).includes(q)).slice(0, 4)
+  const pages = q === "" || kind !== null ? [] : settingsFor(store, query).slice(0, 4)
   const everywhere = useSearchAll(query, kind === null || kind === "messages")
   // Who wrote what the server found may be nobody this device knows.
   const dir = useMemo(() => {
@@ -366,19 +339,23 @@ export const FindPage = ({ now }: { now: number }) => {
             )}
             {pages.length === 0 ? null : (
               <Part title={t("find.settings")}>
-                {pages.map(([p, icon]) => (
+                {pages.map((setting) => (
                   <Line
-                    key={p}
+                    key={setting.label}
                     lead={
                       <span className="flex w-10 justify-center text-ink-2">
-                        <Icon name={icon} size={22} />
+                        <Icon name="gear" size={22} />
                       </span>
                     }
-                    onClick={() => go(settingsHref(p))}
+                    onClick={() => {
+                      foundIt()
+                      openSetting(setting)
+                    }}
                   >
                     <span className="truncate text-body">
-                      <Hits text={titleOf(p)} query={query} />
+                      <Hits text={t(setting.label)} query={query} />
                     </span>
+                    <span className="truncate text-meta text-muted">{t(setting.under)}</span>
                   </Line>
                 ))}
               </Part>

@@ -56,14 +56,15 @@ export const useSheetDrag = (
         scroll.current ??= control.scroll("y")
       },
       // Still on its way: it stops under the finger, wherever that is.
-      onBegin: () => {
-        speed.start()
+      onBegin: (e) => {
+        speed.start(e)
         if (y.velocity() !== 0 && !byMouse()) take(0)
       },
       onChange: (e: GestureEvent) => {
-        speed.move(e.translation)
+        speed.move(e)
         if (!pull.current.on) {
-          if (byMouse() || e.delta.y <= 0 || (scroll.current?.offset.y ?? 0) > 0) return
+          // It starts with a delta of 0, and on a busy page that is all there is of a flick.
+          if (byMouse() || e.delta.y < 0 || (scroll.current?.offset.y ?? 0) > 0) return
           take(e.translation.y - e.delta.y)
         }
         scroll.current?.hold({ y: 0 })
@@ -75,7 +76,7 @@ export const useSheetDrag = (
         const pulled = pull.current.on
         letGo()
         scroll.current = null
-        const fast = ok ? speed.release(e.translation).y : 0
+        const fast = ok ? speed.release(e).y : 0
         if (pulled) live.current.onRelease(ok && closes(y.get(), live.current.height(), fast), fast)
       },
     }),

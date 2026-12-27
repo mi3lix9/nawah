@@ -1,9 +1,12 @@
 import type { JSX } from "one/jsx"
 import { type ReactNode, useRef } from "react"
+import { useRefs } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
 import { IconButton } from "./IconButton.tsx"
 import { word } from "./words.ts"
+
+const NOWHERE = { current: null as unknown }
 
 /** The app's one search field. `trailing`: a filter or menu button inside it; once something is typed, Clear. */
 export function SearchPill({
@@ -13,16 +16,19 @@ export function SearchPill({
   onChange,
   trailing,
   className,
+  ref,
   ...input
-}: Omit<JSX.IntrinsicElements["input"], "value" | "onChange" | "className" | "type" | "placeholder"> & {
+}: Omit<JSX.IntrinsicElements["input"], "value" | "onChange" | "className" | "type" | "placeholder" | "ref"> & {
   label: string
   placeholder?: string
   value: string
   onChange: (value: string) => void
   trailing?: ReactNode
   className?: string
+  ref?: unknown
 }) {
   const field = useRef<HTMLInputElement>(null)
+  const both = useRefs(field, (ref ?? NOWHERE) as { current: unknown })
   return (
     <label
       className={cn(
@@ -32,7 +38,7 @@ export function SearchPill({
     >
       <Icon name="search" size={20} />
       <input
-        ref={field}
+        ref={both}
         type="search"
         aria-label={label}
         placeholder={placeholder}

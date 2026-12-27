@@ -20,12 +20,14 @@ export function Choice<V extends string>({
   label,
   value,
   options,
+  disabled = false,
   onPick,
   className,
 }: {
   label: string
   value: V | null
   options: ReadonlyArray<ChoiceOption<V>>
+  disabled?: boolean
   onPick: (value: V) => void
   /** On a sheet, "bg-field": its own ground is the rows' usual one. */
   className?: string
@@ -44,7 +46,12 @@ export function Choice<V extends string>({
         <button
           key={o.value}
           {...radio(i)}
-          className={cn("flex min-h-13 w-full items-center gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
+          disabled={disabled}
+          className={cn(
+            "flex min-h-13 w-full items-center gap-3 px-3 py-2 text-start text-ink",
+            disabled ? "opacity-55" : pressRow,
+            ringInside,
+          )}
         >
           {o.lead ?? (o.icon ? <Icon name={o.icon} size={22} className="text-ink-2" /> : null)}
           <span className="flex min-w-0 flex-1 flex-col">

@@ -35,15 +35,18 @@ export class FakeTrouble {
 
   readonly through = (call: Call): Call =>
     ((tag: ApiTag, payload: never) =>
-      Effect.suspend(() =>
-        this.all === "slow" || this.hold.has(tag)
-          ? Effect.never
-          : !this.isOnline || this.fail.has(tag)
-            ? Effect.fail(new Offline({ message: tClient("fail.offline") }))
-            : this.all === "error"
-              ? Effect.fail(new Offline({ message: tClient("fail.unexpected") }))
-              : tag === "messages.send" && this.refuse !== null
-                ? Effect.fail(new Invalid({ message: this.refuse }))
-                : Effect.andThen(Effect.sleep(this.slow.get(tag) ?? 0), call(tag, payload)),
-      )) as Call
+      Effect.suspend(() => {
+        if (this.all === "slow" || this.hold.has(tag)) return Effect.never
+        // Decided as it leaves, told when it arrives.
+        const why =
+          !this.isOnline || this.fail.has(tag) ? "fail.offline" : this.all === "error" ? "fail.unexpected" : null
+        return Effect.andThen(
+          Effect.sleep(this.slow.get(tag) ?? 0),
+          why
+            ? Effect.fail(new Offline({ message: tClient(why) }))
+            : tag === "messages.send" && this.refuse !== null
+              ? Effect.fail(new Invalid({ message: this.refuse }))
+              : call(tag, payload),
+        )
+      })) as Call
 }

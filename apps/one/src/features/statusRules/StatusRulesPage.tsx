@@ -1,209 +1,254 @@
-// Settings › Status › Status rules (specs/status-rules): what sets my status now, Pause, my rule groups in priority
-// order (drag to reorder, a switch each, tap to open), Places, and Add rules.
-import { activeRule, moveGroup, moveItem, rulesPaused } from "@nawah/client"
-import { PAUSE_FOREVER, type StatusRuleGroup } from "@nawah/contracts"
-import { myStatus, customWords } from "../../app/select.ts"
-import { settingsHref } from "../../app/nav.ts"
-import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+// Settings › Status rules: what sets my status now, with Pause; my rule sets, the higher one first; and Places. New sets start
+// from a ready one or from one rule of my own.
+import { activeRule, rulesPaused, STATUS_PRESETS, type StatusPreset } from "@nawah/client"
+import { MAX_RULE_GROUPS, PAUSE_FOREVER, type StatusRuleGroup } from "@nawah/contracts"
+import { useState } from "react"
+import { navigate, NEW, ruleHref, ruleSetHref, settingsHref } from "../../app/nav.ts"
+import { customWords } from "../../app/select.ts"
+import { setUi } from "../../app/ui.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, Menu, type MenuItem, Switch } from "../../ui/index.ts"
-import { DragRow, FolderIcon } from "../folders/parts.tsx"
-import { Chevron, SettingsGroup, SettingsRow } from "../settings/parts.tsx"
+import { Button, Empty, Icon, Menu, Row, RowGroup, SearchPill, Section, Sheet, Switch } from "../../ui/index.ts"
+import { EmojiLead, Moves, Note, Page, Says, useOffline } from "../settings/pieces.tsx"
+import { markSaved } from "../settings/save.ts"
+import { plain } from "../shell/find.ts"
+import { useMyStatus } from "../status/rows.tsx"
 import { useStatusRulesActions } from "./actions.ts"
-import { groupLine, momentWords, ruleStatusWords } from "./words.ts"
+import { blankSet, copyOf } from "./draft.ts"
+import { groupLine, momentWords, presetName, presetSub, ruleStatusWords } from "./words.ts"
 
-const ROW = 64
+const HOUR = 3_600_000
 
 /** The end of today, here. */
-export const endOfToday = (now: number) => {
-  const d = new Date(now)
-  d.setHours(24, 0, 0, 0)
-  return d.getTime()
-}
+const endOfToday = (now: number) => new Date(now).setHours(24, 0, 0, 0)
 
-/** What sets my status now, since when, and what comes next; Pause beside it. */
+/** "Now", beside what sets my status. */
+export const NowTag = () => (
+  <span className="rounded-pill bg-accent-soft px-2 py-0.5 text-tiny font-semibold text-accent-text">
+    {t("rules.now")}
+  </span>
+)
+
 const NowCard = () => {
   const { store } = useSessionState()
   const act = useStatusRulesActions()
+  const offline = useOffline()
+  const status = useMyStatus()
   const s = store.statusRules
   const now = Date.now()
-  const paused = rulesPaused(s, now)
+  if (rulesPaused(s, now))
+    return (
+      <Note
+        icon="pause"
+        title={
+          s.pausedUntil === PAUSE_FOREVER
+            ? t("rules.isPaused")
+            : t("rules.isPausedUntil", { time: momentWords(s.pausedUntil!, now) })
+        }
+        action={
+          <Button variant="main" disabled={offline} onClick={() => void act.pause(null).then((x) => x && markSaved())}>
+            {t("rules.startAgain")}
+          </Button>
+        }
+      >
+        {t("rules.staysAsIs")}
+      </Note>
+    )
   const found = activeRule(s)
-  const st = store.me ? myStatus(store, store.me) : null
-  const status = found ? ruleStatusWords(found.rule) : st?.custom ? customWords(st.custom) : t("rules.noStatus")
-  const pauseItems: ReadonlyArray<MenuItem> = [
-    { value: "1h", label: t("rules.pause1h"), icon: "clock" },
-    { value: "today", label: t("rules.pauseToday"), icon: "moon" },
-    { value: "forever", label: t("rules.pauseForever"), icon: "pause" },
+  const words = found ? ruleStatusWords(found.rule) : status?.custom ? customWords(status.custom) : t("rules.noStatus")
+  const about = [
+    found ? t("rules.fromSet", { name: iso(found.group.name) }) : t("rules.noneActive"),
+    s.nextChangeAt !== null ? t("rules.changesAt", { time: momentWords(s.nextChangeAt, now) }) : null,
   ]
   return (
-    <section
-      aria-label={t("rules.now")}
-      className="flex flex-col gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-4 shadow-xs"
-    >
-      <div className="flex items-start gap-3">
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs font-medium text-[var(--muted)]">{t("rules.now")}</span>
-          <span dir="auto" className="mt-0.5 block truncate text-lg font-semibold">
-            {status}
-          </span>
-          <span className="mt-0.5 block text-xs leading-relaxed text-[var(--muted)]">
-            {paused
-              ? s.pausedUntil === PAUSE_FOREVER
-                ? t("rules.pausedForever")
-                : t("rules.pausedUntil", { time: momentWords(s.pausedUntil!, now) })
-              : [
-                  found && s.active ? t("rules.since", { time: momentWords(s.active.since, now) }) : null,
-                  found ? t("rules.via", { name: `${found.group.emoji} ${found.group.name}` }) : t("rules.noneActive"),
-                  s.nextChangeAt !== null ? t("rules.next", { time: momentWords(s.nextChangeAt, now) }) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-          </span>
-        </span>
-      </div>
-      {s.groups.length > 0 ? (
-        paused ? (
-          <Button variant="primary" className="self-start" onClick={() => void act.pause(null)}>
-            <Icon name="play" size={14} />
-            {t("rules.resume")}
+    <Says>
+      <span className="text-meta text-muted">{t("rules.now")}</span>
+      <b dir="auto" className="text-title leading-tight font-bold">
+        {words}
+      </b>
+      <span className="text-sub text-ink-2">{about.filter(Boolean).join(" ")}</span>
+      <Menu
+        label={t("rules.pause")}
+        align="start"
+        items={[
+          { value: "1h", label: t("rules.pause1h"), icon: "clock" },
+          { value: "today", label: t("rules.pauseToday"), icon: "moon" },
+          { value: "forever", label: t("rules.pauseForever"), icon: "pause" },
+        ]}
+        onPick={(v) =>
+          void act
+            .pause(v === "1h" ? now + HOUR : v === "today" ? endOfToday(now) : PAUSE_FOREVER)
+            .then((x) => x && markSaved())
+        }
+        trigger={
+          <Button className="mt-2" disabled={offline}>
+            <Icon name="pause" size={18} />
+            {t("rules.pause")}
           </Button>
-        ) : (
-          <Menu
-            label={t("rules.pause")}
-            align="start"
-            items={pauseItems}
-            onPick={(v) =>
-              void act.pause(v === "1h" ? now + 60 * 60_000 : v === "today" ? endOfToday(now) : PAUSE_FOREVER)
-            }
-            trigger={
-              <Button variant="secondary" className="self-start">
-                <Icon name="pause" size={14} />
-                {t("rules.pause")}
-              </Button>
-            }
-          />
-        )
-      ) : null}
-    </section>
+        }
+      />
+    </Says>
   )
 }
 
-const GroupRow = ({
+const SetRow = ({
   g,
   index,
   groups,
+  ordering,
 }: {
   g: StatusRuleGroup
   index: number
   groups: ReadonlyArray<StatusRuleGroup>
+  ordering: boolean
 }) => {
   const { store } = useSessionState()
   const act = useStatusRulesActions()
-  const active = store.statusRules.active?.groupId === g.id
-  const items: ReadonlyArray<MenuItem> = [
-    ...(index > 0 ? [{ value: "up", label: t("rules.moveUp"), icon: "arrowUp" as const }] : []),
-    ...(index < groups.length - 1 ? [{ value: "down", label: t("rules.moveDown"), icon: "arrowDown" as const }] : []),
-    { value: "delete", label: t("rules.delete"), icon: "trash", danger: true, separated: groups.length > 1 },
-  ]
+  const offline = useOffline()
+  const s = store.statusRules
+  const active = s.active?.groupId === g.id && !rulesPaused(s, Date.now())
   return (
-    <DragRow
-      index={index}
-      count={groups.length}
-      height={ROW}
-      label={t("rules.drag", { name: g.name })}
-      onMove={(to) => void act.reorder(moveItem(groups, index, to).map((x) => x.id))}
-    >
-      <button
-        type="button"
-        onClick={() => openSheet({ _tag: "StatusRuleGroup", groupId: g.id })}
-        className="flex h-full min-w-0 flex-1 items-center gap-3 text-start text-sm transition-colors outline-none hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)]"
-      >
-        <FolderIcon emoji={g.emoji} />
-        <span className={cn("min-w-0 flex-1", !g.enabled && "opacity-60")}>
-          <span className="flex items-center gap-1.5">
-            <span dir="auto" className="truncate font-medium">
-              {g.name}
-            </span>
-            {active ? (
-              <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--accent)]">
-                {t("rules.activeBadge")}
-              </span>
-            ) : null}
-          </span>
-          <span dir="auto" className="block truncate text-xs text-[var(--muted)]">
-            {groupLine(g, store.statusRules.places)}
-          </span>
-        </span>
-      </button>
-      <span className="flex shrink-0 items-center gap-1 pe-2 ps-2">
-        <Switch
-          checked={g.enabled}
-          label={t("rules.groupOn", { name: g.name })}
-          onCheckedChange={(on) => void act.setGroupEnabled(g, on)}
+    <Row
+      lead={<EmojiLead emoji={g.emoji} />}
+      label={<bdi>{g.name}</bdi>}
+      tag={active ? <NowTag /> : undefined}
+      sub={<bdi>{groupLine(g, s.places)}</bdi>}
+      flat
+      href={ruleSetHref(g.id)}
+      end={
+        ordering ? (
+          <Moves
+            name={g.name}
+            index={index}
+            count={groups.length}
+            onMove={(to) => void act.move(g.id, to).then((x) => x && markSaved())}
+          />
+        ) : (
+          <Switch
+            label={g.name}
+            checked={g.enabled}
+            disabled={offline}
+            onCheckedChange={(on) => void act.setGroupEnabled(g, on).then((x) => x && markSaved())}
+          />
+        )
+      }
+    />
+  )
+}
+
+/** Ready sets to start from, and a rule of my own. */
+const ReadySheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
+  const { places } = useSessionState().store.statusRules
+  const [query, setQuery] = useState("")
+  const q = plain(query.trim())
+  const list = STATUS_PRESETS.filter((p) => plain(`${presetName(p)} ${presetSub(p)}`).includes(q))
+  const start = (p: StatusPreset | null) => {
+    onClose()
+    setUi({ newRules: p ? copyOf(p, places) : blankSet() })
+    void navigate(p ? ruleSetHref(NEW) : ruleHref(NEW, NEW))
+  }
+  return (
+    <Sheet open={open} onCancel={onClose} label={t("rules.add")} title={t("rules.add")} className="md:max-w-110">
+      <div className="flex flex-col gap-2 px-2 pt-1 pb-3">
+        <SearchPill
+          label={t("rules.searchTemplates")}
+          placeholder={t("rules.searchFor")}
+          value={query}
+          onChange={setQuery}
         />
-        <Menu
-          label={t("rules.groupMenu", { name: g.name })}
-          items={items}
-          onPick={(v) => {
-            if (v === "delete") void act.deleteGroup(g)
-            else {
-              const ids = moveGroup(groups, g.id, v === "up" ? -1 : 1)
-              if (ids) void act.reorder(ids)
-            }
-          }}
-          trigger={<IconButton label={t("rules.groupMenu", { name: g.name })} icon="more" />}
-        />
-      </span>
-    </DragRow>
+        {list.length ? (
+          <RowGroup className="bg-field">
+            {list.map((p) => (
+              <Row
+                key={p.id}
+                lead={<EmojiLead emoji={p.emoji} />}
+                label={presetName(p)}
+                sub={presetSub(p)}
+                value={
+                  <span role="img" aria-label={t(p.uses.length ? "rules.usesPlaces" : "rules.usesTimes")}>
+                    <Icon name={p.uses.length ? "mapPin" : "clock"} size={18} />
+                  </span>
+                }
+                onClick={() => start(p)}
+              />
+            ))}
+          </RowGroup>
+        ) : (
+          <p role="status" className="m-0 px-3 py-6 text-center text-sub text-muted">
+            {t("rules.noTemplates")}
+          </p>
+        )}
+        <RowGroup className="bg-field">
+          <Row icon="plus" tone="accent" label={t("rules.makeOwn")} onClick={() => start(null)} />
+        </RowGroup>
+      </div>
+    </Sheet>
   )
 }
 
 export const StatusRulesPage = () => {
-  const { store } = useSessionState()
-  const s = store.statusRules
-  const places = s.places
+  const { groups, places } = useSessionState().store.statusRules
+  const offline = useOffline()
+  const [ready, setReady] = useState(false)
+  const [ordering, setOrdering] = useState(false)
+  const placesRow = (
+    <Row
+      icon="mapPin"
+      label={t("rules.places")}
+      value={places.map((p) => p.name).join(", ") || t("set.none")}
+      href={settingsHref("places")}
+    />
+  )
   return (
-    <div className="flex flex-col gap-6">
-      <NowCard />
-      {s.groups.length === 0 ? (
-        <section
-          aria-label={t("rules.empty")}
-          className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[var(--rule-strong)] px-6 py-8 text-center"
-        >
-          <span aria-hidden="true" className="text-3xl">
-            🔀
-          </span>
-          <h3 className="text-base font-semibold">{t("rules.empty")}</h3>
-          <p className="max-w-sm text-sm text-[var(--muted)]">{t("rules.emptySub")}</p>
-          <Button variant="primary" className="mt-2" onClick={() => openSheet({ _tag: "AddStatusRules" })}>
-            <Icon name="plus" size={16} />
-            {t("rules.add")}
-          </Button>
-        </section>
-      ) : (
-        <SettingsGroup title={t("rules.list")} hint={t("rules.listHint")}>
-          {s.groups.map((g, i) => (
-            <GroupRow key={g.id} g={g} index={i} groups={s.groups} />
-          ))}
-          <SettingsRow
-            icon="plus"
-            tone="accent"
-            label={t("rules.add")}
-            onClick={() => openSheet({ _tag: "AddStatusRules" })}
+    <Page title={t("rules.title")} root>
+      {groups.length === 0 ? (
+        <>
+          <Empty
+            icon="clock"
+            title={t("rules.empty")}
+            text={t("rules.emptySub")}
+            action={
+              <Button variant="main" disabled={offline} onClick={() => setReady(true)}>
+                {t("rules.chooseReady")}
+              </Button>
+            }
           />
-        </SettingsGroup>
+          <RowGroup>{placesRow}</RowGroup>
+        </>
+      ) : (
+        <>
+          <NowCard />
+          <Section title={t("rules.mine")} hint={t("rules.higherWins")}>
+            <RowGroup>
+              {groups.map((g, i) => (
+                <SetRow key={g.id} g={g} index={i} groups={groups} ordering={ordering && !offline} />
+              ))}
+              {groups.length < MAX_RULE_GROUPS ? (
+                <Row
+                  icon="plus"
+                  tone="accent"
+                  label={t("rules.add")}
+                  disabled={offline}
+                  onClick={() => setReady(true)}
+                />
+              ) : null}
+            </RowGroup>
+          </Section>
+          <RowGroup>
+            {groups.length > 1 ? (
+              <Row
+                icon={ordering ? "check" : "arrowUpDown"}
+                label={t(ordering ? "set.done" : "rules.order")}
+                flat
+                disabled={offline}
+                onClick={() => setOrdering(!ordering)}
+              />
+            ) : null}
+            {placesRow}
+          </RowGroup>
+        </>
       )}
-      <SettingsGroup title={t("rules.places")}>
-        <SettingsRow
-          href={settingsHref("places")}
-          lead={<FolderIcon emoji="📍" />}
-          label={t("rules.places")}
-          sub={places.length ? places.map((p) => `${p.emoji} ${p.name}`).join(", ") : t("rules.placesNone")}
-          trailing={<Chevron />}
-        />
-      </SettingsGroup>
-    </div>
+      <ReadySheet open={ready} onClose={() => setReady(false)} />
+    </Page>
   )
 }

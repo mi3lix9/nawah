@@ -20,6 +20,7 @@ The contract is `packages/contracts/src/statusRules.ts` plus the new RPCs in `rp
 | Work only, or general? | General rules. Hybrid work is the first preset, not a special mode |
 | Do others see that a rule set my status? | No. Others see the plain status. Only I see "via Hybrid work" |
 | A manual status with no "clear after" | It holds until the next rule starts, then the rules take over |
+| Do not disturb I turn on by hand | It holds until its own end, or until I turn it off; no rule ends it. The rules go on with the text meanwhile, and with everything after (decided 2026-12-27) |
 | Default work week | Follows the device's region: Sun–Thu in Saudi Arabia and the other Sun–Thu countries, Mon–Fri elsewhere; editable in every preset |
 | Prayer times | Later, owner's own design |
 | Shipping | One PR, both parts |
@@ -41,7 +42,7 @@ The contract is `packages/contracts/src/statusRules.ts` plus the new RPCs in `rp
 
 ## Who wins
 
-1. **Manual status** (`me.setStatus`). With "clear after", it holds until that time. Without, it holds until the winning rule changes, then the rules take over.
+1. **Manual status** (`me.setStatus`). With "clear after", it holds until that time. Without, it holds until the winning rule changes, then the rules take over. **Do not disturb** that I turned on myself is apart: it holds until `dndUntil`, or until I turn it off, over whatever rule wins. A rule's own Do not disturb stays the rule's when I only change the text over it (`dndUntil` left out)
 2. **The first matching rule**, in list order (group position, then rule position). Presets go in at a sensible place: short events (Gym, Commute) above long ones (Work, Sleep). I can drag to reorder.
 3. **Nothing matches**: my custom status and DND are cleared to what I last set by hand with no rule active (usually nothing), and presence is plain Online / Away.
 

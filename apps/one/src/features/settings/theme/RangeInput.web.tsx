@@ -1,4 +1,4 @@
-/** A 0–100 slider in steps of 5, as the web's. */
+/** 0 to 100, in steps of 5. */
 export const RangeInput = ({
   label,
   value,
@@ -6,7 +6,7 @@ export const RangeInput = ({
 }: {
   label: string
   value: number
-  onChange: (v: number) => void
+  onChange: (value: number) => void
 }) => (
   <input
     type="range"
@@ -14,7 +14,7 @@ export const RangeInput = ({
     max={100}
     step={5}
     aria-label={label}
-    className="h-hit w-full max-w-64 accent-[var(--accent)] sm:w-64"
+    className="h-hit w-full accent-[var(--accent)]"
     value={value}
     onChange={(e) => onChange(Math.round(Number(e.currentTarget.value)))}
   />

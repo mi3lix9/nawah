@@ -59,9 +59,9 @@ describe("privacy rules", () => {
     setLocale("en")
     assert.deepStrictEqual(exceptionLists("everybody"), { allow: false, deny: true })
     assert.deepStrictEqual(exceptionLists("nobody"), { allow: true, deny: false })
-    assert.strictEqual(privacySummary(rule({})), "Everybody")
-    assert.strictEqual(privacySummary(rule({ deny: ["p_a" as never], allow: ["p_b" as never] })), "Everybody (−1)")
-    assert.strictEqual(privacySummary(rule({ base: "nobody", allow: ["p_b" as never] })), "Nobody (+1)")
+    assert.strictEqual(privacySummary(rule({})), "Everyone")
+    assert.strictEqual(privacySummary(rule({ deny: ["p_a" as never], allow: ["p_b" as never] })), "Everyone (−1)")
+    assert.strictEqual(privacySummary(rule({ base: "nobody", allow: ["p_b" as never] })), "No one (+1)")
     assert.strictEqual(
       privacySummary(rule({ base: "contacts", deny: ["p_a" as never], allow: ["p_b" as never, "p_c" as never] })),
       "My contacts (−1, +2)",

@@ -101,6 +101,27 @@ describe("theme", () => {
     }
   })
 
+  it("my own colors on any ready theme: every word on them reads", () => {
+    const r = seeded()
+    for (const p of PRESETS)
+      for (let i = 0; i < 8; i++) {
+        const bubble = Array.from({ length: 1 + (i % 4) }, () => rhex(r))
+        const wallpaper = { colors: [rhex(r), rhex(r)], rotation: 0 as const }
+        const mine = customTheme(p, { ...p, accent: rhex(r), bubble, wallpaper })
+        for (const s of SCHEMES) {
+          const k = { ...palette[s], ...themeTokens(mine, s) }
+          const on = themeSurfaces(mine, s)
+          const reads = (ink: string, under: ReadonlyArray<string>) => {
+            for (const c of under) assert.isAtLeast(contrast(ink, c), 4.5, `${p.name} ${s}: ${ink} on ${c}`)
+          }
+          reads(k.ink, [...on.page, ...on.pane, ...on.glass])
+          reads(k["accent-text"], [...on.page, ...on.pane, k["accent-soft"]])
+          reads(k["accent-ink"], [k.accent])
+          reads(k["bubble-me-ink"], hexes(k["bubble-me-bg"]))
+        }
+      }
+  })
+
   it("random pasted papers, light ones at night and dark ones by day: every text reads", () => {
     const r = seeded()
     const missing: Array<string> = []

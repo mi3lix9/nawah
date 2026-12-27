@@ -1,6 +1,7 @@
 // Web: picks an image with a file input and encodes it on a canvas (apps/web commands.ts squarePhoto and
 // platform/wallpaper.ts downscale).
 import { MAX_PHOTO_BYTES } from "@nawah/contracts"
+import { palette } from "@nawah/ui/tokens"
 import { MAX_FILE_BYTES, MAX_IMAGE_CHARS, type Picked, PHOTO_SIZE, type PickProblem } from "./photoShared.ts"
 
 export * from "./photoShared.ts"
@@ -28,7 +29,7 @@ const draw = async (file: File, square: boolean) => {
   canvas.height = square ? PHOTO_SIZE : Math.round(bitmap.height * k)
   const ctx = canvas.getContext("2d")!
   // JPEG has no alpha: a transparent PNG would turn black.
-  ctx.fillStyle = "#fff"
+  ctx.fillStyle = palette.light.bg
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   if (square)
     ctx.drawImage(

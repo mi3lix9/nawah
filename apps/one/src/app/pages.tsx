@@ -105,10 +105,10 @@ export const pageOf = (
       return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
     case "Me":
-      return o.single ? null : card("settings", <SettingsView page={null} />)
+      return o.single ? null : { key: "settings", kind: "pane", node: <SettingsView at={null} /> }
     case "SettingsPage":
       if (route.page === "deleted") return pane("settings", <DeletedPage />)
-      return card("settings", <SettingsView key={route.page} page={route.page} />)
+      return pane("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
     case "Join":
       return card(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
     case "GroupSettings":

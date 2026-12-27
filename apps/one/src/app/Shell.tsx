@@ -15,6 +15,7 @@ import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
 import { chatWith } from "../features/profile/chat.ts"
 import { SheetHost } from "../features/group/SheetHost.tsx"
+import { PushAgent } from "../features/settings/push.ts"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
 import { useFindShortcut, useListShortcut } from "../features/shell/platform.ts"
@@ -380,6 +381,7 @@ export const Shell = () => {
         {conversationId ? <MemberCard conversationId={conversationId} /> : null}
         <Outbox />
         <SheetHost />
+        <PushAgent />
         <StoryHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />
