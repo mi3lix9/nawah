@@ -87,9 +87,8 @@ test(
     ] as const) {
       await app.resize(w, h)
       await sleep(SLIDE)
-      const now = await top(was.id)
-      expect(now).not.toBeNull()
-      expect(Math.abs(now!.y - was.y)).toBeLessThanOrEqual(1)
+      // It gets there in a few frames, the last but one 3 px off, and a busy machine takes longer for them.
+      await comes(async () => Math.abs(((await top(was.id))?.y ?? Infinity) - was.y) <= 1, true)
     }
   },
   LONG,

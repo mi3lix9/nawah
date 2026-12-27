@@ -250,7 +250,11 @@ export const Scroller = ({
     }, REST)
   }
   useEffect(() => {
-    if (settled) rest()
+    if (settled) {
+      // At once: the window may change before the list has rested.
+      if (reading.current === null) note()
+      rest()
+    }
     return () => clearTimeout(resting.current)
   }, [settled, rows.length])
 
