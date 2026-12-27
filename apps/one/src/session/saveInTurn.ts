@@ -25,6 +25,7 @@ interface Line<V> {
   /** What the server has, as far as this device knows. */
   server: V | undefined
   shown: V | undefined
+  showing: boolean
   /** Asked for and not answered yet, the oldest first. */
   waiting: ReadonlyArray<{ change: Change<V> }>
   stop: () => void
@@ -45,17 +46,22 @@ const show = <V>(thing: Thing<V>, line: Line<V>) => {
   if (line.server === undefined) return
   const next = line.waiting.reduce((v, w) => w.change(v) ?? v, line.server)
   line.shown = next
-  if (!same(next, thing.read())) thing.write(next)
+  if (same(next, thing.read())) return
+  line.showing = true
+  thing.write(next)
+  line.showing = false
+  // It may have nowhere to show any more: a chat I left meanwhile.
+  line.shown = thing.read()
 }
 
 const lineOf = <V>(thing: Thing<V>): Line<V> => {
   const known = lines.get(thing.key) as Line<V> | undefined
   if (known) return known
   const now = thing.read()
-  const line: Line<V> = { server: now, shown: now, waiting: [], stop: () => {} }
+  const line: Line<V> = { server: now, shown: now, showing: false, waiting: [], stop: () => {} }
   line.stop = thing.subscribe(() => {
     const seen = thing.read()
-    if (same(seen, line.shown)) return
+    if (line.showing || same(seen, line.shown)) return
     // Not from here: the server's word, or another device's. Mine goes on top of it again.
     line.server = seen
     line.shown = seen

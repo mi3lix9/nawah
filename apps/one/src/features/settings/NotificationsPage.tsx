@@ -6,12 +6,13 @@ import { useEffect, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { inOrder } from "../../session/inOrder.ts"
 import type { Session } from "../../session/session.ts"
 import { Button, Choice, Icon, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { useLayout } from "../../app/layout.ts"
 import { ChatAvatar } from "../folders/parts.tsx"
 import { reloadGroup } from "../group/data.ts"
+import { LEVELS } from "../shell/levels.ts"
+import { saveLevel } from "../shell/saveLevel.ts"
 import { momentWords } from "../statusRules/words.ts"
 import { useMyStatus } from "../status/rows.tsx"
 import { Note, Page, Steps, useOffline } from "./pieces.tsx"
@@ -163,8 +164,6 @@ const useRoomNames = (list: ReadonlyArray<OwnNotify>) => {
   }, [session, missing])
 }
 
-const LEVELS: ReadonlyArray<NotifyLevel> = ["all", "mentions", "nothing"]
-
 /** What one chat tells me about; a Room can follow its Group. */
 const LevelSheet = ({
   of,
@@ -214,10 +213,7 @@ const Levels = () => {
   useRoomNames(list)
   const [picked, setPicked] = useState<(typeof list)[number] | null>(null)
   const [open, setOpen] = useState(false)
-  const set = (x: OwnNotify, level: NotifyLevel | null) =>
-    void save(refKey(x), () =>
-      inOrder(`level:${refKey(x)}`, () => session.call("chats.setLevel", { chat: x.ref, level })),
-    )
+  const set = (x: OwnNotify, level: NotifyLevel | null) => void save(refKey(x), () => saveLevel(session, x.ref, level))
   return (
     <Section title={t("set.levels")} hint={t(list.length ? "level.hint" : "level.how")}>
       <RowGroup>
