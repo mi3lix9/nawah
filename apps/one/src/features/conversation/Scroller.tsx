@@ -33,8 +33,10 @@ const nodeOf = (r: Row) => r.node
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
 const REST = 150
-/** Long enough for the rows around the first unread message to be measured; a slow device shows them then as they are. */
+/** From when the first unread message is drawn: long enough for the rows around it to be measured. */
 const SETTLE = 500
+/** If it is never drawn, the list shows as it is. */
+const GIVE_UP = 4000
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -88,15 +90,22 @@ export const Scroller = ({
     if (settled) return
     let frame = 0
     const start = performance.now()
+    /** When the first unread message was first drawn; until then there is nothing to stand still. */
+    let drawn = 0
     let still = 0
     let was = Number.NaN
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.unread)
       if (index < 0) return setSettled(true)
-      const now = (tops.current.get(latest.current.rows[index]!.key) ?? 0) - at.current.offset
-      still = Math.abs(now - was) < 1 ? still + 1 : 0
-      was = now
-      if (still >= 2 || performance.now() - start > SETTLE) return setSettled(true)
+      const time = performance.now()
+      const top = tops.current.get(latest.current.rows[index]!.key)
+      if (top !== undefined) {
+        drawn ||= time
+        const now = top - at.current.offset
+        still = Math.abs(now - was) < 1 ? still + 1 : 0
+        was = now
+      }
+      if (still >= 2 || (drawn > 0 && time - drawn > SETTLE) || time - start > GIVE_UP) return setSettled(true)
       if (still === 0)
         list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
       frame = requestAnimationFrame(step)

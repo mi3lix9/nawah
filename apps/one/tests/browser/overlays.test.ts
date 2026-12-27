@@ -27,6 +27,8 @@ test(
   "a long press opens the menu, letting go picks nothing, and it closes",
   async () => {
     const app = await open("/kit", 390, 844)
+    // The page draws its buttons a moment before it listens to a finger on them.
+    await sleep(SHEET)
     const at = await middle(app, "Right click me")
     await touch(app, "touchStart", at.x, at.y)
     await sleep(SHEET)

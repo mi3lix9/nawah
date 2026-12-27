@@ -35,6 +35,10 @@ const goTo = async (app: App, words: string) => {
   expect(await focus(app)).toContain(words)
 }
 
+/** The menu has the focus, so its letters work. */
+const menuReady = (app: App) =>
+  until("the menu", () => app.read<boolean>('return document.activeElement.closest("[data-surface]") !== null'))
+
 test(
   "a long chat opens at the first unread message, stays there, and draws only what is near",
   async () => {
@@ -61,6 +65,22 @@ test(
       () => inChat<boolean>(app, 'return said("One more")?.getBoundingClientRect().bottom < innerHeight'),
       true,
     )
+  },
+  LONG,
+)
+
+test(
+  "on a phone four times slower it still opens at the first unread message",
+  async () => {
+    const app = await open("/?long=3000", 390, 844)
+    await app.view.cdp("Emulation.setCPUThrottlingRate", { rate: 4 })
+    await openChat(app, "Zahraa Ali")
+    const under = await inChat<number>(
+      app,
+      'return Math.round((main.querySelector("[data-unread]")?.getBoundingClientRect().top ?? -999) - main.querySelector("[data-topbar]").getBoundingClientRect().bottom)',
+    )
+    expect(under).toBeGreaterThanOrEqual(0)
+    expect(under).toBeLessThan(60)
   },
   LONG,
 )
@@ -97,7 +117,7 @@ test(
     await openChat(app, "Hussein Al-Hakim")
     await goTo(app, "Wadi Hanifa")
     await app.key("Enter")
-    await comes(() => app.has("React with 👍"), true)
+    await menuReady(app)
     await app.key("r")
     await comes(() => focus(app), "composer:")
     await comes(() => app.has("Reply"), true)
@@ -112,7 +132,7 @@ test(
     await comes(() => inChat<boolean>(app, 'return /again.*edited/.test(said("From the keyboard").textContent)'), true)
     await goTo(app, "From the keyboard")
     await app.key("Enter")
-    await sleep(300)
+    await menuReady(app)
     await app.key("Backspace")
     await app.tap("Delete for everyone")
     await comes(() => inChat<boolean>(app, 'return said("From the keyboard") === undefined'), true)
@@ -129,7 +149,7 @@ test(
     await openChat(app, "Hussein Al-Hakim")
     await goTo(app, "Pushed the fix")
     await app.key("Enter")
-    await sleep(300)
+    await menuReady(app)
     await app.key("t")
     await until("the Thread's composer", () =>
       app.read<boolean>(
