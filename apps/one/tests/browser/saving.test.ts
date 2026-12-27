@@ -295,3 +295,17 @@ test(
   },
   LONG,
 )
+
+test(
+  "a choice that fails after I left its page says so",
+  async () => {
+    const app = await open("/settings/privacy-photo", 390, 844)
+    await until("the choices", () => says(app, "No one"))
+    await slow(app, "privacy.set", 1200)
+    await failing(app, "privacy.set", true)
+    await quickly(app, "No one", "Back")
+    await until("that it didn't save", () => says(app, "A change in Settings didn't save"))
+    expect(await server<string>(app, "nawahFake.myPrivacy.photo.base")).toBe("everybody")
+  },
+  LONG,
+)

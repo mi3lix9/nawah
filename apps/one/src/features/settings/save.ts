@@ -1,7 +1,8 @@
 // Settings save as they are changed: the page's header says "Saved" for a moment, and a row that didn't save says so
-// under itself, with Try again.
+// under itself, with Try again; a notice says it when the page is no longer open.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { t } from "../../i18n.ts"
+import { toasts } from "../../ui/toasts.ts"
 
 /** How long "Saved" stays. */
 const SHOWN = 2500
@@ -49,7 +50,10 @@ export const useSaves = () => {
       },
       () => {
         // Trying again what something newer replaced would undo it.
-        if (live.current && turns.current[key] === turn) setFailed((x) => ({ ...x, [key]: () => void save(key, f) }))
+        if (turns.current[key] !== turn) return
+        if (live.current) setFailed((x) => ({ ...x, [key]: () => void save(key, f) }))
+        // The row it would say it under is gone.
+        else toasts.show(t("set.leftNotSaved"))
       },
     )
   }

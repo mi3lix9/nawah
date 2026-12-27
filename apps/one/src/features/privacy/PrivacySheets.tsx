@@ -216,7 +216,7 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
             )
           : s.key
             ? updateRule(session, s.key, (rule) => withExceptions(rule, s.target as "allow" | "deny", ids)).then(
-                markSaved,
+                (ok) => ok && markSaved(),
               )
             : Promise.resolve()
     void work.then(onClose, (e: Error) => toast(e.message)).finally(() => setBusy(false))
