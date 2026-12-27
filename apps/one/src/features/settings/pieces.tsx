@@ -75,7 +75,7 @@ export const Page = ({
   onRetry?: () => void
   end?: ReactNode
   /** Rows without a limit, after `children`: only those near the screen are drawn. */
-  list?: { readonly rows: ReadonlyArray<ListRow>; readonly label: string }
+  list?: ReadonlyArray<ListRow>
   children: ReactNode
 }) => {
   const { single } = useShell()
@@ -118,7 +118,7 @@ export const Page = ({
       />
       {list && state === "ready" ? (
         <UI.VirtualList
-          items={list.rows}
+          items={list}
           itemKey={(row) => row.key}
           estimatedRowHeight={56}
           overscan={6}
@@ -131,7 +131,7 @@ export const Page = ({
                 className={cn(
                   "overflow-hidden bg-bubble",
                   i === 0 ? "rounded-t-card" : "border-t border-glass-border",
-                  i === list.rows.length - 1 && "rounded-b-card",
+                  i === list.length - 1 && "rounded-b-card",
                 )}
               >
                 {row.node}

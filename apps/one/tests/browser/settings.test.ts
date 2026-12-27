@@ -281,3 +281,15 @@ test(
   },
   LONG,
 )
+
+test(
+  "after the first person is blocked the focus is still on the page",
+  async () => {
+    const app = await open("/settings/blocked", 390, 844)
+    await press(app, "Block someone", "HKHassan", "Block 1")
+    await comes(() => sheets(app), 0)
+    await until("the person", () => app.read<boolean>('return named("Unblock Hassan") !== undefined'))
+    await comes(() => focus(app), "Block someone")
+  },
+  LONG,
+)

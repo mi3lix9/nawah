@@ -184,7 +184,8 @@ export const BlockedPage = () => {
       title={t("blocked.title")}
       state={state}
       onRetry={retry}
-      {...(rows.length ? { list: { rows, label: t("blocked.title") } } : {})}
+      // Also when it is empty: with the first person blocked the page stays the same one, and so does the focus.
+      list={rows}
     >
       <Lead>{t("blocked.about")}</Lead>
       {rows.length ? null : <Empty icon="ban" title={t("blocked.none")} />}
