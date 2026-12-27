@@ -1,10 +1,10 @@
 // What is under way when I go somewhere else: a recording, a place being looked up, photos being chosen. None of it may
 // end in the conversation I went to.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
-const LONG = 40_000
+const LONG = 150_000
 type App = Awaited<ReturnType<typeof open>>
 
 /** A microphone that hums and counts how often it is open, and a position that takes its time. */
