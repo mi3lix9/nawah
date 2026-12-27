@@ -328,7 +328,7 @@ export const PostTagsBar = ({ root }: { root: ChatMessage | undefined }) => {
       {edit ? (
         <button
           type="button"
-          className="ms-auto min-h-hit rounded-control px-2 text-meta font-semibold text-accent-text"
+          className="ms-auto flex min-h-hit items-center rounded-control px-2 text-meta font-semibold text-accent-text"
           onClick={() => openSheet({ _tag: "PostTags", rootId: root.id })}
         >
           {t("gs.changeTags")}

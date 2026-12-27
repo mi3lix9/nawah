@@ -71,6 +71,19 @@ describe("story selectors", () => {
     assert.isNotNull(ringOf(store, "p_hussein", T0 + 20 * HOUR))
   })
 
+  it("a Group I am no longer in, or that was deleted, leaves the row; Undo brings its stories back", () => {
+    const { store } = seeded()
+    const owners = (s: Store) => rowRings(s, T0).map((r) => storyOwnerKey(r.owner))
+    const gone = { ...store, home: store.home.filter((r) => r.type !== "group" || r.group.id !== "g_team") }
+    assert.include(owners(store), "g_team")
+    assert.notInclude(owners(gone), "g_team")
+    assert.notInclude(
+      viewerQueue(gone, T0).map((r) => storyOwnerKey(r.owner)),
+      "g_team",
+    )
+    assert.deepStrictEqual(owners({ ...gone, home: store.home }), owners(store))
+  })
+
   it("the viewer plays my ring first, then the row; a ring starts at its first unseen story", () => {
     const { store } = seeded()
     const queue = viewerQueue(store, T0)
