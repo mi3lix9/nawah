@@ -755,3 +755,13 @@ test(
   },
   LONG,
 )
+
+test("with one chat, and so no Folder tabs, the list still says what needs me, in a low window too", async () => {
+  for (const [w, h] of [
+    [844, 390],
+    [390, 844],
+  ] as const) {
+    const app = await open("/?chats=one", w, h)
+    await until("what needs me", () => app.has("2 things need you"))
+  }
+}, 150_000)

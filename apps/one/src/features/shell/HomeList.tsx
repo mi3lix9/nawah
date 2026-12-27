@@ -150,7 +150,8 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       {short || store.home.length === 0 ? null : <StoryRow folded={false} />}
       {short ? null : <NeedCard />}
       <RequestsCard now={now} />
-      {company && short ? (
+      {/* In a low window it stands in the Folder tabs' row, where there is one. */}
+      {(few || company) && short ? (
         <div className="flex px-3">
           <NeedChip />
         </div>
