@@ -12,7 +12,9 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Failed, IconButton, useToast } from "../../ui/index.ts"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
+import { boxStop } from "../bot/chat/Stop.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { threadKey } from "../conversation/composer/send.ts"
 import { Composer } from "../conversation/Composer.tsx"
 import { CountLine } from "../conversation/message/lines.tsx"
 import { messageRows, useSentCount, useTailRows } from "../conversation/MessageList.tsx"
@@ -197,6 +199,7 @@ export const ThreadPanel = ({
   const kept = findRoot(store, rootId)
   const root = useMemo(() => kept && shownRoot(kept, gone), [kept, gone])
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
+  const bot = botPage ? botOfChat(store, root.conversationId) : undefined
   const { failed, retry, onSeen, onTop, complete } = useOpenThread(rootId, root)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
@@ -285,9 +288,8 @@ export const ThreadPanel = ({
               // A Bot's Thread is the conversation: no "Reply in Thread".
               {...(botPage
                 ? {
-                    placeholder: t("placeholder.botThread", {
-                      name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
-                    }),
+                    placeholder: t("placeholder.botThread", { name: bot?.bot.displayName ?? "" }),
+                    idle: boxStop(store, bot, root.conversationId, rootId, threadKey(rootId)),
                   }
                 : channel
                   ? { placeholder: t("post.writeComment") }

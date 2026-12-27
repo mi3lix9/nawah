@@ -1,15 +1,15 @@
-// A Bot chat's header: Back, the Bot and what it does now (a tap opens its settings, or its profile), Stop while it
-// works (also in another Thread: it says which), and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
-import { botStateFor, botStateWords, sameId, type Store, turnToStop } from "@nawah/client"
+// A Bot chat's header: Back, the Bot and what it does now (a tap opens its settings, or its profile), Stop when
+// the message box can't have it (./Stop.tsx), and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
+import { botStateFor, botStateWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect } from "react"
 import { back, closeSide, openSide, useAddress } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { threadName } from "../../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { BotTag, Button, Capsule, cn, Icon, IconButton, useToast } from "../../../ui/index.ts"
+import { BotTag, Capsule, cn, Icon, IconButton, useToast } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { NextRow } from "../../agents/NextRow.tsx"
 import { focusComposer } from "../../conversation/composer/send.ts"
@@ -19,6 +19,7 @@ import { SearchBar } from "../../conversation/Search.tsx"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { findRoot, loadThread } from "../../thread/load.ts"
 import { ThreadMenuButton } from "../../thread/threads.tsx"
+import { HeaderStop, inBox, myTurn } from "./Stop.tsx"
 
 /** Shows a Bot's Thread as the page; with one pane the list of Threads was over it. */
 export const useOpenBotThread = () => {
@@ -37,29 +38,6 @@ export const useNewThread = (conversationId: string) => {
     open(null)
     focusComposer(conversationId)
   }
-}
-
-const Stop = ({ botId, turnId, label }: { botId: string; turnId: string; label: string }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [busy, setBusy] = useState<string | null>(null)
-  return (
-    <Button
-      aria-label={label}
-      className="shrink-0 gap-1.5 px-3.5 text-danger"
-      busy={busy === turnId}
-      onClick={() => {
-        setBusy(turnId)
-        session
-          .call("bots.stop", { botId: botId as never, turnId: turnId as never })
-          .catch((e: Error) => toast(e.message))
-          .finally(() => setBusy(null))
-      }}
-    >
-      <Icon name="stop" size={18} />
-      {t("header.stop")}
-    </Button>
-  )
 }
 
 const line = "flex min-h-hit min-w-0 items-center gap-2 px-3 text-sub"
@@ -93,7 +71,7 @@ const unread = (store: Store, conversationId: string) => {
 const useTurn = (b: BotWithStatus, conversationId: string, open: string | null, mine: boolean) => {
   const session = useSession()
   const { store } = useSessionState()
-  const turn = mine ? turnToStop(store, conversationId, b.bot.id, open) : null
+  const turn = myTurn(store, b, conversationId, open)
   const { state } = botStateFor(store, b.bot.id) ?? b.status
   const look = mine && turn === null && (state === "working" || state === "needs-you")
   const ids = look ? unread(store, conversationId) : ""
@@ -189,8 +167,8 @@ export const BotHeader = ({
         openLabel={settingsLabel}
         end={
           <>
-            {turn ? (
-              <Stop
+            {turn && !inBox(store, b, turn) ? (
+              <HeaderStop
                 botId={b.bot.id}
                 turnId={turn.turnId}
                 label={

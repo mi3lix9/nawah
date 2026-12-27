@@ -132,6 +132,34 @@ test(
 const bar = (app: App) => app.read<string>('return pane("main").querySelector("[data-topbar]").innerText')
 
 test(
+  "while the Bot works Stop is in the message box, writing brings Send back, and one press stops it",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "long answer")
+    const box = (name: string) =>
+      app.read<boolean>(
+        `return [...pane("main").querySelectorAll("[data-composer] button")].some((e) => seen(e) && e.getAttribute("aria-label") === "${name}")`,
+      )
+    await until("Stop", () => box("Stop Atlas"))
+    expect(await bar(app)).not.toContain("Stop")
+    // Its Thread has a message box of its own, and I was writing: I go on there.
+    await type(app, "x")
+    await comes(() => box("Send"), true)
+    expect(await box("Stop Atlas")).toBe(false)
+    await app.key("Backspace")
+    await comes(() => box("Stop Atlas"), true)
+    await app.tap("Stop Atlas")
+    await shows(app, "Stopped")
+    await comes(() => box("Stop Atlas"), false)
+    // What it should do instead is written next.
+    expect(await app.read<boolean>('return document.activeElement === pane("main").querySelector(".md-editor")')).toBe(
+      true,
+    )
+  },
+  LONG,
+)
+
+test(
   "Stop is there while the Bot works in another Thread, says which, and stops that one",
   async () => {
     const app = await chat(390, 844)

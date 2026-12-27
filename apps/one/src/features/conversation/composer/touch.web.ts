@@ -6,3 +6,5 @@ export const busyElsewhere = () =>
   document.querySelector("[data-surface]") !== null
 /** Nothing has the keyboard: what had it was taken away. */
 export const focusLost = () => document.activeElement === null || document.activeElement === document.body
+/** I am in a message box, or was until it went away. */
+export const writing = () => document.activeElement?.closest("[data-composer]") != null || focusLost()

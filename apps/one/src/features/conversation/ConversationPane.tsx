@@ -8,6 +8,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
 import { BotHeader } from "../bot/chat/Header.tsx"
 import { NeedsYou } from "../bot/chat/NeedsYou.tsx"
+import { boxStop } from "../bot/chat/Stop.tsx"
 import { BotThreadsPage } from "../bot/chat/Page.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { FirstBar } from "../onboarding/FirstBar.tsx"
@@ -227,7 +228,11 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
                 <OfflineNote />
                 <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}
-                <Composer conversationId={conversationId} threadRootId={null} />
+                <Composer
+                  conversationId={conversationId}
+                  threadRootId={null}
+                  idle={boxStop(store, bot, conversationId, "main", conversationId)}
+                />
               </>
             )}
           </>
