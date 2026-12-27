@@ -24,6 +24,7 @@ import {
   useToast,
 } from "../../../ui/index.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
+import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
 import { useDeleteGroup } from "../deleted.ts"
@@ -80,7 +81,9 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   useEffect(() => {
     if (open && named && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
   }, [open, named, ready])
-  const top: ReactNode = <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} />
+  const top: ReactNode = (
+    <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} end={<MyPhotoButton />} />
+  )
   if (!view)
     return (
       <div className="flex min-h-0 flex-1 flex-col">

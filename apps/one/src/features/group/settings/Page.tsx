@@ -9,6 +9,7 @@ import { useShell } from "../../../app/shellContext.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Empty, Failed, Icon, KeepLive, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
+import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { useMembersById } from "./PeoplePick.tsx"
 
 export interface PageProps {
@@ -20,7 +21,23 @@ export interface PageProps {
 
 const Head = ({ title, nested = false, end }: PageProps) => {
   const { single } = useShell()
-  return <PageHeader title={title} {...(single || nested ? { onBack: back } : {})} end={end} />
+  return (
+    <PageHeader
+      title={title}
+      {...(single || nested ? { onBack: back } : {})}
+      end={
+        <>
+          {end}
+          {/* Beside the page it is over the list of pages. On the narrowest phones a button leaves it no room: it is one Back away. */}
+          {single ? (
+            <span className={end ? "max-[359px]:hidden" : undefined}>
+              <MyPhotoButton />
+            </span>
+          ) : null}
+        </>
+      }
+    />
+  )
 }
 
 /** Said over what is on screen from before. */
