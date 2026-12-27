@@ -1,8 +1,9 @@
 import type { JSX } from "one/jsx"
-import { type ReactNode, useEffect, useId, useRef } from "react"
+import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
 import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
+import { useInSight } from "./useInSight.ts"
 
 /** The box of a text field, for one whose name is said elsewhere. */
 export const inputBox =
@@ -40,11 +41,7 @@ export function Field({
 }) {
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
-  const said = useRef<HTMLParagraphElement>(null)
-  // In a low window it may stand under the sheet's button.
-  useEffect(() => {
-    if (error) said.current?.scrollIntoView?.({ block: "nearest" })
-  }, [error])
+  const said = useInSight<HTMLParagraphElement>(error)
   const shared = {
     ...firstField(input),
     id,

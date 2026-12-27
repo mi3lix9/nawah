@@ -394,3 +394,19 @@ test(
   },
   LONG,
 )
+
+test(
+  "a place saved without a name says so in sight, each time",
+  async () => {
+    const app = await open("/settings/places/new", 844, 390)
+    const seen = () =>
+      app.read<boolean>(
+        'const e = document.querySelector("[data-pane=main] [role=alert]"); if (!e) return false; const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 4, r.y + r.height / 2))',
+      )
+    for (let i = 0; i < 2; i++) {
+      await app.tap("Save this place")
+      await comes(seen, true)
+    }
+  },
+  LONG,
+)
