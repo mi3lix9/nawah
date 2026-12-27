@@ -1,5 +1,5 @@
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 const LONG = 150_000
@@ -61,7 +61,7 @@ const show = async (app: App, opener: string) => {
 }
 
 for (const [width, height] of PHONES)
-  test.concurrent(
+  test(
     `${width} × ${height}: a notice covers nothing of what is open, and can be pressed there`,
     async () => {
       const app = await open("/kit", width, height)
@@ -94,7 +94,7 @@ for (const [width, height, keyboard] of [
   [390, 844, 336],
   [844, 390, 200],
 ] as const)
-  test.concurrent(
+  test(
     `${width} × ${height}: nor with the keyboard up`,
     async () => {
       const app = await open("/kit", width, height)

@@ -1,5 +1,5 @@
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 const LONG = 150_000

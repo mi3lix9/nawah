@@ -1,7 +1,7 @@
 // What a conversation promises (specs/ui): it opens where I left off and never jumps, draws only what is near the screen,
 // and every action on a message works with keys, and can be taken back where it says so.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 import { type App, focus, inChat, LONG, openChat } from "./talk.ts"
 
 afterAll(stop)

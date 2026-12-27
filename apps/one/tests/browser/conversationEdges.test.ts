@@ -1,6 +1,6 @@
 // What a conversation does at its edges: what counts as read, what goes away while it is open, and what waits for Undo.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, SLIDE, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 import { type App, focus, inChat, LONG, onServer, openChat } from "./talk.ts"
 
 afterAll(stop)

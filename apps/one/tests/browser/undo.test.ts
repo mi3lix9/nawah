@@ -1,7 +1,7 @@
 // What waits behind an Undo, and what is posted or ticked quickly: read from the fake server itself (`nawahFake`), so a
 // screen that only looks right fails.
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, sleep, stop, until } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, sleep, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 const LONG = 150_000

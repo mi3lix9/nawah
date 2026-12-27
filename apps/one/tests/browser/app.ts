@@ -1,6 +1,7 @@
 // The production build in a headless Chrome, for what One's own locators can't do: resizing the window in the middle of
 // a slide, the mouse, keys. `bun test tests/browser`.
-import { expect } from "bun:test"
+import { expect, test as bunTest } from "bun:test"
+import { AsyncLocalStorage } from "node:async_hooks"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -35,6 +36,20 @@ export const stop = async () => {
   ;(await served)?.stop()
   served = null
 }
+
+/** What a test opened, to close when it is over: a page is 200 MB, and a run opens more than a hundred. */
+const opened = new AsyncLocalStorage<Array<{ close: () => void }>>()
+
+/** Bun's `test`, which closes the pages it opened. */
+export const test = (name: string, body: () => Promise<unknown>, timeout?: number) =>
+  bunTest(
+    name,
+    () => {
+      const mine: Array<{ close: () => void }> = []
+      return opened.run(mine, body).finally(() => mine.forEach((v) => v.close()))
+    },
+    timeout,
+  )
 
 export const sleep = (ms: number) => Bun.sleep(ms)
 /** Long enough for a pane to slide and its page to be drawn. */
@@ -86,6 +101,7 @@ export const open = async (
 ) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
+  opened.getStore()?.push(view)
   const resize = (w: number, h: number) =>
     view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
   const read = <A>(body: string): Promise<A> => view.evaluate(`(() => { ${HELPERS} ${body} })()`) as Promise<A>

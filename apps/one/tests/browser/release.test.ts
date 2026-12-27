@@ -1,5 +1,5 @@
-import { afterAll, expect, test } from "bun:test"
-import { comes, open, stop } from "./app.ts"
+import { afterAll, expect } from "bun:test"
+import { comes, open, stop, test } from "./app.ts"
 
 afterAll(stop)
 const LONG = 150_000
@@ -34,12 +34,12 @@ const drag = async (slower: number, moves: ReadonlyArray<Move>, lift: number) =>
 }
 
 for (const slower of [1, 4, 6, 12]) {
-  test.concurrent(
+  test(
     `page ${slower} × slower: a sheet let go in full flight closes`,
     async () => comes((await drag(slower, FLICK, 98)).sheets, 0),
     LONG,
   )
-  test.concurrent(
+  test(
     `page ${slower} × slower: so it does when the page hears of one move only`,
     async () => comes((await drag(slower, FLICK.slice(-1), 98)).sheets, 0),
     LONG,
@@ -48,7 +48,7 @@ for (const slower of [1, 4, 6, 12]) {
     ["lifts", FLICK],
     ["twitches as it lifts", [...FLICK, [396, 100]]],
   ] as const)
-    test.concurrent(
+    test(
       `page ${slower} × slower: a finger that rested, and ${lifts}, leaves the sheet open`,
       async () => {
         const { sheets, top } = await drag(slower, moves, 398)
