@@ -52,7 +52,7 @@ const Playing = ({ url, speed, onStatus }: { url: string; speed: number; onStatu
 }
 
 const useSound = (m: Media) => {
-  const { url, failed, retry } = useMedia(m.id)
+  const { url, failed, insecure, retry } = useMedia(m.id)
   const toast = useToast()
   const [on, setOn] = useState(false)
   const [speed, setSpeed] = useState(1)
@@ -70,7 +70,7 @@ const useSound = (m: Media) => {
           playing={false}
           onClick={() => {
             if (failed) {
-              toast(t("see.didntLoad"))
+              toast(t(insecure ? "see.insecure" : "see.didntLoad"))
               retry()
             } else setOn(true)
           }}

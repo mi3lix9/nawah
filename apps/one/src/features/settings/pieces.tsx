@@ -289,7 +289,7 @@ export const EmojiButton = ({
       {onNone && emoji ? (
         <button
           type="button"
-          className="min-h-hit shrink-0 border-t border-rule text-sub text-ink-2"
+          className="flex min-h-hit shrink-0 items-center justify-center border-t border-rule text-sub text-ink-2"
           onClick={() => {
             onNone()
             setOpen(false)

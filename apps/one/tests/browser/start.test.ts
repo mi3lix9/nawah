@@ -38,6 +38,12 @@ test("signs up with the keyboard alone and lands on the first chats", async () =
       'return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent.includes("Lina"))',
     ),
   )
+  // Its ways to begin are there once, not again under "Talk to more people".
+  expect(
+    await app.read<boolean>(
+      'return [...document.querySelectorAll("h2")].some((e) => seen(e) && e.textContent === "Talk to more people")',
+    ),
+  ).toBe(false)
 })
 
 test("a new person makes a Group and gets its invite link, offered in one place", async () => {
