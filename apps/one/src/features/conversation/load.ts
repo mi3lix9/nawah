@@ -16,6 +16,7 @@ import { OnScreen, useVisible } from "../../app/visible.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { loadPrivate } from "../summaries/data.ts"
 import { readTo, shownMessages } from "./onScreen.ts"
+import { loadThread } from "../thread/load.ts"
 import { loadApprovals, loadOlder, PAGE } from "./pages.ts"
 import { scrollToUnread } from "./reveal.ts"
 
@@ -48,6 +49,32 @@ export interface OpenConversation {
  * it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see shows Not found.
  * `whole`: what shows it isn't its list of messages (a forum's Posts), so it is read once it is shown.
  */
+/**
+ * An Approval that waits for me may be in a Thread, and its count says so only once the Thread is here (C15): nothing else
+ * tells which Thread. While one of my Approvals waits in this conversation and isn't in what is loaded, the newest Threads
+ * are asked. Another owner's Approvals aren't here before their message is: then it is the Bot's status that says one
+ * waits. It follows the store: both often come after the messages.
+ */
+const useWaitingThreads = (conversationId: string) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const flow = store.messages[conversationId]
+  const elsewhere =
+    flow !== undefined &&
+    (Object.values(store.approvals).some(
+      (a) => a.state === "pending" && a.conversationId === conversationId && !flow.some((m) => m.ref === a.id),
+    ) ||
+      (store.conversations[conversationId]?.members.bots ?? []).some(
+        (b) => (store.botStatus[b.bot.id] ?? b.status).state === "needs-you",
+      ))
+  useEffect(() => {
+    if (!elsewhere) return
+    const roots = (session.getState().store.messages[conversationId] ?? []).filter((m) => m.replyCount > 0)
+    for (const root of roots.slice(-ASKED)) void loadThread(session, root.id).catch(() => {})
+  }, [session, conversationId, elsewhere])
+}
+const ASKED = 8
+
 export const useOpenConversation = (conversationId: string, whole = false): OpenConversation => {
   const session = useSession()
   const { store, connection } = useSessionState()
@@ -72,6 +99,7 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
   const [tries, setTries] = useState(0)
   /** What only I see here is loaded: the server is told I read this only after that. */
   const privateLoaded = useRef<Promise<unknown>>(Promise.resolve())
+  useWaitingThreads(conversationId)
   const visible = useVisible()
   const wasVisible = useRef(true)
   const shouldMark = useRef(makeReadMarker())
