@@ -91,6 +91,7 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 
 - **A scroller is a picture to TalkBack** (Android). One draws a scroller's content into one view when nothing in it is native, and a screen reader finds no rows there. A text field in it keeps it live; else put `<KeepLive />` (`src/ui`) inside the scroller. Every overlay has it; a page with its own `overflow-y-auto` needs it too. Check with `adb shell uiautomator dump --compressed` (close agent-device first): what isn't in there, TalkBack can't reach.
 - **`flex-1` in a box as tall as its content is 0 tall** (Android): its basis is 0, where a browser falls back to the content. Use `flex-auto`.
+- **A box that fits its text can be one line too low** (Android) when the last line wraps only because of what follows the words (a bubble's time). On phones the time has its own line unless the message is short (`Text` in `MessageRow.tsx`).
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.

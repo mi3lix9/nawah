@@ -115,6 +115,8 @@ test(
     await type(app, ", again")
     await app.key("Enter")
     await comes(() => inChat<boolean>(app, 'return /again.*edited/.test(said("From the keyboard").textContent)'), true)
+    // The composer is mine again, empty.
+    await comes(() => focus(app), "composer:")
     await goTo(app, "From the keyboard")
     await app.key("Enter")
     await menuReady(app)
