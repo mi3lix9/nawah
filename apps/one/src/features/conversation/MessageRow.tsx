@@ -58,6 +58,7 @@ import { LinkCard } from "./message/LinkCard.tsx"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
+import { cardOf } from "../bot/turn/steps.ts"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
 import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
@@ -170,6 +171,7 @@ const TurnWords = ({ m, store, act, meta }: { m: Message; store: Store; act: Mes
     <div className="flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
       <TurnText
         m={m}
+        waits={cardOf(store, m) !== undefined}
         names={bodyNames(store, m)}
         draw={(blocks) => <Markdown blocks={blocks} {...drawing(m, store, act)} />}
       />
