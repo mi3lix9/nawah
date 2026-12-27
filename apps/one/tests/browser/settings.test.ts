@@ -317,3 +317,15 @@ test(
   },
   LONG,
 )
+
+test("a handle that can't be saved says what to do, not what went wrong inside", async () => {
+  const app = await open("/settings/profile?fail=me.update", 390, 844)
+  await app.tap("Handle")
+  await until("the field", () => app.read<boolean>('return document.activeElement?.tagName === "INPUT"'))
+  await app.type("_new")
+  await app.key("Enter")
+  await comes(
+    () => app.read<string>('return document.querySelector("[data-surface] [role=alert], [data-surface] .text-danger")?.textContent ?? ""'),
+    "Your handle didn't change. Check your connection and press Save again.",
+  )
+}, 90_000)
