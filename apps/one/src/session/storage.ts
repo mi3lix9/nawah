@@ -18,17 +18,19 @@ const get = (key: string): string | null => {
   }
 }
 
-const set = (key: string, value: string | null): void => {
+const set = (key: string, value: string | null): boolean => {
   try {
     if (value === null) store()?.removeItem(key)
     else store()?.setItem(key, value)
+    return true
   } catch {
-    // storage unavailable: the value lasts until reload
+    // storage full or unavailable: the value lasts until reload
+    return false
   }
 }
 
 export const readToken = () => get(TOKEN)
-export const writeToken = (token: string | null) => set(TOKEN, token)
+export const writeToken = (token: string | null): void => void set(TOKEN, token)
 
 /** Small device preferences (theme, list width, …), under `nawah.<key>`. */
 export const readPref = (key: string) => get(`nawah.${key}`)

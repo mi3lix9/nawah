@@ -14,11 +14,7 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await app.tap("New Chat")
-    await until("the Group tab", () =>
-      app.read<boolean>(
-        'const tab = [...document.querySelectorAll("[role=tab]")].find((e) => e.textContent === "Group"); tab?.click(); return tab !== undefined',
-      ),
-    )
+    await app.tap("New Group")
     await until("the name's field", () => app.read<boolean>('return document.activeElement.tagName === "INPUT"'))
     await app.view.type("Hiking Friends")
     await app.key("Enter")

@@ -8,6 +8,7 @@ import { t } from "../../i18n.ts"
 import { Badge, cn, Icon } from "../../ui/index.ts"
 import { ChannelAvatar, useRowAvatar } from "../shell/avatars.tsx"
 import { rowLook } from "../shell/rowLook.ts"
+import { Said } from "../shell/Said.tsx"
 
 export const channelPreview = (row: ChannelRow): string => {
   const m = row.lastPost
@@ -42,13 +43,6 @@ export const ChannelListRow = ({
       <Link href={to as never} asChild>
         <a
           href={to}
-          aria-label={[
-            row.channel.name,
-            t("channel.one"),
-            unread > 0 ? t("channel.unreadPosts", { count: unread }) : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}
           aria-current={active ? "page" : undefined}
           data-unread={unread > 0 ? "" : undefined}
           className={rowLook}
@@ -62,6 +56,7 @@ export const ChannelListRow = ({
               >
                 {row.channel.name}
               </span>
+              <Said words={[t("channel.one"), unread > 0 && t("channel.unreadPosts", { count: unread })]} />
               {muted ? (
                 <span aria-hidden="true" className="flex shrink-0 text-muted">
                   <Icon name="bellOff" size={16} />
@@ -77,7 +72,7 @@ export const ChannelListRow = ({
               </span>
               {unread > 0 ? (
                 <span className="ms-auto flex shrink-0 ps-2">
-                  <Badge count={unread} tone="muted" label={t("channel.unreadPosts", { count: unread })} />
+                  <Badge count={unread} tone="muted" label="" />
                 </span>
               ) : null}
             </div>

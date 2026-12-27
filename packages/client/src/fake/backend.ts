@@ -682,7 +682,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             return found ? Effect.succeed(found.url) : Effect.fail(new NotFound({ what: "media", id: mediaId }))
           }),
         live: Stream.concat(
-          Stream.make({ _tag: "Connected" } as const),
+          Stream.suspend(() => Stream.make({ _tag: db.trouble.online ? "Connected" : "Disconnected" } as const)),
           client("events.subscribe", undefined).pipe(
             Stream.map((event) => ({ _tag: "Event", event }) as const),
             Stream.merge(
