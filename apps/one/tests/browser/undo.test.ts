@@ -18,11 +18,11 @@ const undo = (app: App) =>
   app.read(
     `[...document.querySelectorAll('[role=status] button')].find((e) => e.textContent === "Undo").click(); return 1`,
   )
-/** Presses a button by its name or a whole line of its words, wherever it is; one that shows only on hover too. */
+/** Presses a button by its name, all its words (hidden ones too) or a whole line of them, wherever it is; one that shows only on hover too. */
 const press = async (app: App, name: string, last = false) => {
   await until(name, () =>
     app.read<boolean>(
-      `const all = [...document.querySelectorAll("a, button, [role^=menuitem], [role=radio]")].filter((e) => e.checkVisibility() && !e.closest("[inert]") && (e.getAttribute("aria-label") === ${JSON.stringify(name)} || e.innerText.split("\\n").some((x) => x.trim() === ${JSON.stringify(name)}))); const e = all.at(${last ? -1 : 0}); e?.click(); return e !== undefined`,
+      `const all = [...document.querySelectorAll("a, button, [role^=menuitem], [role=radio]")].filter((e) => e.checkVisibility() && !e.closest("[inert]") && (e.getAttribute("aria-label") === ${JSON.stringify(name)} || e.textContent === ${JSON.stringify(name)} || e.innerText.split("\\n").some((x) => x.trim() === ${JSON.stringify(name)}))); const e = all.at(${last ? -1 : 0}); e?.click(); return e !== undefined`,
     ),
   )
   await sleep(350)

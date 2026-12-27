@@ -64,14 +64,6 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
     <li>
       <button
         type="button"
-        aria-label={[
-          name,
-          t("replies.count", { count: root.replyCount }),
-          fresh ? t("common.unread") : null,
-          threadMuted(store, root.id) ? t("mute.muted") : null,
-        ]
-          .filter(Boolean)
-          .join(", ")}
         className={cn("flex min-h-row w-full items-center gap-3 px-3 py-2 text-start text-ink", pressRow, ringInside)}
         onClick={() => {
           if (fresh) act.markRead(root.id)
@@ -89,6 +81,7 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
           <span className={cn("text-meta", fresh ? "text-ink" : "text-muted")}>
             {`${t("replies.count", { count: root.replyCount })} · ${rowTime(root.lastReplyAt ?? root.createdAt, Date.now())}`}
           </span>
+          {fresh ? <span className="sr-only">{`, ${t("common.unread")}`}</span> : null}
         </span>
         <ThreadMutedMark rootId={root.id} />
         {fresh ? (
