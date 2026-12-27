@@ -14,7 +14,6 @@ import { type Channel, FEED_POSTS_PER_CHANNEL, type Message, type SavedCursor } 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { channelHref, navigate } from "../../app/nav.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
-import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Empty, Failed, Icon, press } from "../../ui/index.ts"
@@ -190,7 +189,6 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
   const session = useSession()
   const { store, connection } = useSessionState()
   const offline = connection === "offline"
-  const visible = useVisible()
   const source = { folderId, channelId: null }
   const key = feedKey(source)
   const posts = store.feed[key] ?? NONE
@@ -231,7 +229,6 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
 
   const seen = useRef(new Set<string>())
   const onSeen = (ids: ReadonlyArray<string>) => {
-    if (!visible || !session.getState().store.feedPrefs.markReadOnScroll) return
     for (const id of ids) seen.current.add(id)
     const now = session.getState().store
     const all = now.feed[key] ?? NONE
@@ -297,7 +294,7 @@ const Stream = ({ folderId, top, card }: { folderId: string | null } & Place) =>
         inset={top + OVER}
         bottom={0}
         handle={list}
-        onSeen={onSeen}
+        {...(store.feedPrefs.markReadOnScroll ? { onSeen } : {})}
         onAway={setAway}
         onEnd={() => more && state === "idle" && !offline && load(true)}
         footer={

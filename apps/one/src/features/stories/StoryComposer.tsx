@@ -2,7 +2,7 @@
 import { directory } from "@nawah/client"
 import { STORY_CAPTION_MAX, STORY_HOURS, STORY_TEXT_MAX, type StoryAudience, type StoryHours } from "@nawah/contracts"
 import { STORY_BACKGROUNDS, storyBackground } from "@nawah/ui/stories"
-import { useState } from "react"
+import { type Dispatch, type SetStateAction, useState } from "react"
 import { setUi, type Ui, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -20,13 +20,15 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { Stage, StageBar } from "../profile/Stage.tsx"
-import { storyActions } from "./data.ts"
+import { setCloseFriend } from "./closeFriends.ts"
+import { closeComposer } from "./data.ts"
 import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
 import { GroupPicker, PeoplePicker } from "./pickers.tsx"
 import { StoryVideo } from "./StoryVideo"
 import { type Draft, postStory } from "./unsent.ts"
 
 const close = () => setUi({ storyComposer: null })
+const ticked = (ids: Ids, id: string, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id))
 type Tag = StoryAudience["_tag"]
 type Ids = ReadonlyArray<string>
 
@@ -55,10 +57,11 @@ const audienceOf = (w: Who): StoryAudience => {
 
 export const StoryComposer = () => {
   const open = useUi((u) => u.storyComposer)
-  return open ? <Making groupId={open.groupId} file={open.file} /> : null
+  return open ? <Making open={open} /> : null
 }
 
-const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
+const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
+  const { groupId, file } = open
   const session = useSession()
   const { store, connection } = useSessionState()
   const toast = useToast()
@@ -102,12 +105,12 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
       saving: who.saving,
     }).then(
       () => {
-        close()
+        closeComposer(open)
         toast(t("story.posted"))
       },
       () => {
         // It waits in My story, with Try again.
-        close()
+        closeComposer(open)
         toast(`${t("sto.notPosted")}. ${t("sto.safe")}`)
       },
     )
@@ -187,11 +190,7 @@ const Making = ({ groupId, file }: NonNullable<Ui["storyComposer"]>) => {
         group={group}
         closeFriends={friends}
         nobody={nobody}
-        onCloseFriends={(ids) =>
-          void storyActions(session)
-            .setCloseFriends(ids)
-            .catch((e: Error) => toast(e.message))
-        }
+        onCloseFriend={(id, on) => void setCloseFriend(session, id, on).catch((e: Error) => toast(e.message))}
       />
     </Stage>
   )
@@ -231,17 +230,17 @@ const WhoSheet = ({
   onChange,
   group,
   closeFriends,
-  onCloseFriends,
+  onCloseFriend,
   nobody,
 }: {
   open: boolean
   onClose: () => void
   value: Who
-  onChange: (who: Who) => void
+  onChange: Dispatch<SetStateAction<Who>>
   /** The Group it is for: every member sees it. */
   group: string | null
   closeFriends: Ids
-  onCloseFriends: (ids: Ids) => void
+  onCloseFriend: (id: string, on: boolean) => void
   nobody: boolean
 }) => {
   const { store } = useSessionState()
@@ -255,16 +254,14 @@ const WhoSheet = ({
   const groupNames = store.home.flatMap((r) =>
     r.type === "group" && value.groups.includes(r.group.id) ? [r.group.name] : [],
   )
+  const tick = (key: "except" | "selected" | "groups") => (id: string, on: boolean) =>
+    onChange((w) => ({ ...w, [key]: ticked(w[key], id, on) }))
   /** The list behind the kind that is picked. */
   const list = {
-    contacts: { title: t("sto.except"), ids: value.except, set: (except: Ids) => onChange({ ...value, except }) },
-    closeFriends: { title: t("sto.chooseClose"), ids: closeFriends, set: onCloseFriends },
-    selected: {
-      title: t("sto.choosePeople"),
-      ids: value.selected,
-      set: (selected: Ids) => onChange({ ...value, selected }),
-    },
-    groups: { title: t("sto.chooseGroups"), ids: value.groups, set: (groups: Ids) => onChange({ ...value, groups }) },
+    contacts: { title: t("sto.except"), ids: value.except, tick: tick("except") },
+    closeFriends: { title: t("sto.chooseClose"), ids: closeFriends, tick: onCloseFriend },
+    selected: { title: t("sto.choosePeople"), ids: value.selected, tick: tick("selected") },
+    groups: { title: t("sto.chooseGroups"), ids: value.groups, tick: tick("groups") },
   }[value.tag]
   const title = picking ? list.title : t("sto.who")
   const done = () => {
@@ -289,9 +286,9 @@ const WhoSheet = ({
       <div className="flex flex-col gap-2 px-3 pb-2 [--bubble:var(--field)]">
         {picking ? (
           value.tag === "groups" ? (
-            <GroupPicker value={list.ids} onChange={list.set} />
+            <GroupPicker value={list.ids} onTick={list.tick} />
           ) : (
-            <PeoplePicker key={value.tag} value={list.ids} onChange={list.set} />
+            <PeoplePicker key={value.tag} value={list.ids} onTick={list.tick} />
           )
         ) : (
           <>

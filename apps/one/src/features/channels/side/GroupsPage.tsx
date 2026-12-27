@@ -4,9 +4,9 @@ import { useEffect, useState } from "react"
 import { groupHref, navigate } from "../../../app/nav.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
+import { hold, useHeld } from "../../../session/held.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, Failed, Row, RowGroup, SkeletonRows, useToast } from "../../../ui/index.ts"
-import { toasts } from "../../../ui/toasts.ts"
+import { Button, Failed, Row, RowGroup, SkeletonRows } from "../../../ui/index.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
 import { Lead, SidePage } from "../SidePage.tsx"
 
@@ -19,7 +19,7 @@ interface Shown {
 export const GroupsPage = ({ channel }: { channel: Channel }) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
+  const held = useHeld()
   const [list, setList] = useState<ReadonlyArray<Shown> | null | "failed">(null)
   const [tries, setTries] = useState(0)
   /** Comes back from the sheet with one more. */
@@ -35,6 +35,9 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
       live = false
     }
   }, [session, channel.id, tries, asking])
+  const shown = (Array.isArray(list) ? (list as ReadonlyArray<Shown>) : []).filter(
+    (l) => !held.has(`link:${channel.id}:${l.groupId}`),
+  )
   const topicsOf = (ids: ReadonlyArray<string> | null) =>
     ids === null
       ? t("channel.allTopics")
@@ -47,15 +50,13 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
     return row?.type === "group" ? row.group : null
   }
   const unlink = (link: Shown) => {
-    const back = () => setList((l) => (Array.isArray(l) ? [...l, link] : l))
-    setList((l) => (Array.isArray(l) ? l.filter((x: Shown) => x.groupId !== link.groupId) : l))
-    toasts.hold(t("ch.unlinked", { name: iso(link.groupName) }), t("con.undo"), {
-      commit: () =>
-        session.call("channels.unlink", { channelId: channel.id, groupId: link.groupId as never }).catch((e: Error) => {
-          back()
-          toast(e.message)
-        }),
-      undo: back,
+    hold(session, {
+      key: `link:${channel.id}:${link.groupId}`,
+      text: t("ch.unlinked", { name: iso(link.groupName) }),
+      send: () =>
+        session
+          .call("channels.unlink", { channelId: channel.id, groupId: link.groupId as never })
+          .then(() => setList((l) => (Array.isArray(l) ? l.filter((x: Shown) => x.groupId !== link.groupId) : l))),
     })
   }
   return (
@@ -75,8 +76,8 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
         <Failed onRetry={() => setTries((n) => n + 1)} />
       ) : (
         <RowGroup>
-          {list.length === 0 ? <Row icon="home" label={t("ch.groupsNone")} /> : null}
-          {(list as ReadonlyArray<Shown>).map((l) => (
+          {shown.length === 0 ? <Row icon="home" label={t("ch.groupsNone")} /> : null}
+          {shown.map((l) => (
             <Row
               key={l.groupId}
               lead={

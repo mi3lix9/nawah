@@ -2,14 +2,19 @@
 // answer is applied to the store here. Errors come back as rejected promises with the server's words.
 import {
   dropContact,
+  isContact,
   loadBlocked,
   loadContacts,
+  personById,
   privacyRule,
   removeBlocked,
   setContact,
   setPrivacy,
+  shownName,
 } from "@nawah/client"
-import type { PersonWithStatus, PrivacyKey, PrivacyRule } from "@nawah/contracts"
+import type { Person, PersonWithStatus, PrivacyKey, PrivacyRule } from "@nawah/contracts"
+import { iso, t } from "../../i18n.ts"
+import { callOff, hold } from "../../session/held.ts"
 import type { Session } from "../../session/session.ts"
 
 /** Every contact: the server gives 100 at a time. The first ones show at once, the rest join them. */
@@ -35,17 +40,44 @@ export const loadBlockedList = (session: Session) =>
 export const loadPrivacy = (session: Session) =>
   session.call("privacy.get", {}).then((settings) => session.update((s) => setPrivacy(s, settings)))
 
+/** Into my Contacts; under the name I had for them, or (`name`) another. Taking them out may still wait behind its Undo. */
+export const addContact = async (session: Session, personId: string, name?: string | null) => {
+  await callOff(`contact:${personId}`)
+  const person = await session.call("contacts.add", {
+    personId: personId as never,
+    ...(name === undefined ? {} : { name }),
+  })
+  session.update((s) => setContact(s, person))
+  return person
+}
+
+/** Out of them at once; the server hears of it when Undo can't be pressed any more. */
+export const takeOut = (session: Session, person: Person) => {
+  let was: PersonWithStatus | null = null
+  hold(session, {
+    key: `contact:${person.id}`,
+    text: t("con.removed", { name: iso(shownName(person)) }),
+    hide: (s) => {
+      if (!isContact(s, person.id)) return s
+      const now = personById(s, person.id)
+      if (was === null || now?.person.contact) was = now
+      return dropContact(s, person.id)
+    },
+    show: (s) => (was ? setContact(s, was) : s),
+    send: () => session.call("contacts.remove", { personId: person.id }),
+  })
+}
+
 /** Adds (`adding`) or renames a contact; `name` null keeps the name they gave themselves. */
 export const saveContact = (session: Session, personId: string, name: string | null, adding: boolean) =>
-  (adding
-    ? session.call("contacts.add", { personId: personId as never, name })
-    : session.call("contacts.rename", { personId: personId as never, name })
-  ).then((person) => session.update((s) => setContact(s, person)))
+  adding
+    ? addContact(session, personId, name)
+    : session
+        .call("contacts.rename", { personId: personId as never, name })
+        .then((person) => session.update((s) => setContact(s, person)))
 
 export const addContacts = (session: Session, ids: ReadonlyArray<string>) =>
-  Promise.all(ids.map((personId) => session.call("contacts.add", { personId: personId as never }))).then((people) =>
-    session.update((s) => people.reduce(setContact, s)),
-  )
+  Promise.all(ids.map((personId) => addContact(session, personId)))
 
 export const removeContact = (session: Session, personId: string) =>
   session

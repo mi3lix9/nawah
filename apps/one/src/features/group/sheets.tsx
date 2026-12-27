@@ -569,5 +569,3 @@ const SectionForm = ({ s }: { s: Of<"SectionSettings"> }) => {
     </form>
   )
 }
-
-/** A photo, full size, on black. */

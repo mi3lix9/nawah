@@ -6,7 +6,7 @@ const isName = Schema.is(RoomTagName)
 type Topics = ReadonlyArray<ChannelTopic>
 
 export const moved = (topics: Topics, from: number, to: number): Topics => {
-  if (to < 0 || to >= topics.length) return topics
+  if (from < 0 || to < 0 || to >= topics.length) return topics
   const next = [...topics]
   next.splice(to, 0, ...next.splice(from, 1))
   return next
@@ -32,5 +32,3 @@ export const badTopics = (topics: Topics): ReadonlySet<string> => {
   }
   return bad
 }
-
-export const full = (topics: Topics) => topics.length >= MAX_CHANNEL_TOPICS

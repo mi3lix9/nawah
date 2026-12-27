@@ -13,6 +13,7 @@ import {
   muteUntil,
   type MuteFor,
   removeChannel,
+  SAVED_FEED,
   type Store,
   upsertChannel,
 } from "@nawah/client"
@@ -22,10 +23,10 @@ import { useEffect, useRef, useState } from "react"
 import { channelHref, navigate, type ChannelPage, withSide } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
+import { callOff, hold } from "../../session/held.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
-import { toasts } from "../../ui/toasts.ts"
 import { loadOlder } from "../conversation/load.ts"
 import { appOrigin } from "../group/origin"
 
@@ -169,27 +170,35 @@ export const useChannelActions = () => {
     throw e
   }
   const row = (r: ChannelRow) => (session.update((s) => upsertChannel(s, r)), r)
+  /** By its id, or by an invite's `code`. Leaving it may still wait behind its Undo. */
+  const join = async (
+    channelId: string,
+    code: string | null,
+    showIn: ChannelShowIn,
+    topics: ReadonlyArray<string> | null,
+  ) => {
+    await callOff(`channel:${channelId}`)
+    const r = await session.call("channels.join", {
+      channelId: code ? null : (channelId as never),
+      code,
+      showIn,
+      topics,
+    })
+    // An invite doesn't say whose it is before.
+    await callOff(`channel:${r.channel.id}`)
+    return row(r)
+  }
   return {
     /** Join: asks "Show it in" first when Settings › Feed says so, else uses the default. */
     startJoin: (channelId: string, code: string | null = null) => {
       const prefs = session.getState().store.feedPrefs
       if (prefs.askOnJoin) return openSheet({ _tag: "ShowIn", channelId, join: true, code })
-      void session
-        .call("channels.join", {
-          channelId: code ? null : (channelId as never),
-          code,
-          showIn: prefs.defaultShowIn,
-          topics: null,
-        })
-        .then((r) => (openSheet(null), row(r)))
+      void join(channelId, code, prefs.defaultShowIn, null)
+        .then((r) => (openSheet(null), r))
         .then((r) => (toast(t("channel.joined")), void navigate(channelHref(r.channel.id, "feed"))))
         .catch(fail)
     },
-    join: (channelId: string, code: string | null, showIn: ChannelShowIn, topics: ReadonlyArray<string> | null) =>
-      session
-        .call("channels.join", { channelId: code ? null : (channelId as never), code, showIn, topics })
-        .then(row)
-        .catch(fail),
+    join: (...how: Parameters<typeof join>) => join(...how).catch(fail),
     setMembership: (channelId: string, showIn: ChannelShowIn, topics: ReadonlyArray<string> | null) =>
       session
         .call("channels.setMembership", { channelId: channelId as never, showIn, topics })
@@ -197,16 +206,24 @@ export const useChannelActions = () => {
         .catch(fail),
     /** Out of my lists at once; the server hears of it when Undo can't be pressed any more. */
     leave: (channelId: string) => {
-      const before = channelRowById(session.getState().store, channelId)
-      session.update((s) => removeChannel(s, channelId))
-      const back = () => before && session.update((s) => upsertChannel(s, before))
-      toasts.hold(t("ch.left"), t("con.undo"), {
-        commit: () =>
-          session.call("channels.leave", { channelId: channelId as never }).catch((e: Error) => {
-            back()
-            toast(e.message)
-          }),
-        undo: back,
+      let was: ChannelRow | null = null
+      hold(session, {
+        key: `channel:${channelId}`,
+        text: t("ch.left"),
+        hide: (s) => {
+          const row = s.channels[channelId]
+          const posts = Object.entries(s.feed).some(
+            ([key, list]) => key !== SAVED_FEED && list.some((m) => m.channelId === channelId),
+          )
+          if (!row && !posts) return s
+          was = row ?? was
+          // Its page stays open to look at, with Join.
+          const peek = row ? { ...row, membership: null } : s.channelPeeks[channelId]
+          const without = removeChannel(s, channelId)
+          return peek ? upsertChannel(without, peek) : without
+        },
+        show: (s) => (was ? upsertChannel(s, was) : s),
+        send: () => session.call("channels.leave", { channelId: channelId as never }),
       })
     },
     mute: (channelId: string, choice: MuteFor | null) => {
@@ -218,11 +235,6 @@ export const useChannelActions = () => {
       toast(t(choice === null ? "ch.unmuted" : "ch.muted"))
       return session.call("channels.mute", { channelId: channelId as never, until }).catch(fail)
     },
-    setTopics: (channelId: string, topics: Channel["topics"]) =>
-      session
-        .call("channels.setTopics", { channelId: channelId as never, topics })
-        .then(putChannel(session))
-        .catch(fail),
     setPostTopic: (messageId: string, topicId: string | null) =>
       session.call("channels.setPostTopic", { messageId: messageId as never, topicId }).catch(fail),
     update: (

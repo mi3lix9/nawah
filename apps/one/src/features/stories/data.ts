@@ -13,7 +13,7 @@ import {
 import type { Story, StoryOwner } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { useEffect, useState } from "react"
-import { openSheet, setUi } from "../../app/ui.ts"
+import { getUi, openSheet, setUi, type Ui } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
 import type { Picked } from "../conversation/attach/picked.ts"
@@ -92,6 +92,11 @@ export const startStory = (groupId: string | null, file: Picked | null) => {
   setUi({ storyComposer: { groupId, file } })
 }
 
+/** A post that ends late leaves alone what was opened after it. */
+export const closeComposer = (which: Ui["storyComposer"]) => {
+  if (getUi().storyComposer === which) setUi({ storyComposer: null })
+}
+
 /** The calls of the viewer, the composer and Settings › Stories, as Promises that keep the store current. */
 export const storyActions = (session: Session) => {
   const story = (s: Story) => session.update((st) => upsertStory(st, s))
@@ -117,9 +122,6 @@ export const storyActions = (session: Session) => {
         .then(() => session.update((st) => removeStory(st, s.id, s.owner))),
     hide: (owner: StoryOwner, hidden: boolean) => settings(session.call("stories.hide", { owner, hidden })),
     setEnabled: (enabled: boolean) => settings(session.call("stories.setEnabled", { enabled })),
-    setCloseFriends: (personIds: ReadonlyArray<string>) =>
-      settings(session.call("stories.setCloseFriends", { personIds: personIds as never })),
-    posted: story,
   }
 }
 

@@ -2,6 +2,7 @@
 import { type Story, type StoryOwner, storyOwnerKey } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { useEffect, useState } from "react"
+import { useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, press, Section } from "../../ui/index.ts"
@@ -45,7 +46,10 @@ export const ProfileStories = ({ owner }: { owner: StoryOwner }) => {
   const { store } = useSessionState()
   const [stories, setStories] = useState<ReadonlyArray<Story>>([])
   const key = storyOwnerKey(owner)
+  /** What is deleted or taken off while looking at one is gone after. */
+  const looking = useUi((u) => u.storyViewer !== null)
   useEffect(() => {
+    if (looking) return
     let live = true
     session.call("stories.profile", { owner, offset: 0, limit: 60 }).then(
       (s) => live && setStories(s),
@@ -55,7 +59,7 @@ export const ProfileStories = ({ owner }: { owner: StoryOwner }) => {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by the owner's key
-  }, [session, key])
+  }, [session, key, looking])
   if (stories.length === 0) return null
   return (
     <Section title={t(key === store.me?.person.id ? "sto.profile" : "prof.onProfile")}>

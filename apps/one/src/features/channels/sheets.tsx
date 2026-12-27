@@ -21,6 +21,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { channelHref, groupChannelHref, navigate, openThread, withSide } from "../../app/nav.ts"
 import { openSheet, setUi, type Sheet as Asked, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
+import { callOff, useHeld } from "../../session/held.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -492,13 +493,15 @@ const useLink = (onDone: (groupId: string, channelId: string) => void) => {
   const [busy, setBusy] = useState(false)
   const link = (groupId: string, channelId: string, a: LinkAnswers) => {
     setBusy(true)
-    session
-      .call("channels.link", {
-        channelId: channelId as never,
-        groupId: groupId as never,
-        sectionId: a.sectionId as never,
-        topicIds: a.topics,
-      })
+    void callOff(`link:${channelId}:${groupId}`)
+      .then(() =>
+        session.call("channels.link", {
+          channelId: channelId as never,
+          groupId: groupId as never,
+          sectionId: a.sectionId as never,
+          topicIds: a.topics,
+        }),
+      )
       .then(
         () => {
           toast(t("ch.shownNow"))
@@ -515,6 +518,7 @@ const useLink = (onDone: (groupId: string, channelId: string) => void) => {
 export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: string }) => {
   const session = useSession()
   const { store } = useSessionState()
+  const held = useHeld()
   const channel = channelById(store, channelId)
   const groups = store.home.flatMap((r) => (r.type === "group" ? [r.group] : []))
   // Whether I may is in the Group itself, which the list doesn't have.
@@ -529,7 +533,8 @@ export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: st
   }, [session])
   const mine = groups.filter((g) => {
     const view = store.groups[g.id]
-    return view && can(view.myPermissions, "ManageRooms") && !view.channelLinks.some((l) => l.channelId === channelId)
+    const linked = view?.channelLinks.some((l) => l.channelId === channelId) && !held.has(`link:${channelId}:${g.id}`)
+    return view && can(view.myPermissions, "ManageRooms") && !linked
   })
   const [chosen, setPicked] = useState<string | null>(null)
   const picked = chosen ?? (mine[0]?.id as string | undefined) ?? null

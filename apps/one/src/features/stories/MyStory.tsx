@@ -1,6 +1,5 @@
 // My story: make one, see what shows now, one for a Group I run, my past ones.
 import { liveRing, storyTimeLeft } from "@nawah/client"
-import { useState } from "react"
 import { navigate, pastStoriesHref } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -11,7 +10,7 @@ import type { Picked } from "../conversation/attach/picked.ts"
 import { GroupAvatar } from "../shell/avatars.tsx"
 import { openComposer, openStories, startStory, useNow } from "./data.ts"
 import { StoryPicture } from "./parts.tsx"
-import { type Draft, postStory, setUnsent, useUnsent } from "./unsent.ts"
+import { discard, type Draft, retryStory, useUnsent } from "./unsent.ts"
 import { storyBackground } from "@nawah/ui/stories"
 
 const Thumb = ({ draft }: { draft: Draft }) =>
@@ -28,8 +27,8 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
   const { store } = useSessionState()
   const toast = useToast()
   const now = useNow()
-  const unsent = useUnsent()
-  const [posting, setPosting] = useState(false)
+  // Mine shows a Group's too: a Group I run may be the only one.
+  const unsent = useUnsent().filter((x) => groupId === null || x.groupId === groupId)
   const groups = store.home.flatMap((r) => (r.type === "group" ? [r.group] : []))
   const group = groupId ? (groups.find((g) => g.id === groupId) ?? store.groups[groupId]?.group) : null
   const mine = group ? null : liveRing(store.stories?.mine, now)
@@ -59,31 +58,31 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
           />
           <Row icon="type" label={t("sto.text")} onClick={() => startStory(groupId, null)} />
         </RowGroup>
-        {unsent && unsent.groupId === groupId ? (
-          <div className="flex items-center gap-3 px-2 py-1">
-            <Thumb draft={unsent.draft} />
+        {unsent.map((x) => (
+          <div key={x.id} data-unsent="" className="flex items-center gap-3 px-2 py-1">
+            <Thumb draft={x.draft} />
             <span className="flex min-w-0 flex-1 flex-col">
               <b className="text-name font-semibold">{t("sto.notPosted")}</b>
+              {x.groupId && !groupId ? (
+                <bdi className="truncate text-sub">{groups.find((g) => g.id === x.groupId)?.name}</bdi>
+              ) : null}
               <span className="text-meta text-muted">{t("sto.safe")}</span>
             </span>
             <Button
               variant="main"
-              busy={posting}
-              onClick={() => {
-                setPosting(true)
-                void postStory(session, unsent)
-                  .then(
-                    () => toast(t("story.posted")),
-                    (e: Error) => toast(e.message),
-                  )
-                  .finally(() => setPosting(false))
-              }}
+              busy={x.sending}
+              onClick={() =>
+                void retryStory(session, x.id).then(
+                  (posted) => posted && toast(t("story.posted")),
+                  (e: Error) => toast(e.message),
+                )
+              }
             >
               {word("tryAgain")}
             </Button>
-            <IconButton label={t("sto.discard")} icon="trash" disabled={posting} onClick={() => setUnsent(null)} />
+            <IconButton label={t("sto.discard")} icon="trash" disabled={x.sending} onClick={() => discard(x.id)} />
           </div>
-        ) : null}
+        ))}
         {mine && store.me ? (
           <Section title={t("sto.now")}>
             <RowGroup>

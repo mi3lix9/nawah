@@ -1,54 +1,52 @@
-import type { Channel, ChannelTopic } from "@nawah/contracts"
+import { type Channel, type ChannelTopic, MAX_CHANNEL_TOPICS } from "@nawah/contracts"
 import { useEffect, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
-import { useSessionState } from "../../../session/provider.tsx"
-import { cn, IconButton, Note, press, Row, RowGroup, Sheet } from "../../../ui/index.ts"
-import { toasts } from "../../../ui/toasts.ts"
+import { useHeld } from "../../../session/held.ts"
+import { useSession, useSessionState } from "../../../session/provider.tsx"
+import { cn, IconButton, Note, press, Row, RowGroup, Sheet, useToast } from "../../../ui/index.ts"
 import { EmojiPicker } from "../../conversation/composer/EmojiPicker.tsx"
 import { useUi } from "../../../app/ui.ts"
-import { useChannelActions } from "../data.ts"
 import { Lead, SidePage } from "../SidePage.tsx"
-import { added, badTopics, full, moved } from "../topicList.ts"
+import { added, badTopics, moved } from "../topicList.ts"
+import { changeTopics, deleteTopic, heldTopic, renameTopics } from "../topics.ts"
 
 type Topics = ReadonlyArray<ChannelTopic>
 const newId = () => `t${Math.random().toString(36).slice(2, 9)}`
 
 /** It saves as I go: a name when I leave its field, the rest at once. */
 export const TopicsPage = ({ channel }: { channel: Channel }) => {
+  const session = useSession()
   const { connection } = useSessionState()
-  const act = useChannelActions()
+  const toast = useToast()
+  const held = useHeld()
   const recent = useUi((u) => u.recentEmoji)
-  const [topics, setTopics] = useState<Topics>(channel.topics)
-  const latest = useRef(topics)
-  latest.current = topics
-  /** As the server has them. */
-  const kept = useRef(channel.topics)
-  kept.current = channel.topics
+  /** Names being typed, and those that can't be saved. */
+  const [typed, setTyped] = useState<ReadonlyMap<string, string>>(new Map())
   const [emojiOf, setEmojiOf] = useState<string | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const offline = connection === "offline"
+  const topics = channel.topics.map((x) => ({ ...x, name: typed.get(x.id) ?? x.name }))
   const bad = badTopics(topics)
+  // Those that wait to be deleted are still the server's.
+  const waiting = [...held].filter((key) => key.startsWith(heldTopic(channel.id, ""))).length
 
-  const save = (next: Topics) => {
-    setTopics(next)
-    if (badTopics(next).size > 0 || JSON.stringify(next) === JSON.stringify(kept.current)) return
-    act
-      .setTopics(
-        channel.id,
-        next.map((x) => ({ ...x, name: x.name.trim() })),
-      )
-      .catch(() => {})
+  const fail = (e: Error) => toast(e.message)
+  const change = (f: (topics: Topics) => Topics) => void changeTopics(session, channel.id, f).catch(fail)
+  const saveNames = () => {
+    const names = new Map([...typed].flatMap(([id, name]) => (bad.has(id) ? [] : [[id, name.trim()] as const])))
+    if (names.size === 0) return
+    setTyped(new Map([...typed].filter(([id]) => bad.has(id))))
+    void renameTopics(session, channel.id, names, held).catch(fail)
   }
-  const edit = (id: string, patch: Partial<ChannelTopic>) =>
-    latest.current.map((x) => (x.id === id ? { ...x, ...patch } : x))
-  /** Gone from the list now, from its posts when Undo can't be pressed any more. */
-  const remove = (topic: ChannelTopic, at: number) => {
-    setTopics(latest.current.filter((x) => x.id !== topic.id))
-    toasts.hold(t("ch.topicDeleted"), t("con.undo"), {
-      commit: () => save(latest.current.filter((x) => x.id !== topic.id)),
-      undo: () => save([...latest.current.slice(0, at), topic, ...latest.current.slice(at)]),
-    })
-  }
+  /** To the place of the one beside it. */
+  const move = (id: string, beside: string | undefined) =>
+    change((list) =>
+      moved(
+        list,
+        list.findIndex((x) => x.id === id),
+        list.findIndex((x) => x.id === beside),
+      ),
+    )
   return (
     <SidePage title={t("channel.topics")} deep>
       {offline ? <Note>{t("offlinePosts")}</Note> : null}
@@ -64,13 +62,13 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
             offline={offline}
             fresh={fresh === x.id}
             onEmoji={() => setEmojiOf(x.id)}
-            onName={(name) => setTopics(edit(x.id, { name }))}
-            onDone={() => save(latest.current)}
-            onMove={(to) => save(moved(latest.current, i, to))}
-            onRemove={() => remove(x, i)}
+            onName={(name) => setTyped(new Map(typed).set(x.id, name))}
+            onDone={saveNames}
+            onMove={(to) => move(x.id, topics[to]?.id)}
+            onRemove={() => deleteTopic(session, channel.id, x.id)}
           />
         ))}
-        {full(topics) ? null : (
+        {topics.length + waiting >= MAX_CHANNEL_TOPICS ? null : (
           <Row
             icon="plus"
             tone="accent"
@@ -79,7 +77,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
             onClick={() => {
               const id = newId()
               setFresh(id)
-              save(added(latest.current, t("ch.topicNew"), id))
+              change((list) => added(list, t("ch.topicNew"), id))
             }}
           />
         )}
@@ -102,7 +100,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
           <EmojiPicker
             recent={recent}
             onPick={(emoji) => {
-              if (emojiOf) save(edit(emojiOf, { emoji }))
+              if (emojiOf) change((list) => list.map((x) => (x.id === emojiOf ? { ...x, emoji } : x)))
               setEmojiOf(null)
             }}
           />

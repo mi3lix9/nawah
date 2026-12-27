@@ -20,7 +20,7 @@ import {
 import { usePersonActions } from "../../contacts/actions.ts"
 import { openSheet } from "../../../app/ui.ts"
 import { BotAvatar, PersonAvatar } from "../../shell/avatars.tsx"
-import { shownName } from "@nawah/client"
+import { shownName, withPeople } from "@nawah/client"
 import { SidePage } from "../SidePage.tsx"
 
 const PAGE = 100
@@ -43,6 +43,13 @@ const useSubscribers = (channelId: string) => {
         (page) => {
           const have = new Set(from.map((x) => x.memberId as string))
           const next = page.filter((x) => !have.has(x.memberId))
+          // Their profiles open from here, and may be known from nowhere else.
+          session.update((s) =>
+            withPeople(
+              s,
+              next.flatMap((x) => (x.person ? [x.person] : [])),
+            ),
+          )
           setList([...from, ...next])
           setMore(page.length >= PAGE && next.length > 0)
           setState("ready")
@@ -76,8 +83,13 @@ export const SubscribersPage = ({ channel, owner }: { channel: Channel; owner: b
       },
       (e: Error) => toast(e.message),
     )
-  const remove = (x: ChannelSubscriber, done = t("ch.removed")) =>
-    run(session.call("channels.remove", { channelId: channel.id, memberId: x.memberId }), done)
+  const remove = (x: ChannelSubscriber, done = t("ch.removed"), newLink = false) =>
+    run(
+      session
+        .call("channels.remove", { channelId: channel.id, memberId: x.memberId })
+        .then(() => (newLink ? session.call("channels.resetInvite", { channelId: channel.id }) : undefined)),
+      done,
+    )
   /** Only Bots that work everywhere can write in a Channel. */
   const bots = store.bots.filter((b) => b.bot.kind === "everywhere" && b.bot.ownerId === store.me?.person.id)
 
@@ -148,8 +160,16 @@ export const SubscribersPage = ({ channel, owner }: { channel: Channel; owner: b
         open={removing !== null}
         onClose={() => setRemoving(null)}
         title={t("ch.removeTitle", { name: iso(removing ? nameOf(removing) : "") })}
-        text={t("ch.removeText")}
+        text={t(channel.visibility === "private" ? "ch.removePrivate" : "ch.removeText")}
         action={t("ch.remove")}
+        {...(channel.visibility === "private"
+          ? {
+              also: {
+                label: t("ch.removeNewLink"),
+                onPick: () => removing && remove(removing, t("ch.newLinkDone"), true),
+              },
+            }
+          : {})}
         onConfirm={() => removing && remove(removing)}
       />
     </SidePage>

@@ -7,6 +7,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, IconButton, Sheet, Switch, useToast } from "../../ui/index.ts"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
+import { setCloseFriend } from "./closeFriends.ts"
 import { ownerView, storyActions } from "./data.ts"
 import { OwnerAvatar } from "./parts.tsx"
 import { PeoplePicker } from "./pickers.tsx"
@@ -93,7 +94,7 @@ export const StoriesPage = () => {
         <div className="p-4">
           <PeoplePicker
             value={settings.closeFriends}
-            onChange={(ids) => void actions.setCloseFriends(ids).catch(fail)}
+            onTick={(id, on) => void setCloseFriend(session, id, on).catch(fail)}
           />
         </div>
       </Sheet>

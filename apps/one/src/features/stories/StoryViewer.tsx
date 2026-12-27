@@ -3,6 +3,7 @@
 import { findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/client"
 import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, storyOwnerKey } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
+import { One } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import { useValue, type Value, Values } from "one/values"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -27,6 +28,8 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { word } from "../../ui/words.ts"
+import { copyText } from "../channels/data.ts"
+import { canShare } from "../group/share"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
@@ -344,6 +347,7 @@ const Playing = ({
       toast(t("sto.sent"))
     }, fail)
   }
+  const words = story.caption || (story.content._tag === "text" ? story.content.text : "")
   const saves = (story.allowSaving || mine) && media.media !== null
   const items: ReadonlyArray<MenuItem> = [
     ...(mine
@@ -352,6 +356,15 @@ const Playing = ({
             value: "keep",
             label: t(story.keepOnProfile ? "story.unkeep" : "story.keep"),
             icon: "user" as const,
+          },
+        ]
+      : []),
+    ...(mine && words !== ""
+      ? [
+          {
+            value: "share",
+            label: t(canShare() ? "story.share" : "post.copy"),
+            icon: canShare() ? ("share" as const) : ("copy" as const),
           },
         ]
       : []),
@@ -366,6 +379,10 @@ const Playing = ({
         return void actions
           .keep(story, !story.keepOnProfile)
           .then(() => toast(t(story.keepOnProfile ? "story.unkept" : "story.kept")), fail)
+      case "share":
+        return canShare()
+          ? void One.Share.share([{ type: "text", value: words }]).catch(() => {})
+          : copyText(words, toast)
       case "save":
         return media.url && media.media ? void openUrl(media.url, media.media.name) : undefined
       case "delete":
@@ -384,7 +401,6 @@ const Playing = ({
 
   const time = storyAgo(story.createdAt, now)
   const name = owner.mine ? t("story.mine") : owner.name
-  const words = story.caption || (story.content._tag === "text" ? story.content.text : "")
   const chrome = cn("transition-opacity duration-fade", held && "opacity-0")
   const arrow = (side: "prev" | "next") => (
     <span

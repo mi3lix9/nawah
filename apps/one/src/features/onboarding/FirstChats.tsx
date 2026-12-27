@@ -2,26 +2,26 @@
 // the page. Under the first few chats of a new person the same ways stay as rows.
 import { shownName } from "@nawah/client"
 import { useState } from "react"
-import { openNewBot, setUi, useUi } from "../../app/ui.ts"
+import { openNewBot, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
-import { InviteSomeone } from "../join/InviteSomeone.tsx"
 import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
+const invite = () => openSheet({ _tag: "InvitePerson" })
 const findPeople = () => setUi({ newOpen: true, newKind: "chat" })
 
 /** `more`: under other chats, where inviting someone is one of the ways and not the main button. */
 const Ways = ({ more }: { more: boolean }) => {
   const { store } = useSessionState()
-  const [sheet, setSheet] = useState<"bot" | "link" | "invite" | null>(null)
+  const [sheet, setSheet] = useState<"bot" | "link" | null>(null)
   const close = () => setSheet(null)
   const { canCreateGroups, canCreateBots } = store.myServer
   return (
     <>
       <RowGroup>
-        {more ? <Row icon="userPlus" label={t("first.someone")} onClick={() => setSheet("invite")} /> : null}
+        {more ? <Row icon="userPlus" label={t("first.someone")} onClick={invite} /> : null}
         <Row icon="search" label={t("first.find")} sub={t("first.findSub")} onClick={findPeople} />
         {canCreateGroups ? (
           <Row
@@ -36,7 +36,6 @@ const Ways = ({ more }: { more: boolean }) => {
         ) : null}
         <Row icon="link" label={t("first.link")} sub={t("first.linkSub")} onClick={() => setSheet("link")} />
       </RowGroup>
-      {sheet === "invite" ? <InviteSomeone onClose={close} /> : null}
       {sheet === "link" ? <PasteInvite onClose={close} /> : null}
       {sheet === "bot" ? (
         <Sheet
@@ -69,7 +68,6 @@ const Ways = ({ more }: { more: boolean }) => {
 
 export const FirstChats = ({ card = false }: { card?: boolean }) => {
   const me = useSessionState().store.me?.person
-  const [inviting, setInviting] = useState(false)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
       <KeepLive />
@@ -86,12 +84,11 @@ export const FirstChats = ({ card = false }: { card?: boolean }) => {
           </h2>
           {me ? <p className="m-0 pt-1 text-body text-ink-2">{t("first.who")}</p> : null}
         </header>
-        <Button variant="main" wide onClick={() => setInviting(true)}>
+        <Button variant="main" wide onClick={invite}>
           <Icon name="userPlus" size={20} />
           {t("first.someone")}
         </Button>
         <Ways more={false} />
-        {inviting ? <InviteSomeone onClose={() => setInviting(false)} /> : null}
       </section>
     </div>
   )

@@ -1,5 +1,5 @@
 // Whose personal invite link was pasted: who it is, a chat with them, and a place in my Contacts.
-import { isContact, setContact } from "@nawah/client"
+import { isContact } from "@nawah/client"
 import type { PersonInvitePreview } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
@@ -7,6 +7,7 @@ import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed, SkeletonRows, useToast } from "../../ui/index.ts"
+import { addContact } from "../privacy/actions.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 
 export const LinkedPerson = ({ code }: { code: string }) => {
@@ -81,8 +82,7 @@ export const LinkedPerson = ({ code }: { code: string }) => {
             busy={busy === "add"}
             onClick={() =>
               run("add", async () => {
-                const added = await session.call("contacts.add", { personId: p.personId })
-                session.update((s) => setContact(s, added))
+                await addContact(session, p.personId)
                 toast(t("con.added", { name: iso(p.displayName) }))
               })
             }

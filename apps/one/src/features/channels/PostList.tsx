@@ -2,6 +2,7 @@
 // It opens where I left off, says which posts were on screen, and keeps my place when others come over it.
 import * as UI from "one/ui"
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
+import { useVisible } from "../../app/visible.ts"
 import { reducedMotion } from "../../motion/index.ts"
 
 export interface PostRow {
@@ -68,8 +69,9 @@ export const PostList = ({
   footer?: ReactNode
 }) => {
   const list = useRef<UI.VirtualListHandle>(null)
-  const live = useRef({ rows, inset, onSeen, onAway })
-  live.current = { rows, inset, onSeen, onAway }
+  const visible = useVisible()
+  const live = useRef({ rows, inset, onSeen, onAway, visible })
+  live.current = { rows, inset, onSeen, onAway, visible }
   /** Where each drawn row stands. */
   const frames = useRef(new Map<string, { y: number; height: number }>())
   const view = useRef({ y: 0, height: 0 })
@@ -109,7 +111,7 @@ export const PostList = ({
   const look = () => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
-      const { rows, onSeen } = live.current
+      const { rows, onSeen, visible } = live.current
       const { y, height } = view.current
       if (height === 0) return
       const from = y + top
@@ -123,6 +125,8 @@ export const PostList = ({
         // Most of it, or most of the screen, was it.
         const shown = Math.min(f.y + f.height, to) - Math.max(f.y, from)
         if (shown < Math.min(f.height * 0.6, (to - from) * 0.5)) continue
+        // Seen by nobody, it isn't seen.
+        if (!visible || !onSeen) continue
         for (const post of r.posts)
           if (!said.current.has(post)) {
             said.current.add(post)
@@ -134,7 +138,7 @@ export const PostList = ({
     }, LOOK)
   }
   useEffect(() => () => clearTimeout(timer.current), [])
-  useEffect(look, [rows, settled])
+  useEffect(look, [rows, settled, visible, onSeen === undefined])
 
   useImperativeHandle(handle, () => ({
     toTop: () => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() }),

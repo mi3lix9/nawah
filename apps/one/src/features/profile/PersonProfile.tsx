@@ -34,7 +34,7 @@ export const findPerson = (store: Store, id: string): PersonWithStatus | null =>
     const p = view.members.people.find((m) => sameId(m.person.id, id))
     if (p) return p
   }
-  return personById(store, id) ?? null
+  return personById(store, id) ?? store.people[id] ?? null
 }
 
 /** `null` while they are looked for, "gone" when nobody here has that id. */
