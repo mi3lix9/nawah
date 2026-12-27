@@ -4,7 +4,7 @@ import type { Channel, ChannelRow } from "@nawah/contracts"
 import { useState } from "react"
 import { channelHref, type ChannelPage, openSide, quitPage } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Confirm, Empty, Failed, Row, RowGroup, Section, SkeletonRows, Tiles, useToast } from "../../ui/index.ts"
 import { copyHandle, Hero } from "../profile/PersonProfile.tsx"
@@ -150,7 +150,7 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
           <Row
             icon="copy"
             label={t("prof.handle")}
-            value={<bdi dir="ltr">@{channel.handle}</bdi>}
+            value={iso(`@${channel.handle}`)}
             flat
             onClick={() => copyHandle(channel.handle!, toast)}
           />

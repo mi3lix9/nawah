@@ -3,7 +3,7 @@ import { sameId, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useState } from "react"
 import { groupHref, navigate } from "../../app/nav.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Field, Icon, press, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
 import { recentPeople } from "../new/recent.ts"
@@ -137,7 +137,7 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
                 key={p.person.id}
                 lead={<PersonAvatar person={p.person} size={40} />}
                 label={<bdi>{shownName(p.person)}</bdi>}
-                sub={<bdi dir="ltr">@{p.person.handle}</bdi>}
+                sub={iso(`@${p.person.handle}`)}
                 check={isPicked(p)}
                 onToggle={(on) => setPicked(on ? [...picked, p] : picked.filter((x) => x.person.id !== p.person.id))}
               />

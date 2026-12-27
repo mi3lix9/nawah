@@ -97,6 +97,9 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   (`src/ui`), not `UI.VirtualList`.
 - **A field's placeholder is read in the place of its `<label>`** (Android): give it an `aria-label` too (`Field` does).
 - **The system's Back closes the app where the shell isn't drawn**: a page with its own Back takes it with `usePageBack`.
+- **An inline `<bdi dir="ltr">` does nothing** (Android): "@ali" reads "ali@" on an Arabic page. Wrap the words in `iso()`.
+- **`:root` matches nothing natively**: app.css's rule for `dir="auto"` text on an Arabic page has its twin in native.css.
+- **A placeholder's color is the system's** (Android): on the black stage `StageHint` draws the hint.
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.

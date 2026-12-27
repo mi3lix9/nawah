@@ -87,11 +87,11 @@ const Person = ({ p, open, offline }: { p: PersonWithStatus; open: boolean; offl
         >
           <PersonAvatar person={p.person} size={size} dot={offline ? null : presenceOf(store, p)} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span dir="auto" className="truncate text-name leading-snug font-medium">
+            <span dir="auto" className="w-full truncate text-name leading-snug font-medium">
               {name}
             </span>
-            <span dir="auto" className="truncate text-sub leading-snug text-muted">
-              {offline ? `@${p.person.handle}` : statusWords(store, p, Date.now())}
+            <span dir="auto" className="w-full truncate text-sub leading-snug text-muted">
+              {offline ? iso(`@${p.person.handle}`) : statusWords(store, p, Date.now())}
             </span>
           </span>
         </button>

@@ -4,7 +4,7 @@ import { directory, whoOf } from "@nawah/client"
 import { formatDuration, type Message, type SharedKind } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -131,9 +131,7 @@ const LinkRow = ({ m, url }: { m: Message; url: string }) => {
         <span dir="auto" className="line-clamp-2 text-name leading-snug font-medium wrap-anywhere">
           {preview?.title ?? url}
         </span>
-        <bdi dir="ltr" className="truncate text-start text-meta text-muted">
-          {site}
-        </bdi>
+        <span className="w-full truncate text-meta text-muted">{iso(site)}</span>
       </span>
     </button>
   )

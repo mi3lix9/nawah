@@ -662,7 +662,7 @@ export const LinkChannel = ({ open, onClose, groupId }: Open & { groupId: string
                 options={choices.map((c) => ({
                   value: c.id as string,
                   label: c.name,
-                  sub: c.handle ? `@${c.handle}` : subscribersLabel(c),
+                  sub: c.handle ? iso(`@${c.handle}`) : subscribersLabel(c),
                   lead: <ChannelAvatar channel={c} size={36} />,
                 }))}
               />
