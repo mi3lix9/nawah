@@ -317,13 +317,7 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={
-              pageKept?.kind === "glass" || (pageKept?.kind === "pane" && single)
-                ? "glass"
-                : onCard(pageKept)
-                  ? "page"
-                  : "none"
-            }
+            ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (

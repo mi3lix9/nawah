@@ -2,6 +2,7 @@
 //   Label            press the control with that name (its start is enough); in Arabic its Arabic name
 //   Label ?          only when the next step's control isn't there yet (a menu that a wider window has open)
 //   right Label      its context menu, by the right button
+//   message words    the menu of the message with these words
 //   hover Label      the pointer on it, for what shows only then
 //   type Label = x   write x in that field ("type = x": in the one with the focus)
 //   key Escape       a key
@@ -50,7 +51,11 @@ export const settle = async (tab: Tab, ms = 4000) => {
 }
 
 const parse = (step: string) => {
-  const [, verb, rest] = /^(right|hover|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [null, "press", step]
+  const [, verb, rest] = /^(message|right|hover|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [
+    null,
+    "press",
+    step,
+  ]
   return { verb: verb!, rest: rest! }
 }
 
@@ -86,6 +91,7 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     const { verb, rest } = parse(step)
     const selector = (css: string) => `qa.first(${JSON.stringify(css)})`
     if (verb === "press") await press(named(rest))
+    else if (verb === "message") await press(`qa.message(${JSON.stringify(rest)})`, "right")
     else if (verb === "right") await press(named(rest), "right")
     else if (verb === "css" && rest.startsWith("right ")) await press(selector(rest.slice(6)), "right")
     else if (verb === "css") await press(selector(rest))

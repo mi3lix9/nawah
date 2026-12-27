@@ -212,7 +212,12 @@
     if (on === document.body) return "nowhere"
     return pressed.some((e) => e.contains(on) || nameOf(e) === nameOf(on)) ? null : describe(on)
   }
+  const message = (words) => {
+    const row = all("[data-message-id]").findLast((e) => plain(e.textContent).includes(words))
+    return row?.querySelector("[data-bubble]") ?? row
+  }
   window.qa = {
+    message,
     pressed,
     back,
     seen,

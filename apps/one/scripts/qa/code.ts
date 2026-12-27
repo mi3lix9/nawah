@@ -29,7 +29,7 @@ const names = (text: string, from: string, re: RegExp) => {
 
 /** `Ui` fields that only keep a value. Any other one is a pane or mode of the app, and needs a line. */
 const VALUES =
-  /^(sheet|newRules|missing|drafts|stickerPicks|recent\w+|suggestStickers|panelTab|threadRootId|\w+Width|theme|chatTheme|wallpaperImage|lastSearches|listKind|botThreadsQuery|replyingTo|linkDismissed|pending|alsoSendToRoom|internalNote|composerFocus|shownBlocked|lastRoomId|\w*[fF]olderId|feedTap|channelTopic|joined|firstRun|notifyAsked|pushFor|threadsPanel|pinsPanel)$/
+  /^(sheet|newRules|missing|drafts|stickerPicks|recent\w+|suggestStickers|panelTab|threadRootId|\w+Width|theme|chatTheme|wallpaperImage|lastSearches|listKind|botThreadsQuery|replyingTo|linkDismissed|pending|alsoSendToRoom|internalNote|composerFocus|shownBlocked|lastRoomId|\w*[fF]olderId|feedTap|channelTopic|joined|goneIds|goneItems|sentCounts|firstRun|notifyAsked|pushFor|threadsPanel|pinsPanel)$/
 
 /** `route:Home`, `settings:theme`, `side:pins`, `sheet:Profile`, `ui:find`, and `features/new/NewDialog.tsx#NewDialog:Sheet`
  *  (`…:Sheet-2` for the second one in the same component). */

@@ -29,5 +29,19 @@ export const SEEDS: Readonly<Record<string, string>> = {
       R("r_way", "🚌", "On the way", { _tag: "between", fromPlaceId: home.id, toPlaceId: office.id, maxMinutes: 60 }, { dnd: true })] })`,
   levels: `const g = [...db.groups.values()].find((x) => x.name === "Nawah Team"), rs = [...db.rooms.values()].filter((r) => r.groupId === g.id);
     db.chats.setLevel({ _tag: "Group", id: g.id }, "mentions"); db.chats.setLevel({ _tag: "Conversation", id: rs.at(-1).conversationId }, "nothing")`,
+  offline: `db.trouble.setOnline(false)`,
+  openask: `const c = [...db.conversations.values()].find((x) => x.request); history.pushState(null, "", "/c/" + c.id + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
+  read: `const room = [...db.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId;
+    db.setMark(room, "p_hussein", "readSeq", db.messages.get(room).at(-1).seq)`,
+  typing: `const c = [...db.rooms.values()].find((r) => r.name === "family").conversationId;
+    for (const memberId of ["p_mama", "p_zahraa"]) db.emit({ _tag: "Typing", conversationId: c, threadRootId: null, memberId })`,
+  long: `const c = [...db.rooms.values()].find((r) => r.name === "family").conversationId;
+    const say = (authorId, body) => db.emit({ _tag: "MessageUpserted", message: db.insertMessage({ conversationId: c, authorId, body }) });
+    say("p_mama", "https://example.com/a/very/long/address/that/does/not/break/anywhere/at/all?with=many&other=parts");
+    say("p_zahraa", "Chapter 4 is where it all comes together. ".repeat(22)); say("p_ali", "L" + "o".repeat(90) + "ng");
+    say("p_zahraa", "Steps:\\n\\n3. Pack\\n4. Go\\n\\n\`\`\`ts\\nconst line = 'a line of code that is much wider than a phone is, so it has to scroll'\\n\`\`\`")`,
+  album: `const pic = (a, name) => db.addMedia({ name, kind: "image", width: 1200, height: 900 }, "image/svg+xml", 0, "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90"><rect width="120" height="90" fill="' + a + '"/></svg>'));
+    const chat = [...db.conversations.values()].find((x) => x.kind === "chat" && db.participants.get(x.id).has("p_mama"));
+    db.emit({ _tag: "MessageUpserted", message: db.insertMessage({ conversationId: chat.id, authorId: db.meId, body: "The trip", content: { _tag: "media", items: [pic("#3b82f6", "sea.jpg"), pic("#10b981", "forest.jpg"), pic("#f59e0b", "desert.jpg")] } }) })`,
   photo: `${PHOTO} db.setMyPhoto(photo); db.setGroupPhoto("g_team", photo)`,
 }

@@ -30,9 +30,8 @@ export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
   /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card;
-   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards;
-   *  `glass`: on that glass at every width. */
-  readonly kind: "chat" | "card" | "pane" | "glass" | "empty"
+   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards. */
+  readonly kind: "chat" | "card" | "pane" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -69,9 +68,9 @@ export const pageOf = (
     case "Contacts":
       return o.single ? null : { key: "contacts", kind: "empty", node: <NobodyPicked /> }
     case "Person":
-      return { key: `p:${route.personId}`, kind: "glass", node: <PersonPage id={route.personId} /> }
+      return pane(`p:${route.personId}`, <PersonPage id={route.personId} />)
     case "PastStories":
-      return { key: "stories", kind: "glass", node: <PastStoriesPage /> }
+      return pane("stories", <PastStoriesPage />)
     case "Home":
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
