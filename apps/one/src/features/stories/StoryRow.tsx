@@ -75,15 +75,16 @@ export const StoryStack = ({ shown }: { shown: boolean }) => {
   return (
     <button
       type="button"
-      aria-label={t("story.stack", { count: rings.length })}
       className={cn("flex min-h-hit min-w-hit shrink-0 items-center justify-center rounded-pill", press)}
       onClick={() => first && openStories(first)}
     >
+      <span className="sr-only">{t("story.stack", { count: rings.length })}</span>
       {rings.map((ring, i) => {
         const owner = ownerView(store, ring.owner)
         return (
           <span
             key={storyOwnerKey(ring.owner)}
+            aria-hidden="true"
             className={cn("relative rounded-pill bg-bg", i > 0 && "-ms-4")}
             style={{ zIndex: rings.length - i }}
           >
