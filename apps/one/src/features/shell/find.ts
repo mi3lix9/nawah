@@ -25,6 +25,14 @@ import type {
 export type FindKind = "people" | "groups" | "rooms" | "messages"
 export const FIND_KINDS: ReadonlyArray<FindKind> = ["people", "groups", "rooms", "messages"]
 
+/** What a chat is searched for: messages with these words, or only its photos, files or links. */
+export type InsideKind = "photos" | "files" | "links"
+export const INSIDE_KINDS: ReadonlyArray<InsideKind> = ["photos", "files", "links"]
+export interface Inside {
+  readonly conversationId: string
+  readonly kind: InsideKind | null
+}
+
 export type FoundChat =
   | { readonly _tag: "chat"; readonly row: HomeRow }
   | { readonly _tag: "person"; readonly person: PersonWithStatus }
@@ -56,6 +64,13 @@ export const plain = (s: string) =>
 
 /** What someone typed, ready to compare: "@Hussein" and "#general" mean the name. */
 export const wordsOf = (query: string) => plain(query.trim().replace(/^[@#]/, ""))
+
+/** What a photo, a file or a link is found by: its words, its file's name, and its page's title. */
+export const insideHas = (m: Message, query: string) => {
+  const q = plain(query.trim())
+  const files = m.content?._tag === "media" ? m.content.items.map((i) => i.name) : []
+  return q === "" || [messageText(m), ...files, m.linkPreview?.title ?? ""].some((x) => plain(x ?? "").includes(q))
+}
 
 /** Names that start with it come before names that have it inside. */
 const rank = (name: string, q: string) => {

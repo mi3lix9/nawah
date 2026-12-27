@@ -3,9 +3,12 @@ import {
   customOf,
   isBlockedByMe,
   isContact,
+  MUTE_CHOICES,
+  type MuteFor,
   ownerRing,
   personById,
   presenceOf,
+  rowMuted,
   sameId,
   shownName,
   statusWords,
@@ -23,6 +26,8 @@ import { Button, cn, press, Row, RowGroup, Section, type Tile, Tiles, useToast }
 import { usePersonActions } from "../contacts/actions.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
+import { openFindIn } from "../shell/findState.ts"
+import { useRowActions } from "../shell/rowActions.ts"
 import { openStories, useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { chatRowWith } from "./chat.ts"
@@ -101,7 +106,17 @@ export const Hero = ({
 
 const SIZE = 108
 
-export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: GroupRole | null }) => {
+export const PersonProfile = ({
+  p,
+  role = null,
+  beside = false,
+}: {
+  p: PersonWithStatus
+  role?: GroupRole | null
+  /** In our chat: what it holds is here, and Message isn't. */
+  beside?: boolean
+}) => {
+  const rows = useRowActions()
   const { store } = useSessionState()
   const toast = useToast()
   const act = usePersonActions()
@@ -127,9 +142,31 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
   const story = go(() => openStories(person.id, { only: true }))
   const seePhoto = () => openSheet({ _tag: "PhotoView", key, name, color: person.avatarColor })
   const askBlock = (block: boolean) => openSheet({ _tag: "ConfirmBlock", personId: person.id, name, block })
-  const tiles: ReadonlyArray<Tile> = [
-    ...(me
+  const muted = chat !== null && rowMuted(chat, now)
+  const ofChat: ReadonlyArray<Tile> =
+    chat === null
       ? []
+      : [
+          {
+            icon: muted ? "bell" : "bellOff",
+            label: t(muted ? "mute.unmute" : "mute.title"),
+            onClick: () => rows.mute([chat], null),
+            ...(muted
+              ? {}
+              : {
+                  menu: {
+                    items: MUTE_CHOICES.map((c) => ({ value: c, label: t(`mute.${c}`) })),
+                    onPick: (c: string) => rows.mute([chat], c as MuteFor),
+                  },
+                }),
+          },
+          { icon: "search", label: t("details.search"), onClick: () => openFindIn(chat.conversation.id) },
+        ]
+  const tiles: ReadonlyArray<Tile> = [
+    ...(me || beside
+      ? beside
+        ? ofChat
+        : []
       : [{ icon: "chat" as const, label: t("prof.message"), main: true, onClick: () => void act.message(person.id) }]),
     ...(ring ? [{ icon: "play" as const, label: t("prof.story"), onClick: story }] : []),
     ...(me
@@ -189,32 +226,11 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
                 else void navigate(withSide(conversationHref(chat.conversation.id), { _tag: "media" }))
               }}
             />
-            <Row
-              icon={chat.level === "nothing" ? "bellOff" : "bell"}
-              label={t("level.title")}
-              value={t(`level.${chat.level}`)}
-              onClick={() =>
-                openSheet({
-                  _tag: "ChatLevel",
-                  chat: { _tag: "Conversation", id: chat.conversation.id },
-                  name,
-                })
-              }
-            />
+            {beside ? (
+              <Row icon="pin" label={t("talk.pinnedMessages")} onClick={() => openSide({ _tag: "pins" })} />
+            ) : null}
           </>
         ) : null}
-        {person.contact?.name && person.contact.name !== person.displayName ? (
-          <Row icon="user" label={t("prof.theirName")} value={<bdi>{person.displayName}</bdi>} />
-        ) : null}
-        {custom && !blocked ? (
-          <Row icon="smile" label={t("profile.status")} value={`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()} />
-        ) : null}
-        {role && role !== "member" ? <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} /> : null}
-        <Row
-          icon="clock"
-          label={t("profile.joined")}
-          value={new Date(person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}
-        />
       </RowGroup>
       {store.server.rules.stories && !blocked ? (
         <ProfileStories owner={{ _tag: "person", personId: person.id }} />
@@ -233,6 +249,34 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
           </RowGroup>
         </Section>
       ) : null}
+      <RowGroup>
+        {chat ? (
+          <Row
+            icon={chat.level === "nothing" ? "bellOff" : "bell"}
+            label={t("level.title")}
+            value={t(`level.${chat.level}`)}
+            onClick={() =>
+              openSheet({
+                _tag: "ChatLevel",
+                chat: { _tag: "Conversation", id: chat.conversation.id },
+                name,
+              })
+            }
+          />
+        ) : null}
+        {person.contact?.name && person.contact.name !== person.displayName ? (
+          <Row icon="user" label={t("prof.theirName")} value={<bdi>{person.displayName}</bdi>} />
+        ) : null}
+        {custom && !blocked ? (
+          <Row icon="smile" label={t("profile.status")} value={`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()} />
+        ) : null}
+        {role && role !== "member" ? <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} /> : null}
+        <Row
+          icon="clock"
+          label={t("profile.joined")}
+          value={new Date(person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}
+        />
+      </RowGroup>
       {me || (!contact && blocked) ? null : (
         <RowGroup>
           {contact ? (

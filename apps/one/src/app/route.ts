@@ -198,6 +198,7 @@ export type Side =
   | { readonly _tag: "thread"; readonly rootId: string; readonly pins: boolean }
   | { readonly _tag: "threads" }
   | { readonly _tag: "pins" }
+  /** The details of the open chat: a Room and who is in it, or a person. */
   | { readonly _tag: "members" }
   /** The chat's photos, files, links and voice messages. */
   | { readonly _tag: "media" }

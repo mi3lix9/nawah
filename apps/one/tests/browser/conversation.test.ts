@@ -272,11 +272,8 @@ test(
         app.read<boolean>(
           'const d = document.activeElement.closest("[role=dialog]"); return d !== null && !d.matches("[data-surface]") && d.getAttribute("aria-label") === "Hussein Al-Hakim"',
         )
-      // Beside a wide conversation the list is open already.
-      if (w === 390) {
-        await app.tap("More about this chat")
-        await app.pick("Members")
-      }
+      await app.tap("More about this chat")
+      await app.pick("Who is in this Room")
       await until("the list", () =>
         app.read<boolean>('const r = document.querySelector("[data-member=p_hussein]"); r?.focus(); return !!r'),
       )

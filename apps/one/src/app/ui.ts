@@ -245,20 +245,18 @@ export interface Ui {
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
   /** Search from every screen, in the chat list's place; null while it is closed. */
-  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  readonly find: {
+    readonly query: string
+    readonly kind: import("../features/shell/find.ts").FindKind | null
+    /** Only in this chat. */
+    readonly inside?: import("../features/shell/find.ts").Inside | undefined
+  } | null
   /** What I looked for last, newest first. Kept on this device, and gone with the account. */
   readonly lastSearches: ReadonlyArray<string>
   /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
   readonly picking: ReadonlyArray<string> | null
   /** Which chats the list shows. */
   readonly listKind: import("./select.ts").ListKind
-  /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
-  readonly search: {
-    readonly conversationId: string
-    readonly query: string
-    readonly results: ReadonlyArray<import("@nawah/contracts").Message> | null
-    readonly open: boolean
-  } | null
   /** A Bot chat's threads search, and its phone drawer. */
   readonly botThreadsQuery: string
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
@@ -382,7 +380,7 @@ let state: Ui = {
   listWidth: Number(readPref("listWidth")) || 350,
   sideWidth: Number(readPref("threadWidth")) || null,
   listOpen: readPref("listOpen") !== "0",
-  membersOpen: readPref("membersOpen") !== "0",
+  membersOpen: readPref("membersOpen") === "1",
   recentEmoji: parseRecent(readPref("emoji.recent")),
   theme: themePref === "light" || themePref === "dark" ? themePref : "system",
   chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () =>
@@ -397,7 +395,6 @@ let state: Ui = {
   lastSearches: parseRecent(readPref("searches")),
   picking: null,
   listKind: "all",
-  search: null,
   botThreadsQuery: "",
   replyingTo: {},
   voiceDrafts: {},

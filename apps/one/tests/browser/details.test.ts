@@ -1,0 +1,142 @@
+// The details of a chat, its menus, and the search inside it.
+import { afterAll, expect } from "bun:test"
+import { comes, open, SLIDE, sleep, stop, test, until } from "./app.ts"
+
+const LONG = 90_000
+afterAll(stop)
+
+type App = Awaited<ReturnType<typeof open>>
+/** What the open menu has, a line under each of its cards. */
+const cards = (app: App) =>
+  until("a menu", () =>
+    app.read<ReadonlyArray<string>>(
+      'const m = [...document.querySelectorAll("[role=menu]")].find(seen); return m && [...m.querySelectorAll("[role=group]")].map((g) => [...g.querySelectorAll("[role^=menuitem] > .flex-1 > span:first-child")].map((x) => x.textContent).join(" | "))',
+    ),
+  )
+/** A name inside a sentence keeps its own direction. */
+const IN_GENERAL = "In \u2068general"
+const SIZES = [
+  [390, 844],
+  [1440, 900],
+] as const
+
+test(
+  "a Room's name opens its details: a page on a phone, beside the chat in a wide window",
+  async () => {
+    for (const [w, h] of SIZES) {
+      const app = await open("/g/g_team", w, h)
+      await app.tap("general")
+      await sleep(SLIDE)
+      await app.read('document.querySelector("[data-pane=main] [data-chat-title]").click(); return 1')
+      await until("the details", () => app.read<boolean>('return document.querySelector("[data-details]") !== null'))
+      await sleep(SLIDE)
+      for (const x of ["Add people", "Mute", "Photos, files and links", "Pinned messages", "Threads", "Group settings"])
+        expect(
+          await app.read<boolean>(
+            `return [...document.querySelectorAll("[data-details] button")].some((e) => seen(e) && e.textContent.startsWith("${x}"))`,
+          ),
+        ).toBe(true)
+      expect((await app.box("side")).w).toBe(w === 390 ? 390 : 360)
+      await app.tap(w === 390 ? "Back" : "Close details")
+      await sleep(SLIDE)
+      await comes(
+        () => app.read<boolean>('const e = document.querySelector("[data-details]"); return e !== null && seen(e)'),
+        false,
+      )
+    }
+  },
+  LONG,
+)
+
+test(
+  "a person's name opens their profile beside the chat, and Search there looks in this chat",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Hussein Al-Hakim,")
+    await sleep(SLIDE)
+    await app.read('document.querySelector("[data-pane=main] [data-chat-title]").click(); return 1')
+    await until("the profile", async () => (await app.path()).includes("side=members"))
+    await sleep(SLIDE)
+    await app.read(
+      '[...document.querySelectorAll("[data-details] button")].find((e) => e.textContent === "Search").click(); return 1',
+    )
+    await until("the chip", () => app.has("In \u2068Hussein Al-Hakim"))
+  },
+  LONG,
+)
+
+test(
+  "the menus of a chat, a Room and a Thread have their cards in order, and end with My account",
+  async () => {
+    for (const [w, h] of SIZES) {
+      const app = await open("/", w, h)
+      await app.tap("Hussein Al-Hakim,")
+      await sleep(SLIDE)
+      await app.tap("More about this chat")
+      expect(await cards(app)).toEqual([
+        "Threads | Pinned messages | Select messages | Search in this chat | Photos, files and links",
+        "Pin chat | Mute | Tell me about | Add to a Folder | Copy link",
+        "Profile",
+        "Block",
+        "My account",
+      ])
+    }
+    const app = await open("/g/g_team", 1440, 900)
+    await until("the Room", () => app.has("More about this chat"))
+    await app.tap("More about this chat")
+    expect(await cards(app)).toEqual([
+      "Copy link | Mute",
+      "Threads | Pinned messages | Select messages | Photos, files and links | Who is in this Room",
+      "Room settings | What people can do here | Change the order of Rooms",
+      "Delete Room",
+      "My account",
+    ])
+    await app.tap("My account")
+    await until("My account", () => app.has("All settings"))
+  },
+  LONG,
+)
+
+test(
+  "someone who changes nothing in the Group sees no settings in a Room's menu",
+  async () => {
+    const app = await open("/g/g_team?as=member", 1440, 900)
+    await until("the Room", () => app.has("More about this chat"))
+    await app.tap("More about this chat")
+    const all = (await cards(app)).join(" | ")
+    expect(all).toContain("Who is in this Room")
+    expect(all).not.toContain("Room settings")
+    expect(all).not.toContain("Delete Room")
+  },
+  LONG,
+)
+
+test(
+  "search in one chat: words, a kind, Enter, and every chat again",
+  async () => {
+    const app = await open("/g/g_team", 1440, 900)
+    await until("the Room", () => app.has("Search #general"))
+    await app.tap("Search #general")
+    await until("the chip", () => app.has(IN_GENERAL))
+    await app.type("standup")
+    const hits = () =>
+      app.read<number>('return document.querySelectorAll("[data-search-results] [data-result]").length')
+    await comes(hits, 2)
+    await app.tap("Links")
+    await comes(hits, 0)
+    await app.tap("Links")
+    await comes(hits, 2)
+    await app.read('document.querySelector("[data-search-field]").focus(); return 1')
+    await app.key("Enter")
+    await until("the search to close", async () => !(await app.has(IN_GENERAL)))
+    // The chip takes the chat away and keeps the words.
+    await app.tap("Search #general")
+    await until("the chip", () => app.has(IN_GENERAL))
+    await app.type("standup")
+    await comes(hits, 2)
+    await app.tap(IN_GENERAL)
+    await until("every chat", () => app.has("People"))
+    expect(await app.read<string>('return document.querySelector("[data-search-field]").value')).toBe("standup")
+  },
+  LONG,
+)

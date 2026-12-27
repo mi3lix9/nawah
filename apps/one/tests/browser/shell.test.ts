@@ -215,7 +215,7 @@ test(
 )
 
 test(
-  "Members opened in a narrow window close with one press in a wide one",
+  "Details opened in a narrow window close with one press in a wide one",
   async () => {
     const app = await open("/", 1024, 768)
     await openRoom(app)
@@ -224,18 +224,18 @@ test(
       'window.moves = []; for (const k of ["pushState", "replaceState"]) { const f = history[k]; history[k] = function (s, t, u) { moves.push(k + " " + u); return f.apply(this, arguments) } } addEventListener("click", (e) => moves.push("click " + (e.target.closest("button, a")?.getAttribute("aria-label") ?? e.target.tagName)), true); return 1',
     )
     await app.tap("More about this chat")
-    await app.pick("Members, 8")
+    await app.pick("Who is in this Room")
     await sleep(SLIDE)
-    await until("Members", async () => (await app.path()).includes("side=members")).catch(async () => {
-      throw new Error(`Members didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
+    await until("Details", async () => (await app.path()).includes("side=members")).catch(async () => {
+      throw new Error(`Details didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
     })
     await app.resize(1440, 900)
     await sleep(400)
     await app.tap("More about this chat")
-    await app.pick("Members, 8")
+    await app.pick("Who is in this Room")
     await sleep(SLIDE)
     await comes(async () => (await app.path()).includes("side="), false)
-    await comes(() => app.has("Hide members"), false)
+    await comes(() => app.has("Close details"), false)
   },
   LONG,
 )
@@ -282,6 +282,8 @@ test(
     // A short window has a side pane of 320.
     const app = await open("/", 1440, 450)
     await openRoom(app)
+    await app.tap("More about this chat")
+    await app.pick("Who is in this Room")
     await until("the members", () =>
       app.read<boolean>('const m = pane("side").querySelectorAll("[data-member]")[1]; m.click(); return true'),
     )

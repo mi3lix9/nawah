@@ -32,7 +32,7 @@ import { dirOf, locale } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
@@ -46,6 +46,7 @@ import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
 import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
+import { openFindIn } from "../shell/findState.ts"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
@@ -119,8 +120,7 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
 }
 
 /** A `#tag` searches this chat for it. */
-const searchTag = (conversationId: string) => (tag: string) =>
-  setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
+const searchTag = (conversationId: string) => (tag: string) => openFindIn(conversationId, `#${tag}`)
 
 /** Who read the last message of mine that anybody has: once for a store, not once for every message on screen. */
 const faces = new WeakMap<Store, Map<string, ReturnType<typeof latestReadFaces>>>()

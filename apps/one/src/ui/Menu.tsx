@@ -5,6 +5,7 @@ import { cloneElement, type ReactElement, type ReactNode, useEffect, useRef, use
 import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
+import { IconButton } from "./IconButton.tsx"
 import { menuKey } from "./menuKeys.ts"
 import { useMobile } from "../app/layout.ts"
 import { pressRow, ringInside } from "./press.ts"
@@ -16,6 +17,12 @@ export interface MenuItem {
   readonly value: string
   readonly label: string
   readonly icon?: IconName
+  /** In the icon's place: a photo. */
+  readonly lead?: ReactNode
+  /** One short line under the name. */
+  readonly sub?: string
+  /** It opens a page or a sheet: a chevron at the end. */
+  readonly leads?: boolean
   readonly danger?: boolean
   /** A link item: following it is the action. */
   readonly href?: string
@@ -29,6 +36,22 @@ export interface MenuItem {
   readonly shortcut?: string
   /** A submenu ("Mute ›"): it opens in the menu's place, with a Back row. */
   readonly children?: ReadonlyArray<MenuItem>
+}
+
+/** What a menu is of: it stands over the items, which are then in cards, with Close beside it. */
+export interface MenuTitle {
+  readonly lead: ReactNode
+  readonly name: string
+}
+
+/** The items between two rules. */
+const cardsOf = (list: ReadonlyArray<MenuItem>) => {
+  const cards: Array<Array<readonly [MenuItem, number]>> = []
+  for (const [n, i] of list.entries()) {
+    if (n === 0 || i.separated) cards.push([])
+    cards.at(-1)!.push([i, n])
+  }
+  return cards
 }
 
 /** A floating surface's look, for what draws its own. */
@@ -52,6 +75,7 @@ export function MenuSurface({
   onGone,
   above,
   header,
+  title,
 }: {
   label: string
   items: ReadonlyArray<MenuItem>
@@ -73,6 +97,7 @@ export function MenuSurface({
   above?: ReactNode
   /** Between those and the items. */
   header?: ReactNode
+  title?: MenuTitle | undefined
 }) {
   const wide = !useMobile()
   const [sub, setSub] = useState<string | null>(null)
@@ -117,11 +142,54 @@ export function MenuSurface({
     else router.push(i.href as never)
   }
 
+  const item = (i: MenuItem, n: number) => (
+    <button
+      key={i.value}
+      ref={(el: HTMLButtonElement | null) => {
+        refs.current[n] = el
+      }}
+      {...(n === first && !parent ? { "data-autofocus": "" } : {})}
+      type="button"
+      role={i.checked === undefined ? "menuitem" : "menuitemradio"}
+      {...(i.checked === undefined ? {} : { "aria-checked": i.checked })}
+      {...(i.children ? { "aria-haspopup": "menu" as const } : {})}
+      {...(i.shortcut && wide ? { "aria-keyshortcuts": i.shortcut } : {})}
+      className={cn(itemClass(wide), title && "rounded-none", i.danger && "text-danger")}
+      onClick={() => run(i)}
+    >
+      {i.lead ?? (i.icon ? <Icon name={i.icon} size={22} className={i.danger ? "text-danger" : "text-ink-2"} /> : null)}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="wrap-anywhere">{i.label}</span>
+        {i.sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{i.sub}</span> : null}
+      </span>
+      {i.checked ? <Icon name="check" size={20} className="text-accent-text" /> : null}
+      {i.shortcut && wide ? (
+        <span aria-hidden="true" className="shrink-0 text-tiny text-muted">
+          {i.shortcut}
+        </span>
+      ) : null}
+      {i.children || i.leads ? <Icon name="chevronRight" size={18} className="text-muted rtl:-scale-x-100" /> : null}
+    </button>
+  )
+
   return (
     <Surface
       open={open}
       onClose={onClose}
       label={label}
+      head={
+        title ? (
+          <div className="flex shrink-0 items-center gap-2 py-1 ps-4 pe-2">
+            <span aria-hidden="true" className="flex shrink-0">
+              {title.lead}
+            </span>
+            <h2 dir="auto" className="m-0 min-w-0 flex-1 truncate text-name font-semibold">
+              {title.name}
+            </h2>
+            <IconButton label={word("close")} icon="close" onClick={onClose} />
+          </div>
+        ) : undefined
+      }
       anchor={anchor}
       opener={opener}
       lift={lift}
@@ -130,7 +198,7 @@ export function MenuSurface({
       side={side}
       align={align}
       sizeKey={`${sub ?? ""}:${list.length}:${above == null}`}
-      className={wide && above == null && header == null ? "w-75" : undefined}
+      className={wide && above == null && header == null && !title ? "w-75" : undefined}
       onKeyDown={(e) => {
         const t = (e as unknown as { target: { tagName?: string } }).target
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return
@@ -145,7 +213,7 @@ export function MenuSurface({
         else run(list[move.index]!)
       }}
     >
-      <div className="flex shrink-0 flex-col p-2">
+      <div className={cn("flex shrink-0 flex-col p-2", title && "pt-0")}>
         {above}
         {header}
         {list.length === 0 ? null : (
@@ -171,42 +239,29 @@ export function MenuSurface({
                 <Rule />
               </>
             ) : null}
-            {list.map((i, n) => [
-              i.separated && n > 0 ? <Rule key={`${i.value}-rule`} /> : null,
-              i.heading ? (
-                <div
-                  key={`${i.value}-heading`}
-                  role="presentation"
-                  className="px-3 pt-3 pb-1 text-meta font-semibold text-muted"
-                >
-                  {i.heading}
-                </div>
-              ) : null,
-              <button
-                key={i.value}
-                ref={(el: HTMLButtonElement | null) => {
-                  refs.current[n] = el
-                }}
-                {...(n === first && !parent ? { "data-autofocus": "" } : {})}
-                type="button"
-                role={i.checked === undefined ? "menuitem" : "menuitemradio"}
-                {...(i.checked === undefined ? {} : { "aria-checked": i.checked })}
-                {...(i.children ? { "aria-haspopup": "menu" as const } : {})}
-                {...(i.shortcut && wide ? { "aria-keyshortcuts": i.shortcut } : {})}
-                className={cn(itemClass(wide), i.danger && "text-danger")}
-                onClick={() => run(i)}
-              >
-                {i.icon ? <Icon name={i.icon} size={22} className={i.danger ? "text-danger" : "text-ink-2"} /> : null}
-                <span className="min-w-0 flex-1 wrap-anywhere">{i.label}</span>
-                {i.checked ? <Icon name="check" size={20} className="text-accent-text" /> : null}
-                {i.shortcut && wide ? (
-                  <span aria-hidden="true" className="shrink-0 text-tiny text-muted">
-                    {i.shortcut}
-                  </span>
-                ) : null}
-                {i.children ? <Icon name="chevronRight" size={18} className="text-muted rtl:-scale-x-100" /> : null}
-              </button>,
-            ])}
+            {title
+              ? cardsOf(list).map((card) => (
+                  <div
+                    key={card[0]![0].value}
+                    role="group"
+                    className="mb-2 flex flex-col divide-y divide-glass-border overflow-hidden rounded-card bg-field last:mb-0"
+                  >
+                    {card.map(([i, n]) => item(i, n))}
+                  </div>
+                ))
+              : list.map((i, n) => [
+                  i.separated && n > 0 ? <Rule key={`${i.value}-rule`} /> : null,
+                  i.heading ? (
+                    <div
+                      key={`${i.value}-heading`}
+                      role="presentation"
+                      className="px-3 pt-3 pb-1 text-meta font-semibold text-muted"
+                    >
+                      {i.heading}
+                    </div>
+                  ) : null,
+                  item(i, n),
+                ])}
           </div>
         )}
       </div>
@@ -234,8 +289,10 @@ export function Menu({
   align = "end",
   open,
   onOpenChange,
+  title,
 }: {
   label: string
+  title?: MenuTitle | undefined
   items: ReadonlyArray<MenuItem>
   onPick: (value: string) => void
   trigger: ReactElement<PartElementProps>
@@ -268,6 +325,7 @@ export function Menu({
         side={side === "top" ? "top" : "bottom"}
         align={align}
         byKey={byKey}
+        title={title}
       />
     </>
   )

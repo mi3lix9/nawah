@@ -1,8 +1,8 @@
 // The Threads of a chat, in the side pane; what can be done with one; and the line over a closed one.
-import { directory, MUTE_CHOICES, type MuteFor, rowTime, type Store, threadIsUnread, whoOf } from "@nawah/client"
-import { isMuted, type Message as ChatMessage } from "@nawah/contracts"
+import { directory, rowTime, threadIsUnread, whoOf } from "@nawah/client"
+import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
-import { closeSide, openSide, openThread } from "../../app/nav.ts"
+import { closeSide, openThread } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -10,12 +10,10 @@ import {
   Button,
   cn,
   ContextMenu,
-  type ContextMenuItem,
   Empty,
   Icon,
   IconButton,
   Menu,
-  type MenuItem,
   SearchPill,
   Segmented,
   SkeletonRows,
@@ -26,25 +24,7 @@ import { placeName } from "../conversation/pins/Pins.tsx"
 import { SidePage } from "../conversation/SidePage.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
-
-const threadMuted = (store: Store, rootId: string) => isMuted(store.threadMuted[rootId] ?? null, Date.now())
-
-/** Mute with its times, or Unmute: as in a chat's own menu. */
-const muteItem = (store: Store, rootId: string): MenuItem =>
-  threadMuted(store, rootId)
-    ? { value: "unmute", label: t("mute.unmute"), icon: "bell" }
-    : {
-        value: "mute",
-        label: t("mute.title"),
-        icon: "bellOff",
-        children: MUTE_CHOICES.map((c) => ({ value: `mute:${c}`, label: t(`mute.${c}`) })),
-      }
-/** Runs a picked one; false when it isn't about muting. */
-const pickMute = (v: string, rootId: string, act: ReturnType<typeof useThreadActions>) => {
-  if (v !== "unmute" && !v.startsWith("mute:")) return false
-  void act.mute(rootId, v === "unmute" ? null : (v.slice(5) as MuteFor))
-  return true
-}
+import { threadMuted, useThreadMenu } from "./threadMenu.tsx"
 
 /** Beside a muted Thread's name. */
 export const ThreadMutedMark = ({ rootId }: { rootId: string }) =>
@@ -180,119 +160,35 @@ export const useFreshThreads = (conversationId: string) => {
   return threadsOf(store, conversationId, false).some((m) => threadIsUnread(store, m.id) && !threadMuted(store, m.id))
 }
 
-/**
- * A thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. A Bot chat's
- * drawer (`bot`) has Rename in place of Close: its threads are never closed.
- */
+/** A Thread's menu on a right click or a long press. */
 export const ThreadContextMenu = ({
   root,
-  onOpen,
-  bot = false,
   className,
   children,
 }: {
   root: ChatMessage
-  onOpen: () => void
-  bot?: boolean
   className?: string
   children: ReactNode
 }) => {
-  const { store } = useSessionState()
-  const act = useThreadActions()
-  const mod = canModerateThread(store, root)
-  const items = (
-    [
-      { value: "open", label: t("ctx.open"), icon: "thread" },
-      threadIsUnread(store, root.id) ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
-      bot ? { value: "rename", label: t("thread.rename"), icon: "edit" } : null,
-      muteItem(store, root.id),
-      { value: "leave", label: t("threads.unfollow"), icon: "bellOff" },
-      mod && !bot ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
-      mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
-    ] satisfies ReadonlyArray<ContextMenuItem | null>
-  ).filter((i) => i !== null)
+  const { title, items, pick } = useThreadMenu()(root)
   return (
-    <ContextMenu
-      label={t("threads.menu")}
-      items={items}
-      className={className}
-      onPick={(v) =>
-        pickMute(v, root.id, act)
-          ? undefined
-          : v === "open"
-            ? onOpen()
-            : v === "read"
-              ? act.markRead(root.id)
-              : v === "rename"
-                ? act.startRename(root)
-                : v === "leave"
-                  ? void act.follow(root.id, false)
-                  : v === "close"
-                    ? void act.setClosed(root.id, true)
-                    : v === "delete"
-                      ? act.askDelete(root.id)
-                      : undefined
-      }
-    >
+    <ContextMenu label={t("threads.menu")} title={title} items={items} className={className} onPick={pick}>
       {children}
     </ContextMenu>
   )
 }
 
-/**
- * The thread panel's "…": Join / Leave, Rename for any member; Close / Reopen and Delete for the starter or a Group
- * admin. A Bot chat's threads are never closed, so no Close / Reopen there.
- */
+/** The same behind the Thread's "…". */
 export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
-  const { store } = useSessionState()
-  const act = useThreadActions()
+  const menu = useThreadMenu()
   if (root.threadRootId !== null) return null
-  const isThread = root.lastReplyAt !== null
-  const mod = isThread && canModerateThread(store, root)
-  const closed = root.threadClosedAt !== null
-  const closable = mod && store.conversations[root.conversationId]?.conversation.kind !== "bot-chat"
-  const following = store.threadSubscribed[root.id] === true
-  const items = (
-    [
-      { value: "all", label: t("threads.all"), icon: "thread" },
-      isThread
-        ? {
-            value: "follow",
-            label: following ? t("threads.unfollow") : t("threads.follow"),
-            icon: following ? "bellOff" : "bell",
-          }
-        : null,
-      isThread ? muteItem(store, root.id) : null,
-      { value: "rename", label: t("thread.rename"), icon: "edit" },
-      closable
-        ? {
-            value: "close",
-            label: closed ? t("threads.reopenThread") : t("threads.close"),
-            icon: closed ? "thread" : "lock",
-          }
-        : null,
-      mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true, separated: true } : null,
-    ] satisfies ReadonlyArray<MenuItem | null>
-  ).filter((i) => i !== null)
+  const { title, items, pick } = menu(root)
   return (
     <Menu
       label={t("threads.menu")}
+      title={title}
       items={items}
-      onPick={(v) =>
-        pickMute(v, root.id, act)
-          ? undefined
-          : v === "all"
-            ? openSide({ _tag: "threads" })
-            : v === "follow"
-              ? void act.follow(root.id, !following)
-              : v === "rename"
-                ? act.startRename(root)
-                : v === "close"
-                  ? void act.setClosed(root.id, !closed)
-                  : v === "delete"
-                    ? act.askDelete(root.id)
-                    : undefined
-      }
+      onPick={pick}
       trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
     />
   )
