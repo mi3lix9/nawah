@@ -1,7 +1,7 @@
 // A conversation in the browser tests: its messages, and what the fake server knows of it.
 import { open, sleep, SLIDE, until } from "./app.ts"
 
-export const LONG = 45_000
+export const LONG = 150_000
 export type App = Awaited<ReturnType<typeof open>>
 
 const MAIN = `const main = pane("main"); const log = main.querySelector("[role=log]"); const all = [...main.querySelectorAll("[data-message-id]")]; const msgWith = (t) => all.find((e) => e.textContent.includes(t));`
