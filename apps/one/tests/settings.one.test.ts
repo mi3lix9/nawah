@@ -1,6 +1,7 @@
 import { expect, test } from "one/test"
 import { SETTINGS_PAGES, settingsAbove, settingsHref } from "../src/app/route.ts"
-import { findSettings, isSheet, plain, type Setting, SETTINGS } from "../src/features/settings/search.ts"
+import { findSettings, isSheet, type Setting, SETTINGS } from "../src/features/settings/search.ts"
+import { plain } from "../src/features/shell/find.ts"
 import { settingsAr, settingsEn } from "../src/features/settings/words.ts"
 import { allAr, allEn, type AllKey } from "../src/i18n.ts"
 import { parityIssues } from "@nawah/ui/i18n"

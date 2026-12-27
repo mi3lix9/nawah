@@ -16,13 +16,15 @@ import { serverLabel } from "../auth/ServerSheet.tsx"
 import { useAuth } from "../../session/provider.tsx"
 import { useDeletedGroups } from "../group/deleted.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
+import { plain } from "../shell/find.ts"
 import { useListTop } from "../shell/listTop.ts"
+import { TabHeader } from "../shell/TabHeader.tsx"
 import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
 import { openAccount } from "./AccountSheet.tsx"
 import { pushWord, rulesWord, useThemeWord } from "./now.ts"
 import { OfflineNote, useOffline } from "./pieces.tsx"
 import { useHere, usePush } from "./push.ts"
-import { findSettings, isSheet, plain, type Setting } from "./search.ts"
+import { findSettings, isSheet, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
 
 /** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
@@ -271,16 +273,21 @@ export const SettingsNav = () => {
   }, [top, current])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center px-3 pt-2 pb-2">
-        {single ? null : (
-          <button
-            type="button"
-            className="sr-only focus:not-sr-only focus:me-2 focus:min-h-hit focus:shrink-0 focus:px-3 focus:text-sub focus:font-semibold focus:text-accent-text"
-            onClick={skipToPage}
-          >
-            {t("set.skip")}
-          </button>
-        )}
+      {/* No photo of mine beside the search: my card is right under it. */}
+      <TabHeader
+        title={t("tabs.settings")}
+        lead={
+          single ? null : (
+            <button
+              type="button"
+              className="sr-only focus:not-sr-only focus:min-h-hit focus:shrink-0 focus:px-3 focus:text-sub focus:font-semibold focus:text-accent-text"
+              onClick={skipToPage}
+            >
+              {t("set.skip")}
+            </button>
+          )
+        }
+      >
         <SearchPill
           ref={searchField as Ref<HTMLInputElement>}
           label={t("set.search")}
@@ -288,7 +295,7 @@ export const SettingsNav = () => {
           onChange={setQuery}
           className="flex-1"
         />
-      </header>
+      </TabHeader>
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
         <div className="flex w-full flex-col gap-1 px-3 pb-3">

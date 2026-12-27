@@ -12,7 +12,6 @@ export const webEn = {
   "tabs.label": "Sections",
   starting: "Starting Nawah…",
   // server picker (native)
-  "server.title": "Server",
   "server.change": "Change server",
   "server.demo": "Demo",
   "server.none": "No server chosen",
@@ -362,7 +361,6 @@ export const webEn = {
   "folders.sugGroupsSub": "Only Groups",
   "folders.sugBots": "Bots",
   "folders.sugBotsSub": "Only chats with Bots",
-  "folders.noChats": "No chats yet",
   "folders.menu": "Folder actions",
   "folders.editOne": "Edit Folder",
   "folders.new": "New Folder",
@@ -1499,7 +1497,6 @@ export const webEn = {
 export const webAr: Translation<typeof webEn> = {
   "tabs.label": "الأقسام",
   starting: "جارٍ تشغيل Nawah…",
-  "server.title": "الخادم",
   "server.change": "تغيير الخادم",
   "server.demo": "تجريبي",
   "server.none": "لم يُختر خادم",
@@ -1863,7 +1860,6 @@ export const webAr: Translation<typeof webEn> = {
   "folders.sugGroupsSub": "المجموعات فقط",
   "folders.sugBots": "البوتات",
   "folders.sugBotsSub": "المحادثات مع البوتات فقط",
-  "folders.noChats": "لا محادثات بعد",
   "folders.menu": "إجراءات المجلد",
   "folders.editOne": "تعديل المجلد",
   "folders.new": "مجلد جديد",
