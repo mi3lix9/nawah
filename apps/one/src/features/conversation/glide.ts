@@ -26,7 +26,7 @@ export const useGlide = () => {
     for (const el of els) {
       gliding.add(el)
       // The list cuts a row that changes its size, where it isn't drawn now (app.css).
-      el.dataset["gliding"] = ""
+      el.dataset["gliding"] = by.get() - px < 0 ? "up" : "down"
     }
     by.set(by.get() - px)
     for (const el of gliding) el.style.transform = `translateY(${by.get()}px)`

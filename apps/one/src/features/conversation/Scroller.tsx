@@ -420,7 +420,7 @@ export const Scroller = ({
             aria-label={label}
             inert={!settled}
             className="flex min-h-0 flex-1 flex-col"
-            style={{ opacity: settled ? 1 : 0 }}
+            style={{ opacity: settled ? 1 : 0, ["--under" as string]: `${insets.bottom + GAP}px` }}
           >
             <ShapeCtx value={onShape}>
               <PageList

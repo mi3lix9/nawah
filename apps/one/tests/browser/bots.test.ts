@@ -121,7 +121,7 @@ test(
 )
 
 /** Where `what` stands in each painted frame from `press` until it rests: its way, the furthest it went in one frame, how
- *  many frames it was on it, and in how many `last`, the row that changed, wasn't seen. */
+ *  many frames it was on it, how far it went past its end, and in how many `last`, the row that changed, wasn't seen. */
 const way = async (app: App, what: string, press: string, last: string) =>
   (await app.view.evaluate(`(async () => {
     const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })
@@ -146,8 +146,8 @@ const way = async (app: App, what: string, press: string, last: string) =>
       still = at.length > 40 && Math.abs(at.at(-1) - at.at(-2)) < 0.5 ? still + 1 : 0
     }
     const steps = at.slice(1).map((y, i) => Math.abs(y - at[i]))
-    return { way: Math.round(at.at(-1) - at[0]), step: Math.max(...steps), frames: steps.filter((x) => x > 1).length, hidden }
-  })()`)) as { way: number; step: number; frames: number; hidden: number }
+    return { way: Math.round(at.at(-1) - at[0]), step: Math.max(...steps), frames: steps.filter((x) => x > 1).length, past: Math.max(...at.map((y) => (at.at(-1) > at[0] ? y - at.at(-1) : at.at(-1) - y))), hidden }
+  })()`)) as { way: number; step: number; frames: number; past: number; hidden: number }
 
 test(
   "an answered Approval becomes a line, and what is over it comes down to it without a jump",
@@ -164,6 +164,7 @@ test(
     )
     expect(seen.way).toBeGreaterThan(200)
     expect(seen.hidden).toBe(0)
+    expect(seen.past).toBeLessThan(12)
     expect(seen.step).toBeLessThan(seen.way / 2)
     expect(seen.frames).toBeGreaterThan(4)
   },
@@ -204,6 +205,8 @@ test(
       '[...main.querySelectorAll("[data-bubble] p")].filter((e) => e.textContent.startsWith("Part 3")).at(-1)'
     const seen = await way(app, words, "Stop Atlas", "what")
     expect(seen.way).toBeLessThan(-60)
+    // The spring's own swing, and no more.
+    expect(seen.past).toBeLessThan(12)
     expect(seen.step).toBeLessThan(-seen.way / 2)
     expect(seen.frames).toBeGreaterThan(4)
   },
