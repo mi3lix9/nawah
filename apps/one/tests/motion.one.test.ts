@@ -33,7 +33,7 @@ const withReduced = async (on: boolean, f: () => Promise<void> | void) => {
 const event = (x: number, vx = 0): GestureEvent => ({
   x: 0,
   y: 0,
-  windowX: 0,
+  windowX: 500 + x,
   windowY: 0,
   translation: { x, y: 0 },
   delta: { x: 0, y: 0 },
@@ -130,7 +130,7 @@ const dragged = (options: Partial<Drag> = {}) => {
 
 test("a drag follows the finger 1:1 from where the value is, without the distance the pan took to start", () => {
   const { value, releases, handlers } = dragged({ value: Values.value(40) })
-  handlers.onBegin()
+  handlers.onBegin(event(0))
   handlers.onStart(event(12))
   expect(value.get()).toBe(40)
   handlers.onChange(event(13))
@@ -146,7 +146,7 @@ test("a drag follows the finger 1:1 from where the value is, without the distanc
 test("the speed at the release is that of the last 100 ms", () => {
   const speed = (moves: ReadonlyArray<readonly [ms: number, x: number]>, end: readonly [ms: number, x: number]) => {
     const { releases, handlers } = dragged()
-    handlers.onBegin()
+    handlers.onBegin(event(0))
     handlers.onStart(event(0))
     for (const [ms, x] of moves) {
       at(ms)
@@ -177,9 +177,21 @@ test("the speed at the release is that of the last 100 ms", () => {
   ).toBe(100)
 })
 
+test("the speed counts from the press, not from where the pan took the touch", () => {
+  const { releases, handlers } = dragged()
+  // A busy page: one move is all it hears of 96 px in 64 ms, and One's translation starts there.
+  const late = { ...event(0), windowX: 596 }
+  handlers.onBegin(event(0))
+  at(64)
+  handlers.onStart(late)
+  handlers.onChange(late)
+  handlers.onFinalize(late, true)
+  expect(releases).toEqual([{ at: 0, velocity: 1500, dragged: true }])
+})
+
 test("a press to be left alone (a mouse that selects text) neither moves nor stops the value", () => {
   const { value, releases, handlers } = dragged({ value: Values.value(40), ignore: () => true })
-  handlers.onBegin()
+  handlers.onBegin(event(0))
   handlers.onStart(event(12))
   handlers.onChange(event(200))
   handlers.onFinalize(event(200, 900), true)
@@ -192,7 +204,7 @@ test("a touch stops a moving value where it is, and the drag goes on from there"
     const { value, releases, handlers } = dragged()
     const flying = spring(value, 300, smooth)
     await wait(60)
-    handlers.onBegin()
+    handlers.onBegin(event(0))
     const stopped = value.get()
     if (!(stopped > 0 && stopped < 300)) throw new Error(`not in flight: ${stopped}`)
     expect(await flying).toBe(false)
@@ -210,19 +222,19 @@ test("a touch stops a moving value where it is, and the drag goes on from there"
 test("a tap that stopped a moving value is released too; a tap on one at rest is nothing", () =>
   withReduced(false, async () => {
     const { value, releases, handlers } = dragged()
-    handlers.onBegin()
+    handlers.onBegin(event(0))
     handlers.onFinalize(event(0), false)
     expect(releases.length).toBe(0)
     void spring(value, 300, smooth)
     await wait(60)
-    handlers.onBegin()
+    handlers.onBegin(event(0))
     handlers.onFinalize(event(0, 90), false)
     expect(releases).toEqual([{ at: value.get(), velocity: 0, dragged: false }])
   }))
 
 test("limit holds the value, and a gesture the system takes away has no speed", () => {
   const { value, releases, handlers } = dragged({ limit: (at) => Math.max(-50, Math.min(0, at)) })
-  handlers.onBegin()
+  handlers.onBegin(event(0))
   handlers.onStart(event(0))
   handlers.onChange(event(-400))
   expect(value.get()).toBe(-50)
@@ -235,7 +247,7 @@ test("limit holds the value, and a gesture the system takes away has no speed", 
 test("following a finger stays under reduced motion", () =>
   withReduced(true, () => {
     const { value, handlers } = dragged()
-    handlers.onBegin()
+    handlers.onBegin(event(0))
     handlers.onStart(event(0))
     handlers.onChange(event(25))
     expect(value.get()).toBe(25)

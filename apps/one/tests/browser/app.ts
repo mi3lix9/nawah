@@ -86,6 +86,12 @@ export const open = async (
   const resize = (w: number, h: number) =>
     view.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
   const read = <A>(body: string): Promise<A> => view.evaluate(`(() => { ${HELPERS} ${body} })()`) as Promise<A>
+  /** 1 once the page has drawn, 0 when it doesn't get to it. */
+  const frame = () =>
+    Promise.race([
+      view.evaluate("new Promise((r) => requestAnimationFrame(() => r(1)))") as Promise<number>,
+      sleep(1000).then(() => 0),
+    ])
   const mouse = (type: string, x: number, y: number) =>
     view.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 })
   const app = {
@@ -96,13 +102,15 @@ export const open = async (
      *  for a moment before it slides in). */
     tap: async (name: string) => {
       let last = ""
+      let calm = 0
       const at = await until(name, async () => {
         const now = await read<{ x: number; y: number; w: number; h: number } | null>(
           `const e = named(${JSON.stringify(name)}); e?.scrollIntoView({ block: "nearest" }); if (!e) return null; const r = box(e); return e.contains(document.elementFromPoint(r.x + r.w / 2, r.y + r.h / 2)) ? r : null`,
         )
-        const still = JSON.stringify(now) === last
+        // On a stalled page a sheet that is about to slide stands as still as one that has arrived: frames must pass too.
+        calm = JSON.stringify(now) === last ? calm + (await frame()) : 0
         last = JSON.stringify(now)
-        return now && still ? now : null
+        return now && calm >= 3 ? now : null
       })
       await mouse("mousePressed", at.x + at.w / 2, at.y + at.h / 2)
       await mouse("mouseReleased", at.x + at.w / 2, at.y + at.h / 2)
