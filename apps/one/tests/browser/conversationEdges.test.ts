@@ -112,11 +112,14 @@ test(
       )
     await comes(() => side("Reply number 230."), true)
     await comes(() => threadLeft(app, root), false)
+    // Slow enough to be at the very top before the next page is there.
+    await app.view.cdp("Emulation.setCPUThrottlingRate", { rate: 4 })
     await until("the first reply", async () => {
       await wheel(app, -3000, "side")
       await sleep(120)
       return side("Reply number 1.")
     })
+    await app.view.cdp("Emulation.setCPUThrottlingRate", { rate: 1 })
     expect(await app.read<string>('return pane("side").textContent')).toContain("230 replies")
     await onServer(app, `say(chat("p_zahraa"), "p_zahraa", "One below", { threadRootId: "${root}" })`)
     await sleep(900)

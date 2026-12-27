@@ -95,8 +95,8 @@ export const Scroller = ({
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest.
   const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
-  const latest = useRef({ rows, insets, onSeen, shown: settled && visible })
-  latest.current = { rows, insets, onSeen, shown: settled && visible }
+  const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
+  latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
     () =>
       mountList({
@@ -186,6 +186,16 @@ export const Scroller = ({
     [],
   )
 
+  // One says once that the start is near, and again only after it was left: somebody who waits up there gets page after page.
+  const offset = useRef(0)
+  const top = rows[0]?.key
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!following.current && offset.current < height.current / 2) latest.current.onTop?.()
+    }, LOOK)
+    return () => clearTimeout(timer)
+  }, [top])
+
   // Another width wraps every message again, and the list holds its topmost row, which is under the bar: what is being
   // read is the first one below it. Known once the list rests, it goes back to where it was; at the end the list stays there.
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
@@ -206,7 +216,9 @@ export const Scroller = ({
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
       still = Math.abs((topOf(index) ?? Infinity) - want) <= 0.5 ? still + 1 : 0
-      if (index < 0 || still > 3 || performance.now() - start > SETTLE) return void (fitting.current = 0)
+      const time = performance.now() - start
+      // Rows around it may still be measured after it first stands right.
+      if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
       if (still === 0) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
       fitting.current = requestAnimationFrame(step)
     }
@@ -315,7 +327,8 @@ export const Scroller = ({
               const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
               setSeen((n) => Math.max(n, newest))
             }}
-            onScrollOffsetChange={() => {
+            onScrollOffsetChange={(y) => {
+              offset.current = y
               rest()
               look()
             }}
