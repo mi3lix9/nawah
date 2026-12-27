@@ -328,7 +328,13 @@ const Holders = ({ view, role }: { view: GroupView; role: Role }) => {
           </Button>
         }
       >
-        <PeoplePick view={view} picked={(_, id) => ids.has(id)} onToggle={(_, id, on) => void act.give(id, role, on)} />
+        <div className="px-3">
+          <PeoplePick
+            view={view}
+            picked={(_, id) => ids.has(id)}
+            onToggle={(_, id, on) => void act.give(id, role, on)}
+          />
+        </div>
       </Sheet>
     </Section>
   )

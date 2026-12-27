@@ -17,7 +17,7 @@ import { One } from "one"
 import { type ReactNode, useEffect, useState } from "react"
 import { conversationHref, groupHref, navigate, openSide, useAppRoute, withSide } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, press, Row, RowGroup, Section, type Tile, Tiles, useToast } from "../../ui/index.ts"
 import { usePersonActions } from "../contacts/actions.ts"
@@ -172,7 +172,7 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
         <Row
           icon="copy"
           label={t("prof.handle")}
-          value={<bdi dir="ltr">@{person.handle}</bdi>}
+          value={iso(`@${person.handle}`)}
           flat
           onClick={() => copyHandle(person.handle, toast)}
         />

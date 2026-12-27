@@ -75,9 +75,7 @@ export const EditContact = ({ open, onClose, s }: Open<"EditContact">) => {
               <p dir="auto" className="m-0 text-name font-semibold wrap-anywhere">
                 {p.person.displayName}
               </p>
-              <bdi dir="ltr" className="text-sub text-muted">
-                @{p.person.handle}
-              </bdi>
+              <span className="text-sub text-muted">{iso(`@${p.person.handle}`)}</span>
             </div>
           </div>
           <Field
@@ -262,7 +260,7 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
                 <Row
                   lead={<PersonAvatar person={x.person} size={36} />}
                   label={<bdi>{shownName(x.person)}</bdi>}
-                  sub={<bdi dir="ltr">@{x.person.handle}</bdi>}
+                  sub={iso(`@${x.person.handle}`)}
                   check={has(x)}
                   onToggle={(on) =>
                     setPicked((all) => (on ? [...all, x] : all.filter((y) => y.person.id !== x.person.id)))

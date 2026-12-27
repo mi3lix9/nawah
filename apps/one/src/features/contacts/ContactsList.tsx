@@ -20,6 +20,7 @@ import {
   Menu,
   type MenuItem,
   Note,
+  PageList,
   press,
   Row,
   RowGroup,
@@ -87,11 +88,11 @@ const Person = ({ p, open, offline }: { p: PersonWithStatus; open: boolean; offl
         >
           <PersonAvatar person={p.person} size={size} dot={offline ? null : presenceOf(store, p)} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span dir="auto" className="truncate text-name leading-snug font-medium">
+            <span dir="auto" className="w-full truncate text-name leading-snug font-medium">
               {name}
             </span>
-            <span dir="auto" className="truncate text-sub leading-snug text-muted">
-              {offline ? `@${p.person.handle}` : statusWords(store, p, Date.now())}
+            <span dir="auto" className="w-full truncate text-sub leading-snug text-muted">
+              {offline ? iso(`@${p.person.handle}`) : statusWords(store, p, Date.now())}
             </span>
           </span>
         </button>
@@ -229,7 +230,7 @@ export const ContactsList = () => {
             }
           />
         ) : (
-          <UI.VirtualList
+          <PageList
             ref={list}
             items={rows}
             itemKey={(r: ContactRow) => r.key}
@@ -244,9 +245,8 @@ export const ContactsList = () => {
             overscan={6}
             initialRowCount={16}
             header={top}
-            footer={bottom}
+            end={bottom}
             keyboardDismissMode="on-drag"
-            style={{ flex: 1 }}
           />
         )}
       </nav>

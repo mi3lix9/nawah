@@ -4,7 +4,7 @@ import { homeRowPreview, homeRowTitle, rowTime } from "@nawah/client"
 import { useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Confirm, Icon, Sheet, useToast } from "../../ui/index.ts"
 import { ringInside } from "../../ui/press.ts"
@@ -48,11 +48,7 @@ const Request = ({ row, now, onClose }: { row: RequestRow; now: number; onClose:
               {rowTime(row.lastMessage?.createdAt ?? row.conversation.createdAt, now)}
             </span>
           </span>
-          {person ? (
-            <span dir="ltr" className="truncate text-meta text-muted rtl:text-right">
-              @{person.handle}
-            </span>
-          ) : null}
+          {person ? <span className="truncate text-meta text-muted">{iso(`@${person.handle}`)}</span> : null}
           <span dir="auto" className="line-clamp-3 pt-1 text-body wrap-anywhere">
             {homeRowPreview(store, row).text}
           </span>

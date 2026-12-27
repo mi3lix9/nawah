@@ -14,7 +14,7 @@ import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useMemo } from "react"
 import { settingsHref } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Button, Choice, Empty, IconButton, type IconName, Row, RowGroup, Section } from "../../ui/index.ts"
@@ -84,7 +84,7 @@ const PersonRow = ({ p, end }: { p: PersonWithStatus; end: ReactNode }) => (
   <Row
     lead={<PersonAvatar person={p.person} size={36} />}
     label={<bdi>{shownName(p.person)}</bdi>}
-    sub={<bdi dir="ltr">@{p.person.handle}</bdi>}
+    sub={iso(`@${p.person.handle}`)}
     flat
     onClick={() => openSheet({ _tag: "Profile", id: p.person.id })}
     end={end}

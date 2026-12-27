@@ -11,6 +11,7 @@ import { enter, focused, useCovered } from "./behind" // no extension: the platf
 import { cn } from "./cn.ts"
 import { pushDismiss } from "./dismiss.ts"
 import { KeepLive } from "./KeepLive.tsx"
+import { useKeyboardUp } from "./keyboardUp.ts"
 import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
 import { useNoticePlace } from "./noticePlace.ts"
@@ -105,6 +106,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   live.current = p
   /** How much of the window the keyboard covers. */
   const [keys, setKeys] = useState(0)
+  const typing = useKeyboardUp()
 
   // The notices stand in its own layout, where they cover none of it.
   const holds = useNoticePlace(p.open)
@@ -305,7 +307,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
               // `flex-auto`, not `flex-1`: its basis is 0, and Android gives a sheet as tall as its content none.
               className={cn(
                 "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
-                docked && p.foot == null && "pb-[env(safe-area-inset-bottom)]",
+                docked && p.foot == null && !typing && "pb-[env(safe-area-inset-bottom)]",
               )}
             >
               <KeepLive />
@@ -323,7 +325,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
               />
             ) : null}
             {p.foot == null ? null : (
-              <div className={cn("shrink-0", docked && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
+              <div className={cn("shrink-0", docked && !typing && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
             )}
             {docked && !p.full ? null : close}
           </div>

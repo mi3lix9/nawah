@@ -5,7 +5,7 @@ import type { PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openNewBot, openSheet, setUi, type Sheet as SheetOf } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Empty,
@@ -77,7 +77,7 @@ const People = ({
   const row = (p: PersonWithStatus) => {
     const shared = {
       label: <span dir="auto">{shownName(p.person)}</span>,
-      sub: <span dir="ltr">{`@${p.person.handle}`}</span>,
+      sub: iso(`@${p.person.handle}`),
       lead: <PersonAvatar person={p.person} size={40} dot={presenceOf(store, p)} />,
     }
     return <Row key={p.person.id} {...shared} flat onClick={() => onPick(p)} />

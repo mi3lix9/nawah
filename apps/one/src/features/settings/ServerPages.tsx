@@ -6,7 +6,7 @@ import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useState } from "react"
 import { settingsHref } from "../../app/nav.ts"
-import { type AllKey, t } from "../../i18n.ts"
+import { type AllKey, iso, t } from "../../i18n.ts"
 import { useAuth, useSessionState } from "../../session/provider.tsx"
 import { hostOf } from "../../session/server.ts"
 import { Button, type IconName, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
@@ -26,9 +26,7 @@ export const ServerPage = () => {
         <Row
           icon="server"
           label={<bdi>{store.server.name ?? serverLabel(server)}</bdi>}
-          {...(server?.kind === "real"
-            ? { sub: <bdi dir="ltr">{hostOf(server.url)}</bdi> }
-            : { sub: t("server.demoAbout") })}
+          {...(server?.kind === "real" ? { sub: iso(hostOf(server.url)) } : { sub: t("server.demoAbout") })}
           value={t("server.here")}
         />
         {store.myServer.owner ? (

@@ -14,13 +14,12 @@ import {
   type Store,
 } from "@nawah/client"
 import { One } from "one"
-import * as UI from "one/ui"
 import { memo, useMemo, useState } from "react"
 import { EDGE } from "../../app/layout.ts"
 import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   BotTag,
@@ -31,6 +30,7 @@ import {
   KeepLive,
   Menu,
   type MenuItem,
+  PageList,
   pressRow,
   StatusDot,
   useToast,
@@ -192,9 +192,7 @@ const Card = ({
             {bot ? <BotTag /> : null}
             {row.kind === "person" && row.role !== "member" ? <RoleTag role={row.role} /> : null}
           </span>
-          <span dir="ltr" className="max-w-full truncate text-sub text-muted">
-            @{row.handle}
-          </span>
+          <span className="max-w-full truncate text-sub text-muted">{iso(`@${row.handle}`)}</span>
           <span className="sr-only">, {t("members.profile")}</span>
         </button>
         <p className="m-0 mt-2 flex items-center gap-2 text-sub text-ink-2">
@@ -401,15 +399,14 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
   return (
     <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
       <SideHead title={t("members.title")} sub={name} closeLabel={t("members.hide")} onClose={hide} />
-      <UI.VirtualList
+      <PageList
         items={items}
         itemKey={(x) => x.key}
         estimatedRowHeight={54}
         overscan={4}
         initialRowCount={20}
-        style={{ flex: 1 }}
         header={<KeepLive />}
-        footer={
+        end={
           capped ? (
             <p className="m-0 p-4 text-meta text-muted">{t("gs.firstMembers", { count: MEMBER_CAP })}</p>
           ) : (

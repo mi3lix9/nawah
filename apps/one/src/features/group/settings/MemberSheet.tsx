@@ -4,7 +4,7 @@ import { One } from "one"
 import { useState } from "react"
 import { conversationHref, navigate } from "../../../app/nav.ts"
 import { openSheet } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, type IconName, press, Row, RowGroup, Section, Sheet, useToast } from "../../../ui/index.ts"
 import { AskMember, type Asked, botNeeds, mayRemoveBots, useCanAct } from "../MemberActions.tsx"
@@ -108,7 +108,7 @@ const Body = ({ view, m, close, ask }: { view: GroupView; m: Member; close: () =
           {m.name}
         </h3>
         <p className="m-0 text-sub text-muted">
-          <bdi dir="ltr">@{m.handle}</bdi>
+          {iso(`@${m.handle}`)}
           {` · ${line(m)}`}
         </p>
       </div>

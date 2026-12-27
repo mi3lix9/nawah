@@ -3,10 +3,9 @@
 import { directory, whoOf } from "@nawah/client"
 import { formatDuration, type Message, type SharedKind } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
-import * as UI from "one/ui"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { useUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { boxOf } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
@@ -17,6 +16,7 @@ import {
   Icon,
   type IconName,
   Note,
+  PageList,
   press,
   Segmented,
   Skeleton,
@@ -140,9 +140,7 @@ const LinkRow = ({ m, url }: { m: Message; url: string }) => {
         <span dir="auto" className="line-clamp-2 text-name leading-snug font-medium wrap-anywhere">
           {preview?.title ?? url}
         </span>
-        <bdi dir="ltr" className="truncate text-start text-meta text-muted">
-          {site}
-        </bdi>
+        <span className="w-full truncate text-meta text-muted">{iso(site)}</span>
       </span>
     </button>
   )
@@ -240,16 +238,15 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
         ) : rows.length === 0 ? (
           <Empty icon={icons[kind]} title={t(`media.none.${kind}`)} text={t(`media.noneText.${kind}`)} />
         ) : (
-          <UI.VirtualList
+          <PageList
             key={kind}
             items={rows}
             itemKey={(r) => r.key}
             renderItem={draw}
             estimatedRowHeight={kind === "photos" ? 116 : 64}
             overscan={4}
-            style={{ flex: 1 }}
             onEndReached={next}
-            footer={
+            end={
               <div className="flex justify-center p-4 text-meta text-muted">
                 {state === "moreFailed" ? (
                   <Button onClick={again}>{word("tryAgain")}</Button>

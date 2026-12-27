@@ -1,6 +1,7 @@
 import type { JSX } from "one/jsx"
 import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
+import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
 
 /** The box of a text field, for one whose name is said elsewhere. */
@@ -40,12 +41,15 @@ export function Field({
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
   const shared = {
+    ...firstField(input),
     id,
     value,
     // Empty, dir=auto is LTR: follow the page until something is typed.
     ...(before || code ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
+    // Android reads the placeholder in the place of a <label>: "name@example.com" for "Email".
+    ...(process.env.ONE_PLATFORM === "android" ? { "aria-label": label } : {}),
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),
   }
   const line = error ? "border-danger" : "border-control"
@@ -65,16 +69,6 @@ export function Field({
         ) : (
           // What stands in the box is on the left of a handle and at the end of a password, in Arabic too.
           <div className="relative min-w-0 flex-1" {...(before ? { dir: "ltr" } : {})}>
-            {before ? (
-              <span
-                aria-hidden="true"
-                className="absolute inset-y-0 flex items-center text-body text-muted"
-                // Inline: the classes for start and end follow the page's direction, not this box's.
-                style={{ insetInlineStart: 16 }}
-              >
-                {before}
-              </span>
-            ) : null}
             <input
               {...input}
               {...shared}
@@ -87,6 +81,17 @@ export function Field({
               )}
               {...(before ? { style: { paddingInlineStart: 36 } } : {})}
             />
+            {/* After the field: natively what comes later is drawn over what came before. */}
+            {before ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 flex items-center text-body text-muted"
+                // Inline: the classes for start and end follow the page's direction, not this box's.
+                style={{ insetInlineStart: 16 }}
+              >
+                {before}
+              </span>
+            ) : null}
             {inside ? <div className="absolute inset-y-0 end-1 flex items-center">{inside}</div> : null}
           </div>
         )}

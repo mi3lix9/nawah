@@ -5,7 +5,7 @@ import { useRef } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
-import { type AllKey, t } from "../../i18n.ts"
+import { type AllKey, iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, IconButton, Menu, press, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
@@ -50,9 +50,7 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
           <PersonAvatar person={me} size={40} dot={status.dnd ? "dnd" : status.presence} />
           <span className="min-w-0 flex-1">
             <bdi className="block">{me.displayName}</bdi>
-            <bdi dir="ltr" className="block text-meta font-normal text-muted">
-              @{me.handle}
-            </bdi>
+            <span className="block text-meta font-normal text-muted">{iso(`@${me.handle}`)}</span>
           </span>
         </span>
       }

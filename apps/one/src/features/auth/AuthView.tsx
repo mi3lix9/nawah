@@ -554,7 +554,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
                       className="inline-flex min-h-hit items-center rounded-pill bg-accent-soft px-4 text-sub font-medium text-accent-text"
                       onClick={() => s.change("handle", h)}
                     >
-                      <bdi dir="ltr">@{h}</bdi>
+                      {iso(`@${h}`)}
                     </button>
                   ))}
                 </div>

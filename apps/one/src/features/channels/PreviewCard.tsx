@@ -1,5 +1,5 @@
 import type { ChannelPreview } from "@nawah/contracts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { Button } from "../../ui/index.ts"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { subscribersLabel } from "./data.ts"
@@ -26,7 +26,7 @@ export const PreviewCard = ({
       {p.channel.handle ? (
         <>
           {" · "}
-          <bdi dir="ltr">@{p.channel.handle}</bdi>
+          {iso(`@${p.channel.handle}`)}
         </>
       ) : null}
     </p>

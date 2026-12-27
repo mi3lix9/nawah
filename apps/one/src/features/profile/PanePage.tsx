@@ -8,7 +8,7 @@ export const PanePage = ({ title, end, children }: { title: string; end?: ReactN
   const { single } = useShell()
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <PageHeader title={title} className="max-w-170 py-2" end={end} {...(single ? { onBack: back } : {})} />
+      <PageHeader title={title} className="max-w-170" end={end} {...(single ? { onBack: back } : {})} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
         <div className="mx-auto flex w-full max-w-170 flex-col gap-2 px-3 pt-1 pb-10">{children}</div>

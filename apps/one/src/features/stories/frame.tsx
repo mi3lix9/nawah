@@ -40,6 +40,18 @@ export const AUDIENCE_ICON: Readonly<Record<StoryAudience["_tag"], IconName>> = 
   selected: "userCheck",
   groups: "users",
 }
+/** What a field on black or on a color says while it is empty. */
+export const HINT = "placeholder:text-stage-hint placeholder:opacity-100"
 /** A field and a soft button on black. */
-export const FIELD =
-  "bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink placeholder:text-stage-ink placeholder:opacity-75"
+export const FIELD = `bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink ${HINT}`
+
+const ANDROID = process.env.ONE_PLATFORM === "android"
+/** The field's own hint, or none where `StageHint` draws it. */
+export const hintOf = (words: string) => (ANDROID ? {} : { placeholder: words })
+/** Android draws every placeholder in the system's grey, unreadable here (One 3.11.1): this lies over the empty field. */
+export const StageHint = ({ words, value, className }: { words: string; value: string; className: string }) =>
+  ANDROID && value === "" ? (
+    <span aria-hidden="true" className={cn("pointer-events-none absolute text-stage-hint", className)}>
+      {words}
+    </span>
+  ) : null

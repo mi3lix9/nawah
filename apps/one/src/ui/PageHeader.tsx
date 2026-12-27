@@ -3,7 +3,10 @@ import { cn } from "./cn.ts"
 import { IconButton } from "./IconButton.tsx"
 import { word } from "./words.ts"
 
-/** The top of a page. It lines up with the page's column. `end`: its buttons, or "Saved". */
+/**
+ * The top of a page, lined up with its column. The shell leaves the room for the system's bar. `end`: its buttons, or
+ * "Saved".
+ */
 export function PageHeader({
   title,
   onBack,
@@ -17,10 +20,7 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={cn(
-        "mx-auto flex min-h-16 w-full max-w-column shrink-0 items-center gap-1 px-3 pt-[env(safe-area-inset-top)]",
-        className,
-      )}
+      className={cn("mx-auto flex min-h-16 w-full max-w-column shrink-0 items-center gap-1 px-3 py-2", className)}
     >
       {onBack ? <IconButton label={word("back")} icon="back" onClick={onBack} /> : null}
       <h1 className="m-0 min-w-0 flex-1 px-1 text-title leading-tight font-bold wrap-anywhere">{title}</h1>
