@@ -47,6 +47,7 @@ export function MenuSurface({
   still,
   opener,
   lift,
+  onLanded,
   onGone,
   above,
   header,
@@ -63,6 +64,7 @@ export function MenuSurface({
   byKey?: boolean
   opener?: unknown
   lift?: ReactNode
+  onLanded?: () => void
   onGone?: () => void
   /** While true a press picks nothing. */
   still?: () => boolean
@@ -116,6 +118,7 @@ export function MenuSurface({
       anchor={anchor}
       opener={opener}
       lift={lift}
+      onLanded={onLanded}
       onGone={onGone}
       side={side}
       align={align}

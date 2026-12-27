@@ -139,3 +139,33 @@ test(
   },
   LONG,
 )
+
+test(
+  "a lifted message is back in its place before its menu has left",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SHEET)
+    const at = await until("a message", () =>
+      app.read<{ x: number; y: number } | null>(
+        'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y + box(e).h < 700); return e ? { x: box(e).x + 20, y: box(e).y + box(e).h - 12 } : null',
+      ),
+    )
+    for (const type of ["mousePressed", "mouseReleased"])
+      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    await comes(() => surfaces(app), 1)
+    await sleep(SHEET)
+    expect(await app.read<number>('return document.querySelectorAll("[data-lifted]").length')).toBe(1)
+    const first = await app.read<string>(`
+      const there = (s) => document.querySelector(s) !== null
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+      return new Promise((done) => {
+        const step = () =>
+          !there("[data-lifted]") ? done(there("[data-surface]") ? "message" : "both") : requestAnimationFrame(step)
+        requestAnimationFrame(step)
+      })`)
+    expect(first).toBe("message")
+    await comes(() => surfaces(app), 0)
+  },
+  LONG,
+)

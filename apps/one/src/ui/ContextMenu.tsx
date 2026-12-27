@@ -105,6 +105,7 @@ export function ContextMenu({
         still={() => held.current}
         opener={box}
         lift={lifts ? children : undefined}
+        onLanded={() => setAway(false)}
         onGone={() => setAway(false)}
         onClose={() => {
           if (held.current) return
