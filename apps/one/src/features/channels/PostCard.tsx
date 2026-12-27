@@ -111,7 +111,7 @@ const Meta = ({ m, channel }: { m: Message; channel: Channel }) => {
 /** 44 to press, 32 to look at: the pill is drawn inside the button. */
 const reaction = "flex h-hit min-w-hit items-center"
 const pill =
-  "flex h-8 min-w-full items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold whitespace-nowrap"
+  "flex h-8 min-w-hit items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold whitespace-nowrap"
 
 const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) => {
   const me = useSlice((s) => s.me?.person.id)

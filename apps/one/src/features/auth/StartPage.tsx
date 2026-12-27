@@ -4,10 +4,10 @@ import type { InviteFace } from "@nawah/client"
 import type { ServerInfo } from "@nawah/contracts"
 import { colorFor, initials } from "@nawah/ui/names"
 import { locale } from "@nawah/ui/i18n"
-import { One } from "one"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { Wallpaper } from "../../app/Pane.tsx"
+import { restart } from "../../app/restart" // no extension: the platform file wins
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
 import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
@@ -117,7 +117,7 @@ export const Joining = ({ view, person }: { view: InviteFace; person: boolean })
 /** The language is read once, at the start: the other one starts the app again, as in Settings. */
 const switchLanguage = () => {
   writePref("locale", locale() === "ar" ? "en" : "ar")
-  void One.Updates.reload().catch(() => {})
+  restart()
 }
 const Language = () => (
   <button
