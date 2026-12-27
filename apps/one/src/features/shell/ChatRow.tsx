@@ -84,6 +84,9 @@ const stateOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) =>
     nowLineOf(store, row)?.needsMe ? t("sum.waitsOnYou") : null,
   ].filter(Boolean)
 
+/** A row drawn this soon after its last message is drawn because of it. */
+const JUST_NOW = 1500
+
 const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; muted: boolean; now: number }) => {
   const { store } = useSessionState()
   const unread = isUnread(row)
@@ -93,6 +96,8 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
   /** It counts: unread at the level I chose, and not muted. */
   const loud = rowCounts(store, row, now)
   const chat = row.type === "group" ? row.singleRoomConversationId : row.conversation.id
+  // A message that has just come may bring its chat up from below, where it wasn't drawn.
+  const [fresh] = useState(() => Date.now() - time < JUST_NOW)
   /** What I began to write there and didn't send. An Approval that waits comes first. */
   const draft = useUi((u) => (chat === null ? "" : (u.drafts[chat] ?? "").trim()))
   const drafted = draft !== "" && preview.tone !== "warn"
@@ -160,14 +165,14 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
             {t("home.you")}
           </span>
         ) : null}
-        {unread || row.mentioned ? (
-          <Badge
-            mention={row.mentioned}
-            {...(unread ? { count: countOf(store, row, now) } : {})}
-            tone={loud ? "accent" : "muted"}
-            label=""
-          />
-        ) : null}
+        <Badge
+          shown={unread || row.mentioned}
+          fresh={fresh}
+          mention={row.mentioned}
+          count={unread ? countOf(store, row, now) : undefined}
+          tone={loud ? "accent" : "muted"}
+          label=""
+        />
       </span>
     </span>
   )
@@ -179,16 +184,16 @@ const Face = ({ row, now }: { row: HomeRow; now: number }) => {
   return (
     <span className="relative shrink-0">
       <RowPhoto row={row} now={now} size={useRowAvatar()} />
-      {isUnread(row) || row.mentioned ? (
-        <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
-          <Badge
-            {...(row.mentioned ? { mention: true } : { count: countOf(store, row, now) })}
-            tone={rowCounts(store, row, now) ? "accent" : "muted"}
-            label=""
-            className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
-          />
-        </span>
-      ) : null}
+      <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
+        <Badge
+          shown={isUnread(row) || row.mentioned}
+          mention={row.mentioned}
+          count={row.mentioned ? undefined : countOf(store, row, now)}
+          tone={rowCounts(store, row, now) ? "accent" : "muted"}
+          label=""
+          className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
+        />
+      </span>
     </span>
   )
 }

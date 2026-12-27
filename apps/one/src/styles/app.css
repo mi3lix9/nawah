@@ -237,7 +237,7 @@ button:not(:disabled) {
   outline: 3px solid var(--accent-text);
   outline-offset: 2px;
 }
-/* features/conversation/message/atRest.ts */
+/* motion/atRest.ts */
 .at-rest {
   transform: none !important;
   opacity: 1 !important;

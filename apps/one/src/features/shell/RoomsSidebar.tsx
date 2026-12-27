@@ -141,18 +141,15 @@ const News = ({
   mentioned?: boolean
   /** Muted, or below its level: grey. */
   quiet?: boolean
-}) =>
-  mentioned ? (
-    <Badge mention label={t("common.mentionsYou")} />
-  ) : unread ? (
-    <>
-      <span
-        aria-hidden="true"
-        className={cn("h-2.5 w-2.5 shrink-0 rounded-pill", quiet ? "bg-control" : "bg-accent")}
-      />
-      <span className="sr-only">{t("common.unread")}</span>
-    </>
-  ) : null
+}) => (
+  <Badge
+    shown={mentioned || unread}
+    dot={!mentioned}
+    mention={mentioned}
+    tone={quiet ? "muted" : "accent"}
+    label={t(mentioned ? "common.mentionsYou" : "common.unread")}
+  />
+)
 
 const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
   const session = useSession()

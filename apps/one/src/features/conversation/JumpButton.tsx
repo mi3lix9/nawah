@@ -43,11 +43,9 @@ export const JumpButton = ({
         <GlassFill />
         <Icon name="arrowDown" size={22} />
       </button>
-      {newer > 0 ? (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-2.5 flex justify-center">
-          <Badge count={newer} label={String(newer)} />
-        </span>
-      ) : null}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-2.5 flex justify-center">
+        <Badge shown={newer > 0} count={newer} label={String(newer)} />
+      </span>
     </div>
   )
 }

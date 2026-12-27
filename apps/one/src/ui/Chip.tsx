@@ -37,7 +37,7 @@ export function Chip({
       >
         {icon ? <Icon name={icon} size={18} /> : null}
         {label}
-        {count ? <Badge count={count} label={countLabel ?? String(count)} tone={on ? "accent" : "muted"} /> : null}
+        <Badge shown={!!count} count={count} label={countLabel ?? String(count ?? "")} tone={on ? "accent" : "muted"} />
       </span>
     </button>
   )
