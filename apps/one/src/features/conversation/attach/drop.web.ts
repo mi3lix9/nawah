@@ -1,6 +1,6 @@
-// Files dropped onto the page or pasted (an image from the clipboard) while a conversation is open.
-import { MAX_ALBUM } from "@nawah/contracts"
-import { useEffect, useRef, useState } from "react"
+// Files dropped or pasted (an image from the clipboard) while a conversation is open. With a Thread beside it, the pane
+// under the pointer, or the one with the keyboard, takes them.
+import { type RefObject, useEffect, useRef, useState } from "react"
 import { kindOfType } from "@nawah/client"
 import type { Picked } from "./picked.ts"
 
@@ -26,51 +26,85 @@ const toPicked = async (f: File): Promise<Picked> => {
   }
 }
 
-/** Calls `onFiles` with dropped or pasted files; true while files are dragged over the page. */
-export const useFileDrop = (enabled: boolean, onFiles: (files: ReadonlyArray<Picked>) => void) => {
+interface Taker {
+  readonly pane: RefObject<HTMLElement | null>
+  /** Asked as the files land: they belong to the conversation that is open then. */
+  readonly taker: () => (files: ReadonlyArray<Picked>) => void
+  readonly over: (over: boolean) => void
+}
+/** The conversations on screen that take files, the first drawn first. */
+const takers: Array<Taker> = []
+const boxOf = (x: Taker) => x.pane.current?.closest("[data-pane]") ?? null
+const takerAt = (target: EventTarget | null) =>
+  takers.find((x) => target instanceof Node && boxOf(x)?.contains(target)) ??
+  takers.find((x) => boxOf(x)?.checkVisibility({ visibilityProperty: true }) && !boxOf(x)?.closest("[inert]"))
+
+let shown: Taker | null = null
+const show = (x: Taker | null) => {
+  if (x === shown) return
+  shown?.over(false)
+  shown = x
+  x?.over(true)
+}
+const take = (x: Taker | undefined, list: FileList | null | undefined) => {
+  const files = [...(list ?? [])]
+  if (!x || files.length === 0) return false
+  const give = x.taker()
+  void Promise.all(files.map(toPicked)).then(give)
+  return true
+}
+
+const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false
+/** A dialog of something else is open: what is dropped isn't for the conversation behind it. */
+const elsewhere = () => document.querySelector("[data-surface]") !== null
+let depth = 0
+const onEnter = (e: DragEvent) => {
+  if (!hasFiles(e) || elsewhere()) return
+  depth++
+  show(takerAt(e.target) ?? null)
+}
+const onLeave = () => {
+  depth = Math.max(0, depth - 1)
+  if (depth === 0) show(null)
+}
+const onOver = (e: DragEvent) => hasFiles(e) && e.preventDefault()
+const onDrop = (e: DragEvent) => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  depth = 0
+  show(null)
+  if (!elsewhere()) take(takerAt(e.target), e.dataTransfer?.files)
+}
+const onPaste = (e: ClipboardEvent) => {
+  if (!elsewhere() && take(takerAt(e.target), e.clipboardData?.files)) e.preventDefault()
+}
+const listen = (on: boolean) => {
+  const f = on ? "addEventListener" : "removeEventListener"
+  window[f]("dragenter", onEnter as EventListener)
+  window[f]("dragleave", onLeave)
+  window[f]("dragover", onOver as EventListener)
+  window[f]("drop", onDrop as EventListener)
+  // Before the editor's own paste, which takes only text.
+  document[f]("paste", onPaste as EventListener, true)
+}
+
+/** Calls `onFiles` with files dropped or pasted on the conversation `pane` is in; true while they are dragged over it. */
+export const useFileDrop = (
+  enabled: boolean,
+  pane: RefObject<HTMLElement | null>,
+  onFiles: (files: ReadonlyArray<Picked>) => void,
+) => {
   const [over, setOver] = useState(false)
-  const cb = useRef(onFiles)
-  cb.current = onFiles
+  const latest = useRef(onFiles)
+  latest.current = onFiles
   useEffect(() => {
     if (!enabled) return
-    const take = (list: FileList | null | undefined) => {
-      const files = [...(list ?? [])].slice(0, MAX_ALBUM)
-      if (files.length > 0) void Promise.all(files.map(toPicked)).then((p) => cb.current(p))
-      return files.length > 0
-    }
-    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false
-    let depth = 0
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth++
-      setOver(true)
-    }
-    const leave = () => {
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setOver(false)
-    }
-    const overIt = (e: DragEvent) => hasFiles(e) && e.preventDefault()
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      depth = 0
-      setOver(false)
-      take(e.dataTransfer?.files)
-    }
-    const paste = (e: ClipboardEvent) => {
-      if (take(e.clipboardData?.files)) e.preventDefault()
-    }
-    window.addEventListener("dragenter", enter)
-    window.addEventListener("dragleave", leave)
-    window.addEventListener("dragover", overIt)
-    window.addEventListener("drop", drop)
-    document.addEventListener("paste", paste)
+    const mine: Taker = { pane, taker: () => latest.current, over: setOver }
+    if (takers.push(mine) === 1) listen(true)
     return () => {
-      window.removeEventListener("dragenter", enter)
-      window.removeEventListener("dragleave", leave)
-      window.removeEventListener("dragover", overIt)
-      window.removeEventListener("drop", drop)
-      document.removeEventListener("paste", paste)
+      if (shown === mine) show(null)
+      takers.splice(takers.indexOf(mine), 1)
+      if (takers.length === 0) listen(false)
     }
   }, [enabled])
   return over

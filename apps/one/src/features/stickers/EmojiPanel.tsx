@@ -4,18 +4,19 @@ import type { Sticker } from "@nawah/contracts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Tabs } from "../../ui/index.ts"
+import { Segmented } from "../../ui/index.ts"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
-import { type StickerHold, StickersTab } from "./StickersTab.tsx"
+import { StickersTab } from "./StickersTab.tsx"
 
 export const EmojiPanel = ({
   onEmoji,
   onSticker,
-  hold,
+  onInText,
 }: {
   onEmoji: (char: string) => void
   onSticker: (sticker: Sticker) => void
-  hold?: StickerHold
+  /** The composer's: a sticker can go in the text instead, and new ones are made here. */
+  onInText?: (sticker: Sticker) => void
 }) => {
   const recent = useUi((u) => u.recentEmoji)
   const picked = useUi((u) => u.panelTab)
@@ -24,25 +25,31 @@ export const EmojiPanel = ({
   return (
     <>
       {store.stickers === null ? null : (
-        // The editor keeps its caret.
-        <div className="shrink-0 bg-[var(--bg)] p-2" onMouseDown={(e) => e.preventDefault()}>
-          <Tabs
-            label={t("stickers.title")}
+        <div className="shrink-0 px-2 pt-2">
+          <Segmented
+            tabs
+            label={t("write.panel")}
             value={tab}
-            onValueChange={(v) => setUi({ panelTab: v === "stickers" ? "stickers" : "emoji" })}
-            tabs={[
+            onPick={(panelTab) => setUi({ panelTab })}
+            options={[
               { value: "emoji", label: t("emoji") },
               { value: "stickers", label: t("stickers.tab") },
             ]}
-            className="flex w-full"
           />
         </div>
       )}
-      {tab === "stickers" ? (
-        <StickersTab onPick={onSticker} hold={hold} />
-      ) : (
-        <EmojiPicker recent={recent} onPick={onEmoji} />
-      )}
+      <div
+        {...(store.stickers === null
+          ? {}
+          : { role: "tabpanel", "aria-label": t(tab === "emoji" ? "emoji" : "stickers.tab") })}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {tab === "stickers" ? (
+          <StickersTab onPick={onSticker} onInText={onInText} />
+        ) : (
+          <EmojiPicker recent={recent} onPick={onEmoji} />
+        )}
+      </div>
     </>
   )
 }

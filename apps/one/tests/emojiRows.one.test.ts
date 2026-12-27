@@ -27,8 +27,9 @@ test("rows: a header, then its cells, counted through the list", () => {
   expect(rowOf(rows, 2)).toBe(1)
   expect(rowOf(rows, 12)).toBe(4)
   expect(rowOf(rows, 13)).toBe(-1)
-  expect(columnsFor(320)).toBe(8)
-  expect(columnsFor(700)).toBe(15)
+  // Never narrower than a finger.
+  expect([288, 320, 374, 700].map((w) => (w - 12) / columnsFor(w) >= 44)).toEqual([true, true, true, true])
+  expect(columnsFor(374)).toBe(8)
 })
 
 test("arrows cross sections, keep to short rows, and stop at the ends", () => {

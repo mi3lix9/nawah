@@ -259,6 +259,8 @@ export interface Ui {
   readonly botDrawer: boolean
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
+  /** A recording I walked away from, by the draft key it was made under: it waits there to be sent or thrown away. */
+  readonly voiceDrafts: Readonly<Record<string, Picked>>
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
   /** The message being edited, and the composer (its draft key) that edits it. Its text is the draft under
@@ -333,6 +335,8 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId: string | null
   readonly failed: boolean
+  /** No connection: it goes by itself when there is one (`composer/Outbox.tsx`). */
+  readonly waiting?: boolean
   /** Why, in words. */
   readonly error?: string
   /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
@@ -345,8 +349,13 @@ export interface Pending {
   readonly topicId?: string | null
   /** The link to preview: null when the composer's × took it away; absent lets the server pick the first. */
   readonly linkPreview?: LinkChoice
-  /** "internal": a note for the room's members, never sent through a Connection. */
-  readonly visibility?: "internal"
+  /** "internal": a note for the room's members, never sent through a Connection. Always said, so no kind of message can
+   *  forget it. */
+  readonly visibility: "internal" | null
+  /** Its server may have it: it was asked, and the answer didn't come. */
+  readonly tried?: boolean
+  /** The part of a long text before this one: this goes after it. */
+  readonly after?: string
   /** Stickers over their emoji in `body`. */
   readonly stickers?: ReadonlyArray<MessageSticker>
 }
@@ -388,6 +397,7 @@ let state: Ui = {
   botThreadsQuery: "",
   botDrawer: false,
   replyingTo: {},
+  voiceDrafts: {},
   linkDismissed: {},
   editing: null,
   goneIds: [],
@@ -441,7 +451,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
 const initial = state
 
 const listeners = new Set<() => void>()
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+export const subscribeUi = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 export const getUi = () => state
 
@@ -466,7 +476,7 @@ onForgetAccount(() => {
 onForgetPerson(() => setUi({ lastSearches: [] }))
 
 /** A slice of the UI state; re-renders when it changes (return a stored value or a primitive, not a new object). */
-export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))
+export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribeUi, () => select(state))
 
 export const openSheet = (sheet: Sheet | null) => setUi({ sheet })
 /** New Bot from its first question; `homeGroupId`: for that Group. */

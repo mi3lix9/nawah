@@ -29,12 +29,12 @@ export type GridRow =
     }
 
 export const HEADER = 30
-export const ROW = 40
+export const ROW = 46
 
 export const heightOf = (r: GridRow) => (r.kind === "header" ? HEADER : ROW)
 
-/** 8 to a row on a phone; more where the panel is wide. */
-export const columnsFor = (width: number) => Math.max(8, Math.floor(width / 46))
+/** As many as fit with room for a finger: 8 on most phones, 6 on the narrowest. */
+export const columnsFor = (width: number) => Math.max(5, Math.floor((width - 12) / 44))
 
 export const gridRows = (sections: ReadonlyArray<Section>, columns: number): ReadonlyArray<GridRow> => {
   const rows: Array<GridRow> = []

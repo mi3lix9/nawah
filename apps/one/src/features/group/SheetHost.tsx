@@ -14,12 +14,9 @@ import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
 import { isSettingsSheet, SettingsSheets } from "../settings/SettingsSheets.tsx"
-import { packOf, stickerLibrary, type Store } from "@nawah/client"
+import type { Store } from "@nawah/client"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
-import { StickerPackSheet } from "../stickers/PackSheet.tsx"
-import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
-import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
-import { NewStickerPackSheet } from "../stickers/StickersPage.tsx"
+import { isStickerSheet, StickerSheets } from "../stickers/StickerSheets.tsx"
 import { ConversationSheets, isConversationSheet } from "../conversation/sheets.tsx"
 import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
@@ -27,16 +24,6 @@ const close = () => openSheet(null)
 
 const titleOf = (s: SheetT, store: Store) => {
   switch (s._tag) {
-    case "StickerPack":
-      return t("stickers.pack")
-    case "StickerEditor":
-      return t(s.sticker ? "stickers.editTitle" : "stickers.newTitle")
-    case "EditStickerPack":
-      return packOf(stickerLibrary(store), s.packId)?.name ?? t("stickers.pack")
-    case "NewStickerPack":
-      return t("stickers.newPack")
-    case "SavedStickers":
-      return t("stickers.savedTitle")
     case "HtmlPage":
       return s.title
     case "BotSettings":
@@ -64,16 +51,6 @@ const Body = ({ s }: { s: SheetT }) => {
       return <HtmlPageSheet />
     case "EditAutomation":
       return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
-    case "StickerPack":
-      return <StickerPackSheet key={`${s.packId}-${s.sticker?.id}`} s={s} />
-    case "StickerEditor":
-      return <StickerEditorSheet key={s.sticker?.id ?? s.sources[0]?.key} s={s} />
-    case "EditStickerPack":
-      return <EditStickerPackSheet key={s.packId} s={s} />
-    case "NewStickerPack":
-      return <NewStickerPackSheet s={s} />
-    case "SavedStickers":
-      return <SavedStickersSheet />
     case "MySummaries":
       return <MySummariesSheet key={s.groupId} groupId={s.groupId} />
     default:
@@ -88,20 +65,17 @@ const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) =>
   return bot && s.groupId ? <TaskEditor bot={bot} id={s.automationId} done={close} /> : null
 }
 
-/** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header.
- *  `back`: a Back arrow before the title, to the sheet this one was opened from; on a full phone screen it is the only arrow. */
-const Header = ({ title, full, back }: { title: string; full: boolean; back: (() => void) | null }) => {
+/** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header. */
+const Header = ({ title, full }: { title: string; full: boolean }) => {
   const phone = useMobile()
   return (
     <header
       className={cn(
         "flex items-center justify-between border-b border-[var(--rule)] px-5 py-3",
-        back && "gap-2 ps-2",
         full &&
           "max-md:sticky max-md:top-0 max-md:z-10 max-md:justify-start max-md:gap-2 max-md:bg-[var(--bg)] max-md:px-2",
       )}
     >
-      {back ? <IconButton label={t("common.back")} icon="back" onClick={back} /> : null}
       <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h2>
       {full ? (
         <button
@@ -109,7 +83,6 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           aria-label={t("common.close")}
           className={cn(
             "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first max-md:h-11 max-md:w-11",
-            back && "max-md:hidden",
           )}
           onClick={close}
         >
@@ -127,17 +100,17 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
   )
 }
 
-/** The sheet this one was opened from. A Group's own are over its settings page, which is still there under them. */
-const backOf = (s: SheetT) =>
-  s._tag === "StickerEditor" && s.packId
-    ? () => openSheet({ _tag: "EditStickerPack", packId: s.packId!, groupId: s.groupId })
-    : null
-
 export const SheetHost = () => {
   const asked = useUi((u) => u.sheet)
   // Those draw their own frame.
   const s =
-    isConversationSheet(asked) || isGroupSheet(asked) || isFeedSheet(asked) || isSettingsSheet(asked) ? null : asked
+    isConversationSheet(asked) ||
+    isGroupSheet(asked) ||
+    isFeedSheet(asked) ||
+    isSettingsSheet(asked) ||
+    isStickerSheet(asked)
+      ? null
+      : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
@@ -179,9 +152,6 @@ export const SheetHost = () => {
         full={full}
         className={cn(
           s?._tag === "MySummaries" && "md:max-w-[440px]",
-          (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
-          (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
-            "md:max-w-[480px]",
           // One size, whatever the section holds or loads.
           (bot || own || s?._tag === "EditAutomation") &&
             "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
@@ -195,12 +165,13 @@ export const SheetHost = () => {
           own
         ) : s ? (
           <>
-            <Header title={titleOf(s, store)} full={full} back={backOf(s)} />
+            <Header title={titleOf(s, store)} full={full} />
             <Body s={s} />
           </>
         ) : null}
       </Sheet>
       <ConversationSheets />
+      <StickerSheets />
       <FeedSheets />
       <GroupSheets />
       <SettingsSheets sheet={asked} />
