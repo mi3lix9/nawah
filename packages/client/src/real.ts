@@ -13,6 +13,7 @@ import {
   ServerInfo,
   SessionResponse,
   SummariesRule,
+  PushRpcs,
   SummaryRpcs,
   TicketResponse,
   Unauthenticated,
@@ -47,6 +48,7 @@ import {
   type SummarySignal,
   type TokenStore,
 } from "./NawahClient.ts"
+import { authFailed } from "./authWords.ts"
 
 const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String), field: Schema.optional(SignUpField) })
 
@@ -58,7 +60,7 @@ const post = (url: string, body: unknown, token: string | null) =>
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body ?? {}),
       }),
-    catch: () => new AuthFailed({ message: tClient("fail.unreachable") }),
+    catch: () => new AuthFailed({ message: tClient("auth.err.unreachable"), code: "unreachable" }),
   })
 
 const readJson =
@@ -67,18 +69,11 @@ const readJson =
     Effect.gen(function* () {
       const json = yield* Effect.tryPromise({
         try: () => (res.status === 204 ? Promise.resolve({}) : res.json()),
-        catch: () => new AuthFailed({ message: `The server answered ${res.status}.` }),
+        catch: () => authFailed({ message: null, status: res.status }),
       })
       if (!res.ok) {
-        const body = Schema.decodeUnknownOption(ErrorBody)(json)
-        return yield* new AuthFailed({
-          field: Option.getOrUndefined(Option.flatMap(body, (b) => Option.fromNullishOr(b.field))),
-          message: Option.flatMap(body, (b) => Option.fromNullishOr(b.message)).pipe(
-            Option.getOrElse(() =>
-              res.status === 401 ? "Wrong email or password." : `The server answered ${res.status}.`,
-            ),
-          ),
-        })
+        const body = Option.getOrUndefined(Schema.decodeUnknownOption(ErrorBody)(json))
+        return yield* authFailed({ message: body?.message ?? null, status: res.status, field: body?.field })
       }
       return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
         Effect.mapError(() => new AuthFailed({ message: tClient("fail.unexpected") })),
@@ -174,10 +169,9 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, ChatRpcs), { flatten: true }).pipe(
-            Effect.provideContext(ctx),
-            Scope.provide(scope),
-          )
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
+            flatten: true,
+          }).pipe(Effect.provideContext(ctx), Scope.provide(scope))
           // Dropped before it ever opened (a refused session): nobody waits for this socket any more.
           yield* Scope.addFinalizer(scope, Deferred.die(opened, "closed"))
           return { rpc, opened }
@@ -334,6 +328,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         resetPassword: (input) => session("reset-password", input),
         invitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
+        channelInvitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/cj/${code}`)}`, Schema.NullOr(PageMeta)),
         personInvitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(personInvitePath(code))}`, Schema.NullOr(PageMeta)),
         inviteCard: (code) =>

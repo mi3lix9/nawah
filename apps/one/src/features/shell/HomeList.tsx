@@ -46,6 +46,7 @@ import {
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { useMuteClock } from "./clock.ts"
+import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
@@ -381,7 +382,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         />
         <StoryStack shown={folded || short} />
       </TabHeader>
-      {rail || short ? null : <StoryRow folded={folded} />}
+      {rail || short || store.home.length === 0 ? null : <StoryRow folded={folded} />}
       {rail ? null : (
         <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
           <FolderTabs store={store} folderId={folderId} now={now} />
@@ -410,10 +411,12 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           else if (folded && top <= 1) setFolded(false)
         }}
       >
-        {items.length === 0 ? (
+        {items.length === 0 && store.home.length === 0 && store.me !== null && mobile ? (
+          <FirstChats />
+        ) : items.length === 0 ? (
           <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
             {store.home.length === 0
-              ? t("home.empty")
+              ? t("first.here")
               : folderId !== null && q === "" && kind === "all"
                 ? t("folders.noChats")
                 : t("home.noMatch")}
@@ -443,6 +446,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
             )}
           </ul>
         )}
+        {rail || q !== "" || kind !== "all" || folderId !== null || store.home.length === 0 ? null : <MoreChats />}
       </nav>
     </div>
   )

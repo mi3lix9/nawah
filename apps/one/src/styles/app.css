@@ -413,3 +413,16 @@ dialog[open],
 :where([data-panes="2"], [data-panes="3"]) .feed-scroll-pill {
   mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
 }
+
+/* The welcome: the bar of the scene on screen fills while it plays; how long that takes comes from the scene. */
+@keyframes start-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+.start-fill {
+  animation: start-fill var(--fade-time) steps(100) both;
+}

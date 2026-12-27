@@ -49,6 +49,9 @@ export const usePhoto = (x: Photoed, group = false): string | null => {
   return url || null
 }
 
+/** For `usePhoto` while what it draws is still to come. */
+export const NO_PHOTO: Photoed = { id: "", photoUpdatedAt: null }
+
 /** A loaded photo by its key (PhotoView), or null. */
 export const usePhotoByKey = (key: string) => useSyncExternalStore(subscribe, () => photos.get(key) || null)
 

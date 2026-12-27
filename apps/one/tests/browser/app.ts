@@ -119,6 +119,11 @@ export const open = async (path: string, width: number, height: number) => {
       await view.press(key as never)
       await sleep(60)
     },
+    /** Types into what has the focus. */
+    type: async (text: string) => {
+      await view.cdp("Input.insertText", { text })
+      await sleep(30)
+    },
     has: (name: string) => read<boolean>(`return named(${JSON.stringify(name)}) !== undefined`),
     box: (id: string) => read<{ x: number; y: number; w: number; h: number }>(`return box(pane("${id}"))`),
     path: () => read<string>("return location.pathname + location.search"),

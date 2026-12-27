@@ -8,6 +8,7 @@ import { Button, Empty, Failed } from "../../ui/index.ts"
 import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
 import { AskClosed, AskComposer } from "../summaries/AskComposer.tsx"
 import { privateRows } from "../summaries/PrivateMessages.tsx"
@@ -178,6 +179,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             ) : (
               <>
                 <OfflineNote />
+                <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}
                 <Composer conversationId={conversationId} threadRootId={null} />
               </>

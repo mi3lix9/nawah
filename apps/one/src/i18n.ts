@@ -1,29 +1,21 @@
 // Words the web app shows. @nawah/ui and @nawah/client translate their own; user content, handles and commands stay as they are.
 import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
+import { startAr, startEn } from "./features/auth/words.ts"
 import { newBotAr, newBotEn } from "./features/new/words.ts"
 
 export const webEn = {
   // shell
   "tabs.label": "Sections",
   starting: "Starting Nawah…",
-  "offline.title": "Can't reach the server",
-  "offline.sub":
-    "Nawah couldn't reach {server}. Check your internet connection. It tries again by itself, and your chats open as soon as it answers.",
-  "offline.retry": "Try again",
   // server picker (native)
   "server.title": "Server",
   "server.change": "Change server",
   "server.demo": "Demo",
   "server.none": "No server chosen",
   "server.choose": "Choose a server",
-  "server.sub": "Enter your Nawah server's address, or try Nawah with demo data.",
-  "server.subReal": "Enter your Nawah server's address.",
-  "server.address": "Server address",
   "server.connect": "Connect",
   "server.checking": "Checking…",
-  "server.or": "or",
-  "server.useDemo": "Use demo data",
   "server.demoAbout": "Sample chats on this phone only.",
   "server.unreachable": "Can't reach {url}. Check the address and your connection.",
   "server.notNawah": "{url} doesn't look like a Nawah server.",
@@ -667,7 +659,6 @@ export const webEn = {
   "channel.commentsOnSub": "Subscribers and members of linked Groups can comment",
   "channel.inviteLink": "Invite link",
   "channel.resetLink": "Make a new link",
-  "channel.inviteGone": "This invite link doesn't work anymore.",
   "channel.role.owner": "Owner",
   "channel.role.admin": "Admin",
   "channel.role.subscriber": "Subscriber",
@@ -1756,22 +1747,13 @@ export const webEn = {
 export const webAr: Translation<typeof webEn> = {
   "tabs.label": "الأقسام",
   starting: "جارٍ تشغيل Nawah…",
-  "offline.title": "تعذّر الوصول إلى الخادم",
-  "offline.sub":
-    "لم يتمكن Nawah من الوصول إلى {server}. تحقّق من اتصالك بالإنترنت. سيعيد المحاولة تلقائيًا، وستفتح محادثاتك فور استجابته.",
-  "offline.retry": "إعادة المحاولة",
   "server.title": "الخادم",
   "server.change": "تغيير الخادم",
   "server.demo": "تجريبي",
   "server.none": "لم يُختر خادم",
   "server.choose": "اختر خادمًا",
-  "server.sub": "أدخل عنوان خادم Nawah الخاص بك، أو جرّب Nawah ببيانات تجريبية.",
-  "server.subReal": "أدخل عنوان خادم Nawah الخاص بك.",
-  "server.address": "عنوان الخادم",
   "server.connect": "اتصال",
   "server.checking": "جارٍ التحقق…",
-  "server.or": "أو",
-  "server.useDemo": "استخدام بيانات تجريبية",
   "server.demoAbout": "محادثات نموذجية على هذا الهاتف فقط.",
   "server.unreachable": "تعذّر الوصول إلى {url}. تحقّق من العنوان واتصالك.",
   "server.notNawah": "لا يبدو أن {url} خادم Nawah.",
@@ -2457,7 +2439,6 @@ export const webAr: Translation<typeof webEn> = {
   "channel.commentsOnSub": "يعلّق المشتركون وأعضاء المجموعات المرتبطة",
   "channel.inviteLink": "رابط الدعوة",
   "channel.resetLink": "إنشاء رابط جديد",
-  "channel.inviteGone": "رابط الدعوة هذا لم يعد يعمل.",
   "channel.role.owner": "المالك",
   "channel.role.admin": "مشرف",
   "channel.role.subscriber": "مشترك",
@@ -3709,7 +3690,7 @@ export const webAr: Translation<typeof webEn> = {
 export const iso = (s: string) => `\u2068${s}\u2069`
 
 /** The web's own words and the ones shared with the phone app. */
-export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn }
-export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr }
+export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn, ...startEn }
+export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr, ...startAr }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)
