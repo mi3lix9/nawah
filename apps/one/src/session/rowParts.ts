@@ -68,7 +68,7 @@ const changed = (a: Store, b: Store, quiet: ReadonlySet<keyof Store>) =>
 const MESSAGE_QUIET: ReadonlySet<keyof Store> = new Set<keyof Store>([
   ...(["home", "contacts", "people", "outsideContacts"] as const),
   ...(["typing", "inbox", "threadUnread", "summaries", "followUps", "folders", "feed", "feedPrefs"] as const),
-  ...(["statusRules", "connections", "privacy", "botRequests"] as const),
+  ...(["statusRules", "connections", "privacy"] as const),
 ])
 
 /** Nothing a message's row shows is different, but for the message itself: that comes to it as its own. */
@@ -89,6 +89,8 @@ export const sameForMessage = (a: Store, b: Store, m: Message): boolean =>
       }
       case "groups":
         return sameRooms(a, b)
+      case "botRequests":
+        return m.kind !== "bot-request"
       case "pins":
         return isMessagePinned(a, m) === isMessagePinned(b, m) && alike(pinOf(a, m), pinOf(b, m))
       case "conversations": {
