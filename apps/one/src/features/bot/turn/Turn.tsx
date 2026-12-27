@@ -201,14 +201,23 @@ interface PieceProps {
 }
 
 /** The Bot's own words, without the server's line about the end. */
-export const TurnText = ({ m, names, draw }: { m: Message } & Pick<PieceProps, "names" | "draw">) => {
+export const TurnText = ({
+  m,
+  names,
+  draw,
+  waits,
+}: {
+  m: Message
+  /** It waits for an answer: nothing is being written. */
+  waits: boolean
+} & Pick<PieceProps, "names" | "draw">) => {
   const { said } = turnEnd(m)
   if (said === "") return null
   const look = `${names.join()} ${m.mentions.length}`
   // Stickers are found by their place in the whole text, so that one isn't cut.
   if (m.stickers.length > 0) return <>{draw(parseMarkdown(said, names, m.stickers))}</>
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", m.streaming && "turn-caret")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", m.streaming && !waits && "turn-caret")}>
       {splitBlocks(said).map((text, i) => (
         // Pieces are only added at the end, so their place names them.
         <div key={i} dir="auto" className="flex min-w-0 flex-col gap-1.5">

@@ -69,7 +69,7 @@ const TabLink = (o: {
       aria-current={o.active ? "page" : undefined}
       onClick={o.active ? o.onAgain : () => haptic("select")}
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
+        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-label",
         press,
         o.stacked && "min-h-hit",
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
@@ -90,7 +90,7 @@ const TabLink = (o: {
           most={99}
           label=""
           place="absolute -top-1.5 start-3.5"
-          className="h-4.5 min-w-4.5 px-1 text-tiny"
+          className="h-4.5 min-w-4.5 px-1 text-label"
         />
       </span>
       <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>

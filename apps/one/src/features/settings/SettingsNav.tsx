@@ -125,14 +125,15 @@ const ProfileCard = ({ current }: { current: boolean }) => {
         href={href}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "flex min-w-0 items-center gap-4 rounded-card p-3 text-start text-ink",
+          // At large text "Edit" goes under the name, which would else break inside its words.
+          "flex min-w-0 flex-wrap items-center gap-4 rounded-card p-3 text-start text-ink",
           current ? "bg-selected" : "bg-bubble",
           press,
         )}
       >
         <PersonAvatar person={me} size={64} dot={status.dnd ? "dnd" : status.presence} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <b dir="auto" className="text-title leading-tight font-bold wrap-anywhere">
+        <span className="flex min-w-32 flex-1 flex-col">
+          <b dir="auto" className="text-title leading-tight font-bold wrap-break-word">
             {me.displayName}
           </b>
           <span className="self-start text-sub wrap-anywhere text-muted">{iso(`@${me.handle}`)}</span>

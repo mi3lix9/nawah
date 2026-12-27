@@ -560,3 +560,13 @@ test(
   },
   LONG,
 )
+
+test("the reply count of a Thread where an Approval waits says whose OK, before the Thread was ever opened", async () => {
+  const app = await open("/g/g_team", 390, 844)
+  await app.tap("releases")
+  await until("the reply line", () =>
+    app.read<boolean>(
+      'return [...document.querySelectorAll("[data-replies]")].some((e) => e.textContent.startsWith("Waits for \u2068Hussein"))',
+    ),
+  )
+}, 90_000)

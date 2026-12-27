@@ -393,3 +393,14 @@ test(
   },
   LONG,
 )
+
+test("a turn that waits for an Approval shows no writing cursor", async () => {
+  const app = await open("/", 390, 844)
+  await app.tap("Atlas, Bot")
+  await sleep(900)
+  await app.tap("New Thread")
+  await app.type("check the site")
+  await app.key("Enter")
+  await until("the Approval", () => app.has("Allow once"))
+  expect(await app.read<number>('return document.querySelectorAll(".turn-caret").length')).toBe(0)
+}, 90_000)

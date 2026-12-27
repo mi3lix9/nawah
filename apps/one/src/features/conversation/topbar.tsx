@@ -115,7 +115,7 @@ export const ChatTitle = (o: {
     </span>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1.5">
-        <span dir="auto" className="truncate text-name leading-tight font-semibold">
+        <span dir="auto" className="truncate text-head leading-tight font-semibold">
           {o.name}
         </span>
         {o.after}
@@ -125,7 +125,7 @@ export const ChatTitle = (o: {
           // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around.
           {...(o.live ? {} : { dir: "auto" as const })}
           {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
-          className="block truncate text-meta leading-tight font-normal text-ink-2"
+          className="block truncate text-headsub leading-tight font-normal text-ink-2"
         >
           {o.sub}
         </span>

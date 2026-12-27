@@ -14,6 +14,7 @@ import {
 } from "./theme.ts"
 import {
   bounce,
+  capped,
   darkVars,
   fadeMs,
   type LayoutSize,
@@ -57,6 +58,13 @@ describe("tokens.ts and tokens.css say the same", () => {
     ] as const)
       for (const [name, value] of Object.entries(group))
         assert.strictEqual(px(root[`${prefix}${name.replace(".", "_")}`]!), value, `--${prefix}${name}`)
+  })
+
+  it("a capped text is its type until the reader's size passes its cap", () => {
+    for (const [name, c] of Object.entries(capped)) {
+      assert.strictEqual(root[`type-${name}`], `var(--type-${c.of})`)
+      assert.isAtLeast(c.most, type[c.of])
+    }
   })
 
   it("native's copy of the dark block", () => {

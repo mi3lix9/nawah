@@ -18,9 +18,8 @@ const subscribe = (changed: () => void) =>
     changed()
   })
 
-/** Screens from before the rebuild write most sizes in pixels, which don't follow this: past here the two no longer go
- *  together. The limit goes when the last of them is rebuilt (tokens-allowed.json is empty). */
-const MOST = 1.3
+/** As far as the app follows: WCAG 1.4.4 asks for 200%. A place that can't hold that caps itself (`cappedText`). */
+const MOST = 2
 
 export const useTextScale = () => useSyncExternalStore(subscribe, () => Math.min(MOST, scale))
 

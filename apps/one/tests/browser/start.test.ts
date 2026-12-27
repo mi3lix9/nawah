@@ -208,3 +208,11 @@ test("signing out ends this browser's notifications, whatever the server says", 
   )
   await comes(() => app.read<number>("return window.ended"), 1)
 })
+
+test("an invite opened signed out has Back, to the start without the invite", async () => {
+  const app = await start("/join/welcome?signedout")
+  await until("the Group", () => app.has("Join Group"))
+  await app.tap("Back")
+  await until("the welcome", () => app.has("Get started"))
+  expect(await app.path()).not.toContain("join")
+})

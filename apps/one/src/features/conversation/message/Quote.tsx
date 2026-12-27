@@ -7,6 +7,7 @@ import { cn, Icon, pressRow } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import type { MessageActions, Pane } from "./actions.ts"
 import { findMessage } from "./find.ts"
+import { ownerOf } from "../../bot/turn/steps.ts"
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
@@ -135,18 +136,23 @@ export const ThreadQuote = ({
   )
 }
 
+/** The server's words on a card that hasn't been answered. */
+const ASKING = new Set(["Needs approval", "Asks a question"])
+
 /** The bubble's last line: who answered in its Thread and how many times; a press opens it. */
 export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; mine: boolean; act: MessageActions }) => {
   const dir = directory(store)
   const loaded = store.threads[m.id] ?? []
   const people = [...new Set(loaded.filter((r) => r.kind !== "bot-step").map((r) => r.authorId as string))].slice(0, 3)
-  // An Approval in there waits for me (C15), also when the Thread isn't loaded.
-  const waits =
-    store.botThreads[m.id] === "needs-you" ||
-    loaded.some((r) => r.kind === "approval" && r.ref && store.approvals[r.ref]?.state === "pending")
+  // An Approval in there waits (C15): for me, or for the Bot's owner, whose name is then said.
+  // Its card's words say it still asks: only the Bot's owner can read the Approval behind them.
+  const card = loaded.find((r) => r.kind === "approval" && ASKING.has(r.body))
+  const waits = card !== undefined || store.botThreads[m.id] === "needs-you"
+  const by = card ? ownerOf(store, card.authorId) : null
   const count = t("replies.count", { count: m.replyCount })
   const title = m.threadTitle && !isPromptTitle(m) ? m.threadTitle : null
-  const words = waits ? t("talk.waitsForOk") : [count, title].filter(Boolean).join(" · ")
+  const asking = by && !by.mine ? t("turn.waitsOwner", { owner: by.owner }) : t("talk.waitsForOk")
+  const words = waits ? asking : [count, title].filter(Boolean).join(" · ")
   return (
     <button
       type="button"

@@ -48,7 +48,8 @@ const NewButton = ({ label, disabled, onClick }: { label: string; disabled?: boo
     disabled={disabled === true}
     className={cn(
       line,
-      "min-w-hit shrink-0 justify-center rounded-control font-semibold text-accent-text disabled:opacity-50",
+      // Capped: the open Thread's name beside it needs the width.
+      "min-w-hit shrink-0 justify-center rounded-control text-headsub font-semibold text-accent-text disabled:opacity-50",
       pressRow,
       ringInside,
     )}

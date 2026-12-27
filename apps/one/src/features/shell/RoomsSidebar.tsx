@@ -473,12 +473,12 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           <GroupAvatar group={view.group} size={40} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-0.5">
-              <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+              <h1 dir="auto" className="m-0 min-w-0 truncate text-head leading-tight font-semibold">
                 {view.group.name}
               </h1>
               <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
             </span>
-            <span className="block truncate text-meta text-muted">
+            <span className="block truncate text-headsub text-muted">
               {total === null
                 ? ""
                 : isCapped(view)

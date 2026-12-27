@@ -6,6 +6,9 @@ import {
   channelOfConversation,
   charsLeft,
   directory,
+  groupMentionHandles,
+  highlightMarkdown,
+  rolesOf,
   emojiSuggestions,
   type Format,
   insertAt,
@@ -211,6 +214,29 @@ const WhoCan = ({ conversationId }: { conversationId: string }) => {
   ) : null
 }
 
+/** The @words of a draft that name nobody, so they aren't drawn as mentions (CM09). */
+const unknownMentions = (
+  store: Store,
+  dir: ReturnType<typeof directory>,
+  conversationId: string | null,
+  text: string,
+) => {
+  if (!text.includes("@")) return []
+  const found = highlightMarkdown(text).filter((s) => s.kind === "mention")
+  if (found.length === 0) return []
+  const groupId = conversationId ? store.conversations[conversationId]?.conversation.groupId : null
+  const known = [
+    ...[...dir.values()].map((w) => w.handle),
+    ...(groupId ? groupMentionHandles(text, rolesOf(store, groupId)) : []),
+    ...(groupId ? (store.groups[groupId]?.rooms.map((r) => r.room.name) ?? []) : []),
+  ].map((h) => h.toLowerCase())
+  // A role of two words is marked by its first one.
+  const names = (word: string) => known.some((k) => k === word || k.startsWith(`${word} `))
+  return found
+    .filter((s) => !names(text.slice(s.from + 1, s.to).toLowerCase()))
+    .map((s) => ({ from: s.from, to: s.to, kind: "unknown" as const }))
+}
+
 /** In place of the composer, where I may not write. */
 const Locked = ({ store, conversationId, thread }: { store: Store; conversationId: string; thread: boolean }) => (
   <div className="shrink-0 p-2">
@@ -402,6 +428,12 @@ const Writing = (p: ComposerProps) => {
     setPanel(false)
     focusComposer(draftKey)
   }
+  /** Escape or Back from the panel: on the web the focus goes back to the button that opened it. */
+  const leavePanel = () => {
+    if (process.env.ONE_PLATFORM !== "web") return closePanel()
+    setPanel(false)
+    smile.current?.focus()
+  }
 
   const voice = useVoice({
     place: placeKey,
@@ -427,6 +459,7 @@ const Writing = (p: ComposerProps) => {
   const marks = (text: string): ReadonlyArray<Mark> => [
     ...stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const })),
     ...(overLimit(text) ? [{ from: MAX_BODY, to: text.length, kind: "over" as const }] : []),
+    ...unknownMentions(store, dir, target?.conversationId ?? null, text),
   ]
   const editor = (inFull: boolean) => (
     <LiveEditor
@@ -444,7 +477,7 @@ const Writing = (p: ComposerProps) => {
       focus={focus}
       quiet={inFull ? false : panel || full}
       className={cn(
-        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-6 wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
+        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-(--write-line) wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
         inFull ? "min-h-60 flex-auto" : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
         !inFull && tall && "md-editor-more",
       )}
@@ -662,11 +695,11 @@ const Writing = (p: ComposerProps) => {
         </div>
         {go}
       </div>
-      {panel && single ? <Dock onClose={closePanel}>{emojiPanel}</Dock> : null}
+      {panel && single ? <Dock onClose={leavePanel}>{emojiPanel}</Dock> : null}
       <Sheet
         label={t("write.panel")}
         open={panel && !single}
-        onCancel={closePanel}
+        onCancel={leavePanel}
         anchor={smile}
         side="top"
         align="end"

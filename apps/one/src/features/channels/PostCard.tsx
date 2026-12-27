@@ -200,7 +200,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
                 onClick={() => act.openThread(m.id)}
               >
                 <Icon name="chat" size={20} />
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1">
                   {comments ? t("channel.comments", { count: m.replyCount }) : t("feed.comment")}
                 </span>
                 {fresh ? <Unread /> : null}
