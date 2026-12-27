@@ -125,10 +125,12 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
         `[...(qa.top() ?? document.querySelector("[data-pane=main]") ?? document).querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && qa.seen(e))?.scrollTo(0, ${Number(rest)})`,
       )
     else if (verb === "type") {
-      const [label, text] = rest.split(/ ?= ?/, 2)
+      const [label, words] = rest.split(/ ?= ?/, 2)
+      // "notif | إشعار": what to type in English, and in Arabic.
+      const [text, arabic] = (words ?? "").split(" | ")
       if (label) await press(named(label))
       await tab.run(`document.activeElement.select?.()`)
-      await tab.type(text ?? "")
+      await tab.type((look.mode === "ar" && arabic) || (text ?? ""))
       if (!text) await tab.key("Backspace")
     }
     await settle(tab, 2500)

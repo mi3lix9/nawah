@@ -2,7 +2,7 @@
 import { editablePacks, packHasSticker, stickerLibrary } from "@nawah/client"
 import { MAX_PACK_STICKERS, PACK_NAME_MAX, type Sticker, type StickerPack } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, Field, Icon, Row, RowGroup } from "../../ui/index.ts"
 import { useStickerActions } from "./actions.ts"
@@ -66,7 +66,7 @@ export const usePackPicker = ({
                 lead={<PackIcon pack={p} />}
                 label={<bdi>{p.name}</bdi>}
                 sub={[
-                  p.owner._tag === "Group" ? p.owner.name : null,
+                  p.owner._tag === "Group" ? iso(p.owner.name) : null,
                   has ? t("stickers.alreadyIn") : full ? t("stickers.packFull") : countWords(p.stickers.length),
                 ]
                   .filter(Boolean)

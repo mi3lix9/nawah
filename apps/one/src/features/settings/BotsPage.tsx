@@ -4,7 +4,7 @@ import type { BotWithStatus, Connector } from "@nawah/contracts"
 import { useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openNewBot, openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { namesOf, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Confirm, IconButton, Row, RowGroup, Section, Sheet, StatusDot, useToast } from "../../ui/index.ts"
 import { homeLine } from "../bot/home.ts"
@@ -133,7 +133,7 @@ export const BotsPage = () => {
         open={open}
         onClose={() => setOpen(false)}
         title={t("bots.disconnectTitle", { name: picked?.name ?? "" })}
-        text={working.length ? t("bots.stops", { names: working.join(", ") }) : t("bots.noneThere")}
+        text={working.length ? t("bots.stops", { names: namesOf(working) }) : t("bots.noneThere")}
         action={t("bots.disconnect")}
         onConfirm={() => {
           if (!picked) return

@@ -72,8 +72,8 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 /* English on an Arabic page: Chrome puts the "…" of a clamped text after its last line, outside a box that ends there. The
-   margin takes the room back, so nothing moves, Arabic neither. Not by :dir(): the build makes that the page's language. */
-:root[dir="rtl"] [dir="auto"][class*="line-clamp-"]:not([data-bubble], [data-bubble] *) {
+   margin takes the room back, so nothing moves, Arabic neither (what is centered or has room of its own stays as it is). Not by :dir(): the build makes that the page's language. */
+:root[dir="rtl"] [dir="auto"][class*="line-clamp-"]:not([data-bubble], [data-bubble] *, .text-center, [class*="px-"]) {
   padding-right: 1em;
   margin-right: -1em;
 }

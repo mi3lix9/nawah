@@ -3128,6 +3128,8 @@ export const webAr: Translation<typeof webEn> = {
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */
 export const iso = (s: string) => `\u2068${s}\u2069`
+/** Names one after the other in a sentence: "Atlas, Coder". */
+export const namesOf = (list: ReadonlyArray<string>) => list.map(iso).join(t("bs.comma"))
 
 /** The web's own words and the ones shared with the phone app. */
 export const allEn = {
