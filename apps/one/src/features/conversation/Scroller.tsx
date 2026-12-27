@@ -3,11 +3,12 @@
 // window is resized. Around it: the day that floats over it while it scrolls, and the way back to the newest message.
 import * as UI from "one/ui"
 import { useValue, Values } from "one/values"
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useVisible } from "../../app/visible.ts"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
 import { KeepLive, PageList } from "../../ui/index.ts"
 import { DayFloat, type ShowDay } from "./DayFloat.tsx"
+import { RaiseCtx, takeRaised } from "./composer/raise.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
 import { setTabStop } from "./message/tabStop.ts"
@@ -278,9 +279,12 @@ export const Scroller = ({
   }
   useEffect(() => () => clearTimeout(arriving.current), [])
 
-  // What I sent leaves the composer lower than it was, and the list at its end goes down by as much, in one step. It is
-  // drawn where it was and takes that way on the spring that brings the message, so the two are one movement.
+  // The composer gets lower with what I sent, higher and lower with what I reply to, and the list at its end goes along by as
+  // much, in one step. It is drawn where it was and takes that way with the composer, on the same spring.
+  const raised = useContext(RaiseCtx)
   const sink = useValue(0)
+  /** The way back stands on the composer, wherever the list is. */
+  const above = useValue(0)
   const sinking = useRef<HTMLDivElement>(null)
   const under = useRef(insets.bottom)
   const justSent = useRef(sent)
@@ -289,11 +293,19 @@ export const Scroller = ({
     under.current = insets.bottom
     const mine = justSent.current !== sent
     justSent.current = sent
-    if (!web || !mine || by <= 0 || !settled || !following.current || reducedMotion()) return
+    const pill = takeRaised(raised)
+    if (!web || !settled || by === 0 || reducedMotion()) return
+    if (pill) {
+      above.set(pill.lift.get())
+      void spring(above, 0, snappy, pill.lift.velocity())
+    }
+    if (!following.current || !(pill || (mine && by > 0))) return
     const { classList } = sinking.current as unknown as { classList: Record<"add" | "remove", (name: string) => void> }
-    sink.set(-by)
+    // It would go to its new end by itself, but a frame later.
+    list.current?.scrollToEnd({ animated: false })
+    sink.set(pill ? pill.lift.get() : -by)
     classList.remove("at-rest")
-    void spring(sink, 0, snappy).then((there) => there && classList.add("at-rest"))
+    void spring(sink, 0, snappy, pill?.lift.velocity() ?? 0).then((there) => there && classList.add("at-rest"))
   }, [insets.bottom])
 
   const first = useRef(sent)
@@ -409,6 +421,7 @@ export const Scroller = ({
         shown={away && settled}
         newer={newer}
         bottom={insets.bottom}
+        shift={above}
         onClick={() => {
           haptic("select")
           toEnd(!reducedMotion())

@@ -43,6 +43,7 @@ import { release } from "./attach/release" // no extension: the platform file wi
 import { dropVoice, KeptPill, RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
 import type { Mark, Sel } from "./composer/editing.ts"
 import { launch } from "./composer/flight.ts"
+import { Ground, type PillRaise, Raising, usePillRaise } from "./composer/raise.tsx"
 import "./composer/keyboardRoom" // no extension: the platform file wins
 import { LinkRow } from "./composer/LinkRow.tsx"
 import { LiveEditor } from "./composer/LiveEditor"
@@ -110,40 +111,50 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
 }
 
 /** At the top of the pill: what is being changed, what it replies to, that it starts a Thread, a link's preview. */
-const Rows = ({ draftKey, store }: { draftKey: string; store: Store }) => {
+const Rows = ({ draftKey, store, by: raise }: { draftKey: string; store: Store; by: PillRaise }) => {
   const replyId = useUi((u) => u.replyingTo[draftKey])
   const starting = useUi((u) => u.startingThread === draftKey)
   const editing = useUi((u) => u.editing !== null && editKey(u.editing.messageId) === draftKey)
-  if (editing) return <PillRow icon="edit" title={t("talk.editing")} />
+  if (editing)
+    return (
+      <Raising by={raise} more={null}>
+        <PillRow icon="edit" title={t("talk.editing")} />
+      </Raising>
+    )
   const q = replyId ? findMessage(store, replyId) : undefined
   const by = q ? whoOf(directory(store), q.authorId) : null
+  const rows =
+    starting || replyId ? (
+      <>
+        {starting ? (
+          <PillRow
+            data-starting-thread=""
+            icon="thread"
+            title={t("threads.starting")}
+            sub={t("threads.startingSub")}
+            close={t("threads.cancelStart")}
+            onClose={() => setUi({ startingThread: null })}
+          />
+        ) : null}
+        {replyId ? (
+          <PillRow
+            icon="reply"
+            title={
+              by
+                ? t("write.replyTo", { name: by.id === store.me?.person.id ? t("talk.you") : by.name })
+                : t("replyingToMessage")
+            }
+            sub={q ? oneLine(q.deletedAt === null ? messageText(q) : "") || tClient("message.deleted") : null}
+            close={t("composer.cancelReply")}
+            onClose={() => setReplyTo(draftKey, null)}
+          />
+        ) : null}
+      </>
+    ) : null
   return (
-    <>
-      {starting ? (
-        <PillRow
-          data-starting-thread=""
-          icon="thread"
-          title={t("threads.starting")}
-          sub={t("threads.startingSub")}
-          close={t("threads.cancelStart")}
-          onClose={() => setUi({ startingThread: null })}
-        />
-      ) : null}
-      {replyId ? (
-        <PillRow
-          icon="reply"
-          title={
-            by
-              ? t("write.replyTo", { name: by.id === store.me?.person.id ? t("talk.you") : by.name })
-              : t("replyingToMessage")
-          }
-          sub={q ? oneLine(q.deletedAt === null ? messageText(q) : "") || tClient("message.deleted") : null}
-          close={t("composer.cancelReply")}
-          onClose={() => setReplyTo(draftKey, null)}
-        />
-      ) : null}
-      <LinkRow draftKey={draftKey} />
-    </>
+    <Raising by={raise} more={<LinkRow draftKey={draftKey} />}>
+      {rows}
+    </Raising>
   )
 }
 
@@ -236,7 +247,9 @@ const Writing = (p: ComposerProps) => {
   const [tall, setTall] = useState(false)
   const [hint, setHint] = useState<"short" | "failed" | null>(null)
   const [micOff, setMicOff] = useState(false)
-  const pill = useRef<HTMLDivElement>(null)
+  const sent = useUi((u) => u.sentCounts[p.threadRootId ?? p.conversationId] ?? 0)
+  const raise = usePillRaise({ sent, editing: editing !== null })
+  const { pill } = raise
   const smile = useRef<HTMLButtonElement>(null)
   const dir = useMemo(() => directory(store), [store])
   const target = draftTarget(store, draftKey)
@@ -549,8 +562,12 @@ const Writing = (p: ComposerProps) => {
         <div
           ref={pill}
           data-glass=""
-          className="write-pill glass relative flex min-h-13 min-w-0 flex-1 flex-col overflow-hidden rounded-sheet"
+          className={cn(
+            "write-pill relative flex min-h-13 min-w-0 flex-1 flex-col rounded-sheet",
+            process.env.ONE_PLATFORM !== "web" && "glass overflow-hidden",
+          )}
         >
+          <Ground lift={raise.lift} />
           <GlassFill radius={26} strong />
           {rec ? (
             <RecordingPill voice={voice} rec={rec} />
@@ -564,7 +581,7 @@ const Writing = (p: ComposerProps) => {
             />
           ) : (
             <>
-              <Rows draftKey={draftKey} store={store} />
+              <Rows draftKey={draftKey} store={store} by={raise} />
               {/* The text and its buttons, on one line until the text needs more. */}
               <div className="relative flex min-w-0 items-end p-1">
                 {editing !== null ? <span className="w-2.5 shrink-0" /> : adding.button}
