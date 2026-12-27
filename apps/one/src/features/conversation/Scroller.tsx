@@ -139,6 +139,13 @@ export const Scroller = ({
   }
   const height = useRef(0)
   const width = useRef(0)
+  /** The last row stands over the message bar: nothing is left to scroll to. */
+  const atEnd = () => {
+    const el = drawn.get(latest.current.rows.at(-1)?.key ?? "")?.el
+    if (!el || height.current === 0) return false
+    const at = placeOf(el)
+    return at.y + at.height <= height.current - latest.current.insets.bottom + 1
+  }
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
@@ -158,7 +165,9 @@ export const Scroller = ({
       const now = topOf(index)
       if (now !== undefined) {
         since ||= time
-        still = Math.abs(now - was) < 1 ? still + 1 : 0
+        // Standing still elsewhere is no arrival: a phone scrolls by rows it has only guessed, and measures them after.
+        const there = Math.abs(now - latest.current.insets.top - GAP) < 2 || atEnd()
+        still = there && Math.abs(now - was) < 1 ? still + 1 : 0
         was = now
       }
       if (still >= 2 || (since > 0 && time - since > SETTLE) || time - start > GIVE_UP) return setSettled(true)
