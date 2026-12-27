@@ -14,6 +14,7 @@ import { feedTabShown } from "@nawah/client"
 import { formatNumber, locale } from "@nawah/ui/i18n"
 import { serverLabel } from "../auth/ServerSheet.tsx"
 import { useAuth } from "../../session/provider.tsx"
+import { useDeletedGroups } from "../group/deleted.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { useListTop } from "../shell/listTop.ts"
 import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
@@ -47,6 +48,7 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
   const push = usePush()
   const here = useHere()
   const theme = useThemeWord()
+  const { list: deleted } = useDeletedGroups()
   const library = store.stickers === null ? null : stickerLibrary(store)
   const items: ReadonlyArray<readonly [AllKey, ReadonlyArray<Item>]> = [
     [
@@ -79,6 +81,8 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
           store.stories?.settings ? t(store.stories.settings.enabled ? "set.on" : "set.off") : undefined,
         ],
         ["feed", "megaphone", "feed.title", t(feedTabShown(store) ? "set.on" : "set.off")],
+        // Only while there is one that can still come back.
+        ...(deleted?.length ? [["deleted", "trash", "gs.deletedGroups", count(deleted.length)] as Item] : []),
       ],
     ],
     [

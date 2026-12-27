@@ -1,9 +1,19 @@
 // One account per device, like apps/web: restore the stored session, else the auth screen; sign-in starts the
 // live session. The client runtime lives as long as the app (the fake keeps its signed-in flag in it).
-import { type AuthFailed, NawahClient, type NawahClientShape, type SignIn, type SignUp } from "@nawah/client"
-import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
+import {
+  type AuthFailed,
+  type Invite,
+  type InviteView,
+  lookUpInvite,
+  NawahClient,
+  type NawahClientShape,
+  type SignIn,
+  type SignUp,
+} from "@nawah/client"
+import type { EmailCodePurpose, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { dropPush } from "../app/push" // no extension: the platform file wins
 import { isVisible } from "../app/visible.ts"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
@@ -22,8 +32,10 @@ export type Boot = "checking" | "unreachable" | "signed-out" | "signed-in"
 
 export interface Auth {
   readonly boot: Boot
-  /** While `unreachable`: asks the server again now, not in a moment. */
+  /** While the server doesn't answer: asks it again now, not in a moment. */
   readonly retry: () => void
+  /** Signed out: false while the server doesn't answer. It is asked again every few seconds. */
+  readonly reached: boolean
   /** Why the last session ended ("Your session ended…"), for the auth screen; null after a sign-in or sign-out. */
   readonly ended: string | null
   /** The server's name and rules, signed in or out: the last known ones until it answers. Signed in, `store.server` is the same. */
@@ -37,8 +49,8 @@ export interface Auth {
     readonly password: string
   }) => Promise<Person>
   readonly signUp: (input: SignUp) => Promise<Person>
-  /** The Group an invite code opens, before sign-in; null when the invite doesn't work. */
-  readonly invitePreview: (code: string) => Promise<PageMeta | null>
+  /** What an invite opens, or why it doesn't. Works signed out. */
+  readonly inviteView: (invite: Pick<Invite, "kind" | "code">) => Promise<InviteView>
   readonly signOut: () => Promise<void>
   /** The server in use; null until the person picks one (native without a saved choice or build default). */
   readonly server: Server | null
@@ -50,6 +62,7 @@ export interface Auth {
 
 type State = {
   readonly boot: Boot
+  readonly reached: boolean
   readonly session: Session | null
   readonly ended: string | null
   readonly server: Server | null
@@ -95,6 +108,7 @@ const getRuntime = () =>
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState<State>({
     boot: "checking",
+    reached: true,
     session: null,
     ended: null,
     server,
@@ -107,6 +121,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const actions = useMemo(() => {
     const signedOut = (ended: string | null) => {
       toasts.forget()
+      dropPush()
       void current.current?.dispose()
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
@@ -123,10 +138,13 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         .then((rt) => run(rt, (c) => c.info))
         .then((info) => {
           if (server !== asked) return
+          setState((s) => (s.reached ? s : { ...s, reached: true }))
           learned(info)
           followServerLanguage(asked)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (server === asked && server !== null) setState((s) => (s.reached ? { ...s, reached: false } : s))
+        })
     }
     const start = (rt: Runtime, person: Person) => {
       if (current.current) return
@@ -155,7 +173,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signedOut,
       signIn: (input: SignIn) => enter((c) => c.signIn(input)),
       signUp: (input: SignUp) => enter((c) => c.signUp(input)),
-      invitePreview: async (code: string) => run(await getRuntime(), (c) => c.invitePreview(code)),
+      inviteView: async (invite: Pick<Invite, "kind" | "code">) =>
+        run(await getRuntime(), (c) => lookUpInvite(c, invite)),
       emailCode: async (input: { readonly email: string; readonly purpose: EmailCodePurpose }) =>
         run(await getRuntime(), (c) => c.emailCode(input)),
       resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
@@ -174,6 +193,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         // "session ended" notice its closing socket would raise.
         if (current.current && old) {
           await settleUndo()
+          dropPush()
           void current.current.dispose()
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
@@ -184,7 +204,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         saveServer(next)
         writeToken(null)
         void old?.then((rt) => rt.dispose())
-        setState({ boot: "signed-out", session: null, ended: null, server: next, info: knownInfo(next) })
+        setState({ boot: "signed-out", reached: true, session: null, ended: null, server: next, info: knownInfo(next) })
         applyServerLook(knownInfo(next))
         void learn()
       },
@@ -203,6 +223,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       ask: () => getRuntime().then((rt) => run(rt, (c) => c.restore)),
       found: (person) => void getRuntime().then((rt) => live && actions.start(rt, person)),
       none: () => {
+        // Also a session that ended while the app was closed.
+        dropPush()
         // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
         if (savedInfo(server)) settled("signed-out")
         else
@@ -221,26 +243,36 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [actions])
 
+  // Signed out and the server is silent: ask until it answers, so the pages come by themselves.
+  const silent = state.boot === "signed-out" && !state.reached
+  useEffect(() => {
+    if (!silent) return
+    const timer = setInterval(() => void actions.learn(), PAUSE_MS)
+    return () => clearInterval(timer)
+  }, [silent, actions])
+
   const auth = useMemo(
     (): Auth => ({
       boot: state.boot,
+      reached: state.reached,
       retry: () => {
         setState((s) => (s.boot === "unreachable" ? { ...s, boot: "checking" } : s))
         restoring.current?.again()
+        if (silent) void actions.learn()
       },
       ended: state.ended,
       info: state.info,
       signIn: actions.signIn,
       emailCode: actions.emailCode,
       resetPassword: actions.resetPassword,
-      invitePreview: actions.invitePreview,
+      inviteView: actions.inviteView,
       signUp: actions.signUp,
       signOut: actions.signOut,
       server: state.server,
       pickable,
       changeServer: actions.changeServer,
     }),
-    [actions, state.boot, state.ended, state.server, state.info],
+    [actions, silent, state.boot, state.reached, state.ended, state.server, state.info],
   )
   return (
     <AuthCtx value={auth}>

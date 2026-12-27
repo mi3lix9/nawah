@@ -21,6 +21,8 @@ declare module 'one' {
         | `/feed/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}/ch/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}/r/${OneRouter.SingleRoutePart<T>}`
+        | `/g/${OneRouter.SingleRoutePart<T>}/settings/${string}`
+        | `/g/${OneRouter.SingleRoutePart<T>}/settings`
         | `/g/${OneRouter.SingleRoutePart<T>}`
         | `/join/${OneRouter.SingleRoutePart<T>}`
         | `/settings/${OneRouter.SingleRoutePart<T>}/${OneRouter.SingleRoutePart<T>}/${OneRouter.SingleRoutePart<T>}`
@@ -28,6 +30,7 @@ declare module 'one' {
         | `/settings/${OneRouter.SingleRoutePart<T>}`
         | `/stickers/${OneRouter.SingleRoutePart<T>}`
         | `/t/${OneRouter.SingleRoutePart<T>}`
+        | `/u/${OneRouter.SingleRoutePart<T>}`
       DynamicRouteTemplate:
         | `/bots/t/[templateId]`
         | `/c/[conversationId]`
@@ -36,6 +39,8 @@ declare module 'one' {
         | `/feed/[channelId]`
         | `/g/[groupId]/ch/[channelId]`
         | `/g/[groupId]/r/[roomId]`
+        | `/g/[groupId]/settings/[...page]`
+        | `/g/[groupId]/settings`
         | `/g/[groupId]`
         | `/join/[code]`
         | `/settings/[page]/[id]/[rule]`
@@ -43,6 +48,7 @@ declare module 'one' {
         | `/settings/[page]`
         | `/stickers/[packId]`
         | `/t/[rootId]`
+        | `/u/[code]`
       IsTyped: true
       RouteTypes: {
         "/bots/t/[templateId]": RouteInfo<{ "templateId": string }, "/bots/t/[templateId]">
@@ -53,12 +59,15 @@ declare module 'one' {
         "/g/[groupId]": RouteInfo<{ "groupId": string }, "/g/[groupId]">
         "/g/[groupId]/ch/[channelId]": RouteInfo<{ "groupId": string; "channelId": string }, "/g/[groupId]/ch/[channelId]">
         "/g/[groupId]/r/[roomId]": RouteInfo<{ "groupId": string; "roomId": string }, "/g/[groupId]/r/[roomId]">
+        "/g/[groupId]/settings": RouteInfo<{ "groupId": string }, "/g/[groupId]/settings">
+        "/g/[groupId]/settings/[...page]": RouteInfo<{ "groupId": string; "page": string[] }, "/g/[groupId]/settings/[...page]">
         "/join/[code]": RouteInfo<{ "code": string }, "/join/[code]">
         "/settings/[page]": RouteInfo<{ "page": string }, "/settings/[page]">
         "/settings/[page]/[id]": RouteInfo<{ "page": string; "id": string }, "/settings/[page]/[id]">
         "/settings/[page]/[id]/[rule]": RouteInfo<{ "page": string; "id": string; "rule": string }, "/settings/[page]/[id]/[rule]">
         "/stickers/[packId]": RouteInfo<{ "packId": string }, "/stickers/[packId]">
         "/t/[rootId]": RouteInfo<{ "rootId": string }, "/t/[rootId]">
+        "/u/[code]": RouteInfo<{ "code": string }, "/u/[code]">
       }
     }
   }

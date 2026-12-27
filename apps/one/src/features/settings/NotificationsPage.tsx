@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
+import type { Session } from "../../session/session.ts"
 import { Button, Choice, Icon, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { useLayout } from "../../app/layout.ts"
 import { ChatAvatar } from "../folders/parts.tsx"
@@ -13,16 +14,26 @@ import { reloadGroup } from "../group/data.ts"
 import { momentWords } from "../statusRules/words.ts"
 import { useMyStatus } from "../status/rows.tsx"
 import { Note, Page, Steps, useOffline } from "./pieces.tsx"
-import { checkHere, loadPush, type Push, registerHere, savePush, stopDevice, useHere, usePush } from "./push.ts"
-import { askPermission, openDeviceSettings, type Permission } from "./pushDevice"
+import {
+  checkHere,
+  loadPush,
+  type Push,
+  type PushHere,
+  savePush,
+  stopDevice,
+  turnOffHere,
+  turnOnHere,
+  useHere,
+  usePush,
+} from "./push.ts"
 import { markSaved, useSaves } from "./save.ts"
 import { useVisible } from "../../app/visible.ts"
 
-/** This device's permission, asked again whenever the app comes back: it changes in the device's settings. */
-const usePermission = () => {
+/** This device, looked at again whenever the app comes back: the browser's settings change it. */
+const useHereNow = () => {
   const visible = useVisible()
   useEffect(() => {
-    if (visible) void checkHere()
+    if (visible) checkHere()
   }, [visible])
   return useHere()
 }
@@ -47,7 +58,7 @@ const LockScreen = ({ hidden }: { hidden: boolean }) => (
   </div>
 )
 
-const HowTo = ({ open, onClose, onCheck }: { open: boolean; onClose: () => void; onCheck: () => void }) => (
+const HowTo = ({ open, onClose }: { open: boolean; onClose: () => void }) => (
   <Sheet
     open={open}
     onCancel={onClose}
@@ -59,45 +70,37 @@ const HowTo = ({ open, onClose, onCheck }: { open: boolean; onClose: () => void;
         variant="main"
         wide
         onClick={() => {
-          if (openDeviceSettings) openDeviceSettings()
-          else onCheck()
+          checkHere()
           onClose()
         }}
       >
-        {t(openDeviceSettings ? "push.openPhone" : "push.checkAgain")}
+        {t("push.checkAgain")}
       </Button>
     }
   >
-    <Steps
-      steps={(openDeviceSettings
-        ? (["push.phone1", "push.phone2", "push.phone3"] as const)
-        : (["push.web1", "push.web2", "push.web3"] as const)
-      ).map((k) => t(k))}
-    />
+    <Steps steps={(["push.web1", "push.web2", "push.web3"] as const).map((k) => t(k))} />
   </Sheet>
 )
 
 /** What keeps this device from getting any, and what to do about it. */
-const Here = ({ state, on }: { state: Permission | null; on: boolean }) => {
+const Here = ({ here }: { here: PushHere }) => {
   const session = useSession()
   const [how, setHow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const offline = useOffline()
-  if (state === null || on) return null
+  if (here === "on") return null
   const turnOn = async () => {
     setBusy(true)
     setFailed(false)
-    const now = await askPermission().catch(() => "refused" as const)
-    const done = now === "granted" && (await registerHere(session).catch(() => false))
+    const said = await turnOnHere(session)
     setBusy(false)
-    if (done) markSaved()
-    else if (now === "granted") setFailed(true)
-    await checkHere()
+    if (said === "on") markSaved()
+    else setFailed(said === "failed")
   }
   return (
     <>
-      {state === "refused" ? (
+      {here === "blocked" ? (
         <Note
           icon="bellOff"
           title={t("push.refused")}
@@ -110,7 +113,7 @@ const Here = ({ state, on }: { state: Permission | null; on: boolean }) => {
         >
           {t("push.refusedText")}
         </Note>
-      ) : state === "unsupported" ? (
+      ) : here === "none" ? (
         <Note icon="bellOff" title={t("push.unsupported")}>
           {t(process.env.ONE_PLATFORM === "web" ? "push.unsupportedWeb" : "push.unsupportedApp")}
         </Note>
@@ -132,7 +135,7 @@ const Here = ({ state, on }: { state: Permission | null; on: boolean }) => {
           ) : null}
         </Note>
       )}
-      <HowTo open={how} onClose={() => setHow(false)} onCheck={() => void checkHere()} />
+      <HowTo open={how} onClose={() => setHow(false)} />
     </>
   )
 }
@@ -291,10 +294,16 @@ const Muted = () => {
   )
 }
 
-const Devices = ({ push, on, state }: { push: Push; on: boolean; state: Permission | null }) => {
+/** Not now, in the browser's own question, isn't a failure. */
+const turnOn = async (session: Session) => {
+  if ((await turnOnHere(session)) === "failed") throw new Error("this device wasn't signed up")
+}
+
+const Devices = ({ push, here }: { push: Push; here: PushHere }) => {
   const session = useSession()
   const toast = useToast()
   const offline = useOffline()
+  const { save, row } = useSaves()
   const phone = useLayout().panes === 1
   const others = push.devices.filter((d) => !d.current)
   return (
@@ -303,7 +312,14 @@ const Devices = ({ push, on, state }: { push: Push; on: boolean; state: Permissi
         <Row
           icon={phone ? "mobile" : "laptop"}
           label={t("mySettings.thisDevice")}
-          value={t(on ? "set.on" : state === "refused" ? "push.blocked" : "set.off")}
+          {...(here === "on" || here === "ask"
+            ? {
+                on: here === "on",
+                disabled: offline,
+                onToggle: (on: boolean) => void save("here", () => (on ? turnOn(session) : turnOffHere(session))),
+              }
+            : { value: t(here === "blocked" ? "push.blocked" : "set.off") })}
+          {...row("here")}
         />
         {others.map((d) => {
           const name = d.name ?? t("mySettings.unknownDevice")
@@ -334,7 +350,7 @@ export const NotificationsPage = () => {
   const session = useSession()
   const { store } = useSessionState()
   const push = usePush()
-  const state = usePermission()
+  const here = useHereNow()
   const dnd = useMyStatus()?.dnd ?? false
   const { save, row } = useSaves()
   const offline = useOffline()
@@ -368,17 +384,16 @@ export const NotificationsPage = () => {
         {null}
       </Page>
     )
-  const { settings, devices } = push
-  const on = state === "granted" && devices.some((d) => d.current)
+  const { settings } = push
   return (
     <Page {...page}>
-      <Here state={state} on={on} />
+      <Here here={here} />
       <Section hint={dnd ? t("push.dndOn") : undefined}>
         <RowGroup>
           <Row
             icon="bell"
             label={t("set.push")}
-            sub={t(on ? "set.pushAll" : "push.others")}
+            sub={t(here === "on" ? "set.pushAll" : "push.others")}
             on={settings.enabled}
             disabled={offline}
             onToggle={(enabled) => void save("enabled", () => savePush(session, { enabled }))}
@@ -404,7 +419,7 @@ export const NotificationsPage = () => {
           </Section>
           <Levels />
           <Muted />
-          <Devices push={push} on={on} state={state} />
+          <Devices push={push} here={here} />
         </>
       ) : null}
     </Page>

@@ -43,6 +43,9 @@ export const wantOf = (
     case "Settings":
     case "Me":
       return { ...open, rooms: false, main: false }
+    // With one pane the Rooms stay under it, for a drag back; beside it the list pane holds its pages (./Shell.tsx).
+    case "GroupSettings":
+      return { ...open, main: true, side: false }
     case "Group":
       return { ...open, main: is.missing || !(is.rooms || is.home) }
     default:

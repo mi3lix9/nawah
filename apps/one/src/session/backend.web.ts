@@ -1,7 +1,7 @@
-// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
-// Its troubles: `&offline` (the connection drops after a moment), `&hold=me.sessions` and `&fail=push.settings,…` (calls that
-// never answer, or fail), `&nopush` (it sends no notifications), `&blocked=1000`.
-// More of that server: `&member` (somebody else runs it), `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
+// Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*. `?big`: a Group
+// of 1,248 Members; `?as=member`: no role in my Groups; `?fail=` and `?wait=` with names of calls: they fail, or never answer; `?offline`: the connection is lost.
+// More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
+// (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer).
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -49,13 +49,17 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
           push: !query.has("nopush"),
-          owner: !query.has("member"),
+          owner: !query.has("guest"),
           blocked: Number(query.get("blocked") ?? 0),
+          big: query.has("big"),
+          member: query.get("as") === "member",
+          offline: query.has("offline"),
+          fail: query.get("fail")?.split(",") ?? [],
+          wait: query.get("wait")?.split(",") ?? [],
+          fresh: query.has("fresh"),
+          down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
-        for (const tag of query.get("hold")?.split(",") ?? []) db.trouble.hold.add(tag)
-        for (const tag of query.get("fail")?.split(",") ?? []) db.trouble.fail.add(tag)
-        if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1500)
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
         Object.assign(globalThis, { nawahFake: db })
         return m.layerFake(db) as Layer.Layer<never>

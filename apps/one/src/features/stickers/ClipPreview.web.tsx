@@ -1,6 +1,6 @@
 // The editor's look at a video (the part that is kept, over and over) or a Lottie file.
 import { useEffect, useRef } from "react"
-import { loadPlayer } from "../auth/Lottie.web.tsx"
+import { loadPlayer } from "./lottiePlayer.web.ts"
 import type { ClipPreviewProps } from "./ClipPreview.tsx"
 
 const LottiePreview = ({ uri, style }: ClipPreviewProps) => {

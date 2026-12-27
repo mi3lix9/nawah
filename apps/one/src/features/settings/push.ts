@@ -1,16 +1,18 @@
-// Notifications (specs/bot-summaries/PUSH.md): my settings and devices, kept for the whole app, and this device's own part
-// (./pushDevice.ts). A server from before them, or one without keys, has none.
+// Notifications (specs/bot-summaries/PUSH.md): my settings and devices, kept for the whole app, and this device (app/push).
+// A server from before them, or one without keys, has none.
 import type { PushDevice, PushServer, PushSettings } from "@nawah/contracts"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
-import { address, onOpened, type Permission, permission } from "./pushDevice" // no extension: the platform file wins
+import { dropPush, type PushAnswer, type PushState as PushHere, pushState, turnOnPush } from "../../app/push" // no extension: the platform file wins
+import { setUi, useUi } from "../../app/ui.ts"
 
 export interface Push {
   readonly server: PushServer
   readonly settings: PushSettings
   readonly devices: ReadonlyArray<PushDevice>
 }
+export type { PushHere }
 /** `none`: this server sends no notifications. */
 export type PushState = Push | "loading" | "failed" | "none"
 
@@ -35,30 +37,37 @@ export const loadPush = async (session: Session) => {
   }
 }
 
-/** This device's permission; null until it was asked for. */
-let here: Permission | null = null
-export const checkHere = async () => {
-  here = await permission().catch(() => "unsupported" as const)
-  for (const l of listeners) l()
-  return here
+/** This device: `ask`: not turned on here, by me at least; `none`: it can't get any. */
+export const useHere = (): PushHere => {
+  const now = useSyncExternalStore(subscribe, pushState, () => "none" as const)
+  const me: string | undefined = useSessionState().store.me?.person.id
+  const mine = useUi((u) => u.pushFor !== null && u.pushFor === me)
+  return now === "on" && !mine ? "ask" : now
 }
-export const useHere = () =>
-  useSyncExternalStore(
-    subscribe,
-    () => here,
-    () => null,
-  )
 
-/** This device gets them from now on; false when the browser or phone won't. */
-export const registerHere = async (session: Session): Promise<boolean> => {
+/** The browser's own settings may have changed it. */
+export const checkHere = () => {
+  for (const l of listeners) l()
+}
+
+/** Asks the browser, and signs this device up for me. */
+export const turnOnHere = async (session: Session): Promise<PushAnswer> => {
+  const said = await turnOnPush(session)
+  if (said === "on") {
+    setUi({ pushFor: session.getState().store.me?.person.id ?? null })
+    await loadPush(session)
+  }
+  checkHere()
+  return said
+}
+
+/** This device gets no more of them, until I turn them on here again. */
+export const turnOffHere = async (session: Session) => {
   const push = of(session)
-  if (typeof push === "string") return false
-  const device = await address(push.server).catch(() => null)
-  if (!device) return false
-  const mine = await session.call("push.register", { device })
-  const now = of(session)
-  if (typeof now !== "string") set(session, { ...now, devices: [mine, ...now.devices.filter((d) => !d.current)] })
-  return true
+  const here = typeof push === "string" ? undefined : push.devices.find((d) => d.current)
+  if (here) await stopDevice(session, here.id)
+  dropPush()
+  setUi({ pushFor: null })
 }
 
 /** One of my settings; it shows at once and goes back when it didn't save. */
@@ -87,17 +96,12 @@ export const usePush = (): PushState => {
   return useSyncExternalStore(subscribe, () => of(session))
 }
 
-/** Runs while I'm signed in: loads my settings, tells the server where this device is at every start, and opens what a
- *  pressed notification is about. */
+/** Loads my settings while I'm signed in. This device's address is kept by features/onboarding/usePush.ts. */
 export const PushAgent = () => {
   const session = useSession()
   const online = useSessionState().connection === "online"
   useEffect(() => {
-    if (!online) return
-    void loadPush(session).then(async () => {
-      if ((await checkHere()) === "granted") await registerHere(session).catch(() => false)
-    })
+    if (online) void loadPush(session)
   }, [session, online])
-  useEffect(() => onOpened(), [])
   return null
 }

@@ -116,10 +116,12 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
     image: null,
   }
 }
+import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
+import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakePush } from "./push.ts"
@@ -199,7 +201,8 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
 export class FakeDb {
-  readonly meId: string = "p_ali"
+  /** Who is signed in: Ali, or the account `newAccount` made. */
+  meId: string = "p_ali"
   private seq = 0
   private readonly listeners = new Set<(e: LiveEvent) => void>()
   readonly people = new Map<string, Person>()
@@ -331,6 +334,15 @@ export class FakeDb {
       readonly serverName?: string
       /** Start on the auth screens instead of signed in. */
       readonly signedOut?: boolean
+      /** A Group with 1,248 Members and 100 Rooms (./groups.ts). */
+      readonly big?: boolean
+      /** My Groups belong to someone else, and I hold no role in them. */
+      readonly member?: boolean
+      /** Calls that fail, and calls that never answer, by name: a screen's error and loading states. */
+      readonly fail?: ReadonlyArray<string>
+      readonly wait?: ReadonlyArray<string>
+      /** The connection is lost a second after it was made. */
+      readonly offline?: boolean
       /** The server waits for its owner; any setup code but "wrong" is right. */
       readonly needsSetup?: boolean
       /** `false`: a server without push keys. */
@@ -339,16 +351,25 @@ export class FakeDb {
       readonly owner?: boolean
       /** This many people I blocked, for long lists. */
       readonly blocked?: number
+      /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
+      readonly fresh?: boolean
+      /** The server doesn't answer: every call before sign-in fails. */
+      readonly down?: boolean
     } = {},
   ) {
     this.seed()
+    if (options.big) seedBigGroup(this)
+    if (options.member) beMember(this)
     if (this.serverRules.mode === "workspace") this.keepHomeGroup()
-    // An invite to try the signed-out screens with: /join/welcome.
-    if (options.signedOut)
-      this.invites.set("welcome", {
-        ...this.createInvite([...this.groups.keys()][0]!, 7 * 86_400_000, null),
-        code: "welcome",
-      })
+    // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
+    if (options.signedOut || options.fresh) {
+      const invite = this.createInvite([...this.groups.keys()][0]!, 7 * DAY, null)
+      this.invites.set("welcome", { ...invite, code: "welcome" })
+      this.invites.set("ended-one", { ...invite, code: "ended-one", expiresAt: now() - DAY })
+      this.invites.set("used-up", { ...invite, code: "used-up", maxUses: 1, uses: 1 })
+      this.invites.set("stopped-one", { ...invite, code: "stopped-one" })
+      this.groupLife.stopInvite(invite.groupId, "stopped-one")
+    }
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
@@ -369,7 +390,11 @@ export class FakeDb {
       })),
     ]
     this.push.seed()
+    for (const tag of options.fail ?? []) this.trouble.fail.add(tag)
+    for (const tag of options.wait ?? []) this.trouble.hold.add(tag)
+    if (options.offline) setTimeout(() => this.trouble.setOnline(false), 1000)
     for (let i = 0; i < (options.blocked ?? 0); i++) this.addStranger(i)
+    if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
   }
 
   /** Somebody made up whom I blocked. */
@@ -393,6 +418,34 @@ export class FakeDb {
       lastSeen: null,
     })
     this.blocked.set(p.id, this.now() - i)
+  }
+
+  /** Someone signs up: from now on "me" is them, with nothing of Ali's. The people, Groups and invites are still there. */
+  newAccount(o: { readonly displayName: string; readonly handle?: string }): Person {
+    const person: Person = {
+      ...this.people.get(this.meId)!,
+      id: id("p_new"),
+      handle: (o.handle ?? "lina_h") as Person["handle"],
+      displayName: o.displayName,
+      photoUpdatedAt: null,
+    }
+    this.meId = person.id
+    this.people.set(person.id, person)
+    this.status.set(person.id, {
+      personId: person.id,
+      presence: "online",
+      dnd: false,
+      dndUntil: null,
+      custom: null,
+      lastSeen: null,
+    })
+    this.contacts.clear()
+    this.blocked.clear()
+    this.inbox.length = 0
+    this.approvals.clear()
+    Object.assign(this.folders, { folders: [], pinned: [] })
+    this.push.devices = []
+    return person
   }
 
   /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
@@ -509,17 +562,18 @@ export class FakeDb {
   }
 
   private membersOf(conversationId: string): ConversationMembers {
-    const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const all = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const ids = all.length > MEMBER_CAP ? all.sort().slice(0, MEMBER_CAP) : all
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
       // Bots that wrote here without being members: guests.
       guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => this.bots.has(m) && !ids.includes(m))
+        .filter((m) => this.bots.has(m) && !all.includes(m))
         .map((m) => this.botWithStatus(m)),
       // People who wrote here and have since left or been removed.
       former: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => m.startsWith("p_") && !ids.includes(m) && this.people.has(m))
+        .filter((m) => m.startsWith("p_") && !all.includes(m) && this.people.has(m))
         .map((m) => this.personWithStatus(m)),
     }
   }
@@ -1711,7 +1765,7 @@ export class FakeDb {
           level: this.chats.roomNotify(room.conversationId).level,
           mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
-      members: this.members.filter((m) => m.groupId === groupId),
+      members: this.firstMembers(groupId),
       me,
       myPermissions,
       channelLinks: this.channels.linksOf(groupId),
@@ -1745,9 +1799,20 @@ export class FakeDb {
     )
   }
 
+  /** As many as the server gives in one answer: the first who joined. */
+  private firstMembers(groupId: string) {
+    return this.members
+      .filter((m) => m.groupId === groupId)
+      .sort((a, b) => a.joinedAt - b.joinedAt || (a.memberId < b.memberId ? -1 : 1))
+      .slice(0, MEMBER_CAP)
+  }
+
   groupMembers(groupId: string): ConversationMembers {
     this.groupInfo(groupId)
-    const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
+    return this.profiles(this.firstMembers(groupId).map((m) => m.memberId))
+  }
+
+  profiles(ids: ReadonlyArray<string>): ConversationMembers {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
@@ -2599,8 +2664,12 @@ export class FakeDb {
 
   previewInvite(code: string) {
     const invite = this.invites.get(code)
-    if (!invite || this.groupLife.whyDead(code) !== null)
-      throw new FakeError("NotFound", "This invite link is expired or used up")
+    // In the server's words (GroupService).
+    const why = this.groupLife.whyDead(code)
+    if (!invite || why === "unknown") throw new FakeError("NotFound", "invite")
+    if (why === "stopped") throw new FakeError("Invalid", "This invite was stopped")
+    if (why === "ended") throw new FakeError("Invalid", "This invite has expired")
+    if (why === "used-up") throw new FakeError("Invalid", "This invite has been used up")
     const group = this.groups.get(invite.groupId)!
     return {
       group,

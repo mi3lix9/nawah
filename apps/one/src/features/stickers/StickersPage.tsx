@@ -129,32 +129,6 @@ export const StickersPage = () => {
   )
 }
 
-/** Group settings › Stickers, for members with ManageStickers. */
-export const GroupStickersTab = ({ groupId }: { groupId: string }) => {
-  const { store } = useSessionState()
-  const packs = stickerLibrary(store).groupPacks.filter((p) => p.owner._tag === "Group" && p.owner.groupId === groupId)
-  return (
-    <SettingsGroup title={t("stickers.packs")} hint={t("stickers.groupHint")}>
-      {packs.map((p) => (
-        <SettingsRow
-          key={p.id}
-          lead={<PackIcon pack={p} />}
-          label={<span dir="auto">{p.name}</span>}
-          sub={countWords(p.stickers.length)}
-          chevron="always"
-          onClick={() => openPack(p, groupId)}
-        />
-      ))}
-      <SettingsRow
-        icon="plus"
-        tone="accent"
-        label={t("stickers.newPack")}
-        onClick={() => openSheet({ _tag: "NewStickerPack", groupId })}
-      />
-    </SettingsGroup>
-  )
-}
-
 /** New pack: only its name; the pack's page then takes files. */
 export const NewStickerPackSheet = ({ s }: { s: Of<"NewStickerPack"> }) => {
   const act = useStickerActions()

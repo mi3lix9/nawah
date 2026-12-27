@@ -5,6 +5,7 @@ import {
   contactsHref,
   feedHref,
   groupChannelHref,
+  groupSettingsHref,
   conversationHref,
   NEW,
   parseRoute,
@@ -26,6 +27,22 @@ test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/settings/nope")).toEqual({ _tag: "NotFound" })
   expect(parseRoute("/c/c_1/extra")).toEqual({ _tag: "NotFound" })
   expect(settingsRoute(parseRoute("/me"))).toEqual({ page: null })
+})
+
+test("Group settings has an address for each page", () => {
+  const at = (path: string) => parseRoute(`/g/g_1/settings${path}`)
+  const none = { _tag: "GroupSettings", groupId: "g_1", page: null, id: null, part: null }
+  expect(at("")).toEqual(none)
+  expect(at("/members")).toEqual({ ...none, page: "members" })
+  expect(at("/roles/ro_1")).toEqual({ ...none, page: "roles", id: "ro_1" })
+  expect(parseRoute(groupSettingsHref("g_1", "rooms", "r 1", "can"))).toEqual({
+    ...none,
+    page: "rooms",
+    id: "r 1",
+    part: "can",
+  })
+  for (const wrong of ["/nope", "/members/p_1", "/sections", "/roles/ro_1/can", "/rooms/r_1/nope"])
+    expect(at(wrong)).toEqual({ _tag: "NotFound" })
 })
 
 test("the Contacts tab has its own URL, outside Settings", () => {

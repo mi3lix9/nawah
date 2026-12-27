@@ -47,6 +47,7 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "set.stickers", under: "set.chats", opens: "stickers", more: "find.stickersMore" },
   { label: "story.settingsTitle", under: "set.chats", opens: "stories", more: "find.storiesMore" },
   { label: "feed.title", under: "set.chats", opens: "feed", more: "find.feedMore" },
+  { label: "gs.deletedGroups", under: "set.chats", opens: "deleted" },
   { label: "privacy.ask.messages", under: "set.privacy", opens: "privacy-messages", more: "find.whoMore" },
   { label: "privacy.ask.lastSeen", under: "set.privacy", opens: "privacy-lastSeen", more: "find.lastSeenMore" },
   { label: "privacy.ask.photo", under: "set.privacy", opens: "privacy-photo", more: "find.whoMore" },

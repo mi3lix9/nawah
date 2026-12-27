@@ -274,7 +274,7 @@ test(
 test(
   "a page opened by its address isn't empty while the app starts",
   async () => {
-    const app = await open("/settings/privacy?hold=privacy.get", 390, 844)
+    const app = await open("/settings/privacy?wait=privacy.get", 390, 844)
     await until("the skeleton", () =>
       app.read<boolean>('return document.querySelector("[data-pane=main] section[aria-label=Settings]") !== null'),
     )
@@ -290,6 +290,30 @@ test(
     await comes(() => sheets(app), 0)
     await until("the person", () => app.read<boolean>('return named("Unblock Hassan") !== undefined'))
     await comes(() => focus(app), "Block someone")
+  },
+  LONG,
+)
+
+test(
+  "notifications in this browser turn on, also after Not now, and off again",
+  async () => {
+    const app = await open("/settings/notifications", 390, 844)
+    await app.read(`let now = "default"
+      Object.defineProperty(Notification, "permission", { configurable: true, get: () => now })
+      Notification.requestPermission = async () => (now = "granted")
+      let made = null
+      const sub = { options: {}, toJSON: () => ({ endpoint: "https://push.example.com/x", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => ((made = null), true) }
+      PushManager.prototype.subscribe = async () => (made = sub)
+      PushManager.prototype.getSubscription = async () => made
+      globalThis.subscribed = () => made !== null`)
+    await comes(() => isOn(app, "This device"), "false")
+    await app.tap("This device")
+    await comes(() => isOn(app, "This device"), "true")
+    expect(await app.read<boolean>("return subscribed()")).toBe(true)
+    await app.tap("This device")
+    await comes(() => isOn(app, "This device"), "false")
+    await comes(() => app.read<boolean>("return subscribed()"), false)
+    expect(await app.read<number>("return nawahFake.push.devices.filter((d) => d.current).length")).toBe(0)
   },
   LONG,
 )

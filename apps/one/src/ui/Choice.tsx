@@ -22,12 +22,15 @@ export function Choice<V extends string>({
   options,
   disabled = false,
   onPick,
+  className,
 }: {
   label: string
   value: V | null
   options: ReadonlyArray<ChoiceOption<V>>
   disabled?: boolean
   onPick: (value: V) => void
+  /** On a sheet, "bg-field": its own ground is the rows' usual one. */
+  className?: string
 }) {
   const radio = useRadios(
     options.map((o) => o.value),
@@ -38,7 +41,7 @@ export function Choice<V extends string>({
     },
   )
   return (
-    <RowGroup label={label} role="radiogroup">
+    <RowGroup label={label} role="radiogroup" {...(className ? { className } : {})}>
       {options.map((o, i) => (
         <button
           key={o.value}

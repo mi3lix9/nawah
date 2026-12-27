@@ -9,7 +9,8 @@ const openRoom = async (app: App) => {
   await app.tap("Nawah Team, Group")
   await sleep(SLIDE)
   if (!(await app.has("Hide the chat list"))) {
-    await app.tap("#general")
+    // The icon is part of the row's text, and hidden from a screen reader.
+    await app.tap("💬general")
     await sleep(SLIDE)
   }
   await until("the messages", () =>

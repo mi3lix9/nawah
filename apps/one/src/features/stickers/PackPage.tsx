@@ -168,7 +168,7 @@ const PackPage = ({ pack, groupId }: { pack: StickerPack; groupId: string | null
       },
       (e: Error) => toast(e.message),
     )
-  const close = () => openSheet(groupId ? { _tag: "GroupSettings", groupId, tab: "stickers" } : null)
+  const close = () => openSheet(null)
   return (
     <div data-pack-page="" className="flex flex-col gap-5 p-5">
       <div className="grid gap-3 md:grid-cols-2">

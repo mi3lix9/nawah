@@ -131,7 +131,7 @@ const PushRow = () => {
     <Row
       icon="bell"
       label={t("set.push")}
-      sub={t(here === "refused" || here === "ask" ? "push.others" : "set.pushAll")}
+      sub={t(here === "on" ? "set.pushAll" : "push.others")}
       on={push.settings.enabled}
       disabled={offline}
       onToggle={(enabled) => void savePush(session, { enabled }).catch(() => toast(t("set.notSaved")))}

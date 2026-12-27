@@ -66,12 +66,12 @@ export const loadRoster = (session: Session, botId: string) =>
 export const loadConnections = (session: Session, groupId: string) =>
   session
     .call("connections.list", { groupId: groupId as never })
-    .then((list) => session.update((s) => withConnections(s, groupId, list)), quiet)
+    .then((list) => session.update((s) => withConnections(s, groupId, list)))
 
 export const loadGroupAutomations = (session: Session, groupId: string) =>
   session
     .call("automations.inGroup", { groupId: groupId as never })
-    .then((list) => session.update((s) => withGroupAutomations(s, groupId, list)), quiet)
+    .then((list) => session.update((s) => withGroupAutomations(s, groupId, list)))
 
 export const loadContacts = (session: Session, roomId: string) =>
   session

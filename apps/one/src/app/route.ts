@@ -33,6 +33,8 @@ export const SETTINGS_PAGES = [
   "privacy-groupAdds",
   "privacy-search",
   "privacy-forwards",
+  /** The Groups I deleted, for the 30 days they can come back. */
+  "deleted",
 ] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 
@@ -74,6 +76,31 @@ export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
           ? settingsHref()
           : settingsHref(settingsRow(page))
 
+/** Group settings' pages, in the order of its list. */
+export const GROUP_PAGES = [
+  "members",
+  "roles",
+  "invite",
+  "banned",
+  "rooms",
+  /** What people can do in a Section's Rooms. */
+  "sections",
+  "messages",
+  "bots",
+  "summaries",
+  "tasks",
+  "templates",
+  "connections",
+  "about",
+  "stickers",
+  "handover",
+] as const
+export type GroupPage = (typeof GROUP_PAGES)[number]
+/** The pages with one of their own things on a page of its own. */
+const WITH_ID: ReadonlyArray<GroupPage> = ["roles", "rooms", "sections", "connections"]
+/** A Room's pages under its settings: who can see it, and what people can do there. */
+export type ScopePart = "access" | "can"
+
 export type AppRoute =
   | { readonly _tag: "Home" }
   | { readonly _tag: "Conversation"; readonly conversationId: string }
@@ -85,8 +112,19 @@ export type AppRoute =
   /** A channel. `from`: the tab it opened from (Chats or Feed), or the Group it's linked into. */
   | { readonly _tag: "Channel"; readonly channelId: string; readonly from: "chats" | "feed" }
   | { readonly _tag: "GroupChannel"; readonly groupId: string; readonly channelId: string }
+  /** Group settings: `page` null is the list of its pages; `id` a role, a Room, a Section or a Connection; `part` a page
+   *  of that Room. */
+  | {
+      readonly _tag: "GroupSettings"
+      readonly groupId: string
+      readonly page: GroupPage | null
+      readonly id: string | null
+      readonly part: ScopePart | null
+    }
   /** A channel's invite link: its preview with Join. */
   | { readonly _tag: "ChannelInvite"; readonly code: string }
+  /** A person's own invite link: opens a Chat with them. */
+  | { readonly _tag: "PersonInvite"; readonly code: string }
   /** A sticker pack's link: opens its sheet. */
   | { readonly _tag: "StickerPack"; readonly packId: string }
   /** A Bot template's link: opens its preview. */
@@ -109,10 +147,12 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "g" && b && c === "r" && d && p.length === 4) return { _tag: "Room", groupId: b, roomId: d }
   if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
   if (a === "g" && b && c === "ch" && d && p.length === 4) return { _tag: "GroupChannel", groupId: b, channelId: d }
+  if (a === "g" && b && c === "settings" && p.length <= 6) return groupSettings(b, p.slice(3))
   if (a === "feed" && p.length === 1) return { _tag: "Feed" }
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
   if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }
+  if (a === "u" && b && p.length === 2) return { _tag: "PersonInvite", code: b }
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
@@ -127,6 +167,17 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "me" && p.length === 1) return { _tag: "Me" }
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
   return { _tag: "NotFound" }
+}
+
+const groupSettings = (groupId: string, [page, id, part]: ReadonlyArray<string>): AppRoute => {
+  const known = GROUP_PAGES.find((x) => x === page)
+  if (page === undefined) return { _tag: "GroupSettings", groupId, page: null, id: null, part: null }
+  const ok =
+    known !== undefined &&
+    (id === undefined ? known !== "sections" : WITH_ID.includes(known)) &&
+    (part === undefined || (known === "rooms" && (part === "access" || part === "can")))
+  if (!ok) return { _tag: "NotFound" }
+  return { _tag: "GroupSettings", groupId, page: known, id: id ?? null, part: (part as ScopePart | undefined) ?? null }
 }
 
 /** What the side pane shows. Part of the address, so Back closes it and a link opens it. */
@@ -156,6 +207,8 @@ export const homeHref = "/"
 export const conversationHref = (conversationId: string) => `/c/${seg(conversationId)}`
 export const groupHref = (groupId: string) => `/g/${seg(groupId)}`
 export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}/r/${seg(roomId)}`
+export const groupSettingsHref = (groupId: string, page?: GroupPage, id?: string, part?: ScopePart) =>
+  [`/g/${seg(groupId)}/settings`, page, id === undefined ? undefined : seg(id), part].filter(Boolean).join("/")
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
 /** A rule set; `NEW`: the one being made. */

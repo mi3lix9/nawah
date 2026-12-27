@@ -1,13 +1,16 @@
-// Native only (useAuth().pickable): which server this phone talks to, like apps/mobile's change-server screen.
-// The sheet checks an address with the client's probe (GET /api/info) before switching; the demo is one tap.
-import { probeServer } from "@nawah/client"
+// Phones only (useAuth().pickable): which server this one talks to. An address is checked (GET /api/info) before it is
+// used; an invite link brings its server and its invite.
+import { type Invite, invitePath, probeServer } from "@nawah/client"
 import { Cause, Effect, Exit, Option } from "effect"
 import { useState } from "react"
+import { replace } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { demoAllowed } from "../../session/backend.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { demo, hostOf, type Server } from "../../session/server.ts"
-import { Button, cn, Icon, Input, Sheet } from "../../ui/index.ts"
+import { Button, Field, Icon, ownErrors, Sheet } from "../../ui/index.ts"
+import { readServer } from "../join/links.ts"
+import { TextButton } from "./StartPage.tsx"
 
 export const serverLabel = (s: Server | null) =>
   s === null ? t("server.none") : s.kind === "demo" ? t("server.demo") : (s.name ?? hostOf(s.url))
@@ -16,7 +19,7 @@ export const serverLabel = (s: Server | null) =>
 const probeError = (cause: Cause.Cause<{ readonly _tag: string; readonly message: string }>, typed: string) => {
   const e = Cause.findErrorOption(cause)
   if (Option.isNone(e)) return t("common.error")
-  const url = typed.trim()
+  const url = `\u2066${typed}\u2069`
   return e.value._tag === "ServerUnreachable"
     ? t("server.unreachable", { url })
     : e.value._tag === "NotANawahServer"
@@ -27,106 +30,87 @@ const probeError = (cause: Cause.Cause<{ readonly _tag: string; readonly message
 export const ServerSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const auth = useAuth()
   const current = auth.server
-  const [url, setUrl] = useState(current?.kind === "real" ? hostOf(current.url) : "")
+  const [typed, setTyped] = useState(current?.kind === "real" ? hostOf(current.url) : "")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const signedIn = auth.boot === "signed-in"
+  const title = t(current ? "server.change" : "server.choose")
 
-  const use = (s: Server) => {
+  const use = (s: Server, invite: Invite | null = null) => {
     setBusy(true)
     return auth.changeServer(s).then(() => {
       setBusy(false)
       onClose()
+      if (invite) void replace(invitePath(invite))
     })
   }
   const connect = () => {
-    if (busy || url.trim() === "") return
+    if (busy) return
+    const { address, invite } = readServer(typed)
+    if (address === "") return setError(t("server.empty"))
     setBusy(true)
     setError(null)
-    void Effect.runPromiseExit(probeServer(url)).then((exit) => {
-      if (Exit.isSuccess(exit)) return use({ kind: "real", url: exit.value.url, name: exit.value.info.name })
+    void Effect.runPromiseExit(probeServer(address)).then((exit) => {
+      if (Exit.isSuccess(exit)) return use({ kind: "real", url: exit.value.url, name: exit.value.info.name }, invite)
       setBusy(false)
-      setError(probeError(exit.cause, url))
+      setError(probeError(exit.cause, address))
     })
   }
 
   return (
-    <Sheet label={t("server.title")} open={open} onCancel={onClose}>
+    <Sheet label={title} title={title} open={open} onCancel={onClose}>
       <form
-        aria-label={t("server.title")}
-        className="flex flex-col gap-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        {...ownErrors}
+        aria-label={title}
+        className="flex flex-col gap-4 px-4 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
           connect()
         }}
       >
-        <div>
-          <h2 className="text-lg font-semibold">{current ? t("server.change") : t("server.choose")}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{demoAllowed ? t("server.sub") : t("server.subReal")}</p>
-        </div>
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          {t("server.address")}
-          <Input
-            aria-label={t("server.address")}
-            aria-invalid={error ? "true" : "false"}
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="nawah.example.com"
-            className="h-11 text-[15px]"
-            value={url}
-            onChange={(e) => {
-              setUrl(e.currentTarget.value)
-              setError(null)
-            }}
-          />
-        </label>
-        {error ? (
-          <p role="alert" className="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]">
-            {error}
-          </p>
-        ) : null}
-        <Button variant="primary" type="submit" className="h-11" disabled={busy || url.trim() === ""}>
+        <p className="m-0 text-body text-ink-2">{t("server.about")}</p>
+        <Field
+          label={t("server.link")}
+          inputMode="url"
+          enterKeyHint="go"
+          autoComplete="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="chat.example"
+          value={typed}
+          onChange={(v) => {
+            setTyped(v)
+            setError(null)
+          }}
+          error={error}
+          {...(auth.boot === "signed-in" ? { hint: t("server.signsOut") } : {})}
+        />
+        <Button variant="main" wide type="submit" busy={busy}>
           {busy ? t("server.checking") : t("server.connect")}
         </Button>
-        {signedIn ? <p className="-mt-2 text-xs text-[var(--muted)]">{t("server.signsOut")}</p> : null}
-        {demoAllowed ? (
-          <>
-            <div className="flex items-center gap-3 text-xs text-[var(--muted)]" aria-hidden="true">
-              <span className="h-px flex-1 bg-[var(--rule)]" />
-              {t("server.or")}
-              <span className="h-px flex-1 bg-[var(--rule)]" />
-            </div>
-            <Button
-              variant="secondary"
-              className="h-11"
-              disabled={busy || current?.kind === "demo"}
-              onClick={() => void use(demo)}
-            >
-              {current?.kind === "demo" ? <Icon name="check" size={16} /> : null}
-              {t("server.useDemo")}
+        {demoAllowed && current?.kind !== "demo" ? (
+          <div className="flex flex-col gap-2">
+            <Button wide disabled={busy} onClick={() => void use(demo)}>
+              {t("server.trySample")}
             </Button>
-            <p className="-mt-2 text-center text-xs text-[var(--muted)]">{t("server.demoAbout")}</p>
-          </>
+            <p className="m-0 text-center text-meta text-muted">{t("server.sampleAbout")}</p>
+          </div>
         ) : null}
       </form>
     </Sheet>
   )
 }
 
-/** The signed-out screens' line: the server in use and a Change button that opens the sheet. */
-export const ServerLine = ({ onChange, className }: { onChange: () => void; className?: string }) => {
+/** The signed-out pages' line: the server in use, and a button that opens the sheet. */
+export const ServerLine = ({ onChange }: { onChange: () => void }) => {
   const { server } = useAuth()
   return (
-    <div className={cn("flex items-center justify-center gap-2 text-sm text-[var(--muted)]", className)}>
-      <Icon name="globe" size={15} />
+    <div className="flex items-center justify-center gap-1.5 text-sub text-ink-2">
+      <Icon name="globe" size={18} />
       <span dir="auto" className="min-w-0 truncate">
         {serverLabel(server)}
       </span>
-      <button type="button" className="shrink-0 font-semibold text-[var(--accent)]" onClick={onChange}>
-        {server ? t("server.change") : t("server.choose")}
-      </button>
+      <TextButton label={t(server ? "server.change" : "server.choose")} onClick={onChange} />
     </div>
   )
 }
