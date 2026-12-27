@@ -217,7 +217,11 @@ export const TaskEditor = ({
     if (busy) return
     if (!ready) {
       setAsked(true)
-      if (d.prompt.trim() === "") whatRef.current?.focus?.()
+      if (d.prompt.trim() === "") {
+        whatRef.current?.focus?.()
+        // With what is missing, which is drawn under it.
+        requestAnimationFrame(() => whatRef.current?.scrollIntoView?.({ block: "center" }))
+      }
       return
     }
     setBusy(true)
@@ -293,7 +297,7 @@ export const TaskEditor = ({
           </Button>
           <Button
             variant="main"
-            className="min-w-45"
+            className="md:min-w-45"
             disabled={busy}
             onClick={() => pressed(isNew ? start : () => keep(d.enabled).then((a) => a && done()))}
           >
@@ -516,7 +520,7 @@ export const TaskEditor = ({
                 value={w.connectionId}
                 options={connections.map((c) => ({
                   value: c.id,
-                  label: `${iso(c.name)} → ${iso(`#${rooms.find((r) => r.roomId === c.roomId)?.name ?? "?"}`)}`,
+                  label: `${iso(c.name)} · ${iso(`#${rooms.find((r) => r.roomId === c.roomId)?.name ?? "?"}`)}`,
                 }))}
                 onPick={(v) => set({ when: { _tag: "connection", connectionId: v as never } })}
               />

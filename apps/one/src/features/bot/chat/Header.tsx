@@ -55,7 +55,7 @@ const NewButton = ({ label, disabled, onClick }: { label: string; disabled?: boo
     onClick={onClick}
   >
     <Icon name="plus" size={18} />
-    {label}
+    <span className="max-[359px]:sr-only">{label}</span>
   </button>
 )
 

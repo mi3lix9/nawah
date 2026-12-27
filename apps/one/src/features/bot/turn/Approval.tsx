@@ -413,7 +413,7 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
           {setting ? (
             <button
               type="button"
-              className="-my-3 inline-flex min-h-hit items-center rounded-control px-1 font-semibold text-accent-text"
+              className="-my-3 inline-flex min-h-hit min-w-hit items-center justify-center rounded-control px-1 font-semibold text-accent-text"
               onClick={() => openSheet({ _tag: "BotSettings", botId: m.authorId, ...setting })}
             >
               {t("bs.change")}

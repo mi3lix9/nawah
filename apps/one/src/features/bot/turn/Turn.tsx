@@ -150,7 +150,10 @@ export const TurnStatus = ({ m, store }: { m: Message; store: Store }) => {
       <span
         role="status"
         dir="auto"
-        className={cn("min-w-0 flex-1 truncate", line.strong ? "font-semibold text-ink" : "font-medium")}
+        className={cn(
+          "min-w-0 flex-1 leading-tight wrap-anywhere",
+          line.strong ? "font-semibold text-ink" : "font-medium",
+        )}
       >
         {line.words}
       </span>

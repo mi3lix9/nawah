@@ -38,7 +38,8 @@ export const HeaderStop = ({ botId, turnId, label }: { botId: string; turnId: st
   return (
     <Button aria-label={label} className="shrink-0 gap-1.5 px-3.5 text-danger" busy={busy} onClick={() => void stop()}>
       <Icon name="stop" size={18} />
-      {t("header.stop")}
+      {/* The Bot's name needs the room on the smallest phones. */}
+      <span className="max-[359px]:sr-only">{t("header.stop")}</span>
     </Button>
   )
 }
