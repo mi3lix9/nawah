@@ -306,7 +306,13 @@ const AddSheet = ({
     if (was.current === key) return
     was.current = key
     const first = box.current?.querySelector?.("[data-autofocus]") as HTMLElement | null | undefined
-    ;(first ?? box.current)?.focus?.()
+    if (first) return first.focus()
+    box.current?.focus?.()
+    // Android scrolls a box taller than the sheet to its end as it gets the focus: past the newest photos.
+    const top = () => box.current?.scrollIntoView?.({ block: "start" })
+    top()
+    const frame = requestAnimationFrame(top)
+    return () => cancelAnimationFrame(frame)
   }, [key])
   return (
     <Sheet
