@@ -16,6 +16,7 @@ import { boxStop } from "../bot/chat/Stop.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { threadKey } from "../conversation/composer/send.ts"
 import { Composer } from "../conversation/Composer.tsx"
+import { OfflineNote } from "../conversation/OfflineNote.tsx"
 import { CountLine } from "../conversation/message/lines.tsx"
 import { messageRows, useSentCount, useTailRows } from "../conversation/MessageList.tsx"
 import { MessageRow } from "../conversation/MessageRow.tsx"
@@ -282,6 +283,8 @@ export const ThreadPanel = ({
         ) : root ? (
           <>
             {full?.above}
+            {/* Beside a chat, the chat says it. */}
+            {single || full ? <OfflineNote /> : null}
             <Composer
               conversationId={root.conversationId}
               threadRootId={rootId}

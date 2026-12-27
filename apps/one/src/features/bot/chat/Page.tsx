@@ -7,6 +7,7 @@ import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, KeepLive } from "../../../ui/index.ts"
 import { Composer } from "../../conversation/Composer.tsx"
+import { OfflineNote } from "../../conversation/OfflineNote.tsx"
 import { focusComposer, sendText } from "../../conversation/composer/send.ts"
 import { useTailRows } from "../../conversation/MessageList.tsx"
 import { BotAvatar } from "../../shell/avatars.tsx"
@@ -99,6 +100,7 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
           <Start conversationId={conversationId} bot={b} />
           <div className="mx-auto flex w-full max-w-column flex-col">
             {waits}
+            <OfflineNote />
             <Composer
               conversationId={conversationId}
               threadRootId={null}

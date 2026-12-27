@@ -160,6 +160,20 @@ test(
 )
 
 test(
+  "a Bot's Thread and its start screen say that the connection is gone",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Atlas")
+    await app.read("nawahFake.trouble.setOnline(false)")
+    await shows(app, "You're offline")
+    await app.tap("New Thread")
+    await shows(app, "What can I do for you?")
+    await shows(app, "You're offline")
+  },
+  LONG,
+)
+
+test(
   "Stop is there while the Bot works in another Thread, says which, and stops that one",
   async () => {
     const app = await chat(390, 844)
