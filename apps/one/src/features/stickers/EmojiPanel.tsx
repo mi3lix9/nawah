@@ -25,7 +25,7 @@ export const EmojiPanel = ({
   return (
     <>
       {store.stickers === null ? null : (
-        <div className="shrink-0 px-2 pt-2">
+        <div className="shrink-0 px-2 pt-2 short:pt-1">
           <Segmented
             tabs
             label={t("write.panel")}

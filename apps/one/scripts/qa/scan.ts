@@ -63,7 +63,7 @@ const look = async (
   for (const l of looks) {
     if (l !== looks[0]) {
       await tab.media(l)
-      await settle(tab, 1000)
+      await settle(tab, 5000)
     }
     // On a busy machine a page with reduced motion is drawn in parts at first.
     if (l.mode === "reduced") await Bun.sleep(300)

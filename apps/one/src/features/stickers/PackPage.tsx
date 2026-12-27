@@ -83,8 +83,8 @@ const PackPage = ({ pack, groupId, open }: { pack: StickerPack; groupId: string 
           {pack.stickers.map((x, i) => (
             <li key={x.id} className="flex min-h-15 items-center gap-3 ps-2">
               <StickerPicture sticker={x} size={48} />
-              <span className="min-w-0 flex-1 truncate">
-                <bdi dir="ltr">:{x.name}:</bdi>
+              <span dir="auto" className="min-w-0 flex-1 truncate">
+                :{x.name}:
               </span>
               <IconButton
                 label={t("stick.earlier", { name: x.name })}

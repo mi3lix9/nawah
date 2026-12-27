@@ -507,7 +507,6 @@ export const groupEn = {
   "gs.deletedOn": "Deleted on {date}",
   "gs.daysLeft": { one: "{count} day left", other: "{count} days left" },
   "gs.nothingDeleted": "Nothing deleted",
-  "gs.deletedFailed": "The deleted Groups didn't load",
   // Mute and levels
   "gs.undo": "Undo",
   "gs.muteOf": "Mute {name}",
@@ -1149,7 +1148,6 @@ export const groupAr: Translation<typeof groupEn> = {
     other: "بقي {count} يوم",
   },
   "gs.nothingDeleted": "لا شيء محذوف",
-  "gs.deletedFailed": "لم تُحمّل المجموعات المحذوفة",
   "gs.undo": "تراجع",
   "gs.muteOf": "كتم {name}",
   "gs.muteUntilBack": "حتى ألغي الكتم",

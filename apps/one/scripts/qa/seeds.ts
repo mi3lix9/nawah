@@ -27,7 +27,7 @@ const BIG = `const f = new File(["x"], "trip-film.mov", { type: "video/quicktime
 export const SEEDS: Readonly<Record<string, string>> = {
   granted: push(
     "granted",
-    `PushManager.prototype.subscribe = async () => ({ toJSON: () => ({ endpoint: "https://push.example.com/x", keys: { p256dh: "a", auth: "b" } }), options: {} }); PushManager.prototype.getSubscription = async () => null`,
+    `Notification.requestPermission = async () => "granted"; PushManager.prototype.subscribe = async () => ({ toJSON: () => ({ endpoint: "https://push.example.com/x", keys: { p256dh: "a", auth: "b" } }), options: {} }); PushManager.prototype.getSubscription = async () => null`,
   ),
   denied: push("denied", `Notification.requestPermission = async () => "denied"`),
   // Asked, and the answer is no.

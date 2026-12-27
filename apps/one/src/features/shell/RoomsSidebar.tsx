@@ -431,7 +431,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   /** Too narrow for the name and two buttons: Search is in the menu. */
   const { listWidth, size } = useLayout()
   // A column of its own beside the list (xlarge) is narrow whatever the list is.
-  const slim = !single && (size === "xlarge" || listWidth < 340)
+  const slim = size === "xlarge" || listWidth < 360
   const items = keep([
     slim && { value: "search", label: t("list.search"), icon: "search" },
     invites && { value: "invite", label: addWords(store), icon: "userPlus" },

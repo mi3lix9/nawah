@@ -459,3 +459,20 @@ test("a long draft shows nothing of the line above its first one in the padding"
     true,
   )
 }, 90_000)
+
+test(
+  "in a low window the first stickers can be seen",
+  async () => {
+    const app = await chat(844, 390)
+    await app.tap("Emoji and stickers")
+    await sleep(500)
+    await app.tap("Stickers")
+    await sleep(700)
+    // How much of the first sticker is over the bar with the packs.
+    const seen = await app.read<number>(
+      'const tab = document.querySelector("[data-stickers-tab]"), bar = tab.lastElementChild.getBoundingClientRect(), s = [...tab.querySelectorAll("button")].find((e) => Math.round(e.getBoundingClientRect().height) > 60).getBoundingClientRect(); return (bar.top - s.top) / s.height',
+    )
+    expect(seen).toBeGreaterThan(0.6)
+  },
+  LONG,
+)

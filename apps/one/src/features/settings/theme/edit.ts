@@ -53,11 +53,12 @@ export const setBubble = (bubble: ReadonlyArray<string>) =>
 /** The buttons or the bubbles of a ready theme, by day and by night. */
 export const takeFrom = (ready: NawahTheme, what: Look) => edit((th) => withLook(th, ready, what))
 
+/** What `setWallpaper` makes of a theme. */
+export const withWallpaper = (th: NawahTheme, wallpaper: Wallpaper | null): NawahTheme => {
+  const { wallpaper: _, ...rest } = th
+  return customTheme(th, wallpaper ? { ...rest, wallpaper } : rest)
+}
 /** A wallpaper, or none; it takes a photo's place. */
-export const setWallpaper = (wallpaper: Wallpaper | null) =>
-  edit((th) => {
-    const { wallpaper: _, ...rest } = th
-    return customTheme(th, wallpaper ? { ...rest, wallpaper } : rest)
-  }, null)
+export const setWallpaper = (wallpaper: Wallpaper | null) => edit((th) => withWallpaper(th, wallpaper), null)
 
 export const setPhoto = (image: string | null) => edit((th) => th, image)

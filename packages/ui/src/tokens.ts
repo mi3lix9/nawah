@@ -152,7 +152,7 @@ export const darkVars: Readonly<Record<`--${string}`, string>> = {
   "--bot-soft": "#232448",
   "--bubble-me": "#2b5278",
   "--bubble-me-ink": "#ffffff",
-  "--shadow": "0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5)",
+  "--shadow": "0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5)",
   "--glass-mix": "66%",
   // :root computes --glass-bg from the light --bg; this computes it again from the dark one.
   "--glass-bg": "color-mix(in srgb, var(--bg) var(--glass-mix), transparent)",

@@ -112,7 +112,7 @@ const SetRow = ({
       lead={<EmojiLead emoji={g.emoji} />}
       label={<bdi>{g.name}</bdi>}
       tag={active ? <NowTag /> : undefined}
-      sub={<bdi>{groupLine(g, s.places)}</bdi>}
+      sub={groupLine(g, s.places)}
       flat
       href={ruleSetHref(g.id)}
       end={

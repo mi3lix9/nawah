@@ -56,11 +56,12 @@ export const place = (
   const room = top ? over : under
   // Neither side holds it: it slides over its opener rather than scroll in a slit.
   if (size.h > room) {
-    const maxHeight = end - GUTTER
+    const from = Math.max(GUTTER, end - size.h)
     return {
       left,
-      top: Math.max(GUTTER, end - Math.min(size.h, maxHeight)),
-      maxHeight,
+      top: from,
+      // It may grow while it is open (a row more): from here it scrolls.
+      maxHeight: end - from,
       transformOrigin: `${originX}px ${top ? "bottom" : "top"}`,
     }
   }

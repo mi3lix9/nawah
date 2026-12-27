@@ -59,91 +59,114 @@ const textOf = (list: ReadonlyArray<Inline>): string =>
 /** A cell this short isn't broken into lines. */
 const ONE_LINE = 28
 
+/** What ends a phrase, right after a name or a #tag. */
+const STOPS = /^[.,;:!?…)\]}»”’"'،؛؟]+/
+/** The stops after the control at `i`. On the web a control is a box that a line may break after: "." would stand alone. */
+const stopsAfter = (list: ReadonlyArray<Inline>, i: number): string => {
+  const [at, next] = [list[i], list[i + 1]]
+  if (process.env.ONE_PLATFORM !== "web" || (at?.type !== "mention" && at?.type !== "hashtag")) return ""
+  return next?.type === "text" ? (STOPS.exec(next.text)?.[0] ?? "") : ""
+}
+
 const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
   list.map((n, i) => {
-    switch (n.type) {
-      case "text":
-        return n.text
-      case "strong":
-        return (
-          <strong key={i} className="font-semibold">
-            {inlines(n.children, ctx)}
-          </strong>
-        )
-      case "em":
-        return <em key={i}>{inlines(n.children, ctx)}</em>
-      case "del":
-        return (
-          <del key={i} className="line-through">
-            {inlines(n.children, ctx)}
-          </del>
-        )
-      case "code":
-        return (
-          <code key={i} className="rounded bg-current/10 px-1 py-px font-mono text-sub wrap-anywhere">
-            {n.text}
-          </code>
-        )
-      case "link":
+    const stops = stopsAfter(list, i)
+    if (stops === "") return inline(list, n, i, ctx)
+    const control = inline(list, n, i, ctx)
+    // Nobody's name, or a tag that leads nowhere: text like the rest.
+    if (typeof control === "string") return control + stops
+    return (
+      <span key={i} className="whitespace-nowrap [&>*]:max-w-full [&>*]:whitespace-normal">
+        {control}
+        {stops}
+      </span>
+    )
+  })
+
+const inline = (list: ReadonlyArray<Inline>, n: Inline, i: number, ctx: Ctx): ReactNode => {
+  switch (n.type) {
+    case "text":
+      return n.text.slice(stopsAfter(list, i - 1).length)
+    case "strong":
+      return (
+        <strong key={i} className="font-semibold">
+          {inlines(n.children, ctx)}
+        </strong>
+      )
+    case "em":
+      return <em key={i}>{inlines(n.children, ctx)}</em>
+    case "del":
+      return (
+        <del key={i} className="line-through">
+          {inlines(n.children, ctx)}
+        </del>
+      )
+    case "code":
+      return (
+        <code key={i} className="rounded bg-current/10 px-1 py-px font-mono text-sub wrap-anywhere">
+          {n.text}
+        </code>
+      )
+    case "link":
+      return (
+        <Link
+          key={i}
+          href={n.href as never}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2"
+        >
+          {packLabel(n) ?? inlines(n.children, ctx)}
+        </Link>
+      )
+    case "mention": {
+      const id = ctx.mentioned.get(n.handle)
+      if (typeof id === "string") return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
+      if (id)
         return (
           <Link
             key={i}
-            href={n.href as never}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline underline-offset-2"
+            href={id.href as never}
+            dir="auto"
+            className="mention font-semibold text-mention hover:underline"
           >
-            {packLabel(n) ?? inlines(n.children, ctx)}
+            @{n.text ?? id.room}
           </Link>
         )
-      case "mention": {
-        const id = ctx.mentioned.get(n.handle)
-        if (typeof id === "string") return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
-        if (id)
-          return (
-            <Link
-              key={i}
-              href={id.href as never}
-              dir="auto"
-              className="mention font-semibold text-mention hover:underline"
-            >
-              @{n.text ?? id.room}
-            </Link>
-          )
-        return ctx.mentioned.has(n.handle) ? (
-          <span key={i} dir="ltr" className="mention font-semibold text-mention">
-            @{n.text ?? n.handle}
-          </span>
-        ) : (
-          `@${n.text ?? n.handle}`
-        )
-      }
-      case "hashtag":
-        return ctx.onHashtag ? (
-          <button
-            key={i}
-            type="button"
-            dir="auto"
-            className="hashtag inline cursor-pointer text-mention hover:underline"
-            onClick={() => ctx.onHashtag!(n.tag)}
-          >
-            #{n.tag}
-          </button>
-        ) : (
-          `#${n.tag}`
-        )
-      case "sticker": {
-        const at = ctx.stickers?.[n.index]
-        return at ? (
-          <InlineSticker key={i} sticker={at.sticker} onOpen={ctx.onSticker && (() => ctx.onSticker!(at.sticker))} />
-        ) : (
-          n.text
-        )
-      }
-      case "br":
-        return <br key={i} />
+      return ctx.mentioned.has(n.handle) ? (
+        <span key={i} dir="ltr" className="mention font-semibold text-mention">
+          @{n.text ?? n.handle}
+        </span>
+      ) : (
+        `@${n.text ?? n.handle}`
+      )
     }
-  })
+    case "hashtag":
+      return ctx.onHashtag ? (
+        <button
+          key={i}
+          type="button"
+          dir="auto"
+          className="hashtag inline cursor-pointer text-mention hover:underline"
+          onClick={() => ctx.onHashtag!(n.tag)}
+        >
+          #{n.tag}
+        </button>
+      ) : (
+        `#${n.tag}`
+      )
+    case "sticker": {
+      const at = ctx.stickers?.[n.index]
+      return at ? (
+        <InlineSticker key={i} sticker={at.sticker} onOpen={ctx.onSticker && (() => ctx.onSticker!(at.sticker))} />
+      ) : (
+        n.text
+      )
+    }
+    case "br":
+      return <br key={i} />
+  }
+}
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } as const
 

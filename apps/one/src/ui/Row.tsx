@@ -5,7 +5,7 @@ import { Button } from "./Button.tsx"
 import { Tick } from "./Check.tsx"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
-import { pressRow, ringInside } from "./press.ts"
+import { chosenRow, pressRow, ringInside } from "./press.ts"
 import { SwitchMark } from "./Switch.tsx"
 import { word } from "./words.ts"
 
@@ -81,8 +81,8 @@ export function Row(p: RowProps) {
     "flex min-h-13 w-full min-w-0 flex-auto items-center gap-3 px-3 py-2 text-start",
     color,
     disabled && "opacity-55",
-    current && "bg-selected",
     presses && !disabled && pressRow,
+    current && chosenRow,
     ringInside,
   )
   // The group cuts its corners round: the focus ring of its first and last row goes along.

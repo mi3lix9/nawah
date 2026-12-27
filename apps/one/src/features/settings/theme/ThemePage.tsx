@@ -38,7 +38,17 @@ import {
 import { pickWallpaper } from "../photo.ts"
 import { ChipChoice, Lead, Note, Page } from "../pieces.tsx"
 import { ColorInput } from "./ColorInput"
-import { canUndo, pickTheme, setAccent, setBubble, setPhoto, setWallpaper, takeFrom, undoEdits } from "./edit.ts"
+import {
+  canUndo,
+  pickTheme,
+  setAccent,
+  setBubble,
+  setPhoto,
+  setWallpaper,
+  takeFrom,
+  undoEdits,
+  withWallpaper,
+} from "./edit.ts"
 import { ModeChoice, ThemeGrid, Tile, useScheme } from "./parts.tsx"
 import { RangeInput } from "./RangeInput"
 
@@ -330,7 +340,7 @@ const WallpaperPart = () => {
             on={at === w.name}
             radio={radio(i + 2)}
             tall
-            background={wallpaperBackground(themeTokens({ ...theme, wallpaper: w.wallpaper }, scheme), null, 110)}
+            background={wallpaperBackground(themeTokens(withWallpaper(theme, w.wallpaper), scheme), null, 110)}
           />
         ))}
       </div>

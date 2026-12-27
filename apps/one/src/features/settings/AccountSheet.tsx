@@ -50,7 +50,9 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
         <span className="flex items-center gap-3">
           <PersonAvatar person={me} size={40} dot={status.dnd ? "dnd" : status.presence} />
           <span className="min-w-0 flex-1">
-            <bdi className="block">{me.displayName}</bdi>
+            <span dir="auto" className="block">
+              {me.displayName}
+            </span>
             <span className="block text-meta font-normal text-muted">{iso(`@${me.handle}`)}</span>
           </span>
         </span>

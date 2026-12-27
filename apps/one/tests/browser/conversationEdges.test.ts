@@ -402,3 +402,104 @@ test(
   },
   LONG,
 )
+
+test(
+  "a full stop stays with the #tag or @name before it at every width, and a long tag still breaks",
+  async () => {
+    const app = await open("/", 844, 390)
+    await openChat(app, "Hussein Al-Hakim")
+    await onServer(
+      app,
+      `const c = chat("p_hussein"); say(c, "p_hussein", "New rule: no spoilers past chapter 5 in #books. Thanks"); say(c, "p_hussein", "It is all in #" + "long".repeat(12) + ".")`,
+    )
+    await until("the tags", () => inChat<boolean>(app, 'return main.querySelectorAll(".hashtag").length >= 2'))
+    const [alone, past] = await inChat<[number, number]>(
+      app,
+      `const [short, long] = [...main.querySelectorAll(".hashtag")].slice(-2)
+      const stop = document.createRange()
+      stop.setStart(short.nextSibling, 0)
+      stop.setEnd(short.nextSibling, 1)
+      let alone = 0, past = 0
+      for (let w = 100; w < 400; w++) {
+        for (const e of [short, long]) e.closest("p").style.width = w + "px"
+        if (stop.getBoundingClientRect().top > short.getBoundingClientRect().bottom - 6) alone++
+        if (long.getBoundingClientRect().right > long.closest("p").getBoundingClientRect().right + 1) past++
+      }
+      return [alone, past]`,
+    )
+    expect(alone).toBe(0)
+    expect(past).toBe(0)
+  },
+  LONG,
+)
+
+test(
+  "on an Arabic page a cut English text has room for its …, and stands where it would without",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [room, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "200px"
+      const words = "Release checklist: tag, changelog, then deploy the server before the app"
+      holder.innerHTML = '<span dir="auto" class="line-clamp-2">' + words + '</span><span dir="auto" class="block">' + words + "</span>"
+      document.body.append(holder)
+      const right = (e) => { const r = document.createRange(); r.selectNodeContents(e); return Math.max(...[...r.getClientRects()].map((x) => x.right)) }
+      const [cut, whole] = holder.children
+      const s = getComputedStyle(cut)
+      return [parseFloat(s.paddingRight) / parseFloat(s.fontSize), Math.abs(right(cut) - right(whole))]`)
+    expect(room).toBeGreaterThanOrEqual(1)
+    expect(moved).toBeLessThanOrEqual(1)
+  },
+  LONG,
+)
+
+test(
+  "a cut text keeps the dots under its Arabic letters, and takes no more room for them",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [dots, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "300px"
+      const words = "لا شيء علي"
+      holder.innerHTML = ["truncate", "line-clamp-2"].map((c) => '<div class="flex flex-col"><span dir="auto" class="' + c + ' text-sub leading-snug">' + words + "</span></div>").join("") + '<div class="flex flex-col"><span dir="auto" class="text-sub leading-snug">' + words + "</span></div>"
+      document.body.append(holder)
+      const [one, two, whole] = [...holder.children]
+      const pen = document.createElement("canvas").getContext("2d")
+      const short = (row) => {
+        const e = row.firstChild, s = getComputedStyle(e)
+        pen.font = s.font
+        const m = pen.measureText(words)
+        const base = (parseFloat(s.lineHeight) - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent
+        return base + m.actualBoundingBoxDescent - e.getBoundingClientRect().height
+      }
+      const tall = (row) => row.getBoundingClientRect().height
+      return [Math.max(short(one), short(two)), Math.max(Math.abs(tall(one) - tall(whole)), Math.abs(tall(two) - tall(whole)))]`)
+    // How much of them is cut: less than a pixel.
+    expect(dots).toBeLessThan(1)
+    expect(moved).toBeLessThan(0.5)
+  },
+  LONG,
+)
+
+test(
+  "Select keeps the message I chose in sight, with the focus on it",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await app.tap("general")
+    await sleep(SLIDE)
+    await until("the messages", () =>
+      inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'),
+    )
+    await pick(app, "main", "before lunch", "More", "Select")
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.activeElement; return e.matches("[role=checkbox][aria-checked=true]") && e.textContent.includes("before lunch") && e.getBoundingClientRect().bottom < innerHeight',
+        ),
+      true,
+    )
+  },
+  LONG,
+)

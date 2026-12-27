@@ -408,3 +408,19 @@ test(
   },
   LONG,
 )
+
+test(
+  "a Group I delete says so once, with Undo",
+  async () => {
+    const app = await open("/g/g_team/settings", 390, 844)
+    await app.tap("Delete Group")
+    await sleep(SLIDE)
+    await app.read(
+      '[...document.querySelectorAll("[data-surface] button")].find((e) => e.textContent === "Delete Group").click()',
+    )
+    await until("the notice", () => app.has("Undo"))
+    await sleep(SLIDE)
+    expect(await app.read<number>('return document.querySelectorAll("[data-notice]").length')).toBe(1)
+  },
+  LONG,
+)

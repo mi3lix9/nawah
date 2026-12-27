@@ -3,7 +3,7 @@ import type { Channel } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { groupHref, navigate } from "../../../app/nav.ts"
 import { openSheet, useUi } from "../../../app/ui.ts"
-import { iso, t } from "../../../i18n.ts"
+import { iso, namesOf, t } from "../../../i18n.ts"
 import { hold, useHeld } from "../../../session/held.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, Failed, Row, RowGroup, SkeletonRows } from "../../../ui/index.ts"
@@ -39,12 +39,7 @@ export const GroupsPage = ({ channel }: { channel: Channel }) => {
     (l) => !held.has(`link:${channel.id}:${l.groupId}`),
   )
   const topicsOf = (ids: ReadonlyArray<string> | null) =>
-    ids === null
-      ? t("channel.allTopics")
-      : channel.topics
-          .filter((x) => ids.includes(x.id))
-          .map(topicLabel)
-          .join(", ")
+    ids === null ? t("channel.allTopics") : namesOf(channel.topics.filter((x) => ids.includes(x.id)).map(topicLabel))
   const photoOf = (id: string) => {
     const row = store.home.find((r) => r.type === "group" && r.group.id === id)
     return row?.type === "group" ? row.group : null

@@ -21,6 +21,10 @@ const { submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend,
 })
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
+/** Waits for what must come, however busy the machine is; what never comes, the expectation after it names. */
+const comes = async (f: () => boolean) => {
+  for (const end = Date.now() + 5000; !f() && Date.now() < end;) await wait(5)
+}
 const CHAT = "c_room"
 type Payload = Record<string, unknown> & { readonly clientId: string; readonly body: string }
 
@@ -90,7 +94,7 @@ test("an internal note stays one, whatever it carries", async () => {
   setUi({ drafts: { [CHAT]: "words" } })
   submitDraft(s.session, CHAT)
   sendText(s.session, CHAT, "Yes, do it")
-  await wait(80)
+  await comes(() => s.got.length === 5)
   expect(s.got.length).toBe(5)
   expect(s.got.every((p) => p.visibility === "internal")).toBe(true)
 })
@@ -128,7 +132,7 @@ test("the parts of a long text go in order, one after another, with the same opt
   })
   s.session.update((x) => ({ ...x, messages: { [CHAT]: [{ id: "m_root", conversationId: CHAT } as never] } }))
   submitDraft(s.session, "t:m_root", true)
-  await wait(200)
+  await comes(() => pending().length === 0)
   expect(s.got.length).toBe(3)
   expect(most).toBe(1)
   expect(s.got[0]!.body.startsWith("first")).toBe(true)
@@ -148,7 +152,7 @@ test("a part that is refused holds the ones after it; sending a later one again 
   })
   setUi({ drafts: { [CHAT]: `first ${"word ".repeat(1700)}last` } })
   submitDraft(s.session, CHAT, true)
-  await wait(50)
+  await comes(() => pending().every((p) => p.failed))
   expect(s.got.length).toBe(1)
   expect(pending().map((p) => p.failed)).toEqual([true, true])
   refuse = false
@@ -173,7 +177,7 @@ test("Edit gives a failed message back as it was written: note, topic, room, rep
     replyingTo: { [CHAT]: "m_3" },
   })
   submitDraft(s.session, CHAT)
-  await wait(30)
+  await comes(() => pending()[0]?.failed === true)
   setUi({ internalNote: { [CHAT]: false }, channelTopic: { [CHAT]: null } })
   editSend(pending()[0]!.clientId)
   const ui = getUi()
@@ -185,7 +189,7 @@ test("Edit gives a failed message back as it was written: note, topic, room, rep
   setUi({ pending: {}, drafts: { "t:m_root": "for all" }, alsoSendToRoom: true })
   s.session.update((x) => ({ ...x, messages: { [CHAT]: [{ id: "m_root", conversationId: CHAT } as never] } }))
   submitDraft(s.session, "t:m_root")
-  await wait(30)
+  await comes(() => pending()[0]?.failed === true)
   editSend(pending()[0]!.clientId)
   expect(getUi().alsoSendToRoom).toBe(true)
 })
@@ -199,7 +203,7 @@ test("words for the team joined to words for everyone stay with the team", async
   })
   setUi({ drafts: { [CHAT]: "to the customer" } })
   submitDraft(s.session, CHAT)
-  await wait(20)
+  await comes(() => pending()[0]?.failed === true)
   setUi({ drafts: { [CHAT]: "he never pays" }, internalNote: { [CHAT]: true } })
   editSend(pending()[0]!.clientId)
   expect(getUi().internalNote[CHAT]).toBe(true)
@@ -214,7 +218,7 @@ test("a message the server may have can't be taken back to be changed: that woul
   })
   setUi({ drafts: { [CHAT]: "did it arrive" } })
   submitDraft(s.session, CHAT)
-  await wait(20)
+  await comes(() => pending()[0]?.waiting === true)
   const p = pending()[0]!
   expect(p.waiting).toBe(true)
   editSend(p.clientId)
@@ -225,7 +229,7 @@ test("a message the server may have can't be taken back to be changed: that woul
   s.state.connection = "offline"
   setUi({ drafts: { [CHAT]: "still here" } })
   submitDraft(s.session, CHAT)
-  await wait(10)
+  await comes(() => pending().length === 1)
   editSend(pending()[0]!.clientId)
   expect(getUi().drafts[CHAT]).toBe("still here")
 })
@@ -235,6 +239,8 @@ test("a sent file's address is let go of", async () => {
   const s = server()
   const f = photo()
   sendContent(s.session, CHAT, { files: [f] }, "")
+  await comes(() => pending().length === 0)
+  // It is let go of a moment after.
   await wait(400)
   expect(pending()).toEqual([])
   expect(
@@ -262,7 +268,7 @@ test("a message from before a restart waits for its files to have addresses agai
   setUi((u) => ({ pending: { "old-1": { ...u.pending["old-1"]!, files: [f] } } }))
   open()
   opened = Promise.resolve()
-  await wait(60)
+  await comes(() => pending().length === 0)
   expect(s.got.length).toBe(1)
   expect(pending()).toEqual([])
 })

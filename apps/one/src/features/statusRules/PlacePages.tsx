@@ -184,7 +184,8 @@ export const PlaceForm = ({
     place ? { name: place.name, emoji: place.emoji, radius: place.radius } : { name: "", emoji: "📍", radius: 200 },
   )
   const [fix, setFix] = useState<Fix | null>(null)
-  const [tried, setTried] = useState(false)
+  const [tries, setTries] = useState(0)
+  const tried = tries > 0
   const [busy, setBusy] = useState(false)
   const pin = place ? pins[place.id] : undefined
   const at = fix ?? (pin ? { latitude: pin.latitude, longitude: pin.longitude, accuracy: null } : null)
@@ -227,6 +228,7 @@ export const PlaceForm = ({
         value={draft.name}
         onChange={(name) => set({ name })}
         error={missing && (tried || place) ? t("rules.needName") : null}
+        tries={tries}
       />
       {!canPin ? (
         <Note icon="mobile" title={t(place ? "rules.onPhone" : "rules.finishOnPhone")}>
@@ -267,7 +269,7 @@ export const PlaceForm = ({
             busy={busy}
             disabled={offline}
             onClick={() => {
-              setTried(true)
+              setTries((n) => n + 1)
               if (missing || busy) return
               setBusy(true)
               void save(draft, at).then((p) => {
