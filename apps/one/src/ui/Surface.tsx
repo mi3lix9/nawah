@@ -163,7 +163,9 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   }, [slides, p.sizeKey, p.open])
 
   useLayoutEffect(() => {
-    if (!beside || !p.open) return setPlaced(null)
+    // On its way out it stays where it is.
+    if (!p.open) return
+    if (!beside) return setPlaced(null)
     const at = isAnchor(p.anchor) ? p.anchor : anchorOf(openerOf(p.anchor))
     const el = anchorOf(box.current)
     const inner = body.current

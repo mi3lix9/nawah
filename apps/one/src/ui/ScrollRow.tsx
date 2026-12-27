@@ -28,13 +28,14 @@ export const ScrollRow = ({
     const next = { left: rtl ? rest > 4 : at > 4, right: rtl ? at > 4 : rest > 4 }
     setMore((was) => (was.left === next.left && was.right === next.right ? was : next))
   }
+  // Every draw may change how wide its things are together. Asked right here, the browser would lay out the whole page in the
+  // middle of a draw; an observer begins by saying what it sees, once the page is laid out anyway.
   useLayoutEffect(() => {
     if (!web || !row.current) return
     const seen = new ResizeObserver(read)
     seen.observe(row.current)
     return () => seen.disconnect()
-  }, [])
-  useLayoutEffect(read)
+  })
   const go = (by: 1 | -1) => {
     const el = row.current
     el?.scrollBy({ left: by * el.clientWidth * 0.7, behavior: reducedMotion() ? "auto" : "smooth" })
