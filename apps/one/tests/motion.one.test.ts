@@ -294,11 +294,12 @@ test("the curve handed to the browser is the one One's springs take, also begun 
         for (const ms of [20, 90, 200]) near(springAt(late, ms).at, springAt(leg, 80 + ms).at, 0.001)
         // One's own, by the same clock.
         const x = Values.value(390)
-        const began = Date.now()
+        const soonest = Date.now()
         void spring(x, 0, token, velocity)
+        const latest = Date.now()
         await wait(60)
         const [before, at, after] = [Date.now(), x.get(), Date.now()]
-        const [a, b] = [springAt(leg, before - began - 1).at, springAt(leg, after - began + 1).at]
+        const [a, b] = [springAt(leg, before - latest - 1).at, springAt(leg, after - soonest + 1).at]
         if (at > Math.max(a, b) + 0.5 || at < Math.min(a, b) - 0.5)
           throw new Error(`${at} is not between ${a} and ${b}`)
         x.stopAnimation()

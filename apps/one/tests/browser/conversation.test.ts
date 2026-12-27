@@ -196,15 +196,25 @@ test(
     await comes(() => focus(app), "composer:")
     await menuOf(app, "From the keyboard")
     await app.key("Backspace")
-    await app.tap("Delete for everyone")
-    // It is there for six seconds, and on a busy machine a careful tap takes longer: pressed as soon as it shows, and only
-    // after the message has gone.
-    await until("Undo", () =>
-      inChat<boolean>(
-        app,
-        'const undo = named("Undo"); if (!undo || msgWith("From the keyboard")) return false; undo.click(); return true',
-      ),
+    await until("the question", () => app.has("Delete for everyone"))
+    // In the page: Undo is there for six seconds, and on a busy machine two presses from here take longer.
+    const undone = await inChat<boolean>(
+      app,
+      `named("Delete for everyone").click()
+      const there = () => [...main.querySelectorAll("[data-message-id]")].some((e) => e.textContent.includes("From the keyboard"))
+      return new Promise((done) => {
+        const end = performance.now() + 5500
+        const step = () => {
+          const undo = named("Undo")
+          if (!there() && undo) return undo.click(), done(true)
+          if (performance.now() > end) done(false)
+          else requestAnimationFrame(step)
+        }
+        step()
+      })`,
     )
+    // It had gone, and Undo was there to press.
+    expect(undone).toBe(true)
     await comes(() => inChat<boolean>(app, 'return msgWith("From the keyboard") !== undefined'), true)
   },
   LONG,

@@ -1,6 +1,15 @@
 // What of the store a row can show (./gate.tsx). Only the parts that change all the time are looked into; anything else that
 // is another object counts as a change, so a new part of the store is never missed. Pure.
-import { contactIds, directory, latestReadFaces, messageReceipt, type Store } from "@nawah/client"
+import {
+  alike,
+  contactIds,
+  directory,
+  isMessagePinned,
+  latestReadFaces,
+  messageReceipt,
+  pinOf,
+  type Store,
+} from "@nawah/client"
 import type { HomeRow, Message } from "@nawah/contracts"
 import { findMessage } from "../features/conversation/message/find.ts"
 
@@ -40,9 +49,13 @@ const sameRooms = oncePerPair((a, b) => {
     ids.every((id) => {
       const [x, y] = [a.groups[id]!, b.groups[id]]
       if (x === y) return true
-      if (y === undefined || x.rooms.length !== y.rooms.length || !shallow({ ...x, rooms: 0 }, { ...y, rooms: 0 }))
+      // (One that is loaded again mostly says the same.)
+      if (y === undefined || x.rooms.length !== y.rooms.length || !alike({ ...x, rooms: 0 }, { ...y, rooms: 0 }))
         return false
-      return x.rooms.every((r, i) => r.room === y.rooms[i]!.room && r.myPermissions === y.rooms[i]!.myPermissions)
+      return x.rooms.every((r, i) => {
+        const now = y.rooms[i]!
+        return r === now || (alike(r.room, now.room) && alike(r.myPermissions, now.myPermissions))
+      })
     })
   )
 })
@@ -51,8 +64,12 @@ const sameRooms = oncePerPair((a, b) => {
 const changed = (a: Store, b: Store, quiet: ReadonlySet<keyof Store>) =>
   (Object.keys(b) as Array<keyof Store>).filter((k) => a[k] !== b[k] && !quiet.has(k))
 
-/** Read through `sameNames`, or by no row at all. */
-const MESSAGE_QUIET: ReadonlySet<keyof Store> = new Set<keyof Store>(["home", "typing", "inbox", "threadUnread"])
+/** Read through `sameNames`, or by no message's row at all. */
+const MESSAGE_QUIET: ReadonlySet<keyof Store> = new Set<keyof Store>([
+  ...(["home", "contacts", "people", "outsideContacts"] as const),
+  ...(["typing", "inbox", "threadUnread", "summaries", "followUps", "folders", "feed", "feedPrefs"] as const),
+  ...(["statusRules", "connections", "privacy", "botRequests"] as const),
+])
 
 /** Nothing a message's row shows is different, but for the message itself: that comes to it as its own. */
 export const sameForMessage = (a: Store, b: Store, m: Message): boolean =>
@@ -72,6 +89,8 @@ export const sameForMessage = (a: Store, b: Store, m: Message): boolean =>
       }
       case "groups":
         return sameRooms(a, b)
+      case "pins":
+        return isMessagePinned(a, m) === isMessagePinned(b, m) && alike(pinOf(a, m), pinOf(b, m))
       case "conversations": {
         const [x, y] = [a.conversations[m.conversationId], b.conversations[m.conversationId]]
         return x === y || (x?.conversation === y?.conversation && x?.members === y?.members && sameReaders(a, b, m))

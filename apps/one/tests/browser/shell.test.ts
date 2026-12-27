@@ -32,20 +32,22 @@ test(
   "the first screen comes with what it needs, and the other pages after it",
   async () => {
     const app = await open("/", 390, 844)
-    const scripts = () =>
-      app.read<{ files: number; kb: number }>(
-        'const all = performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js")); return { files: all.length, kb: Math.round(all.reduce((sum, r) => sum + r.decodedBodySize, 0) / 1024) }',
-      )
-    await until("the chats", () =>
-      app.read<boolean>('return pane("list").querySelectorAll("[role=listitem] a").length > 3'),
-    )
-    const first = await scripts()
-    // 2,800 as this is written, with the simulated server in it; all of the app is 3,500.
-    expect(first.kb).toBeLessThan(3000)
+    // What the page itself asks for, unpacked.
+    const first = await app.read<number>(`
+      return fetch(location.href).then((r) => r.text()).then(async (html) => {
+        const files = [...new Set([...html.matchAll(/(?:href|src)="([^"]+\\.js)"/g)].map((m) => m[1]))]
+        const sizes = await Promise.all(files.map((f) => fetch(f).then((r) => r.arrayBuffer()).then((x) => x.byteLength)))
+        return Math.round(sizes.reduce((sum, n) => sum + n, 0) / 1024)
+      })`)
+    // 2,540 as this is written; before the pages came by themselves it was 3,310.
+    expect(first).toBeGreaterThan(500)
+    expect(first).toBeLessThan(2750)
+    const files = () =>
+      app.read<number>('return performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js")).length')
     // A page that isn't here yet opens all the same.
     await app.tap("Settings")
     await until("Settings", () => app.read<boolean>('return pane("list").textContent.includes("Privacy")'))
-    await until("the rest", async () => (await scripts()).kb > first.kb + 400)
+    await until("the rest", async () => (await files()) > 30)
     // A Bot's character is drawn once there is time for it.
     await app.tap("Chats")
     await until("the character", () =>

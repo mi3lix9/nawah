@@ -9,7 +9,15 @@ import type { Session, SessionState } from "../src/session/session.ts"
 const say = (id: string, more: object = {}) =>
   ({
     ...{ id, seq: Number(id.slice(1)), conversationId: "c", authorId: "p_a", body: id, kind: "text" },
-    ...{ threadRootId: null, deletedAt: null, replyTo: null, alsoSentToRoom: false, reactions: [], createdAt: 1 },
+    ...{
+      threadRootId: null,
+      deletedAt: null,
+      replyTo: null,
+      alsoSentToRoom: false,
+      reactions: [],
+      createdAt: 1,
+      pinnedAt: null,
+    },
     ...more,
   }) as unknown as Message
 const members = { people: [], bots: [], guests: [], former: [] }
@@ -40,9 +48,20 @@ test("a message's row keeps still while others change", () => {
   expect(sameForMessage(base, reacted, m)).toBe(true)
   // I read on, and somebody else read theirs.
   expect(sameForMessage(base, but({ conversations: { c: view([], 5) } }), m)).toBe(true)
+  // Its Group loaded again, saying the same; and what only other screens show.
+  const group = (name: string) => ({
+    g: {
+      group: { id: "g", name },
+      rooms: [{ room: { id: "r" }, unread: false, myPermissions: ["React"] }],
+      channelLinks: [],
+    },
+  })
+  expect(sameForMessage(but({ groups: group("Team") }), but({ groups: group("Team"), statusRules: {} }), m)).toBe(true)
+  expect(sameForMessage(but({ groups: group("Team") }), but({ groups: group("Club") }), m)).toBe(false)
+  expect(sameForMessage(base, but({ pins: { c: { pins: [{ message: { id: "m2" } }] } } }), m)).toBe(true)
+  expect(sameForMessage(base, but({ pins: { c: { pins: [{ message: { id: "m1" } }] } } }), m)).toBe(false)
   // A part of the store the row may read.
   expect(sameForMessage(base, but({ savedPosts: ["m1"] }), m)).toBe(false)
-  expect(sameForMessage(base, but({ pins: { c: {} } }), m)).toBe(false)
   // Somebody has another name, or is in my Contacts now.
   const people = (name: string, contact: object | null) => ({
     p_a: { person: { ...me.person, id: "p_a", displayName: name, contact } },

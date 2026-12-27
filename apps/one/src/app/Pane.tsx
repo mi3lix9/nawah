@@ -1,6 +1,6 @@
 // One pane: its place, what it stands on, and the edge a finger pulls it back by.
 import { useGesture } from "one/gestures"
-import type { ReactNode } from "react"
+import { type ReactNode, startTransition, useEffect, useState } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
@@ -18,6 +18,8 @@ const TOP = "env(safe-area-inset-top)"
 const BOTTOM = "env(safe-area-inset-bottom)"
 /** Wide enough to find with a thumb, narrow enough to leave the first letters of a row alone. */
 const GRIP = 20
+/** The pane on top has drawn what it opens with, on a slow phone too. */
+const AFTER = 1500
 
 export const Wallpaper = () => (
   <div aria-hidden="true" className="chat-wallpaper pointer-events-none absolute inset-0 overflow-hidden">
@@ -56,6 +58,15 @@ export const Pane = ({
   // Under another pane the browser hides it. Natively it stays drawn under the opaque pane: One builds a hidden list's
   // rows again when it comes back, and it would come back empty for a moment.
   const visible = moving || (box.shown && (!covered || !web))
+  // Opened by its address, a chat is what somebody waits for: the list under it is drawn after it.
+  const [late, setLate] = useState(covered)
+  const held = late && covered && !moving
+  useEffect(() => {
+    if (!late) return
+    if (!held) return setLate(false)
+    const timer = setTimeout(() => startTransition(() => setLate(false)), AFTER)
+    return () => clearTimeout(timer)
+  }, [late, held])
   const x = motion.value[id]
   const typing = useKeyboardUp()
   const drag = useDrag({
@@ -115,7 +126,7 @@ export const Pane = ({
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <OnScreen value={box.shown && !covered}>
-          <Latch closed={covered}>{children}</Latch>
+          <Latch closed={covered}>{held ? null : children}</Latch>
         </OnScreen>
       </div>
       {grip ? (

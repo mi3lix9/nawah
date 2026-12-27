@@ -345,8 +345,8 @@ export const Scroller = ({
               itemKey={keyOf}
               renderItem={nodeOf}
               estimatedRowHeight={56}
-              // In screens, not rows: One draws all of them in one go when a scroll ends.
-              overscan={web ? 3 : 6}
+              // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
+              overscan={web ? (settled ? 3 : 0) : 6}
               initialRowCount={16}
               {...(begin === null ? {} : { initialIndex: begin })}
               followEnd
