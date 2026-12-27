@@ -157,10 +157,20 @@ test(
   async () => {
     const app = await chat()
     await type(app, `first ${"word ".repeat(1650)}last`)
+    // The tallest any of them is drawn, from the press on: on its way a long one is folded like the one that is sent, or the
+    // chat jumps by pages and back.
+    await app.read(`
+      window.tallest = 0
+      const step = () => {
+        for (const e of document.querySelectorAll("[data-pane=main] [data-bubble]")) tallest = Math.max(tallest, e.getBoundingClientRect().height)
+        requestAnimationFrame(step)
+      }
+      step()`)
     await app.tap("Send as two")
     await comes(() => draft(app), "")
     await comes(() => bubbles(app, "first word"), 1)
     await comes(() => bubbles(app, "word last"), 1)
+    expect(await app.read<number>("return tallest")).toBeLessThan(500)
   },
   LONG,
 )

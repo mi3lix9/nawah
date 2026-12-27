@@ -3,6 +3,7 @@
 import type { Block } from "@nawah/client"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import type { ComponentProps, ReactNode } from "react"
+import { t } from "../../../i18n.ts"
 import { cn } from "../../../ui/index.ts"
 import { runsRtl } from "./bubble.ts"
 import { Markdown } from "./Markdown.tsx"
@@ -11,6 +12,9 @@ const web = process.env.ONE_PLATFORM === "web"
 /** Letters that surely leave room for the time after them, on a narrow phone too. */
 const SHORT = 20
 
+/** Longer than this, a person's message starts folded. */
+export const isLong = (body: string) => body.length > 700 || body.split("\n").length > 16
+
 export const BubbleWords = ({
   body,
   blocks,
@@ -18,7 +22,7 @@ export const BubbleWords = ({
   room = meta,
   folded = false,
   writing = false,
-  more = null,
+  onUnfold,
   ...words
 }: {
   body: string
@@ -29,8 +33,8 @@ export const BubbleWords = ({
   /** Only its beginning shows. */
   folded?: boolean
   writing?: boolean
-  /** Under the words, over small print that isn't tucked in. */
-  more?: ReactNode
+  /** Shows the rest of a folded one. */
+  onUnfold: () => void
 } & Omit<ComponentProps<typeof Markdown>, "blocks" | "tail">) => {
   const tucked =
     !folded &&
@@ -57,7 +61,15 @@ export const BubbleWords = ({
         </div>
         {tucked ? <span className="absolute end-0 -bottom-0.75 flex">{meta}</span> : null}
       </div>
-      {more}
+      {folded ? (
+        <button
+          type="button"
+          className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
+          onClick={onUnfold}
+        >
+          {t("talk.readMore")}
+        </button>
+      ) : null}
       {tucked ? null : <span className="-mt-0.5 flex justify-end">{meta}</span>}
     </>
   )
