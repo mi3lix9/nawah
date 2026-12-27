@@ -7,6 +7,7 @@ const LAST = 100
 interface Finger {
   readonly windowX: number
   readonly windowY: number
+  readonly durationMs: number
 }
 
 /**
@@ -15,10 +16,10 @@ interface Finger {
  * it lifted, counted as a flick. `translation` begins where the pan took the touch: on a busy page, which hears of few
  * moves, most of a flick is over by then.
  */
-export const speedometer = (now: () => number = eventTime) => {
+export const speedometer = (now: (e: Finger) => number = eventTime) => {
   let path: Array<{ readonly x: number; readonly y: number; readonly at: number }> = []
   const move = (e: Finger) => {
-    const at = now()
+    const at = now(e)
     path.push({ x: e.windowX, y: e.windowY, at })
     // The newest from before the last moments stays: where the finger was as they began.
     while (path.length > 1 && path[1]!.at <= at - LAST) path.shift()
