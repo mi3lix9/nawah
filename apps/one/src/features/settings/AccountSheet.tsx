@@ -140,7 +140,7 @@ const PushRow = () => {
 }
 
 /** My photo at the top of every list. */
-export const MyPhotoButton = () => {
+export const MyPhoto = () => {
   const me = useSessionState().store.me?.person
   const status = useMyStatus()
   const el = useRef<HTMLButtonElement>(null)
@@ -150,7 +150,7 @@ export const MyPhotoButton = () => {
       ref={el}
       type="button"
       aria-haspopup="dialog"
-      className={cn("flex h-hit w-hit shrink-0 items-center justify-center rounded-pill", press)}
+      className={cn("-ms-1 flex h-hit w-hit shrink-0 items-center justify-center rounded-pill", press)}
       onClick={() => openAccount(el.current)}
     >
       <span className="sr-only">

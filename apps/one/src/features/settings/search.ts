@@ -2,6 +2,7 @@
 // it. Pure.
 import type { AllKey } from "../../i18n.ts"
 import type { SettingsPage } from "../../app/route.ts"
+import { plain } from "../shell/find.ts"
 
 /** What a result opens besides a page. */
 export type SettingsSheet = "Status" | "Account" | "ChangePassword" | "SignOut" | "MyInvite"
@@ -64,16 +65,6 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "set.keys", under: "set.nawah", opens: "keys", more: "find.keysMore" },
   { label: "common.signOut", under: "set.nawah", opens: "SignOut", more: "find.signOutMore" },
 ]
-
-/** Lower case, without the marks and letter forms people leave out when they type Arabic. */
-export const plain = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f\u064b-\u065f\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ة/g, "ه")
 
 /** The settings whose words all start with, or hold, what was typed. */
 export const findSettings = (

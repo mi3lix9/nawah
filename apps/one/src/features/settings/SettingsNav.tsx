@@ -2,27 +2,28 @@
 // for each.
 import { type AllKey, t } from "../../i18n.ts"
 import type { ServerInfo } from "@nawah/contracts"
-import { isWorkspace, stickerLibrary } from "@nawah/client"
+import { feedTabShown, isWorkspace, stickerLibrary, type Store } from "@nawah/client"
 import { Link } from "one"
 import { type ReactNode, type Ref, useEffect, useState } from "react"
-import { settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
+import { navigate, settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Empty, type IconName, KeepLive, press, Row, RowGroup, SearchPill, Section } from "../../ui/index.ts"
-import { feedTabShown } from "@nawah/client"
 import { formatNumber, locale } from "@nawah/ui/i18n"
 import { serverLabel } from "../auth/ServerSheet.tsx"
 import { useAuth } from "../../session/provider.tsx"
 import { useDeletedGroups } from "../group/deleted.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
+import { plain } from "../shell/find.ts"
 import { useListTop } from "../shell/listTop.ts"
+import { TabHeader } from "../shell/TabHeader.tsx"
 import { DndRow, StatusRow, useMyStatus } from "../status/rows.tsx"
 import { openAccount } from "./AccountSheet.tsx"
 import { pushWord, rulesWord, useThemeWord } from "./now.ts"
 import { OfflineNote, useOffline } from "./pieces.tsx"
 import { useHere, usePush } from "./push.ts"
-import { findSettings, isSheet, plain, type Setting } from "./search.ts"
+import { findSettings, isSheet, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
 
 /** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
@@ -213,9 +214,9 @@ const Marked = ({ words, query }: { words: string; query: string }) => {
   )
 }
 
-const Found = ({ query }: { query: string }) => {
-  const { store } = useSessionState()
-  const found = findSettings(
+/** The settings of this server that match, for this search and the one over all chats. */
+export const settingsFound = (store: Store, query: string) =>
+  findSettings(
     query,
     ({ opens }) =>
       isSheet(opens)
@@ -223,6 +224,14 @@ const Found = ({ query }: { query: string }) => {
         : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
     t,
   )
+export const openSetting = ({ opens }: Setting) => {
+  if (opens === "Account") openAccount()
+  else if (isSheet(opens)) openSheet({ _tag: opens })
+  else void navigate(settingsHref(opens))
+}
+
+const Found = ({ query }: { query: string }) => {
+  const found = settingsFound(useSessionState().store, query)
   if (found.length === 0) return <Empty icon="search" title={t("find.none")} text={t("find.noneTry")} />
   const groups = new Map<AllKey, Array<Setting>>()
   for (const s of found) groups.set(s.under, [...(groups.get(s.under) ?? []), s])
@@ -231,13 +240,10 @@ const Found = ({ query }: { query: string }) => {
       <RowGroup>
         {list.map((s) => {
           const label = <Marked words={t(s.label)} query={query} />
-          const { opens } = s
-          return opens === "Account" ? (
-            <Row key={s.label} label={label} onClick={() => openAccount()} />
-          ) : isSheet(opens) ? (
-            <Row key={s.label} label={label} onClick={() => openSheet({ _tag: opens })} />
+          return isSheet(s.opens) ? (
+            <Row key={s.label} label={label} onClick={() => openSetting(s)} />
           ) : (
-            <Row key={s.label} label={label} href={settingsHref(opens)} />
+            <Row key={s.label} label={label} href={settingsHref(s.opens)} />
           )
         })}
       </RowGroup>
@@ -259,16 +265,21 @@ export const SettingsNav = () => {
   }, [top, current])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center px-3 pt-2 pb-2">
-        {single ? null : (
-          <button
-            type="button"
-            className="sr-only focus:not-sr-only focus:me-2 focus:min-h-hit focus:shrink-0 focus:px-3 focus:text-sub focus:font-semibold focus:text-accent-text"
-            onClick={skipToPage}
-          >
-            {t("set.skip")}
-          </button>
-        )}
+      {/* No photo of mine beside the search: my card is right under it. */}
+      <TabHeader
+        title={t("tabs.settings")}
+        lead={
+          single ? null : (
+            <button
+              type="button"
+              className="sr-only focus:not-sr-only focus:min-h-hit focus:shrink-0 focus:px-3 focus:text-sub focus:font-semibold focus:text-accent-text"
+              onClick={skipToPage}
+            >
+              {t("set.skip")}
+            </button>
+          )
+        }
+      >
         <SearchPill
           ref={searchField as Ref<HTMLInputElement>}
           label={t("set.search")}
@@ -276,7 +287,7 @@ export const SettingsNav = () => {
           onChange={setQuery}
           className="flex-1"
         />
-      </header>
+      </TabHeader>
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
         <div className="flex w-full flex-col gap-1 px-3 pb-3">

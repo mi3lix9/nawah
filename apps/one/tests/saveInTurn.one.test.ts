@@ -111,3 +111,25 @@ test("deleted on another device, it isn't sent and doesn't come back", async () 
   await tick()
   expect([w.now(), two.got, w.sent.length]).toEqual([undefined, "gone", 1])
 })
+
+test("what can't be shown any more is still sent, once", async () => {
+  const listeners = new Set<() => void>()
+  let shows = 0
+  const thing: Thing<string> = {
+    key: `doc${n++}`,
+    read: () => "all",
+    write: () => {
+      shows++
+      if (shows > 20) throw new Error("goes round")
+      listeners.forEach((l) => l())
+    },
+    subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
+  }
+  const sent: Array<string> = []
+  const got = await saveInTurn(
+    thing,
+    () => "nothing",
+    async (v) => (sent.push(v), v),
+  )
+  expect([got, sent.join()]).toEqual([true, "nothing"])
+})
