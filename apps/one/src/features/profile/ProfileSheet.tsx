@@ -3,7 +3,7 @@ import { botDot, botStateWords, mayOpenBotChat, sameId, type Store } from "@nawa
 import type { BotWithStatus } from "@nawah/contracts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotTag, Empty, Row, RowGroup, Sheet, Tiles, useToast } from "../../ui/index.ts"
 import { homePlace } from "../bot/home.ts"
@@ -89,7 +89,7 @@ const BotProfile = ({ b }: { b: BotWithStatus }) => {
         <Row
           icon="copy"
           label={t("prof.handle")}
-          value={<bdi dir="ltr">@{bot.handle}</bdi>}
+          value={iso(`@${bot.handle}`)}
           flat
           onClick={() => copyHandle(bot.handle, toast)}
         />

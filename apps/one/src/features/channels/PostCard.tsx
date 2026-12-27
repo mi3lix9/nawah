@@ -108,16 +108,16 @@ const Meta = ({ m, channel }: { m: Message; channel: Channel }) => {
   )
 }
 
-const chip =
-  "relative inline-flex h-8 min-w-hit items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold"
-/** 32 to look at, 44 to press. */
-const reach = "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
+/** 44 to press, 32 to look at: the pill is drawn inside the button. */
+const reaction = "flex h-hit min-w-hit items-center"
+const pill =
+  "flex h-8 min-w-hit items-center justify-center gap-1.5 rounded-pill px-2.5 text-sub font-semibold whitespace-nowrap"
 
 const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) => {
   const me = useSlice((s) => s.me?.person.id)
   if (m.reactions.length === 0 && !may) return null
   return (
-    <div className="flex flex-wrap gap-x-1.5 gap-y-3 py-1.5">
+    <div className="flex flex-wrap gap-x-1.5">
       {m.reactions.map((r) => {
         const mine = r.memberIds.some((x) => sameId(x, me))
         return (
@@ -127,20 +127,22 @@ const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) 
             aria-pressed={mine}
             aria-label={`${r.sticker ? `:${r.sticker.name}:` : r.emoji} ${r.memberIds.length}`}
             disabled={!may}
-            className={cn(
-              chip,
-              reach,
-              press,
-              mine ? "bg-accent-soft text-accent-text ring-1 ring-accent ring-inset" : "bg-field text-ink",
-            )}
+            className={cn(reaction, press)}
             onClick={() => (r.sticker ? act.reactSticker(m.id, r.sticker, !mine) : act.react(m.id, r.emoji, !mine))}
           >
-            {r.sticker ? (
-              <StickerPicture sticker={r.sticker} size={22} />
-            ) : (
-              <span className="color-emoji text-name">{r.emoji}</span>
-            )}
-            <span className="tabular-nums">{r.memberIds.length}</span>
+            <span
+              className={cn(
+                pill,
+                mine ? "bg-accent-soft text-accent-text ring-1 ring-accent ring-inset" : "bg-field text-ink",
+              )}
+            >
+              {r.sticker ? (
+                <StickerPicture sticker={r.sticker} size={22} />
+              ) : (
+                <span className="color-emoji text-name">{r.emoji}</span>
+              )}
+              <span className="tabular-nums">{r.memberIds.length}</span>
+            </span>
           </button>
         )
       })}
@@ -148,10 +150,12 @@ const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) 
         <button
           type="button"
           aria-label={t("post.react")}
-          className={cn(chip, reach, press, "bg-field text-ink-2")}
+          className={cn(reaction, press)}
           onClick={() => openSheet({ _tag: "PostEmoji", messageId: m.id })}
         >
-          <Icon name="smile" size={20} />
+          <span className={cn(pill, "bg-field text-ink-2")}>
+            <Icon name="smile" size={20} />
+          </span>
         </button>
       ) : null}
     </div>
@@ -196,7 +200,7 @@ export const Post = memo(({ m, channel, quote = false }: { m: Message; channel: 
                 onClick={() => act.openThread(m.id)}
               >
                 <Icon name="chat" size={20} />
-                <span className="truncate">
+                <span className="min-w-0 flex-1 truncate">
                   {comments ? t("channel.comments", { count: m.replyCount }) : t("feed.comment")}
                 </span>
                 {fresh ? <Unread /> : null}

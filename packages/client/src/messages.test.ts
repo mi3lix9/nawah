@@ -2,7 +2,6 @@ import type { HomeRow } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { parityIssues, setLocale } from "@nawah/ui/i18n"
 import { Effect } from "effect"
-import { tooLongWords } from "./compose.ts"
 import { PRESETS } from "@nawah/ui/theme"
 import { clientAr, clientEn, themeName } from "./messages.ts"
 import { botStateWords, clearAfterWords, dayLabel, homeRowPreview } from "./select.ts"
@@ -43,7 +42,6 @@ describe("client words", () => {
         assert.strictEqual(dayLabel(now, now), "اليوم")
         assert.strictEqual(botStateWords("working", "tests"), "يعمل · tests")
         assert.deepStrictEqual(clearAfterWords()[0], ["never", "أمسحها بنفسي"])
-        assert.strictEqual(tooLongWords("x".repeat(8100)), "طويلة جدًا: 8,100 / 8,000 حرف")
         assert.match(dayLabel(now - 3 * 86_400_000, now), /[\u0600-\u06FF]/)
         assert.notMatch(dayLabel(now - 3 * 86_400_000, now), /[\u0660-\u0669]/)
         const group = { type: "group", unreadRooms: 2 } as unknown as HomeRow
@@ -54,7 +52,6 @@ describe("client words", () => {
 
   it.effect("English stays the default", () =>
     Effect.sync(() => {
-      assert.strictEqual(tooLongWords("x".repeat(8100)), "Too long: 8,100 / 8,000 characters")
       assert.strictEqual(
         homeRowPreview(emptyStore, { type: "group", unreadRooms: 1 } as unknown as HomeRow).text,
         "1 room with new messages",

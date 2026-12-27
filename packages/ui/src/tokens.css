@@ -40,6 +40,8 @@
   --stage: #000000;
   --stage-ink: #ffffff;
   --stage-ctl: rgb(255 255 255 / 0.18);
+  /* What an empty field says there. */
+  --stage-hint: rgb(255 255 255 / 0.82);
   /* Dims the app behind a sheet. */
   --scrim: rgb(0 0 0 / 0.3);
   /* A text field or the search pill, over any surface. */
@@ -50,6 +52,8 @@
   --pane: color-mix(in srgb, #ffffff var(--pane-mix, 82%), transparent);
   --bubble-me: #effdde;
   --bubble-me-ink: #0f1212;
+  --bubble-me-fill: var(--accent);
+  --bubble-me-fill-ink: var(--accent-ink);
   --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
   /* shadcn radii: everything derives from --radius (Tailwind's rounded-sm|md|lg|xl map onto these). */
   --radius: 10px;

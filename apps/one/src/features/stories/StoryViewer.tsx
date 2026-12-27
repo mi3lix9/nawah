@@ -35,7 +35,7 @@ import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { onStage, SHADE, Stage } from "../profile/Stage.tsx"
 import { manages, openComposer, ownerView, storyActions, storyAgo, useNow } from "./data.ts"
-import { AUDIENCE_ICON, FIELD, StoryCard, StoryFrame } from "./frame.tsx"
+import { AUDIENCE_ICON, FIELD, hintOf, StageHint, StoryCard, StoryFrame } from "./frame.tsx"
 import { bindStoryKeys } from "./keys"
 import { passes } from "./passes.ts"
 import { OwnerAvatar, StoryPicture } from "./parts.tsx"
@@ -233,7 +233,9 @@ const Playing = ({
   const [typing, setTyping] = useState(false)
   const [over, setOver] = useState<"menu" | "viewers" | "emoji" | "delete" | null>(null)
   const [draft, setDraft] = useState("")
-  const running = media.shown === "ready" && visible && !stopped && !held && !dragging && !typing && over === null
+  // It waits for a reply that isn't sent yet, also once the keyboard is closed: the next Story starts with an empty field.
+  const replying = typing || draft !== ""
+  const running = media.shown === "ready" && visible && !stopped && !held && !dragging && !replying && over === null
 
   useEffect(() => {
     actions.view(story)
@@ -522,17 +524,23 @@ const Playing = ({
                   send()
                 }}
               >
-                <input
-                  value={draft}
-                  maxLength={4000}
-                  dir={draft === "" ? undefined : "auto"}
-                  aria-label={t("story.reply")}
-                  placeholder={t("sto.reply")}
-                  className={cn("h-hit min-w-0 flex-1 rounded-pill bg-transparent! px-4 text-body outline-none", FIELD)}
-                  onChange={(e) => setDraft(e.currentTarget.value)}
-                  onFocus={() => setTyping(true)}
-                  onBlur={() => setTyping(false)}
-                />
+                <span className="relative flex min-w-0 flex-1 items-center">
+                  <input
+                    value={draft}
+                    maxLength={4000}
+                    dir={draft === "" ? undefined : "auto"}
+                    aria-label={t("story.reply")}
+                    {...hintOf(t("sto.reply"))}
+                    className={cn(
+                      "h-hit min-w-0 flex-1 rounded-pill bg-transparent! px-4 text-body outline-none",
+                      FIELD,
+                    )}
+                    onChange={(e) => setDraft(e.currentTarget.value)}
+                    onFocus={() => setTyping(true)}
+                    onBlur={() => setTyping(false)}
+                  />
+                  <StageHint words={t("sto.reply")} value={draft} className="start-4 text-body" />
+                </span>
                 <IconButton
                   label={t("story.send")}
                   icon="send"

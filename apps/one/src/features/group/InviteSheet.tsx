@@ -191,7 +191,7 @@ const People = ({
               const said = {
                 lead: <PersonAvatar person={p.person} size={40} />,
                 label: <bdi>{shownName(p.person)}</bdi>,
-                sub: <bdi dir="ltr">@{p.person.handle}</bdi>,
+                sub: iso(`@${p.person.handle}`),
               }
               return inside.has(p.person.id) || (full && !isPicked(p)) ? (
                 <Row key={p.person.id} {...said} value={inside.has(p.person.id) ? t("gs.inGroup") : ""} />

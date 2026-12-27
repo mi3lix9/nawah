@@ -6,7 +6,7 @@ import { Values } from "one/values"
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useVisible } from "../../app/visible.ts"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
-import { KeepLive } from "../../ui/index.ts"
+import { KeepLive, PageList } from "../../ui/index.ts"
 import { DayFloat, type ShowDay } from "./DayFloat.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
@@ -307,7 +307,7 @@ export const Scroller = ({
           className="flex min-h-0 flex-1 flex-col"
           style={{ opacity: settled ? 1 : 0 }}
         >
-          <UI.VirtualList
+          <PageList
             ref={list}
             items={rows}
             itemKey={keyOf}
@@ -328,7 +328,6 @@ export const Scroller = ({
             footer={<div style={{ height: insets.bottom + GAP }} />}
             empty={empty}
             keyboardDismissMode="interactive"
-            style={{ flex: 1 }}
             // One grew or shrank: others may have come on screen.
             onRowFrame={look}
             onRange={({ first, end }) => {

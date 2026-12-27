@@ -140,9 +140,16 @@ export const ownerRing = (store: Store, ownerKey: string, now: number): RingStat
   return ring ? ringState(ring) : null
 }
 
-/** The story row after "My story": the live rings in the server's order (hidden ones are not in it). */
-export const rowRings = (store: Store, now: number): ReadonlyArray<StoryRing> =>
-  storiesOn(store) ? store.stories!.rings.map((r) => liveRing(r, now)).filter((r): r is StoryRing => r !== null) : []
+/** The story row after "My story": the live rings in the server's order (hidden ones are not in it), without those of
+ *  Groups I left or that were deleted. */
+export const rowRings = (store: Store, now: number): ReadonlyArray<StoryRing> => {
+  if (!storiesOn(store)) return []
+  const groups = new Set<string>(store.home.flatMap((r) => (r.type === "group" ? [r.group.id] : [])))
+  return store
+    .stories!.rings.filter((r) => r.owner._tag === "person" || groups.has(r.owner.groupId))
+    .map((r) => liveRing(r, now))
+    .filter((r): r is StoryRing => r !== null)
+}
 
 /** The folded row: the first `n` rings, for the stack beside the search pill. */
 export const stackRings = (store: Store, now: number, n = 3): ReadonlyArray<StoryRing> =>

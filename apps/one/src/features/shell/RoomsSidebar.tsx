@@ -11,7 +11,6 @@ import {
 } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { Link, One } from "one"
-import * as UI from "one/ui"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
 import {
@@ -44,6 +43,7 @@ import {
   KeepLive,
   Menu,
   type MenuItem,
+  PageList,
   SearchPill,
   Skeleton,
   useToast,
@@ -575,6 +575,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   return (
     <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
       <RoomsBack />
+      <Offline />
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
       ))}
@@ -616,17 +617,17 @@ const Rooms = ({ view }: { view: GroupView }) => {
         {items.length === 0 ? (
           <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} />
         ) : (
-          <UI.VirtualList
+          <PageList
             items={items}
             itemKey={(x) => x.key}
             estimatedRowHeight={48}
             overscan={4}
             initialRowCount={24}
             keyboardDismissMode="on-drag"
-            style={{ flex: 1, scrollbarWidth: single ? "none" : "thin" }}
+            style={{ scrollbarWidth: single ? "none" : "thin" }}
             renderItem={draw}
             header={<KeepLive />}
-            footer={
+            end={
               <div className="px-2 pt-2 pb-6">
                 {adds ? (
                   <button

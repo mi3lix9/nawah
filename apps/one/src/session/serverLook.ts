@@ -3,6 +3,7 @@ import type { ServerInfo } from "@nawah/contracts"
 import { locale, resolveLocale } from "@nawah/ui/i18n"
 import { startTheme } from "@nawah/ui/theme"
 import { One } from "one"
+import { restart } from "../app/restart" // no extension: the platform file wins
 import { getUi, setUi } from "../app/ui.ts"
 import type { Server } from "./server.ts"
 import { savedInfo } from "./serverInfo.ts"
@@ -28,5 +29,5 @@ export const applyServerLook = (info: ServerInfo) => {
  *  kept (storage can fail), or each start would restart again. */
 export const followServerLanguage = (server: Server | null) => {
   const info = savedInfo(server)
-  if (info && startLocale(info) !== locale()) void One.Updates.reload().catch(() => {})
+  if (info && startLocale(info) !== locale()) restart()
 }

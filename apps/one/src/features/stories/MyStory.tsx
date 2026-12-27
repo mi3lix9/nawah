@@ -51,7 +51,7 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
             label={t("sto.camera")}
             onClick={() =>
               void takePhoto().then(
-                (file) => file && startStory(groupId, file),
+                (file) => (file === "off" ? toast(t("sto.noCamera")) : file ? startStory(groupId, file) : undefined),
                 () => toast(t("sto.noCamera")),
               )
             }

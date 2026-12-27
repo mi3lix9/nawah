@@ -2,7 +2,7 @@
 // the page. Under the first few chats of a new person the same ways stay as rows.
 import { shownName } from "@nawah/client"
 import { useState } from "react"
-import { openNewBot, openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openNewBot, openSheet, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
@@ -10,7 +10,7 @@ import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
 const invite = () => openSheet({ _tag: "MyInvite" })
-const findPeople = () => setUi({ newOpen: true })
+const findPeople = () => openSheet({ _tag: "AddPerson" })
 
 /** `more`: under other chats, where inviting someone is one of the ways and not the main button. */
 const Ways = ({ more }: { more: boolean }) => {

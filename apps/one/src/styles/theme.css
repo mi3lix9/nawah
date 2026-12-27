@@ -82,9 +82,12 @@
   --color-bubble-me: var(--bubble-me);
   --color-bubble-me-ink: var(--bubble-me-ink);
   --color-bubble-me-read: var(--bubble-me-read);
+  --color-bubble-me-fill: var(--bubble-me-fill);
+  --color-bubble-me-fill-ink: var(--bubble-me-fill-ink);
   --color-stage: var(--stage);
   --color-stage-ink: var(--stage-ink);
   --color-stage-ctl: var(--stage-ctl);
+  --color-stage-hint: var(--stage-hint);
   --color-scrim: var(--scrim);
   --color-glass-border: var(--glass-border);
 }

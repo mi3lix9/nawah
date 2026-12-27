@@ -1,5 +1,4 @@
 // What every Settings page is made of: its frame, what a page says at its top, and the few controls only Settings has.
-import * as UI from "one/ui"
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import { useShell } from "../../app/shellContext.ts"
 import { back } from "../../app/nav.ts"
@@ -14,12 +13,14 @@ import {
   type IconName,
   KeepLive,
   PageHeader,
+  PageList,
   Popover,
   press,
   Row,
   RowGroup,
   useRadios,
 } from "../../ui/index.ts"
+import { firstField } from "../../ui/firstField.ts"
 import { ringInside } from "../../ui/press.ts"
 import { SkeletonRows } from "../../ui/Skeleton.tsx"
 import { pushRecent } from "@nawah/client"
@@ -100,7 +101,7 @@ export const Page = ({
       <PageHeader
         title={title}
         {...(root && !single ? {} : { onBack: back })}
-        className="max-w-170 py-2"
+        className="max-w-170"
         end={
           <>
             <span role="status" className="flex shrink-0 items-center gap-1 px-2 text-meta font-semibold text-ink-2">
@@ -118,12 +119,11 @@ export const Page = ({
         }
       />
       {list && state === "ready" ? (
-        <UI.VirtualList
+        <PageList
           items={list}
           itemKey={(row) => row.key}
           estimatedRowHeight={56}
           overscan={6}
-          style={{ flex: 1 }}
           header={<div className={cn(COLUMN, "pt-1 pb-2")}>{top}</div>}
           footer={<div className="h-10" />}
           renderItem={(row, i) => (
@@ -338,7 +338,7 @@ export const EmojiField = ({
         placeholder={placeholder}
         maxLength={max}
         {...(value === "" ? {} : { dir: "auto" as const })}
-        {...(autoFocus ? { "data-autofocus": "" } : {})}
+        {...(autoFocus ? { "data-autofocus": "", ...firstField({ "data-autofocus": "" }) } : {})}
         className={cn(input, error && "border-danger")}
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}

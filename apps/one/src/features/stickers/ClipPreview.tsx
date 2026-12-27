@@ -11,7 +11,7 @@ export interface ClipPreviewProps {
 }
 
 export const ClipPreview = (_: ClipPreviewProps) => (
-  <span className="absolute inset-0 flex items-center justify-center bg-[#111] text-white">
+  <span className="absolute inset-0 flex items-center justify-center bg-stage text-stage-ink">
     <Icon name="play" size={16} />
   </span>
 )

@@ -5,7 +5,7 @@ import { useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { customWords } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { inOrder } from "../../session/inOrder.ts"
 import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
@@ -257,9 +257,7 @@ const SeenSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void; 
         <b dir="auto" className="pt-2 text-title leading-tight font-bold wrap-anywhere">
           {me.displayName}
         </b>
-        <bdi dir="ltr" className="text-sub text-muted">
-          @{me.handle}
-        </bdi>
+        <span className="text-sub text-muted">{iso(`@${me.handle}`)}</span>
         <span dir="auto" className="text-sub wrap-anywhere">
           {status?.custom ? customWords(status.custom) : dotLabel(dot)}
         </span>
@@ -285,7 +283,7 @@ export const ProfilePage = () => {
           <Row
             icon="user"
             label={t("mySettings.handle")}
-            value={<bdi dir="ltr">@{me.handle}</bdi>}
+            value={iso(`@${me.handle}`)}
             disabled={offline}
             onClick={() => setOpen("handle")}
           />

@@ -13,14 +13,25 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
-import * as UI from "one/ui"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Empty, Failed, Icon, KeepLive, Menu, press, Segmented, Skeleton } from "../../ui/index.ts"
+import {
+  Button,
+  cn,
+  Empty,
+  Failed,
+  Icon,
+  KeepLive,
+  Menu,
+  PageList,
+  press,
+  Segmented,
+  Skeleton,
+} from "../../ui/index.ts"
 import type { Insets } from "../conversation/Talk.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { markThreadRead } from "../thread/actions.ts"
@@ -222,7 +233,7 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
         </div>
       </Column>
       {rows.length > 0 ? (
-        <UI.VirtualList
+        <PageList
           key={`${closed} ${tag?.id}`}
           items={rows}
           itemKey={(p) => p.id}
@@ -230,7 +241,6 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
           overscan={4}
           initialRowCount={8}
           onEndReached={posts.loadMore}
-          style={{ flex: 1 }}
           header={<KeepLive />}
           footer={<div className="h-4" />}
           renderItem={(p) => (
@@ -326,7 +336,7 @@ export const PostTagsBar = ({ root }: { root: ChatMessage | undefined }) => {
       {edit ? (
         <button
           type="button"
-          className="ms-auto min-h-hit rounded-control px-2 text-meta font-semibold text-accent-text"
+          className="ms-auto flex min-h-hit items-center rounded-control px-2 text-meta font-semibold text-accent-text"
           onClick={() => openSheet({ _tag: "PostTags", rootId: root.id })}
         >
           {t("gs.changeTags")}

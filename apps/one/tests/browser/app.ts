@@ -83,13 +83,11 @@ const HELPERS = `
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
 
-/** Every page starts as on a new device, or with `kept` on it, and keeps what it saves to itself. */
+/** Every page starts as on a new device, or with `kept` on it, and keeps what it saves to itself, also over a reload. */
 const ownStorage = (kept: Readonly<Record<string, string>>) => `
-  const kept = new Map(Object.entries(${JSON.stringify(kept)}))
-  Object.defineProperty(window, "localStorage", { value: {
-    getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k),
-    clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size },
-  } })
+  if (sessionStorage.getItem("started") === null)
+    for (const [k, v] of Object.entries({ started: "1", ...${JSON.stringify(kept)} })) sessionStorage.setItem(k, v)
+  Object.defineProperty(window, "localStorage", { value: sessionStorage })
 `
 
 /** With `device`, what this device has kept: the app then talks to a real server, and there is none at this address. */

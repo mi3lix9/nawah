@@ -21,7 +21,7 @@ import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { reducedMotion } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, SkeletonRows } from "../../ui/index.ts"
+import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
@@ -249,7 +249,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           </div>
         ) : (
           <nav ref={nav} aria-label={homeTab(store).label} className="flex min-h-0 flex-1 flex-col">
-            <UI.VirtualList
+            <PageList
               ref={list}
               items={items}
               itemKey={keyOf}
@@ -263,7 +263,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                 </>
               }
               empty={empty}
-              footer={
+              end={
                 plain &&
                 !company &&
                 kind === "all" &&
@@ -282,7 +282,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                   <div className="h-3" />
                 )
               }
-              style={{ flex: 1, scrollbarWidth: single ? "none" : "thin" }}
+              style={{ scrollbarWidth: single ? "none" : "thin" }}
               onScrollOffsetChange={(y) => {
                 closeSwiped()
                 // Only the two edges matter: no drawing for every step.

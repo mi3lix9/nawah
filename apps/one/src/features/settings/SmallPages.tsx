@@ -2,6 +2,7 @@
 import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import type { ServerLanguage } from "@nawah/contracts"
 import { One } from "one"
+import { restart } from "../../app/restart" // no extension: the platform file wins
 import { type ReactNode, useState } from "react"
 import { settingsHref } from "../../app/nav.ts"
 import { type AllKey, t } from "../../i18n.ts"
@@ -40,7 +41,7 @@ export const LanguagePage = () => {
           onPick={(v) => {
             setPref(v)
             writePref("locale", v)
-            void One.Updates.reload().catch(() => {})
+            restart()
           }}
         />
       </Section>

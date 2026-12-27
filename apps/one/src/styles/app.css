@@ -115,8 +115,21 @@ button:not(:disabled) {
 /* The live Markdown composer: the text is the source; spans style it, markers stay dimmed. */
 .md-editor:empty::before {
   content: attr(data-placeholder);
+  display: block;
+  overflow: hidden;
   color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
+}
+/* More text than fits: what scrolled away fades at the top. */
+.md-editor-more {
+  mask-image: linear-gradient(transparent, var(--ink) 22px);
+}
+/* Past what one message holds. */
+.md-over {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .md-strong {
   font-weight: 600;
@@ -135,7 +148,8 @@ button:not(:disabled) {
   border-radius: 4px;
 }
 .md-link {
-  color: var(--accent);
+  color: var(--mention);
+  text-decoration: underline;
 }
 .md-heading {
   font-weight: 700;
@@ -153,7 +167,7 @@ button:not(:disabled) {
   color: var(--mention);
 }
 .md-sticker {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
   border-radius: 4px;
 }
@@ -244,10 +258,6 @@ button:not(:disabled) {
   .talk-beside {
     display: none;
   }
-}
-.glass-send:enabled {
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 /* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
 .bubble-me {

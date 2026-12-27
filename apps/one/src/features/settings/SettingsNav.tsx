@@ -1,6 +1,6 @@
 // The Settings tab: search, my profile, status, and every page with what it is set to now. The order is how often people come
 // for each.
-import { type AllKey, t } from "../../i18n.ts"
+import { type AllKey, iso, t } from "../../i18n.ts"
 import type { ServerInfo } from "@nawah/contracts"
 import { isWorkspace, stickerLibrary, type Store } from "@nawah/client"
 import { Link } from "one"
@@ -135,9 +135,7 @@ const ProfileCard = ({ current }: { current: boolean }) => {
           <b dir="auto" className="text-title leading-tight font-bold wrap-anywhere">
             {me.displayName}
           </b>
-          <bdi dir="ltr" className="self-start text-sub wrap-anywhere text-muted">
-            @{me.handle}
-          </bdi>
+          <span className="self-start text-sub wrap-anywhere text-muted">{iso(`@${me.handle}`)}</span>
         </span>
         <span className="shrink-0 text-sub font-semibold text-accent-text">{t("set.edit")}</span>
       </a>

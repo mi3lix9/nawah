@@ -27,10 +27,25 @@ import {
   type NawahClientShape,
   Offline,
   type SummarySignal,
+  type UploadProgress,
 } from "../NawahClient.ts"
 import { authFailed } from "../authWords.ts"
 import { tClient } from "../messages.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
+import type { FakeTrouble } from "./trouble.ts"
+
+const gone = () => new Offline({ message: tClient("fail.offline") })
+
+/** The time a file takes, in ten steps; the connection can go in the middle. */
+const slowly = (trouble: FakeTrouble, onProgress: UploadProgress | undefined) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 10; i++) {
+      if (!trouble.online) return yield* Effect.fail(gone())
+      if (trouble.upload === 0) return
+      yield* Effect.sleep(trouble.upload / 10)
+      onProgress?.((i + 1) / 10)
+    }
+  })
 
 const toApiError = (e: unknown) => {
   if (e instanceof FakeError) {
@@ -652,7 +667,8 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         }),
         call: db.trouble.through(guardSummaries(summariesOn, client as unknown as Call)),
         upload: (file, meta, onProgress) =>
-          Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
+          slowly(db.trouble, onProgress).pipe(
+            Effect.andThen(Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError })),
             Effect.flatMap((url) =>
               run((): Media => db.addMedia(meta, file.type || "application/octet-stream", file.size, url)),
             ),

@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { cn } from "../ui/index.ts"
+import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
 import { capture } from "./capture.ts"
 import type { Box, PaneId } from "./panes.ts"
@@ -11,6 +12,7 @@ import type { PaneMotion } from "./usePaneMotion.ts"
 import { OnScreen } from "./visible.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
+const android = process.env.ONE_PLATFORM === "android"
 const TOP = "env(safe-area-inset-top)"
 const BOTTOM = "env(safe-area-inset-bottom)"
 /** Wide enough to find with a thumb, narrow enough to leave the first letters of a row alone. */
@@ -54,6 +56,7 @@ export const Pane = ({
   // rows again when it comes back, and it would come back empty for a moment.
   const visible = moving || (box.shown && (!covered || !web))
   const x = motion.value[id]
+  const typing = useKeyboardUp()
   const drag = useDrag({
     value: x,
     axis: "x",
@@ -89,10 +92,13 @@ export const Pane = ({
         bottom: card ? `calc(8px + ${BOTTOM})` : ground === "inside" ? `calc(8px + var(--bar) + ${BOTTOM})` : 0,
         ...(card || ground === "inside"
           ? {}
-          : { paddingTop: TOP, ...(id === "list" ? {} : { paddingBottom: BOTTOM }) }),
+          : { paddingTop: TOP, ...(id === "list" ? {} : { paddingBottom: typing ? 0 : BOTTOM }) }),
         visibility: visible ? "visible" : "hidden",
         // Android still draws the inline SVG of what is only `visibility: hidden` (One 3.11.1).
         opacity: visible ? 1 : 0,
+        // Android gives a swipe to a list under the finger also when another pane covers it, and the page on top would
+        // not scroll (One 3.11.1; `pointer-events` here doesn't stop it). At rest it waits beside the screen.
+        ...(android && covered && !moving ? { transform: "translateX(200vw)" } : {}),
       }}
       motion={moving ? { translateX: motion.offset[id], opacity: fadeOf(x) } : undefined}
     >

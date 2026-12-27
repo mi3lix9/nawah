@@ -2,7 +2,7 @@
 import type { MediaKind } from "@nawah/contracts"
 
 export interface Picked {
-  /** Unique among the picks (attachReduce's key). */
+  /** Unique among the picks. */
   readonly key: string
   /** What <img>, <audio> and fetch read: file:// (native), blob: or data: (web). */
   readonly uri: string

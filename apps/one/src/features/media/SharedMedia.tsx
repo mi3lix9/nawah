@@ -3,9 +3,10 @@
 import { directory, whoOf } from "@nawah/client"
 import { formatDuration, type Message, type SharedKind } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
-import * as UI from "one/ui"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { t } from "../../i18n.ts"
+import { useUi } from "../../app/ui.ts"
+import { iso, t } from "../../i18n.ts"
+import { boxOf } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   Icon,
   type IconName,
   Note,
+  PageList,
   press,
   Segmented,
   Skeleton,
@@ -74,6 +76,7 @@ const useShared = (conversationId: string, kind: SharedKind) => {
   return {
     list,
     state,
+    changed: (m: Message) => setList((all) => all.map((x) => (x.id === m.id ? m : x))),
     again: () => load(list),
     next: () => more.current && state === "ready" && load(list),
   }
@@ -86,10 +89,16 @@ const monthName = (at: number) =>
   })
 const dayName = (at: number) => new Date(at).toLocaleDateString(intlTag(), { day: "numeric", month: "long" })
 
-const Photo = ({ media, label, onOpen }: SharedPhoto & { label: string; onOpen: () => void }) => {
+const Photo = ({
+  media,
+  label,
+  place,
+  onOpen,
+}: SharedPhoto & { label: string; place: (el: Element | null) => void; onOpen: () => void }) => {
   const url = useMediaUrl(media.id)
   return (
     <button
+      ref={place as never}
       type="button"
       className={cn("relative block aspect-square min-w-0 flex-1 overflow-hidden rounded-tight bg-field", press)}
       onClick={onOpen}
@@ -131,9 +140,7 @@ const LinkRow = ({ m, url }: { m: Message; url: string }) => {
         <span dir="auto" className="line-clamp-2 text-name leading-snug font-medium wrap-anywhere">
           {preview?.title ?? url}
         </span>
-        <bdi dir="ltr" className="truncate text-start text-meta text-muted">
-          {site}
-        </bdi>
+        <span className="w-full truncate text-meta text-muted">{iso(site)}</span>
       </span>
     </button>
   )
@@ -143,7 +150,11 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
   const { store, connection } = useSessionState()
   const act = useMessageActions()
   const [kind, setKind] = useState<SharedKind>("photos")
-  const { list, state, again, next } = useShared(conversationId, kind)
+  const { list: all, state, again, next, changed } = useShared(conversationId, kind)
+  // Deleted from the viewer, or anywhere: it isn't shared any more.
+  const gone = useUi((u) => u.goneIds)
+  const list = useMemo(() => all.filter((m) => m.deletedAt === null && !gone.includes(m.id)), [all, gone])
+  const places = useRef(new Map<SharedPhoto, Element>())
   const [open, setOpen] = useState<number | null>(null)
   const rows = useMemo(() => sharedRows(kind, list, ACROSS, Date.now()), [kind, list])
   const photos = useMemo(() => rows.flatMap((r) => (r._tag === "photos" ? r.photos : [])), [rows])
@@ -169,6 +180,10 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
                   name: who(p.m).name,
                   day: dayName(p.m.createdAt),
                 })}
+                place={(el) => {
+                  if (el) places.current.set(p, el)
+                  else places.current.delete(p)
+                }}
                 onOpen={() => setOpen(photos.indexOf(p))}
               />
             ))}
@@ -223,16 +238,15 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
         ) : rows.length === 0 ? (
           <Empty icon={icons[kind]} title={t(`media.none.${kind}`)} text={t(`media.noneText.${kind}`)} />
         ) : (
-          <UI.VirtualList
+          <PageList
             key={kind}
             items={rows}
             itemKey={(r) => r.key}
             renderItem={draw}
             estimatedRowHeight={kind === "photos" ? 116 : 64}
             overscan={4}
-            style={{ flex: 1 }}
             onEndReached={next}
-            footer={
+            end={
               <div className="flex justify-center p-4 text-meta text-muted">
                 {state === "moreFailed" ? (
                   <Button onClick={again}>{word("tryAgain")}</Button>
@@ -244,7 +258,20 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
           />
         )}
       </div>
-      {open === null ? null : <Viewer items={photos.map((p) => p.media)} start={open} onClose={() => setOpen(null)} />}
+      {open === null || photos.length === 0 ? null : (
+        <Viewer
+          photos={photos}
+          start={open}
+          from={(i) => {
+            const el = photos[i] && places.current.get(photos[i])
+            return el ? boxOf(el) : null
+          }}
+          act={act}
+          onChanged={changed}
+          onAt={() => {}}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   )
 }

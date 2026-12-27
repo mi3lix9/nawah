@@ -95,12 +95,12 @@ export const AddPerson = ({
                     >
                       <PersonAvatar person={p.person} size={46} />
                       <span className="flex min-w-0 flex-1 flex-col">
-                        <span dir="auto" className="truncate text-name leading-snug font-medium">
+                        <span dir="auto" className="w-full truncate text-name leading-snug font-medium">
                           {name}
                         </span>
-                        <bdi dir="ltr" className="truncate text-start text-sub leading-snug text-muted">
-                          @{p.person.handle}
-                        </bdi>
+                        <span className="w-full truncate text-sub leading-snug text-muted">
+                          {iso(`@${p.person.handle}`)}
+                        </span>
                       </span>
                     </button>
                     {isContact(store, p.person.id) ? null : (

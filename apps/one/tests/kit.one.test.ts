@@ -2,6 +2,7 @@
 import { expect, open, test } from "one/test"
 import { closes } from "../src/ui/closes.ts"
 import { cn } from "../src/ui/cn.ts"
+import { firstField } from "../src/ui/firstField.ts"
 import { menuKey } from "../src/ui/menuKeys.ts"
 import { liftTo, place } from "../src/ui/place.ts"
 import { makeToasts, TOAST_MS } from "../src/ui/toasts.ts"
@@ -219,4 +220,10 @@ test("toasts: a question takes the plain notes away and leaves what can be undon
   list.show("Copied")
   list.clear()
   expect(list.shown().map((t) => t.text)).toEqual(["Removed"])
+})
+
+test("a field marked as the first one of its sheet asks for the focus itself where there is no document", () => {
+  expect(firstField({ "data-autofocus": "" }, true)).toEqual({ autoFocus: true })
+  expect(firstField({ "data-autofocus": "" }, false)).toEqual({})
+  expect(firstField({}, true)).toEqual({})
 })

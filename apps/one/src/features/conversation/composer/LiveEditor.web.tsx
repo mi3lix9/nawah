@@ -1,5 +1,4 @@
-// Port of apps/web/src/features/conversation/editor.ts (LiveEditor): a contenteditable whose text is always the
-// Markdown source, restyled on each input with the caret kept at the same text offset. It reports facts; the
+// The web composer's editor: a contenteditable whose text is always the Markdown source, restyled on each input with the caret kept at the same text offset. It reports facts; the
 // Composer owns the draft. React renders the element only; its children are this file's.
 import { highlightMarkdown } from "@nawah/client"
 import { useEffect, useRef } from "react"
@@ -42,9 +41,9 @@ const writeSel = (root: HTMLElement, sel: Sel) => {
 }
 
 /** Redraws the text as styled spans. textContent only: never HTML. */
-const paint = (root: HTMLElement, text: string, stickersIn: EditorProps["stickersIn"]) => {
+const paint = (root: HTMLElement, text: string, marks: EditorProps["marks"]) => {
   const frag = document.createDocumentFragment()
-  for (const r of runs(text, [...highlightMarkdown(text), ...stickersIn(text)])) {
+  for (const r of runs(text, [...highlightMarkdown(text), ...marks(text)])) {
     if (r.kinds.length === 0) frag.append(r.text)
     else {
       const span = document.createElement("span")
@@ -102,19 +101,17 @@ export function LiveEditor(p: EditorProps) {
       const sel = readSel(node)
       if (!sel) {
         // The selection left the editor: collapse, so the format menu closes.
-        if (s.last.start !== s.last.end) props.current.onSelect(s.last.end, s.last.end, 0, 0)
+        if (s.last.start !== s.last.end) props.current.onSelect({ start: s.last.end, end: s.last.end })
         s.last = { start: s.last.end, end: s.last.end }
         return
       }
       s.prev = { text: s.prev.text, ...sel }
       if (sel.start === s.last.start && sel.end === s.last.end) return
       s.last = sel
-      const box = node.parentElement!.getBoundingClientRect()
-      const r = getSelection()!.getRangeAt(0).getBoundingClientRect()
-      props.current.onSelect(sel.start, sel.end, r.left + r.width / 2 - box.left, r.top - box.top)
+      props.current.onSelect(sel)
     }
     const show = (snap: Snap) => {
-      paint(node, snap.text, props.current.stickersIn)
+      paint(node, snap.text, props.current.marks)
       writeSel(node, snap)
       s.echoes.push(snap.text)
       s.prev = snap
@@ -183,17 +180,23 @@ export function LiveEditor(p: EditorProps) {
       }
       if (!enter) return
       e.preventDefault()
-      if (cur.multiline ? mod : !e.shiftKey) return cur.onSubmit()
+      if (mod || (cur.enterSends && !e.shiftKey)) return cur.onSubmit()
       // A new line by hand: the browser's own is a <br>, which isn't in the text.
       settle(paste(now(), "\n"), true)
     }
 
-    paint(node, init.text, init.stickersIn)
+    paint(node, init.text, init.marks)
     node.addEventListener("input", onInput)
     node.addEventListener("compositionstart", onCompositionStart)
     node.addEventListener("compositionend", onCompositionEnd)
     node.addEventListener("keydown", onKey)
     node.addEventListener("paste", onPaste)
+    // Its own scroll height is how much text there is, whatever the box is cut to.
+    const measure = () => props.current.onTall?.(node.scrollHeight > node.clientHeight + 4)
+    const text = new MutationObserver(measure)
+    text.observe(node, { childList: true, characterData: true, subtree: true })
+    const size = new ResizeObserver(measure)
+    size.observe(node)
     document.addEventListener("selectionchange", report)
     // The full editor opens ready to type, with the caret where it was.
     if (init.multiline) {
@@ -206,6 +209,8 @@ export function LiveEditor(p: EditorProps) {
       node.removeEventListener("compositionend", onCompositionEnd)
       node.removeEventListener("keydown", onKey)
       node.removeEventListener("paste", onPaste)
+      text.disconnect()
+      size.disconnect()
       document.removeEventListener("selectionchange", report)
     }
   }, [])
@@ -239,7 +244,8 @@ export function LiveEditor(p: EditorProps) {
       node.blur()
       s.resetting = s.composing = false
     }
-    paint(node, p.text, p.stickersIn)
+    paint(node, p.text, p.marks)
+    if (p.quiet || (switched && document.activeElement !== node)) return
     node.focus()
     writeSel(node, sel)
   }, [p.draftKey, p.text, p.sel])
@@ -265,11 +271,15 @@ export function LiveEditor(p: EditorProps) {
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       role="textbox"
+      tabIndex={0}
       aria-multiline="true"
-      aria-label={p.placeholder}
+      aria-label={p.label}
       data-placeholder={p.placeholder}
+      data-editor=""
       aria-autocomplete="list"
       aria-controls={p.listId ?? undefined}
+      aria-activedescendant={p.activeId ?? undefined}
+      onFocus={p.onFocus}
       // Empty, dir=auto is LTR and the placeholder reads backwards: follow the page until there is text.
       dir={p.text === "" ? undefined : "auto"}
       className={p.className}

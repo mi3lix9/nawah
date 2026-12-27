@@ -2,7 +2,7 @@
 import type { GroupView } from "@nawah/client"
 import { useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { Row, RowGroup, Section, useToast } from "../../../ui/index.ts"
 import { GroupAvatar, photoKey } from "../../shell/avatars.tsx"
@@ -66,7 +66,7 @@ export const AboutPage = ({ view }: { view: GroupView }) => {
             <Row
               lead={<MemberFace m={owner} plain />}
               label={<bdi>{owner.name}</bdi>}
-              sub={<bdi dir="ltr">@{owner.handle}</bdi>}
+              sub={iso(`@${owner.handle}`)}
               onClick={() => openSheet({ _tag: "Profile", id: owner.id })}
             />
           </RowGroup>

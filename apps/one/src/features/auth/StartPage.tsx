@@ -4,13 +4,13 @@ import type { InviteFace } from "@nawah/client"
 import type { ServerInfo } from "@nawah/contracts"
 import { colorFor, initials } from "@nawah/ui/names"
 import { locale } from "@nawah/ui/i18n"
-import { One } from "one"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { Wallpaper } from "../../app/Pane.tsx"
+import { restart } from "../../app/restart" // no extension: the platform file wins
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
-import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo } from "../../ui/index.ts"
+import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -117,7 +117,7 @@ export const Joining = ({ view, person }: { view: InviteFace; person: boolean })
 /** The language is read once, at the start: the other one starts the app again, as in Settings. */
 const switchLanguage = () => {
   writePref("locale", locale() === "ar" ? "en" : "ar")
-  void One.Updates.reload().catch(() => {})
+  restart()
 }
 const Language = () => (
   <button
@@ -157,6 +157,8 @@ export const StartPage = (p: StartPageProps) => {
   const card = !inside && size !== "compact" && size !== "short"
   const together = inside && size !== "compact" && size !== "short"
   const title = useRef<HTMLHeadingElement>(null)
+  // Inside the app the shell has the system's Back; before it, it would close the app and lose what was typed.
+  usePageBack(inside ? undefined : p.onBack)
   // A page of words has no field to start in: a keyboard and a screen reader start at its title.
   useEffect(() => {
     if (p.words) title.current?.focus({ preventScroll: true })
@@ -223,7 +225,8 @@ export const StartPage = (p: StartPageProps) => {
     ? {}
     : {
         paddingTop: inside ? 8 : "max(8px, env(safe-area-inset-top))",
-        paddingBottom: inside ? 20 : "max(20px, env(safe-area-inset-bottom))",
+        // Clear of the system's bar, not on it.
+        paddingBottom: inside ? 20 : "max(20px, calc(8px + env(safe-area-inset-bottom)))",
       }
   const body = p.form ? (
     <form
@@ -257,9 +260,24 @@ export const StartPage = (p: StartPageProps) => {
 export const StartGround = ({ card, children }: { card: boolean; children: ReactNode }) => (
   <main className="relative flex h-full min-h-0 flex-1 flex-col">
     <Wallpaper />
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+      // On its side, a phone has the system's buttons or its camera there.
+      style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
+    >
       <KeepLive />
-      <div className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}>
+      <div
+        className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}
+        // A page to the edges leaves the room for the system's bars itself.
+        style={
+          card
+            ? {
+                paddingTop: "calc(24px + env(safe-area-inset-top))",
+                paddingBottom: "calc(24px + env(safe-area-inset-bottom))",
+              }
+            : {}
+        }
+      >
         {children}
       </div>
     </div>
