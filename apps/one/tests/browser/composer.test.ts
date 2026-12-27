@@ -406,3 +406,19 @@ test(
   },
   LONG,
 )
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`${width}: Escape closes the emoji panel from its category tabs too, and the focus is on its button`, async () => {
+    const app = await open("/g/g_family", width, height)
+    await app.tap("Emoji and stickers")
+    await until("the panel", () => app.read<boolean>('return document.querySelector("[role=gridcell]") !== null'))
+    await sleep(600)
+    await app.read('named("Animals & nature").focus()')
+    await sleep(400)
+    await app.key("Escape")
+    await comes(() => app.read<boolean>('return document.querySelector("[role=gridcell]") === null'), true)
+    await comes(() => app.read<string>("return document.activeElement.ariaLabel"), "Emoji and stickers")
+  }, 90_000)

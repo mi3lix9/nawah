@@ -349,6 +349,12 @@ const Writing = (p: ComposerProps) => {
     setPanel(false)
     focusComposer(draftKey)
   }
+  /** Escape or Back from the panel: on the web the focus goes back to the button that opened it. */
+  const leavePanel = () => {
+    if (process.env.ONE_PLATFORM !== "web") return closePanel()
+    setPanel(false)
+    smile.current?.focus()
+  }
 
   const voice = useVoice({
     place: placeKey,
@@ -605,11 +611,11 @@ const Writing = (p: ComposerProps) => {
         </div>
         {go}
       </div>
-      {panel && single ? <Dock onClose={closePanel}>{emojiPanel}</Dock> : null}
+      {panel && single ? <Dock onClose={leavePanel}>{emojiPanel}</Dock> : null}
       <Sheet
         label={t("write.panel")}
         open={panel && !single}
-        onCancel={closePanel}
+        onCancel={leavePanel}
         anchor={smile}
         side="top"
         align="end"
