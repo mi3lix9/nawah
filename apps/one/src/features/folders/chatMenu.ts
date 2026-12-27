@@ -9,8 +9,6 @@ import {
   inFolder,
   isPinned,
   isWorkspace,
-  MUTE_CHOICES,
-  type MuteFor,
   rowMuted,
   type Store,
 } from "@nawah/client"
@@ -18,6 +16,7 @@ import type { HomeRow } from "@nawah/contracts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import type { MenuItem } from "../../ui/index.ts"
+import { notifyItems } from "../shell/notifyMenu.ts"
 import type { useFolderActions } from "./actions.ts"
 
 /** Items for `row` while `folderId` (null: All chats) is open. */
@@ -26,23 +25,16 @@ export const chatFolderItems = (store: Store, row: HomeRow, folderId: string | n
   const folder = folderById(store, folderId)
   const ctx = folderCtx(store, now)
   const pinned = isPinned(store, folder?.id ?? null, ref)
-  const mute: MenuItem = rowMuted(row, now)
-    ? { value: "f:unmute", label: t("mute.unmute"), icon: "bell" }
-    : {
-        value: "f:mute",
-        label: t("mute.title"),
-        icon: "bellOff",
-        children: MUTE_CHOICES.map((c) => ({ value: `f:mute:${c}`, label: t(`mute.${c}`) })),
-      }
+  const notify = notifyItems({ muted: rowMuted(row, now), level: row.level })
   // A workspace's list has no folders and no pins: only the latest activity orders it.
-  if (isWorkspace(store)) return [mute]
+  if (isWorkspace(store)) return [...notify]
   return [
     {
       value: pinned ? "f:unpin" : "f:pin",
       label: t(pinned ? "folders.unpin" : "folders.pin"),
       icon: pinned ? "pinOff" : "pin",
     },
-    mute,
+    ...notify,
     {
       value: "f:add",
       label: t("folders.addTo"),
@@ -90,12 +82,6 @@ export const pickChatFolderItem = (
     case "pin":
     case "unpin":
       void o.act.pin(folder?.id ?? null, ref, what === "pin")
-      break
-    case "mute":
-      if (arg) void o.act.mute(ref, arg as MuteFor)
-      break
-    case "unmute":
-      void o.act.mute(ref, null)
       break
     case "in": {
       const f = folderById(o.store, arg ?? null)

@@ -74,7 +74,8 @@ export const loadApprovals = (session: Session, messages: ReadonlyArray<ChatMess
  */
 export const useOpenConversation = (conversationId: string): Unread | null => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, connection } = useSessionState()
+  const online = connection === "online"
   const route = useAppRoute()
   const [unread, setUnread] = useState<Unread | null>(null)
   const settle = useRef({ pages: 0, loading: false, scrolled: false })
@@ -138,9 +139,9 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
     return () => {
       live = false
     }
-    // The route only matters for the redirect on the first load.
+    // Asked again when the connection comes back: it may be gone since. The route only matters for the redirect on the first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, conversationId])
+  }, [session, conversationId, online])
 
   // readOpen: keep the first mark of the visit, then clear the mark here and on the server.
   const view = store.conversations[conversationId]

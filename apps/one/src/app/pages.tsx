@@ -11,6 +11,7 @@ import { PersonPage } from "../features/profile/PersonPage.tsx"
 import { PastStoriesPage } from "../features/stories/PastStories.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
+import { InboxPage } from "../features/shell/InboxPage.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
 import { PersonJoin } from "../features/join/PersonJoin.tsx"
 import { BotTemplateRoute } from "../features/new/NewBot.tsx"
@@ -100,6 +101,8 @@ export const pageOf = (
       return card(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
     case "PersonInvite":
       return card(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
+    case "Inbox":
+      return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
     case "Me":
       return o.single ? null : card("settings", <SettingsView page={null} />)
