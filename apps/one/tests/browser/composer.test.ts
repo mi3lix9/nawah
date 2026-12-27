@@ -41,6 +41,37 @@ const reload = async (app: App) => {
   await sleep(500)
 }
 
+/** Sends three photos in one message. */
+const album = async (app: App) => {
+  await app.read(
+    `const c = document.createElement("canvas"); c.width = 60; c.height = 40; c.getContext("2d").fillRect(0, 0, 60, 40); c.toBlob((b) => { const d = new DataTransfer(); for (let i = 0; i < 3; i++) d.items.add(new File([b], "p" + i + ".png", { type: "image/png" })); document.querySelector("${EDITOR}").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })) })`,
+  )
+  await until("the sheet", () => app.has("Add more"))
+  await sleep(700)
+  await app.read(
+    '[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()',
+  )
+}
+/** Which photo is open: "2 / 3". */
+const viewed = (app: App) =>
+  app.read<string>('return document.querySelector("[data-surface=viewer] [role=status]")?.textContent ?? "closed"')
+/** The buttons of what is open that the notice lies over, or that lie over the notice. */
+const underNotice = (app: App) =>
+  app.read<string>(`
+    const pill = document.querySelector("[data-notice]"), top = [...document.querySelectorAll("[data-surface]")].at(-1)
+    if (!pill || !top) return pill ? "nothing open" : "no notice"
+    const p = box(pill), out = []
+    if (p.x < 0 || p.y < 0 || p.x + p.w > innerWidth || p.y + p.h > innerHeight) out.push("off the screen")
+    for (const b of top.querySelectorAll("button:not(.sr-only), input, [contenteditable]")) {
+      if (pill.contains(b) || !seen(b)) continue
+      const r = box(b)
+      if (r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h) out.push(b.ariaLabel ?? b.textContent)
+    }
+    const c = box(pill.querySelector("button"))
+    if (!pill.contains(document.elementFromPoint(c.x + c.w / 2, c.y + c.h / 2))) out.push("its own button is covered")
+    return out.join(", ")
+  `)
+
 test(
   "it grows with its text, stops, and is one line again once it is sent",
   async () => {
@@ -194,24 +225,18 @@ test(
   "photos: swiped with a mouse, one deleted from the open album, pulled down to close",
   async () => {
     const app = await chat()
-    await app.read(
-      `const c = document.createElement("canvas"); c.width = 60; c.height = 40; c.getContext("2d").fillRect(0, 0, 60, 40); c.toBlob((b) => { const d = new DataTransfer(); for (let i = 0; i < 3; i++) d.items.add(new File([b], "p" + i + ".png", { type: "image/png" })); document.querySelector("${EDITOR}").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })) })`,
-    )
-    await until("the sheet", () => app.has("Add more"))
-    await sleep(700)
-    await app.read(
-      '[...document.querySelectorAll("[data-surface] button")].findLast((e) => e.textContent === "Send").click()',
-    )
+    await album(app)
     await app.tap("Open photo 1 of 3")
-    const where = () =>
-      app.read<string>('return document.querySelector("[data-surface=viewer] [role=status]")?.textContent ?? "closed"')
+    const where = () => viewed(app)
     await comes(where, "1 / 3")
     await sleep(700)
     await app.drag([320, 400], -220)
     await comes(where, "2 / 3")
     await app.tap("Delete")
     await sleep(500)
-    await app.read('[...document.querySelectorAll("[role=alertdialog] button")][0].click()')
+    await app.read(
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+    )
     await comes(where, "2 / 2")
     const mouse = (type: string, y: number) =>
       app.view.cdp("Input.dispatchMouseEvent", { type, x: 195, y, button: "left", buttons: 1, clickCount: 1 })
@@ -226,6 +251,98 @@ test(
   },
   LONG,
 )
+
+test(
+  "a photo pulled a little, held still and let go stays open",
+  async () => {
+    const app = await chat()
+    await album(app)
+    await app.tap("Open photo 1 of 3")
+    await comes(() => viewed(app), "1 / 3")
+    await sleep(700)
+    const mouse = (type: string, x: number, y: number) =>
+      app.view.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 })
+    for (const [dx, dy] of [
+      [0, 80],
+      [-70, 0],
+    ] as const) {
+      await mouse("mousePressed", 195, 400)
+      for (let i = 1; i <= 4; i++) await mouse("mouseMoved", 195 + (dx * i) / 4, 400 + (dy * i) / 4)
+      await sleep(400)
+      await mouse("mouseMoved", 195 + dx + Math.sign(dx), 400 + dy + Math.sign(dy))
+      await mouse("mouseReleased", 195 + dx + Math.sign(dx), 400 + dy + Math.sign(dy))
+      await sleep(700)
+      expect(await viewed(app)).toBe("1 / 3")
+    }
+  },
+  LONG,
+)
+
+test(
+  "a chat's shared photos open in the same viewer, and one deleted there leaves the list",
+  async () => {
+    const app = await chat(1440, 900)
+    await album(app)
+    await app.tap("Open photo 1 of 3")
+    await comes(() => viewed(app), "1 / 3")
+    await app.key("Escape")
+    await comes(() => viewed(app), "closed")
+    await app.view.evaluate(
+      'void (history.pushState(null, "", location.pathname + "?side=media&fake=1"), dispatchEvent(new PopStateEvent("popstate")))',
+    )
+    const tiles = () =>
+      app.read<number>(
+        'return pane("side")?.querySelectorAll("button.aspect-square, .aspect-square button").length ?? 0',
+      )
+    await until("the shared photos", async () => (await tiles()) >= 3)
+    const before = await tiles()
+    await sleep(700)
+    await app.read('pane("side").querySelectorAll("button.aspect-square, .aspect-square button")[0].click()')
+    await comes(() => viewed(app), `1 / ${before}`)
+    await sleep(500)
+    await app.tap("Delete")
+    await sleep(500)
+    await app.read(
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+    )
+    await comes(() => viewed(app), `1 / ${before - 1}`)
+    await app.key("Escape")
+    await comes(() => viewed(app), "closed")
+    await comes(tiles, before - 1)
+  },
+  LONG,
+)
+
+for (const [width, tall] of [
+  [320, 640],
+  [390, 844],
+  [844, 390],
+  [1440, 900],
+] as const)
+  test(
+    `${width} × ${tall}: a notice covers no button of an open photo or of the Add sheet`,
+    async () => {
+      const app = await chat(width, tall)
+      await album(app)
+      await app.tap("Open photo 1 of 3")
+      await comes(() => viewed(app), "1 / 3")
+      await app.read('nawahFake.trouble.fail.add("messages.deleteItem")')
+      await app.tap("Delete")
+      await sleep(500)
+      await app.read(
+        '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+      )
+      await until("the notice", () => app.read<boolean>('return document.querySelector("[data-notice]") !== null'))
+      await sleep(700)
+      expect(await underNotice(app)).toBe("")
+      await app.key("Escape")
+      await comes(() => viewed(app), "closed")
+      await app.tap("Add photos, files and more")
+      await sleep(900)
+      expect(await underNotice(app)).toBe("")
+    },
+    LONG,
+  )
 
 test(
   "a photo that didn't go is there after a restart, goes on Retry, and its copy is cleared away",
