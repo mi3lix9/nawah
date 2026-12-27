@@ -85,3 +85,10 @@ input[type="search"]::-webkit-search-cancel-button {
   padding-bottom: 0.22em;
   margin-bottom: -0.22em;
 }
+
+/* The hint in a field, too: Chrome makes its box as high as the first font's line, too low for the dots of "النادي". Still cut
+   at the sides, so that a long one ends in "…". */
+input::placeholder {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+}
