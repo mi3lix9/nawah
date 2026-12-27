@@ -1,5 +1,6 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
-// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
+// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`,
+// `&fresh` (an account made a moment ago), `&down` (no answer).
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -46,6 +47,8 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           rules: fakeRules(),
           signedOut: query.has("signedout") || query.has("setup"),
           needsSetup: query.has("setup"),
+          fresh: query.has("fresh"),
+          down: query.has("down"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.

@@ -59,7 +59,8 @@ export const signUpErrors = (f: SignUpForm): Partial<Record<SignUpField, string>
   const out: Partial<Record<SignUpField, string>> = {}
   if (r.email === "") out.email = tClient("auth.err.emailEmpty")
   else if (!ok(Email as Schema.Codec<unknown>, r.email)) out.email = tClient("auth.err.email")
-  if (r.password.length < 8) out.password = tClient("auth.err.passwordShort", { n: String(8 - r.password.length) })
+  if (r.password === "") out.password = tClient("auth.err.passwordEmptyNew")
+  else if (r.password.length < 8) out.password = tClient("auth.err.passwordShort", { n: String(8 - r.password.length) })
   else if (!ok(Password as Schema.Codec<unknown>, r.password)) out.password = tClient("auth.err.passwordLong")
   if (r.handle !== undefined && !ok(Handle as Schema.Codec<unknown>, r.handle)) {
     out.handle = r.handle.length < 3 ? tClient("auth.err.handleShort") : tClient("auth.err.handleChars")

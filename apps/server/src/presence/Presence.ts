@@ -27,7 +27,15 @@ export const SWEEP_EVERY = "5 seconds"
 export const Presence = Entity.make("Presence", [
   Rpc.make("Heartbeat", { payload: { clientId: Schema.String, idle: Schema.Boolean } }),
   Rpc.make("Disconnect", { payload: { clientId: Schema.String } }),
-  Rpc.make("SetStatus", { payload: { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, success: Status }),
+  /** `dndUntil` left out: an end already set stays while `dnd` stays on. */
+  Rpc.make("SetStatus", {
+    payload: {
+      custom: Schema.NullOr(CustomStatus),
+      dnd: Schema.Boolean,
+      dndUntil: Schema.optionalKey(Schema.NullOr(Millis)),
+    },
+    success: Status,
+  }),
   /**
    * My status rules, places or pause changed (or the sweeper says one is due): reload them and re-evaluate.
    * `freezeUntil` (Pause): first turns the status as it is into a manual one that no rule is behind, then pauses the
@@ -47,6 +55,8 @@ interface Client {
 interface Manual {
   readonly custom: CustomStatus | null
   readonly dnd: boolean
+  /** When `dnd` ends by itself; null: when I end it, or the rules take over. */
+  readonly dndUntil: number | null
   readonly heldRule: string | null
   /** Made by Pause from a status a rule set: it ends with the pause. */
   readonly frozen: boolean
@@ -70,18 +80,24 @@ export const PresenceEntityLayer = Presence.toLayer(
     const people = yield* PeopleService
     const lock = Semaphore.makeUnsafe(1)
 
-    const [saved] = yield* sql<{ dnd: boolean; custom: CustomStatus | null; lastSeenAt: number | null }>`
-      SELECT COALESCE(s.dnd, false) AS dnd, s.custom, p.last_seen_at
+    const [saved] = yield* sql<{
+      dnd: boolean
+      dndUntil: number | null
+      custom: CustomStatus | null
+      lastSeenAt: number | null
+    }>`
+      SELECT COALESCE(s.dnd, false) AS dnd, s.dnd_until, s.custom, p.last_seen_at
       FROM people p LEFT JOIN person_status s ON s.person_id = p.id WHERE p.id = ${personId}`.pipe(Effect.orDie)
     const [rulesRow] = yield* sql<{
       hasManual: boolean
       manualCustom: CustomStatus | null
       manualDnd: boolean
+      manualDndUntil: number | null
       manualHeldRule: string | null
       manualFrozen: boolean
       nextChangeAt: number | null
     }>`
-      SELECT has_manual, manual_custom, manual_dnd, manual_held_rule, manual_frozen, next_change_at
+      SELECT has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_held_rule, manual_frozen, next_change_at
       FROM person_rules WHERE person_id = ${personId}`.pipe(Effect.orDie)
     const clients = new Map<string, Client>()
     /** The status I set by hand; it wins until it ends (see `manualHolds`). */
@@ -89,6 +105,7 @@ export const PresenceEntityLayer = Presence.toLayer(
       ? {
           custom: rulesRow.manualCustom,
           dnd: rulesRow.manualDnd,
+          dndUntil: rulesRow.manualDndUntil,
           heldRule: rulesRow.manualHeldRule,
           frozen: rulesRow.manualFrozen,
         }
@@ -100,6 +117,7 @@ export const PresenceEntityLayer = Presence.toLayer(
     let announcedRule: string | null = null
     /** The effective status, which is what others see: my manual status, else the active rule's, else nothing. */
     let dnd = saved?.dnd ?? false
+    let dndUntil: number | null = saved?.dndUntil ?? null
     let custom: CustomStatus | null = saved?.custom ?? null
     /** The active rule shows me as Away while I'm online. */
     let away = false
@@ -107,6 +125,8 @@ export const PresenceEntityLayer = Presence.toLayer(
     /** The last moment any client was active: what "last seen" shows once they are all gone. */
     let lastActiveAt = 0
     let published = JSON.stringify(["offline", dnd, custom])
+    /** The end of Do not disturb as last stored; only my own sessions hear of it. */
+    let publishedUntil = dndUntil
     let derived: Exclude<PresenceState, "dnd"> = "offline"
     /** What viewers who may not see my presence were last told, so a change they can't tell isn't sent. */
     let publishedRounded = JSON.stringify(
@@ -121,13 +141,18 @@ export const PresenceEntityLayer = Presence.toLayer(
         else {
           // The clear-after time ends only the custom text: Do not disturb stays until the rules take over.
           if (manual.custom?.until !== undefined && manual.custom.until <= t) manual = { ...manual, custom: null }
-          if (!manualHolds(manual, active, t)) manual = null
+          // Do not disturb ends at its time and leaves the text; with no text there is nothing left to hold.
+          if (manual.dnd && manual.dndUntil !== null && manual.dndUntil <= t)
+            manual = manual.custom === null ? null : { ...manual, dnd: false, dndUntil: null }
+          if (manual && !manualHolds(manual, active, t)) manual = null
         }
       }
       away = false
+      dndUntil = null
       if (manual) {
         custom = manual.custom
         dnd = manual.dnd
+        dndUntil = manual.dnd ? manual.dndUntil : null
       } else if (active) {
         const rule = findRule(rules.groups, active.ruleId)?.rule
         custom = rule ? ruleCustom(rule) : null
@@ -153,23 +178,42 @@ export const PresenceEntityLayer = Presence.toLayer(
           yield* sql`UPDATE people SET last_seen_at = ${lastSeenAt} WHERE id = ${personId}`
         }
         const key = JSON.stringify([shown, dnd, custom])
-        if (key !== published) {
+        const changed = key !== published
+        if (changed || dndUntil !== publishedUntil) {
           published = key
+          publishedUntil = dndUntil
           yield* sql`
-            INSERT INTO person_status (person_id, presence, dnd, custom) VALUES (${personId}, ${shown}, ${dnd}, ${custom === null ? null : JSON.stringify(custom)}::jsonb)
-            ON CONFLICT (person_id) DO UPDATE SET presence = EXCLUDED.presence, dnd = EXCLUDED.dnd, custom = EXCLUDED.custom`
+            INSERT INTO person_status (person_id, presence, dnd, dnd_until, custom) VALUES (${personId}, ${shown}, ${dnd}, ${dndUntil}, ${custom === null ? null : JSON.stringify(custom)}::jsonb)
+            ON CONFLICT (person_id) DO UPDATE SET presence = EXCLUDED.presence, dnd = EXCLUDED.dnd,
+              dnd_until = EXCLUDED.dnd_until, custom = EXCLUDED.custom`
+          const own = toStatus({ personId, presence: shown, dnd, dndUntil, custom, lastSeenAt }, t, true, true)
+          yield* events.publish([personId], {
+            _tag: "PresenceChanged",
+            memberId: asMember(personId),
+            presence: own.presence,
+            dnd,
+            dndUntil: own.dndUntil,
+            custom: own.custom,
+            lastSeen: own.lastSeen,
+          })
+        }
+        if (changed) {
           // Two queries find the audience, grouped by what each viewer may see; one event goes to each group.
           const { full, rounded } = yield* people.audience(personId)
           const row = { personId, presence: shown, dnd, custom, lastSeenAt }
           const exact = toStatus(row, t)
-          yield* events.publish(full, {
-            _tag: "PresenceChanged",
-            memberId: asMember(personId),
-            presence: exact.presence,
-            dnd,
-            custom: exact.custom,
-            lastSeen: exact.lastSeen,
-          })
+          yield* events.publish(
+            full.filter((p) => p !== personId),
+            {
+              _tag: "PresenceChanged",
+              memberId: asMember(personId),
+              presence: exact.presence,
+              dnd,
+              dndUntil: null,
+              custom: exact.custom,
+              lastSeen: exact.lastSeen,
+            },
+          )
           const hidden = toStatus(row, t, false)
           const hiddenKey = JSON.stringify(roundedView(hidden))
           if (hiddenKey !== publishedRounded) {
@@ -179,6 +223,7 @@ export const PresenceEntityLayer = Presence.toLayer(
               memberId: asMember(personId),
               presence: hidden.presence,
               dnd: hidden.dnd,
+              dndUntil: null,
               custom: hidden.custom,
               lastSeen: hidden.lastSeen,
             })
@@ -192,11 +237,11 @@ export const PresenceEntityLayer = Presence.toLayer(
           storedManual = manualKey
           storedNext = next
           yield* sql`
-            INSERT INTO person_rules (person_id, has_manual, manual_custom, manual_dnd, manual_held_rule, manual_frozen, next_change_at)
+            INSERT INTO person_rules (person_id, has_manual, manual_custom, manual_dnd, manual_dnd_until, manual_held_rule, manual_frozen, next_change_at)
             VALUES (${personId}, ${manual !== null}, ${manual?.custom ? JSON.stringify(manual.custom) : null}::jsonb,
-              ${manual?.dnd ?? false}, ${manual?.heldRule ?? null}, ${manual?.frozen ?? false}, ${next})
+              ${manual?.dnd ?? false}, ${manual?.dndUntil ?? null}, ${manual?.heldRule ?? null}, ${manual?.frozen ?? false}, ${next})
             ON CONFLICT (person_id) DO UPDATE SET has_manual = EXCLUDED.has_manual, manual_custom = EXCLUDED.manual_custom,
-              manual_dnd = EXCLUDED.manual_dnd, manual_held_rule = EXCLUDED.manual_held_rule,
+              manual_dnd = EXCLUDED.manual_dnd, manual_dnd_until = EXCLUDED.manual_dnd_until, manual_held_rule = EXCLUDED.manual_held_rule,
               manual_frozen = EXCLUDED.manual_frozen, next_change_at = EXCLUDED.next_change_at`
         }
         // Only I get to know which rule is behind my status.
@@ -206,15 +251,17 @@ export const PresenceEntityLayer = Presence.toLayer(
           if (!quiet)
             yield* events.publish([personId], { _tag: "StatusRulesChanged", state: stateOf(rules, active, t) })
         }
-        return toStatus({ personId, presence: shown, dnd, custom, lastSeenAt }, t)
+        return toStatus({ personId, presence: shown, dnd, dndUntil, custom, lastSeenAt }, t, true, true)
       })
 
-    /** When the sweeper must wake me: the next rule edge or the end of my manual status's clear-after time. */
+    /** When the sweeper must wake me: the next rule edge, or the end of my manual status's text or Do not disturb. */
     const nextWake = (t: number): number | null => {
-      const until = manual?.custom?.until
-      const edge = nextRulesChange(inputOf(rules, t))
-      const mine = until !== undefined && until > t ? until : null
-      return edge === null ? mine : mine === null ? edge : Math.min(edge, mine)
+      const ends = [
+        nextRulesChange(inputOf(rules, t)),
+        manual?.custom?.until ?? null,
+        manual?.dnd ? manual.dndUntil : null,
+      ].filter((at): at is number => at !== null && at > t)
+      return ends.length === 0 ? null : Math.min(...ends)
     }
 
     /**
@@ -255,7 +302,15 @@ export const PresenceEntityLayer = Presence.toLayer(
           Effect.sync(() => {
             // Which rule wins is checked first, so the status I set is held against that rule.
             evaluate(t)
-            manual = { custom: payload.custom, dnd: payload.dnd, heldRule: active?.ruleId ?? null, frozen: false }
+            const dndUntil =
+              payload.dndUntil === undefined && manual?.dnd ? manual.dndUntil : (payload.dndUntil ?? null)
+            manual = {
+              custom: payload.custom,
+              dnd: payload.dnd,
+              dndUntil: payload.dnd ? dndUntil : null,
+              heldRule: active?.ruleId ?? null,
+              frozen: false,
+            }
           }),
         ),
       RulesChanged: ({ payload }) =>
@@ -265,7 +320,9 @@ export const PresenceEntityLayer = Presence.toLayer(
               if (payload.freezeUntil !== null) {
                 // Pause: the status as it is now, under the rules as they were, becomes one nothing is behind.
                 evaluate(t)
-                manual = manual ? { ...manual, heldRule: null } : { custom, dnd, heldRule: null, frozen: true }
+                manual = manual
+                  ? { ...manual, heldRule: null }
+                  : { custom, dnd, dndUntil: null, heldRule: null, frozen: true }
                 yield* sql`
                 INSERT INTO person_rules (person_id, paused_until) VALUES (${personId}, ${payload.freezeUntil})
                 ON CONFLICT (person_id) DO UPDATE SET paused_until = EXCLUDED.paused_until`.pipe(Effect.orDie)

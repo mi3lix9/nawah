@@ -115,7 +115,15 @@ it.layer(TestApp, { timeout: 120_000 })("Presence", (it) => {
       yield* presence(ann.id).Heartbeat({ clientId: "tab-1", idle: false }) // no change: no event
       yield* flush
       expect(benSees).toEqual([
-        { _tag: "PresenceChanged", memberId: ann.id, presence: "online", dnd: false, custom: null, lastSeen: null },
+        {
+          _tag: "PresenceChanged",
+          memberId: ann.id,
+          presence: "online",
+          dnd: false,
+          dndUntil: null,
+          custom: null,
+          lastSeen: null,
+        },
       ])
       expect(eveSees).toEqual([])
 

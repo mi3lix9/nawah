@@ -100,11 +100,44 @@ export class InboxService extends Context.Service<
                   (r) => `${r.memberId}|${r.conversationId}`,
                 ),
               )
+        // A pin can be about an old message, which some may have deleted for themselves.
+        const pinned = [...new Set(all.flatMap((i) => (i.pin && i.messageId ? [i.messageId] : [])))]
+        const hidden =
+          pinned.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ memberId: string; messageId: string }>`
+                  SELECT member_id, message_id FROM message_hides WHERE ${sql.in("message_id", pinned)}`).map(
+                  (r) => `${r.memberId}|${r.messageId}`,
+                ),
+              )
         const items = all.filter(
-          (i) => !i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`),
+          (i) =>
+            (!i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`)) &&
+            !hidden.has(`${i.personId}|${i.messageId}`),
         )
         if (items.length === 0) return []
         const t = yield* now
+        // From a chat whose level is `nothing` a mention or reply is listed, already read: it counts in no badge. Not one
+        // without a message: that is a word to a Bot's owner about the Bot (`tellOwner`), which only looks like one.
+        const isSaid = (i: NewInboxItem) => (i.kind === "mention" || i.kind === "reply") && i.messageId != null
+        const inQuiet = items.filter((i) => i.conversationId && isSaid(i))
+        const quiet =
+          inQuiet.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ personId: string; conversationId: string }>`
+                  SELECT p.member_id AS person_id, p.conversation_id FROM participants p
+                  JOIN conversations c ON c.id = p.conversation_id
+                  LEFT JOIN chat_levels lc ON lc.person_id = p.member_id AND lc.conversation_id = c.id
+                  LEFT JOIN chat_levels lg ON lg.person_id = p.member_id AND lg.group_id = c.group_id
+                  WHERE COALESCE(lc.level, lg.level) = 'nothing'
+                    AND ${sql.in("p.conversation_id", [...new Set(inQuiet.map((i) => i.conversationId!))])}
+                    AND ${sql.in("p.member_id", [...new Set(inQuiet.map((i) => i.personId))])}`).map(
+                  (r) => `${r.personId}|${r.conversationId}`,
+                ),
+              )
+        const isQuiet = (i: NewInboxItem) => isSaid(i) && quiet.has(`${i.personId}|${i.conversationId}`)
         const rows = items.map((i) => ({
           id: newId("i"),
           person_id: i.personId,
@@ -118,6 +151,7 @@ export class InboxService extends Context.Service<
           pin: i.pin ?? false,
           preview: i.preview,
           created_at: t,
+          read_at: isQuiet(i) ? t : null,
         }))
         const out =
           yield* sql<InboxRow>`INSERT INTO inbox_items ${sql.insert(nonEmpty(rows))} RETURNING ${sql.unsafe(COLUMNS)}`
