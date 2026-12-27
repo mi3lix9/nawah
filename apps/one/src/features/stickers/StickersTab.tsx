@@ -153,27 +153,30 @@ export const StickersTab = ({
   )
   return (
     <div data-stickers-tab="" className="flex min-h-0 flex-1 flex-col bg-bg">
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1">
-        <SearchPill
-          className="flex-1"
-          label={t("stickers.search")}
-          value={query}
-          onChange={setQuery}
-          // Enter mustn't reach the composer, which would send the draft.
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault()
-          }}
-        />
+      {/* One row in a low window: in two, the stickers under them had 40 px. */}
+      <div className="flex shrink-0 flex-col short:flex-row short:items-center short:overflow-x-auto short:[scrollbar-width:none]">
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1 short:pe-0 short:pt-1 short:pb-0">
+          <SearchPill
+            className="flex-1 short:w-36 short:flex-none"
+            label={t("stickers.search")}
+            value={query}
+            onChange={setQuery}
+            // Enter mustn't reach the composer, which would send the draft.
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault()
+            }}
+          />
+          {onInText ? (
+            <IconButton label={t("stick.mine")} icon="gear" onClick={() => void navigate(settingsHref("stickers"))} />
+          ) : null}
+        </div>
         {onInText ? (
-          <IconButton label={t("stick.mine")} icon="gear" onClick={() => void navigate(settingsHref("stickers"))} />
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] short:overflow-visible short:pt-1 short:pb-0">
+            <Chip label={t("stick.make")} icon="plus" onClick={make} />
+            <Chip label={t("stick.inText")} on={inText} onClick={() => setInText(!inText)} />
+          </div>
         ) : null}
       </div>
-      {onInText ? (
-        <div className="flex shrink-0 gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none]">
-          <Chip label={t("stick.make")} icon="plus" onClick={make} />
-          <Chip label={t("stick.inText")} on={inText} onClick={() => setInText(!inText)} />
-        </div>
-      ) : null}
       {rows.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="m-0 text-sub text-muted">{t(searching ? "stickers.none" : "stickers.empty")}</p>
