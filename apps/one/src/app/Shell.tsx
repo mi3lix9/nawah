@@ -7,9 +7,12 @@ import { router, Slot } from "one"
 import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
+import { ChannelSide } from "../features/channels/ChannelSide.tsx"
 import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
+import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
+import { chatWith } from "../features/profile/chat.ts"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { PushAgent } from "../features/settings/push.ts"
 import { ListPane } from "../features/shell/ListPane.tsx"
@@ -86,7 +89,15 @@ const GroupLoad = ({ groupId, roomId }: { groupId: string; roomId: string | unde
   return null
 }
 
-const SidePane = ({ side, conversationId }: { side: Side; conversationId: string | null }) => {
+const SidePane = ({
+  side,
+  conversationId,
+  channelId,
+}: {
+  side: Side
+  conversationId: string | null
+  channelId: string | null
+}) => {
   switch (side._tag) {
     case "thread":
       return <ThreadPanel key={side.rootId} rootId={side.rootId} />
@@ -96,6 +107,10 @@ const SidePane = ({ side, conversationId }: { side: Side; conversationId: string
       return conversationId ? <PinsPanel /> : null
     case "members":
       return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+    case "media":
+      return conversationId ? <SharedMediaPage key={conversationId} conversationId={conversationId} /> : null
+    case "channel":
+      return channelId ? <ChannelSide key={channelId} channelId={channelId} page={side.page} /> : null
   }
 }
 
@@ -118,7 +133,7 @@ export const Shell = () => {
 
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
   // The list's button is in a chat's top bar, so the list only hides where there is one.
-  const canHide = page?.kind === "chat" && route._tag !== "Feed"
+  const canHide = page?.kind === "chat"
   // Beside its page, the list of Group settings takes the whole list pane; with one pane the Rooms stay under it.
   const settings = route._tag === "GroupSettings" && !missing
   const open = wantOf(route, side, { rooms, home, missing, botThreads: bot })
@@ -286,7 +301,13 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
+            ground={
+              pageKept?.kind === "glass" || (pageKept?.kind === "pane" && single)
+                ? "glass"
+                : onCard(pageKept)
+                  ? "page"
+                  : "none"
+            }
             grip={single && boxes.main.shown && top === "main"}
           >
             {pageKept && (page === null || pageReady) ? (
@@ -309,7 +330,11 @@ export const Shell = () => {
             grip={single && boxes.side.shown && top === "side"}
           >
             {sideKept && (shownSide === null || sideReady) ? (
-              <SidePane side={sideKept} conversationId={conversationId} />
+              <SidePane
+                side={sideKept}
+                conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}
+                channelId={"channelId" in route ? route.channelId : null}
+              />
             ) : null}
           </Pane>
           {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
@@ -347,13 +372,17 @@ export const Shell = () => {
 }
 
 const sideLabel = (side: Side | null) =>
-  side?._tag === "members"
-    ? t("members.title")
-    : side?._tag === "pins"
-      ? t("pins.titleBare")
-      : side?._tag === "threads"
-        ? t("threads.title")
-        : t("title.thread")
+  side?._tag === "channel"
+    ? t("channel.one")
+    : side?._tag === "media"
+      ? t("media.shared")
+      : side?._tag === "members"
+        ? t("members.title")
+        : side?._tag === "pins"
+          ? t("pins.titleBare")
+          : side?._tag === "threads"
+            ? t("threads.title")
+            : t("title.thread")
 
 const onCard = (page: Page | null) => page?.kind === "card" || page?.kind === "pane"
 

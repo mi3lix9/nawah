@@ -7,6 +7,8 @@ export class FakeTrouble {
   /** Calls that never answer, and calls that always fail: by name. */
   readonly hold = new Set<string>()
   readonly fail = new Set<string>()
+  /** Calls that take this many ms. */
+  readonly slow = new Map<string, number>()
   private isOnline = true
   private readonly listeners = new Set<(online: boolean) => void>()
 
@@ -31,6 +33,6 @@ export class FakeTrouble {
           ? Effect.never
           : !this.isOnline || this.fail.has(tag)
             ? Effect.fail(new Offline({ message: tClient("fail.offline") }))
-            : call(tag, payload),
+            : Effect.andThen(Effect.sleep(this.slow.get(tag) ?? 0), call(tag, payload)),
       )) as Call
 }

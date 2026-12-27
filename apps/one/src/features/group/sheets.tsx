@@ -6,7 +6,6 @@ import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Button, Icon, useToast } from "../../ui/index.ts"
-import { usePhotoByKey } from "../shell/avatars.tsx"
 
 type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 
@@ -85,20 +84,4 @@ export const useConfirm = (f: () => Promise<unknown>) => {
       .finally(() => setBusy(false))
   }
   return { busy, run }
-}
-
-/** A photo, full size. */
-export const PhotoView = ({ s }: { s: Of<"PhotoView"> }) => {
-  const url = usePhotoByKey(s.key)
-  return (
-    <div className="flex min-h-60 items-center justify-center bg-stage">
-      {url ? (
-        <img src={url} alt={s.name} className="max-h-[75vh] w-full object-contain" />
-      ) : (
-        <p role="status" className="text-sub text-stage-ink">
-          {t("common.loading")}
-        </p>
-      )}
-    </div>
-  )
 }

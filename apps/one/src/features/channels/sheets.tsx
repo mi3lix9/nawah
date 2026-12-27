@@ -1,1144 +1,866 @@
-// The channel sheets: New channel, Find a channel (@handle), Channel settings, "Show it in" (on join and later),
-// Follow topics, Manage topics (admins), Link a channel into a Group, and Move a post to another topic.
-import { amChannelAdmin, can, channelMuted, channelRowById, topicLabel, upsertChannel } from "@nawah/client"
+// The sheets of Channels: find one, make one, mine, joining and where it shows, my Topics, putting one in a Group; and of a
+// post: its Topic, its text, any emoji, deleting it. Each draws its own header and foot.
 import {
-  ChannelHandle,
-  ChannelName,
-  type Channel,
-  type ChannelPreview,
-  type ChannelShowIn,
-  type ChannelSubscriber,
-  type ChannelTopic,
-  MAX_CHANNEL_TOPICS,
-  RoomTagName,
-} from "@nawah/contracts"
-import { Schema } from "effect"
-import { One } from "one"
-import { type ReactNode, useEffect, useState } from "react"
-import { channelHref, channelInviteHref, goHome, groupChannelHref, navigate } from "../../app/nav.ts"
-import { openSheet, type Sheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+  amChannelAdmin,
+  can,
+  channelById,
+  channelMuted,
+  channelRowById,
+  draftOfMessage,
+  messageText,
+  overLimit,
+  resolveStickers,
+  rowTime,
+  spansOf,
+  stickerLibrary,
+  topicLabel,
+  upsertChannel,
+} from "@nawah/client"
+import type { Channel, ChannelPreview, ChannelShowIn, Message } from "@nawah/contracts"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { channelHref, groupChannelHref, navigate, openThread, withSide } from "../../app/nav.ts"
+import { openSheet, setUi, type Sheet as Asked, useUi } from "../../app/ui.ts"
+import { iso, t } from "../../i18n.ts"
+import { callOff, useHeld } from "../../session/held.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Checkbox, cn, Icon, IconButton, Menu, Switch, Textarea, useToast } from "../../ui/index.ts"
-import { BotAvatar, ChannelAvatar, PersonAvatar } from "../shell/avatars.tsx"
-import { absoluteHref } from "../shell/platform.ts"
-import { subscribersLabel, useChannel, useChannelActions } from "./data.ts"
+import {
+  Button,
+  Choice,
+  Confirm,
+  Empty,
+  Failed,
+  Field,
+  Icon,
+  IconButton,
+  Menu,
+  Row,
+  RowGroup,
+  SearchPill,
+  Section,
+  Segmented,
+  Sheet,
+  SkeletonRows,
+  useToast,
+} from "../../ui/index.ts"
+import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
+import { useMessageActions } from "../conversation/message/actions.ts"
+import { ChannelAvatar, GroupAvatar } from "../shell/avatars.tsx"
+import { useChannelMenu } from "./ChannelPane.tsx"
+import { openChannelPage, subscribersLabel, useChannel, useChannelActions } from "./data.ts"
+import {
+  answersOf,
+  ChannelFields,
+  type ChannelForm,
+  cleanHandle,
+  errorsOf,
+  type FormErrors,
+  isHandle,
+  refused,
+} from "./form.tsx"
+import { PreviewCard } from "./PreviewCard.tsx"
+import { Lead } from "./SidePage.tsx"
 
-type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
+export interface Open {
+  readonly open: boolean
+  readonly onClose: () => void
+}
+type Of<T extends Asked["_tag"]> = Extract<Asked, { _tag: T }>
+const WIDE = "md:max-w-110"
 
-const close = () => openSheet(null)
-const field =
-  "h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
-const isName = Schema.is(ChannelName)
-const isHandle = Schema.is(ChannelHandle)
-const isTopicName = Schema.is(RoomTagName)
-
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="flex flex-col gap-2">
-    <h3 className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">{title}</h3>
-    {children}
-  </section>
+const Pad = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col gap-2 px-3 pb-3 [--bubble:var(--field)]">{children}</div>
 )
 
-const Row = ({ label, sub, end }: { label: string; sub?: string | null; end: ReactNode }) => (
-  <div className="flex min-h-11 items-center gap-3 rounded-lg px-1">
-    <span className="min-w-0 flex-1">
-      <span className="block text-sm font-medium">{label}</span>
-      {sub ? <span className="block text-xs text-[var(--muted)]">{sub}</span> : null}
-    </span>
-    {end}
-  </div>
-)
+// ---- make, find, mine ------------------------------------------------------------------------------------
 
-/** Chats / Feed / Both, as three pills. */
-export const ShowInPicker = ({ value, onChange }: { value: ChannelShowIn; onChange: (v: ChannelShowIn) => void }) => (
-  <div
-    role="radiogroup"
-    aria-label={t("channel.showIn")}
-    className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-2)] p-1"
-  >
-    {(["chats", "feed", "both"] as const).map((v) => (
-      <button
-        key={v}
-        type="button"
-        role="radio"
-        aria-checked={value === v}
-        className={cn(
-          "flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition",
-          value === v
-            ? "bg-[var(--bg)] font-semibold text-[var(--accent)] shadow-xs"
-            : "text-[var(--ink-2)] hover:text-[var(--ink)]",
-        )}
-        onClick={() => onChange(v)}
+export const NewChannel = ({ open, onClose }: Open) => {
+  const session = useSession()
+  const { connection } = useSessionState()
+  const toast = useToast()
+  const [form, setForm] = useState<ChannelForm>({ name: "", about: "", visibility: "public", handle: "@" })
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [busy, setBusy] = useState(false)
+  const make = () => {
+    const wrong = errorsOf(form)
+    setErrors(wrong)
+    if (busy || wrong.name || wrong.handle) return
+    setBusy(true)
+    session
+      .call("channels.create", answersOf(form))
+      .then(
+        (row) => {
+          session.update((s) => upsertChannel(s, row))
+          toast(t("ch.ready"))
+          openChannelPage(row.channel.id, "invite")
+        },
+        (e: Error & { _tag?: string }) => {
+          const about = refused(e)
+          if (about) setErrors(about)
+          else toast(e.message)
+        },
+      )
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("channel.new")}
+      title={t("channel.new")}
+      className={WIDE}
+      foot={
+        <Button variant="main" wide busy={busy} disabled={connection === "offline"} onClick={make}>
+          {t("ch.make")}
+        </Button>
+      }
+    >
+      <form
+        className="px-3 pb-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          make()
+        }}
       >
-        <span aria-hidden="true">{v === "chats" ? "💬" : v === "feed" ? "📰" : "⇄"}</span>
-        {t(`channel.in.${v}`)}
-      </button>
-    ))}
-  </div>
+        <Lead>{t("ch.newLead")}</Lead>
+        <div className="pt-2">
+          <ChannelFields form={form} onChange={setForm} errors={errors} />
+        </div>
+        <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true">
+          {t("ch.make")}
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+export const FindChannel = ({ open, onClose }: Open) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const act = useChannelActions()
+  const [query, setQuery] = useState("")
+  const [found, setFound] = useState<ChannelPreview | null | "none" | "loading" | "failed">(null)
+  const [tries, setTries] = useState(0)
+  const handle = cleanHandle(query)
+  useEffect(() => {
+    if (!isHandle(handle)) return setFound(null)
+    let live = true
+    setFound("loading")
+    const timer = setTimeout(
+      () =>
+        session.call("channels.resolve", { handle }).then(
+          (p) => live && setFound(p),
+          (e: { _tag?: string }) => live && setFound(e._tag === "NotFound" ? "none" : "failed"),
+        ),
+      250,
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [session, handle, tries])
+  return (
+    <Sheet open={open} onCancel={onClose} label={t("channel.find")} title={t("channel.find")} className={WIDE}>
+      <div className="flex min-h-80 flex-auto flex-col px-3 pb-3">
+        <SearchPill
+          label={t("channel.findLabel")}
+          placeholder="@designnotes"
+          value={query}
+          onChange={setQuery}
+          autoComplete="off"
+          autoCapitalize="none"
+          data-autofocus=""
+        />
+        {found === null ? (
+          <p className="m-0 px-2 py-4 text-sub text-ink-2">{t("ch.findHow")}</p>
+        ) : found === "loading" ? (
+          <SkeletonRows rows={2} photo />
+        ) : found === "failed" ? (
+          <Failed onRetry={() => setTries((n) => n + 1)} />
+        ) : found === "none" ? (
+          <p role="status" className="m-0 px-2 py-4 text-sub text-ink-2">
+            {t("ch.findNone")}
+          </p>
+        ) : (
+          <PreviewCard
+            p={found}
+            onJoin={channelRowById(store, found.channel.id)?.membership ? null : () => act.startJoin(found.channel.id)}
+            onLook={() => {
+              onClose()
+              void navigate(channelHref(found.channel.id, "feed"))
+            }}
+          />
+        )}
+      </div>
+    </Sheet>
+  )
+}
+
+export const MyChannels = ({ open, onClose }: Open) => {
+  const { store } = useSessionState()
+  const rows = useMemo(
+    () => Object.values(store.channels).sort((a, b) => a.channel.name.localeCompare(b.channel.name)),
+    [store.channels],
+  )
+  return (
+    <Sheet open={open} onCancel={onClose} label={t("feed.mineTitle")} title={t("feed.mineTitle")} className={WIDE}>
+      <Pad>
+        {rows.length ? (
+          <RowGroup>
+            {rows.map((row) => (
+              <MyChannel key={row.channel.id} channel={row.channel} onClose={onClose} />
+            ))}
+          </RowGroup>
+        ) : null}
+        <RowGroup>
+          <Row icon="search" label={t("channel.find")} onClick={() => openSheet({ _tag: "FindChannel" })} />
+          <Row icon="plus" label={t("channel.new")} onClick={() => openSheet({ _tag: "NewChannel" })} />
+        </RowGroup>
+      </Pad>
+    </Sheet>
+  )
+}
+
+const MyChannel = ({ channel, onClose }: { channel: Channel; onClose: () => void }) => {
+  const { store } = useSessionState()
+  const row = channelRowById(store, channel.id)
+  const menu = useChannelMenu(channel, row)
+  const label = t("ch.roleMenu", { name: iso(channel.name) })
+  return (
+    <Row
+      lead={<ChannelAvatar channel={channel} size={44} />}
+      label={<bdi>{channel.name}</bdi>}
+      sub={[amChannelAdmin(row) ? t("channel.role.admin") : null, subscribersLabel(channel)]
+        .filter(Boolean)
+        .join(" · ")}
+      value={row && channelMuted(row, Date.now()) ? <Icon name="bellOff" size={18} /> : undefined}
+      flat
+      onClick={() => {
+        onClose()
+        void navigate(channelHref(channel.id, "feed"))
+      }}
+      end={
+        <Menu
+          label={label}
+          items={menu.items}
+          onPick={(v) => menu.pick(v, { open: () => openChannelPage(channel.id) })}
+          trigger={<IconButton label={label} icon="more" />}
+        />
+      }
+    />
+  )
+}
+
+// ---- where it shows, my Topics ----------------------------------------------------------------------------
+
+export const ShowInChoice = ({ value, onPick }: { value: ChannelShowIn; onPick: (v: ChannelShowIn) => void }) => (
+  <Choice
+    label={t("channel.showIn")}
+    value={value}
+    onPick={onPick}
+    options={[
+      { value: "feed", label: t("channel.in.feed"), sub: t("ch.inFeedSub"), icon: "megaphone" },
+      { value: "chats", label: t("channel.in.chats"), sub: t("ch.inChatsSub"), icon: "chat" },
+      { value: "both", label: t("channel.in.both"), icon: "panel" },
+    ]}
+  />
 )
 
-/** Topic checkboxes, and "Follow new topics automatically" (null: every topic, new ones too). */
+/** Which Topics: all of them and new ones (null), or these. */
 const TopicPicks = ({
   channel,
   value,
   onChange,
+  every,
 }: {
   channel: Channel
   value: ReadonlyArray<string> | null
   onChange: (v: ReadonlyArray<string> | null) => void
-}) => {
-  const all = channel.topics.map((x) => x.id)
-  const picked = value ?? all
-  return (
-    <div className="flex flex-col gap-2">
-      {channel.topics.map((topic) => (
-        <Checkbox
-          key={topic.id}
-          label={topicLabel(topic)}
-          checked={picked.includes(topic.id)}
-          onToggle={(on) => {
-            const next = on ? [...picked, topic.id] : picked.filter((x) => x !== topic.id)
-            onChange(next)
-          }}
-        />
-      ))}
+  /** The switch for all of them; left out where something else says it. */
+  every: boolean
+}) => (
+  <RowGroup label={t("channel.topics")}>
+    {every ? (
       <Row
-        label={t("channel.followNew")}
-        sub={t("channel.followNewSub")}
-        end={
-          <Switch
-            label={t("channel.followNew")}
-            checked={value === null}
-            onCheckedChange={(on) => onChange(on ? null : picked)}
-          />
-        }
+        icon="check"
+        label={t("ch.followAll")}
+        sub={t("ch.followAllSub")}
+        on={value === null}
+        onToggle={(on) => onChange(on ? null : channel.topics.map((x) => x.id))}
       />
-    </div>
+    ) : null}
+    {value === null
+      ? null
+      : channel.topics.map((x) => (
+          <Row
+            key={x.id}
+            {...(x.emoji ? { lead: <span className="flex w-5.5 justify-center">{x.emoji}</span> } : { icon: "tag" })}
+            label={<bdi>{x.name}</bdi>}
+            check={value.includes(x.id)}
+            onToggle={(on) => onChange(on ? [...value, x.id] : value.filter((id) => id !== x.id))}
+          />
+        ))}
+  </RowGroup>
+)
+
+/** Joining asks where it shows; later the same sheet changes it. */
+export const ShowIn = ({ open, onClose, s }: Open & { s: Of<"ShowIn"> }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const act = useChannelActions()
+  const toast = useToast()
+  const { row, channel, missing, failed, retry } = useChannel(s.channelId)
+  const [preview, setPreview] = useState<Channel | null>(null)
+  // A private Channel is only readable by its invite until I'm in it.
+  useEffect(() => {
+    if (s.code)
+      session.call("channels.previewInvite", { code: s.code }).then(
+        (p) => setPreview(p.channel),
+        () => {},
+      )
+  }, [session, s.code])
+  const shown = channel ?? preview
+  const [showIn, setShowIn] = useState<ChannelShowIn>(row?.membership?.showIn ?? store.feedPrefs.defaultShowIn)
+  const [topics, setTopics] = useState<ReadonlyArray<string> | null>(row?.membership?.topics ?? null)
+  const [busy, setBusy] = useState(false)
+  const title = t(s.join ? "channel.join" : "channel.showIn")
+  const done = () => {
+    if (!shown) return
+    setBusy(true)
+    const go = s.join
+      ? act.join(shown.id, s.code ?? null, showIn, topics).then(() => {
+          toast(t("channel.joined"))
+          onClose()
+          void navigate(channelHref(shown.id, showIn === "chats" ? "chats" : "feed"))
+        })
+      : act.setMembership(shown.id, showIn, topics).then(onClose)
+    void go.catch(() => {}).finally(() => setBusy(false))
+  }
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={title}
+      title={title}
+      className={WIDE}
+      foot={
+        shown ? (
+          <Button variant="main" wide busy={busy} onClick={done}>
+            {t(s.join ? "channel.join" : "sto.done")}
+          </Button>
+        ) : null
+      }
+    >
+      <Pad>
+        {!shown ? (
+          failed ? (
+            <Failed title={t("ch.failed")} onRetry={retry} />
+          ) : missing && !s.code ? (
+            <Empty icon="megaphone" title={t("ch.failed")} />
+          ) : (
+            <SkeletonRows rows={3} />
+          )
+        ) : (
+          <>
+            {s.join ? (
+              <div className="flex items-center gap-3 px-2 pb-1">
+                <ChannelAvatar channel={shown} size={52} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <b dir="auto" className="text-title leading-tight font-semibold wrap-anywhere">
+                    {shown.name}
+                  </b>
+                  <span className="text-meta text-muted">{subscribersLabel(shown)}</span>
+                </span>
+              </div>
+            ) : null}
+            <Section {...(s.join ? { title: t("channel.showIn") } : {})}>
+              <ShowInChoice value={showIn} onPick={setShowIn} />
+            </Section>
+            {s.join && shown.topics.length > 0 ? (
+              <Section title={t("ch.topicsMine")}>
+                <TopicPicks channel={shown} value={topics} onChange={setTopics} every />
+              </Section>
+            ) : null}
+            {s.join ? <p className="m-0 px-4 text-center text-meta text-muted">{t("ch.joinPrivacy")}</p> : null}
+          </>
+        )}
+      </Pad>
+    </Sheet>
   )
 }
 
-// ---- New channel ------------------------------------------------------------------------------------------
+export const FollowTopics = ({ open, onClose, channelId }: Open & { channelId: string }) => {
+  const act = useChannelActions()
+  const { row, channel } = useChannel(channelId)
+  const [topics, setTopics] = useState<ReadonlyArray<string> | null>(row?.membership?.topics ?? null)
+  const [busy, setBusy] = useState(false)
+  const member = row?.membership
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("ch.topicsMine")}
+      title={t("ch.topicsMine")}
+      className={WIDE}
+      foot={
+        <Button
+          variant="main"
+          wide
+          busy={busy}
+          onClick={() => {
+            if (!member) return onClose()
+            setBusy(true)
+            void act
+              .setMembership(channelId, member.showIn, topics)
+              .then(onClose, () => {})
+              .finally(() => setBusy(false))
+          }}
+        >
+          {t("sto.done")}
+        </Button>
+      }
+    >
+      <Pad>
+        <Lead>{t("ch.followLead")}</Lead>
+        {channel ? <TopicPicks channel={channel} value={topics} onChange={setTopics} every /> : null}
+      </Pad>
+    </Sheet>
+  )
+}
 
-export const NewChannelSheet = () => {
+// ---- in a Group -------------------------------------------------------------------------------------------
+
+/** Where in the Group, and which Topics; the same whether the Channel or the Group was there first. */
+const LinkForm = ({
+  groupId,
+  channel,
+  value,
+  onChange,
+}: {
+  groupId: string
+  channel: Channel
+  value: LinkAnswers
+  onChange: (v: LinkAnswers) => void
+}) => {
+  const sections = useSessionState().store.groups[groupId]?.sections ?? []
+  return (
+    <>
+      {sections.length ? (
+        <Section title={t("ch.section")}>
+          <Choice
+            label={t("ch.section")}
+            value={value.sectionId ?? ""}
+            onPick={(id) => onChange({ ...value, sectionId: id || null })}
+            options={[
+              { value: "", label: t("ch.noSection") },
+              ...sections.map((x) => ({ value: x.id as string, label: x.name })),
+            ]}
+          />
+        </Section>
+      ) : null}
+      {channel.topics.length ? (
+        <Section title={t("channel.topics")}>
+          <Segmented
+            label={t("channel.topics")}
+            value={value.topics === null ? "all" : "some"}
+            onPick={(v) => onChange({ ...value, topics: v === "all" ? null : [] })}
+            options={[
+              { value: "all", label: t("channel.allTopics") },
+              { value: "some", label: t("ch.onlySome") },
+            ]}
+          />
+          {value.topics ? (
+            <TopicPicks
+              channel={channel}
+              value={value.topics}
+              onChange={(topics) => onChange({ ...value, topics })}
+              every={false}
+            />
+          ) : null}
+        </Section>
+      ) : null}
+    </>
+  )
+}
+interface LinkAnswers {
+  readonly sectionId: string | null
+  readonly topics: ReadonlyArray<string> | null
+}
+const NEW_LINK: LinkAnswers = { sectionId: null, topics: null }
+
+const useLink = (onDone: (groupId: string, channelId: string) => void) => {
   const session = useSession()
   const toast = useToast()
-  const [form, setForm] = useState({ name: "", about: "", visibility: "public" as "public" | "private", handle: "" })
   const [busy, setBusy] = useState(false)
-  const name = form.name.trim()
-  const handle = form.handle.trim().replace(/^@/, "").toLowerCase()
-  const ok = isName(name) && (form.visibility === "private" || isHandle(handle))
-  const submit = () => {
-    if (!ok || busy) return
+  const link = (groupId: string, channelId: string, a: LinkAnswers) => {
     setBusy(true)
-    session
-      .call("channels.create", {
-        name,
-        handle: form.visibility === "public" ? handle : null,
-        about: form.about.trim() || null,
-        visibility: form.visibility,
-      })
+    void callOff(`link:${channelId}:${groupId}`)
+      .then(() =>
+        session.call("channels.link", {
+          channelId: channelId as never,
+          groupId: groupId as never,
+          sectionId: a.sectionId as never,
+          topicIds: a.topics,
+        }),
+      )
       .then(
-        (row) => {
-          session.update((s) => upsertChannel(s, row))
-          close()
-          void navigate(channelHref(row.channel.id))
+        () => {
+          toast(t("ch.shownNow"))
+          onDone(groupId, channelId)
         },
         (e: Error) => toast(e.message),
       )
       .finally(() => setBusy(false))
   }
-  return (
-    <form
-      aria-label={t("channel.new")}
-      className="flex flex-col gap-4 p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
-    >
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        {t("channel.name")}
-        <input
-          // oxlint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          dir="auto"
-          maxLength={80}
-          className={field}
-          placeholder={t("channel.namePlaceholder")}
-          value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        {t("channel.about")}
-        <Textarea
-          dir="auto"
-          rows={3}
-          maxLength={255}
-          placeholder={t("channel.aboutPlaceholder")}
-          value={form.about}
-          onChange={(e) => setForm({ ...form, about: e.currentTarget.value })}
-        />
-      </label>
-      <Section title={t("channel.type")}>
-        {(["public", "private"] as const).map((v) => (
-          <label key={v} className="flex cursor-pointer items-start gap-3 rounded-lg p-1">
-            <input
-              type="radio"
-              name="visibility"
-              checked={form.visibility === v}
-              onChange={() => setForm({ ...form, visibility: v })}
-              className="mt-1 accent-[var(--accent)]"
-            />
-            <span>
-              <span className="block text-sm font-medium">{t(`channel.${v}`)}</span>
-              <span className="block text-xs text-[var(--muted)]">{t(`channel.${v}Sub`)}</span>
-            </span>
-          </label>
-        ))}
-        {form.visibility === "public" ? (
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t("channel.handle")}
-            <span className="flex items-center gap-1">
-              <span className="text-[var(--muted)]">@</span>
-              <input
-                dir="ltr"
-                maxLength={30}
-                className={field}
-                placeholder="nawahdev"
-                value={form.handle}
-                onChange={(e) => setForm({ ...form, handle: e.currentTarget.value })}
-              />
-            </span>
-            <span className="text-xs font-normal text-[var(--muted)]">{t("channel.handleRule")}</span>
-          </label>
-        ) : null}
-      </Section>
-      <Button type="submit" variant="primary" disabled={!ok || busy}>
-        {t("channel.create")}
-      </Button>
-    </form>
-  )
+  return { busy, link }
 }
 
-// ---- Find a channel -------------------------------------------------------------------------------------
-
-const PreviewCard = ({ p, code }: { p: ChannelPreview; code: string | null }) => {
-  const { store } = useSessionState()
-  const act = useChannelActions()
-  const mine = channelRowById(store, p.channel.id)?.membership
-  return (
-    <div data-channel-preview="" className="flex flex-col gap-3 rounded-xl border border-[var(--rule)] p-4">
-      <div className="flex items-center gap-3">
-        <ChannelAvatar channel={p.channel} size={48} />
-        <span className="min-w-0 flex-1">
-          <span dir="auto" className="block truncate text-base font-semibold">
-            {p.channel.name}
-          </span>
-          <span className="block truncate text-xs text-[var(--muted)]">
-            {[subscribersLabel(p.channel), p.channel.handle ? `@${p.channel.handle}` : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        </span>
-      </div>
-      {p.channel.about ? (
-        <p dir="auto" className="text-sm text-[var(--ink-2)]">
-          {p.channel.about}
-        </p>
-      ) : null}
-      {p.posts.slice(0, 2).map((m) => (
-        <p key={m.id} dir="auto" className="line-clamp-2 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm">
-          {m.body}
-        </p>
-      ))}
-      <div className="flex gap-2">
-        {p.channel.visibility === "public" ? (
-          <Button
-            variant="secondary"
-            className="flex-1"
-            onClick={() => {
-              close()
-              void navigate(channelHref(p.channel.id))
-            }}
-          >
-            {t("channel.open")}
-          </Button>
-        ) : null}
-        {mine ? null : (
-          <Button variant="primary" className="flex-1" onClick={() => act.startJoin(p.channel.id, code)}>
-            {t("channel.join")}
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-export const FindChannelSheet = () => {
+/** From the Channel: which of the Groups I run shows it. */
+export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: string }) => {
   const session = useSession()
-  const [q, setQ] = useState("")
-  const [found, setFound] = useState<ChannelPreview | null | "none">(null)
-  const handle = q.trim().replace(/^@/, "").toLowerCase()
+  const { store } = useSessionState()
+  const held = useHeld()
+  const channel = channelById(store, channelId)
+  const groups = store.home.flatMap((r) => (r.type === "group" ? [r.group] : []))
+  // Whether I may is in the Group itself, which the list doesn't have.
+  useEffect(() => {
+    for (const g of groups)
+      if (!session.getState().store.groups[g.id])
+        session.call("groups.get", { groupId: g.id }).then(
+          (view) => session.update((s) => ({ ...s, groups: { ...s.groups, [view.group.id]: view } })),
+          () => {},
+        )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it opens
+  }, [session])
+  const mine = groups.filter((g) => {
+    const view = store.groups[g.id]
+    const linked = view?.channelLinks.some((l) => l.channelId === channelId) && !held.has(`link:${channelId}:${g.id}`)
+    return view && can(view.myPermissions, "ManageRooms") && !linked
+  })
+  const [chosen, setPicked] = useState<string | null>(null)
+  const picked = chosen ?? (mine[0]?.id as string | undefined) ?? null
+  const [answers, setAnswers] = useState(NEW_LINK)
+  const { busy, link } = useLink(onClose)
+  const waiting = groups.some((g) => !store.groups[g.id])
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("ch.showInGroup")}
+      title={t("ch.showInGroup")}
+      className={WIDE}
+      foot={
+        mine.length ? (
+          <Button
+            variant="main"
+            wide
+            busy={busy}
+            disabled={picked === null || answers.topics?.length === 0}
+            onClick={() => picked && link(picked, channelId, answers)}
+          >
+            {t("ch.showHere")}
+          </Button>
+        ) : null
+      }
+    >
+      <Pad>
+        {mine.length ? (
+          <Section title={t("ch.group")}>
+            <Choice
+              label={t("ch.group")}
+              value={picked}
+              onPick={(id) => {
+                setPicked(id)
+                setAnswers({ ...answers, sectionId: null })
+              }}
+              options={mine.map((g) => ({
+                value: g.id as string,
+                label: g.name,
+                lead: <GroupAvatar group={g} size={36} />,
+              }))}
+            />
+          </Section>
+        ) : waiting ? (
+          <SkeletonRows rows={3} />
+        ) : (
+          <Empty icon="users" title={t("ch.noGroups")} />
+        )}
+        {picked && channel ? (
+          <LinkForm groupId={picked} channel={channel} value={answers} onChange={setAnswers} />
+        ) : null}
+      </Pad>
+    </Sheet>
+  )
+}
+
+/** From the Group: which Channel it shows, one of mine or any public one by its @handle. */
+export const LinkChannel = ({ open, onClose, groupId }: Open & { groupId: string }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const view = store.groups[groupId]
+  const [query, setQuery] = useState("")
+  const [found, setFound] = useState<Channel | null>(null)
+  const [picked, setPicked] = useState<Channel | null>(null)
+  const [answers, setAnswers] = useState(NEW_LINK)
+  const { busy, link } = useLink((g, c) => {
+    onClose()
+    void navigate(groupChannelHref(g, c))
+  })
+  const handle = cleanHandle(query)
   useEffect(() => {
     if (!isHandle(handle)) return setFound(null)
     let live = true
-    const timer = setTimeout(() => {
-      session.call("channels.resolve", { handle }).then(
-        (p) => live && setFound(p),
-        () => live && setFound("none"),
-      )
-    }, 250)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [session, handle])
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        {t("channel.findLabel")}
-        <input
-          // oxlint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          dir="ltr"
-          className={field}
-          placeholder="@designweekly"
-          value={q}
-          onChange={(e) => setQ(e.currentTarget.value)}
-        />
-      </label>
-      {found === "none" ? (
-        <p className="text-sm text-[var(--muted)]">{t("channel.notFound")}</p>
-      ) : found ? (
-        <PreviewCard p={found} code={null} />
-      ) : (
-        <p className="text-xs text-[var(--muted)]">{t("channel.findHint")}</p>
-      )}
-    </div>
-  )
-}
-
-// ---- Show it in -----------------------------------------------------------------------------------------
-
-export const ShowInSheet = ({ s }: { s: Of<"ShowIn"> }) => {
-  const { store } = useSessionState()
-  const act = useChannelActions()
-  const { row, channel } = useChannel(s.channelId)
-  const [showIn, setShowIn] = useState<ChannelShowIn>(row?.membership?.showIn ?? store.feedPrefs.defaultShowIn)
-  const [topics, setTopics] = useState<ReadonlyArray<string> | null>(row?.membership?.topics ?? null)
-  const [busy, setBusy] = useState(false)
-  if (!channel) return null
-  const done = () => {
-    setBusy(true)
-    const go = s.join
-      ? act.join(channel.id, s.code ?? null, showIn, topics)
-      : act.setMembership(channel.id, showIn, topics)
-    void go.then(close, () => {}).finally(() => setBusy(false))
-  }
-  return (
-    <div className="flex flex-col gap-5 p-5">
-      {s.join ? (
-        <div className="flex items-center gap-3">
-          <ChannelAvatar channel={channel} size={44} />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold">{t("channel.joinedName", { name: channel.name })}</span>
-            <span className="block text-xs text-[var(--muted)]">{subscribersLabel(channel)}</span>
-          </span>
-        </div>
-      ) : null}
-      <Section title={t("channel.showIn")}>
-        <ShowInPicker value={showIn} onChange={setShowIn} />
-        <p className="text-xs text-[var(--muted)]">{t(`channel.in.${showIn}Sub`)}</p>
-      </Section>
-      {channel.topics.length > 0 ? (
-        <Section title={t("channel.followTopics")}>
-          <TopicPicks channel={channel} value={topics} onChange={setTopics} />
-        </Section>
-      ) : null}
-      <Button variant="primary" disabled={busy} onClick={done}>
-        {s.join ? t("channel.join") : t("common.save")}
-      </Button>
-    </div>
-  )
-}
-
-export const FollowTopicsSheet = ({ s }: { s: Of<"FollowTopics"> }) => {
-  const act = useChannelActions()
-  const { row, channel } = useChannel(s.channelId)
-  const [topics, setTopics] = useState<ReadonlyArray<string> | null>(row?.membership?.topics ?? null)
-  if (!channel || !row?.membership) return null
-  const membership = row.membership
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-[var(--muted)]">{t("channel.followAbout")}</p>
-      <TopicPicks channel={channel} value={topics} onChange={setTopics} />
-      <Button
-        variant="primary"
-        onClick={() => void act.setMembership(channel.id, membership.showIn, topics).then(close, () => {})}
-      >
-        {t("common.save")}
-      </Button>
-    </div>
-  )
-}
-
-// ---- Manage channels ------------------------------------------------------------------------------------
-
-/** Every channel I'm in: tap one to open it; ⋯ has where it shows, its topics, mute and leave. */
-export const ManageChannelsSheet = () => {
-  const { store } = useSessionState()
-  const act = useChannelActions()
-  const rows = Object.values(store.channels).sort((a, b) => a.channel.name.localeCompare(b.channel.name))
-  const pick = (channelId: string, muted: boolean, v: string) => {
-    switch (v) {
-      case "showIn":
-        return openSheet({ _tag: "ShowIn", channelId, join: false })
-      case "follow":
-        return openSheet({ _tag: "FollowTopics", channelId })
-      case "mute":
-        return void act.mute(channelId, muted ? null : "forever").catch(() => {})
-      case "settings":
-        return openSheet({ _tag: "ChannelSettings", channelId })
-      case "leave":
-        return void act.leave(channelId).catch(() => {})
-    }
-  }
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <ul className="-mx-2 flex flex-col">
-        {rows.map((row) => {
-          const { channel, membership } = row
-          if (!membership) return null
-          const muted = channelMuted(row, Date.now())
-          return (
-            <li
-              key={channel.id}
-              data-manage-channel={channel.id}
-              className="flex items-center gap-1 rounded-lg pe-1 hover:bg-[var(--hover)]"
-            >
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-start"
-                onClick={() => {
-                  close()
-                  void navigate(channelHref(channel.id, "feed"))
-                }}
-              >
-                <ChannelAvatar channel={channel} size={40} />
-                <span className="min-w-0 flex-1">
-                  <span dir="auto" className="block truncate text-sm font-semibold">
-                    {channel.name}
-                  </span>
-                  <span className="flex items-center gap-1 text-xs text-[var(--muted)]">
-                    {t(`channel.in.${membership.showIn}`)}
-                    {muted ? <Icon name="bellOff" size={12} /> : null}
-                  </span>
-                </span>
-              </button>
-              <Menu
-                label={channel.name}
-                items={[
-                  { value: "showIn", label: t("channel.showIn"), icon: "panel" as const },
-                  ...(channel.topics.length > 0
-                    ? [{ value: "follow", label: t("channel.followTopics"), icon: "tag" as const }]
-                    : []),
-                  {
-                    value: "mute",
-                    label: t(muted ? "channel.unmute" : "channel.mute"),
-                    icon: muted ? ("bell" as const) : ("bellOff" as const),
-                  },
-                  {
-                    value: "settings",
-                    label: t(amChannelAdmin(row) ? "channel.settings" : "channel.info"),
-                    icon: "info" as const,
-                  },
-                  ...(membership.role === "owner"
-                    ? []
-                    : [
-                        {
-                          value: "leave",
-                          label: t("channel.leave"),
-                          icon: "logout" as const,
-                          danger: true,
-                          separated: true,
-                        },
-                      ]),
-                ]}
-                onPick={(v) => pick(channel.id, muted, v)}
-                trigger={
-                  <button
-                    type="button"
-                    aria-label={`${channel.name}, ${t("feed.menu")}`}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--ink)]"
-                  >
-                    <Icon name="more" size={18} />
-                  </button>
-                }
-              />
-            </li>
-          )
-        })}
-      </ul>
-      <Button onClick={() => openSheet({ _tag: "FindChannel" })}>
-        <Icon name="search" size={15} />
-        {t("channel.find")}
-      </Button>
-    </div>
-  )
-}
-
-// ---- Manage topics --------------------------------------------------------------------------------------
-
-const newTopicId = () => `t${Math.random().toString(36).slice(2, 9)}`
-
-export const ManageTopicsSheet = ({ s }: { s: Of<"ManageTopics"> }) => {
-  const act = useChannelActions()
-  const { channel } = useChannel(s.channelId)
-  const [list, setList] = useState<ReadonlyArray<ChannelTopic> | null>(null)
-  const topics = list ?? channel?.topics ?? []
-  const [draft, setDraft] = useState({ emoji: "", name: "" })
-  if (!channel) return null
-  const set = (i: number, patch: Partial<ChannelTopic>) =>
-    setList(topics.map((x, j) => (j === i ? { ...x, ...patch } : x)))
-  const move = (i: number, by: number) => {
-    const next = [...topics]
-    const [x] = next.splice(i, 1)
-    next.splice(Math.max(0, Math.min(next.length, i + by)), 0, x!)
-    setList(next)
-  }
-  const valid = topics.every((x) => isTopicName(x.name))
-  const add = () => {
-    const name = draft.name.trim()
-    if (!isTopicName(name) || topics.length >= MAX_CHANNEL_TOPICS) return
-    setList([...topics, { id: newTopicId(), name, emoji: draft.emoji.trim() || null }])
-    setDraft({ emoji: "", name: "" })
-  }
-  return (
-    <div className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-[var(--muted)]">{t("channel.topicsAbout")}</p>
-      <ul className="flex flex-col gap-1.5" aria-label={t("channel.topics")}>
-        {topics.map((topic, i) => (
-          <li key={topic.id} className="flex items-center gap-1.5">
-            <input
-              aria-label={t("channel.topicEmoji")}
-              className={cn(field, "w-12 px-0 text-center")}
-              maxLength={4}
-              value={topic.emoji ?? ""}
-              onChange={(e) => set(i, { emoji: e.currentTarget.value.trim() || null })}
-            />
-            <input
-              aria-label={t("channel.topicName")}
-              dir="auto"
-              className={field}
-              value={topic.name}
-              onChange={(e) => set(i, { name: e.currentTarget.value })}
-            />
-            <IconButton
-              label={t("channel.moveUp")}
-              icon="chevronDown"
-              className="rotate-180"
-              disabled={i === 0}
-              onClick={() => move(i, -1)}
-            />
-            <IconButton
-              label={t("channel.moveDown")}
-              icon="chevronDown"
-              disabled={i === topics.length - 1}
-              onClick={() => move(i, 1)}
-            />
-            <IconButton
-              label={t("channel.deleteTopic")}
-              icon="trash"
-              onClick={() => setList(topics.filter((_, j) => j !== i))}
-            />
-          </li>
-        ))}
-      </ul>
-      <form
-        className="flex items-center gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          add()
-        }}
-      >
-        <input
-          aria-label={t("channel.topicEmoji")}
-          className={cn(field, "w-12 px-0 text-center")}
-          placeholder="🏷️"
-          maxLength={4}
-          value={draft.emoji}
-          onChange={(e) => setDraft({ ...draft, emoji: e.currentTarget.value })}
-        />
-        <input
-          aria-label={t("channel.newTopic")}
-          dir="auto"
-          className={field}
-          placeholder={t("channel.newTopic")}
-          value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })}
-        />
-        <IconButton
-          label={t("channel.addTopic")}
-          icon="plus"
-          type="submit"
-          disabled={!isTopicName(draft.name.trim())}
-        />
-      </form>
-      <Button
-        variant="primary"
-        disabled={!valid || list === null}
-        onClick={() =>
-          void act
-            .setTopics(
-              channel.id,
-              topics.map((x) => ({ ...x, name: x.name.trim() })),
-            )
-            .then(close, () => {})
-        }
-      >
-        {t("common.save")}
-      </Button>
-    </div>
-  )
-}
-
-export const MovePostSheet = ({ s }: { s: Of<"MovePost"> }) => {
-  const act = useChannelActions()
-  const { channel } = useChannel(s.channelId)
-  if (!channel) return null
-  const pick = (topicId: string | null) => void act.setPostTopic(s.messageId, topicId).then(close, () => {})
-  return (
-    <div className="flex flex-col gap-1 p-3">
-      <p className="px-2 pb-2 text-sm text-[var(--muted)]">{t("channel.moveAbout")}</p>
-      {[null, ...channel.topics].map((x) => (
-        <button
-          key={x?.id ?? "none"}
-          type="button"
-          className="flex h-11 items-center rounded-lg px-3 text-start text-sm hover:bg-[var(--hover)]"
-          onClick={() => pick(x?.id ?? null)}
-        >
-          {x ? topicLabel(x) : t("channel.noTopic")}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// ---- Channel settings -----------------------------------------------------------------------------------
-
-const Subscribers = ({ channelId }: { channelId: string }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [list, setList] = useState<ReadonlyArray<ChannelSubscriber> | null>(null)
-  const { store } = useSessionState()
-  const owner = channelRowById(store, channelId)?.membership?.role === "owner"
-  const load = () =>
-    session
-      .call("channels.subscribers", { channelId: channelId as never, before: null, limit: 100 })
-      .then(setList, (e: Error) => toast(e.message))
-  useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId])
-  const myBots = store.bots.filter(
-    // Channels are only for Bots that work everywhere.
-    (b) =>
-      b.bot.kind === "everywhere" &&
-      b.bot.ownerId === store.me?.person.id &&
-      !list?.some((x) => (x.memberId as string) === b.bot.id),
-  )
-  if (!list) return <p className="text-sm text-[var(--muted)]">{t("common.loading")}</p>
-  return (
-    <div className="flex flex-col gap-1">
-      {list.map((x) => (
-        <div key={x.memberId} className="flex items-center gap-3 rounded-lg px-1 py-1">
-          {x.person ? (
-            <PersonAvatar person={x.person.person} size={32} />
-          ) : x.bot ? (
-            <BotAvatar bot={x.bot.bot} size={32} />
-          ) : null}
-          <span className="min-w-0 flex-1 truncate text-sm">
-            {x.person?.person.displayName ?? x.bot?.bot.displayName}
-          </span>
-          <span className="text-xs text-[var(--muted)]">{t(`channel.role.${x.role}`)}</span>
-          {owner && x.role !== "owner" && x.person ? (
-            <Button
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              onClick={() =>
-                void session
-                  .call("channels.setRole", {
-                    channelId: channelId as never,
-                    memberId: x.memberId,
-                    role: x.role === "admin" ? "subscriber" : "admin",
-                  })
-                  .then(load, (e: Error) => toast(e.message))
-              }
-            >
-              {x.role === "admin" ? t("channel.makeSubscriber") : t("channel.makeAdmin")}
-            </Button>
-          ) : null}
-        </div>
-      ))}
-      {owner && myBots.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 pt-2">
-          {myBots.map((b) => (
-            <Button
-              key={b.bot.id}
-              variant="secondary"
-              className="h-8 text-xs"
-              onClick={() =>
-                void session
-                  .call("channels.addBot", { channelId: channelId as never, botId: b.bot.id })
-                  .then(load, (e: Error) => toast(e.message))
-              }
-            >
-              <Icon name="bot" size={14} />
-              {t("channel.addBot", { name: b.bot.displayName })}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-const LinkedGroups = ({ channelId }: { channelId: string }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [list, setList] = useState<ReadonlyArray<{ groupId: string; groupName: string }> | null>(null)
-  const load = () => session.call("channels.links", { channelId: channelId as never }).then(setList, () => setList([]))
-  useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId])
-  if (!list) return null
-  if (list.length === 0) return <p className="text-sm text-[var(--muted)]">{t("channel.noLinks")}</p>
-  return (
-    <div className="flex flex-col gap-1">
-      {list.map((l) => (
-        <Row
-          key={l.groupId}
-          label={l.groupName}
-          end={
-            <IconButton
-              label={t("channel.unlink", { name: l.groupName })}
-              icon="close"
-              onClick={() =>
-                void session
-                  .call("channels.unlink", { channelId: channelId as never, groupId: l.groupId as never })
-                  .then(load, (e: Error) => toast(e.message))
-              }
-            />
-          }
-        />
-      ))}
-    </div>
-  )
-}
-
-const InviteLink = ({ channelId }: { channelId: string }) => {
-  const session = useSession()
-  const toast = useToast()
-  const [code, setCode] = useState<string | null>(null)
-  useEffect(() => {
-    session.call("channels.inviteCode", { channelId: channelId as never }).then(setCode, () => {})
-  }, [session, channelId])
-  const href = code ? absoluteHref(channelInviteHref(code)) : ""
-  return (
-    <div className="flex items-center gap-2">
-      <code dir="ltr" className="min-w-0 flex-1 truncate rounded-md bg-[var(--surface-2)] px-2 py-1.5 text-xs">
-        {href || "…"}
-      </code>
-      <IconButton
-        label={t("ctx.copyLink")}
-        icon="copy"
-        disabled={!code}
-        onClick={() =>
-          void One.Clipboard.setString(href).then((ok) => toast(ok ? t("common.copied") : t("copyFailed")))
-        }
-      />
-      <IconButton
-        label={t("channel.resetLink")}
-        icon="clock"
-        onClick={() =>
-          void session
-            .call("channels.resetInvite", { channelId: channelId as never })
-            .then(setCode, (e: Error) => toast(e.message))
-        }
-      />
-    </div>
-  )
-}
-
-export const ChannelSettingsSheet = ({ s }: { s: Of<"ChannelSettings"> }) => {
-  const session = useSession()
-  const toast = useToast()
-  const act = useChannelActions()
-  const { row, channel } = useChannel(s.channelId)
-  const [form, setForm] = useState<Channel | null>(null)
-  if (!channel) return null
-  const admin = amChannelAdmin(row)
-  const role = row?.membership?.role ?? null
-  const f = form ?? channel
-  const handleOk = f.visibility === "private" || (f.handle !== null && isHandle(f.handle))
-  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(channel)
-  if (!admin)
-    return (
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex items-center gap-3">
-          <ChannelAvatar channel={channel} size={56} />
-          <span className="min-w-0">
-            <span dir="auto" className="block text-lg font-semibold">
-              {channel.name}
-            </span>
-            <span className="block text-xs text-[var(--muted)]">
-              {[subscribersLabel(channel), channel.handle ? `@${channel.handle}` : null].filter(Boolean).join(" · ")}
-            </span>
-          </span>
-        </div>
-        {channel.about ? (
-          <p dir="auto" className="text-sm">
-            {channel.about}
-          </p>
-        ) : null}
-        {role === "subscriber" ? (
-          <Button
-            variant="danger"
-            onClick={() =>
-              void act.leave(channel.id).then(
-                () => (close(), goHome()),
-                () => {},
-              )
-            }
-          >
-            {t("channel.leave")}
-          </Button>
-        ) : null}
-      </div>
-    )
-  return (
-    <div className="flex flex-col gap-5 p-5" data-channel-settings="">
-      <div className="flex items-center gap-3">
-        <ChannelAvatar channel={channel} size={56} />
-        <span className="text-xs text-[var(--muted)]">{subscribersLabel(channel)}</span>
-      </div>
-      <Section title={t("channel.section.channel")}>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          {t("channel.name")}
-          <input
-            dir="auto"
-            className={field}
-            value={f.name}
-            onChange={(e) => setForm({ ...f, name: e.currentTarget.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          {t("channel.about")}
-          <Textarea
-            dir="auto"
-            rows={2}
-            maxLength={255}
-            value={f.about ?? ""}
-            onChange={(e) => setForm({ ...f, about: e.currentTarget.value || null })}
-          />
-        </label>
-        <Row
-          label={t("channel.type")}
-          sub={f.visibility === "public" ? t("channel.publicSub") : t("channel.privateSub")}
-          end={
-            <Switch
-              label={t("channel.public")}
-              checked={f.visibility === "public"}
-              onCheckedChange={(on) => setForm({ ...f, visibility: on ? "public" : "private" })}
-            />
-          }
-        />
-        {f.visibility === "public" ? (
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t("channel.handle")}
-            <input
-              dir="ltr"
-              className={field}
-              value={f.handle ?? ""}
-              onChange={(e) => setForm({ ...f, handle: e.currentTarget.value.replace(/^@/, "").toLowerCase() || null })}
-            />
-          </label>
-        ) : null}
-        <Row
-          label={t("channel.signPosts")}
-          sub={t("channel.signPostsSub")}
-          end={
-            <Switch
-              label={t("channel.signPosts")}
-              checked={f.signPosts}
-              onCheckedChange={(on) => setForm({ ...f, signPosts: on })}
-            />
-          }
-        />
-        <Row
-          label={t("channel.commentsOn")}
-          sub={t("channel.commentsOnSub")}
-          end={
-            <Switch
-              label={t("channel.commentsOn")}
-              checked={f.comments}
-              onCheckedChange={(on) => setForm({ ...f, comments: on })}
-            />
-          }
-        />
-        {dirty ? (
-          <Button
-            variant="primary"
-            disabled={!isName(f.name.trim()) || !handleOk}
-            onClick={() =>
-              void act.update(channel, { ...f, name: f.name.trim() }).then(
-                () => setForm(null),
-                () => {},
-              )
-            }
-          >
-            {t("common.save")}
-          </Button>
-        ) : null}
-      </Section>
-      <Section title={t("channel.inviteLink")}>
-        <InviteLink channelId={channel.id} />
-      </Section>
-      <Section title={t("channel.topics")}>
-        <Row
-          label={channel.topics.length > 0 ? channel.topics.map(topicLabel).join(", ") : t("channel.noTopics")}
-          end={
-            <Button
-              variant="secondary"
-              className="h-8 text-xs"
-              onClick={() => openSheet({ _tag: "ManageTopics", channelId: channel.id })}
-            >
-              {t("channel.manageTopics")}
-            </Button>
-          }
-        />
-      </Section>
-      <Section title={t("channel.section.people")}>
-        <Subscribers channelId={channel.id} />
-      </Section>
-      <Section title={t("channel.linkedGroups")}>
-        <LinkedGroups channelId={channel.id} />
-      </Section>
-      {role === "owner" ? (
-        <Button
-          variant="danger"
-          onClick={() =>
-            void session.call("channels.delete", { channelId: channel.id }).then(
-              () => (close(), goHome()),
-              (e: Error) => toast(e.message),
-            )
-          }
-        >
-          {t("channel.delete")}
-        </Button>
-      ) : (
-        <Button
-          variant="danger"
-          onClick={() =>
-            void act.leave(channel.id).then(
-              () => (close(), goHome()),
-              () => {},
-            )
-          }
-        >
-          {t("channel.leave")}
-        </Button>
-      )}
-    </div>
-  )
-}
-
-// ---- Link a channel into a Group ------------------------------------------------------------------------
-
-export const LinkChannelSheet = ({ s }: { s: Of<"LinkChannel"> }) => {
-  const session = useSession()
-  const toast = useToast()
-  const { store } = useSessionState()
-  const view = store.groups[s.groupId]
-  const [handle, setHandle] = useState("")
-  const [found, setFound] = useState<Channel | null>(null)
-  const [pick, setPick] = useState<Channel | null>(null)
-  const [sectionId, setSectionId] = useState<string | null>(null)
-  const [topics, setTopics] = useState<ReadonlyArray<string> | null>(null)
-  const linked = new Set(view?.channelLinks.map((l) => l.channelId as string) ?? [])
-  // Channels I admin (private ones need that), then a public one found by @handle.
-  const mine = Object.values(store.channels)
-    .filter((r) => amChannelAdmin(r) || r.channel.visibility === "public")
-    .map((r) => r.channel)
-    .filter((c) => !linked.has(c.id))
-  const h = handle.trim().replace(/^@/, "").toLowerCase()
-  useEffect(() => {
-    if (!isHandle(h)) return setFound(null)
-    let live = true
-    session.call("channels.resolve", { handle: h }).then(
+    session.call("channels.resolve", { handle }).then(
       (p) => live && setFound(p.channel),
       () => live && setFound(null),
     )
     return () => {
       live = false
     }
-  }, [session, h])
-  if (!view) return null
-  if (!can(view.myPermissions, "ManageRooms"))
-    return <p className="p-5 text-sm text-[var(--muted)]">{t("channel.linkNeeds")}</p>
-  const choices = [...mine, ...(found && !mine.some((c) => c.id === found.id) && !linked.has(found.id) ? [found] : [])]
-  const submit = () => {
-    if (!pick) return
-    session
-      .call("channels.link", {
-        channelId: pick.id,
-        groupId: s.groupId as never,
-        sectionId: sectionId as never,
-        topicIds: topics,
-      })
-      .then(
-        () => {
-          close()
-          void navigate(groupChannelHref(s.groupId, pick.id))
-        },
-        (e: Error) => toast(e.message),
-      )
-  }
+  }, [session, handle])
+  const linked = new Set(view?.channelLinks.map((l) => l.channelId as string) ?? [])
+  const mine = Object.values(store.channels)
+    .filter((r) => amChannelAdmin(r) || r.channel.visibility === "public")
+    .map((r) => r.channel)
+  const choices = [...mine, ...(found && !mine.some((c) => c.id === found.id) ? [found] : [])].filter(
+    (c) => !linked.has(c.id),
+  )
+  const may = view !== undefined && can(view.myPermissions, "ManageRooms")
   return (
-    <div className="flex flex-col gap-4 p-5">
-      <p className="text-sm text-[var(--muted)]">{t("channel.linkAbout")}</p>
-      <Section title={t("channel.one")}>
-        <div className="flex flex-col gap-1">
-          {choices.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={pick?.id === c.id}
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-2 py-1.5 text-start",
-                pick?.id === c.id ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--hover)]",
-              )}
-              onClick={() => (setPick(c), setTopics(null))}
-            >
-              <ChannelAvatar channel={c} size={32} />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-              <span className="text-xs text-[var(--muted)]">
-                {amChannelAdmin(channelRowById(store, c.id)) ? t("channel.youAdmin") : c.handle ? `@${c.handle}` : ""}
-              </span>
-            </button>
-          ))}
-        </div>
-        <input
-          dir="ltr"
-          className={field}
-          placeholder={t("channel.linkFind")}
-          value={handle}
-          onChange={(e) => setHandle(e.currentTarget.value)}
-        />
-      </Section>
-      {pick ? (
-        <>
-          <Section title={t("section")}>
-            <select
-              aria-label={t("section")}
-              className={field}
-              value={sectionId ?? ""}
-              onChange={(e) => setSectionId(e.currentTarget.value || null)}
-            >
-              <option value="">{t("channel.noSection")}</option>
-              {view.sections.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.name}
-                </option>
-              ))}
-            </select>
-          </Section>
-          {pick.topics.length > 0 ? (
-            <Section title={t("channel.topics")}>
-              <div role="radiogroup" className="flex gap-2">
-                {[true, false].map((all) => (
-                  <label key={String(all)} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      checked={(topics === null) === all}
-                      onChange={() => setTopics(all ? null : [])}
-                      className="accent-[var(--accent)]"
-                    />
-                    {all ? t("channel.allTopics") : t("channel.onlyThese")}
-                  </label>
-                ))}
-              </div>
-              {topics !== null
-                ? pick.topics.map((x) => (
-                    <Checkbox
-                      key={x.id}
-                      label={topicLabel(x)}
-                      checked={topics.includes(x.id)}
-                      onToggle={(on) => setTopics(on ? [...topics, x.id] : topics.filter((y) => y !== x.id))}
-                    />
-                  ))
-                : null}
-            </Section>
-          ) : null}
-        </>
-      ) : null}
-      <Button variant="primary" disabled={!pick || (topics !== null && topics.length === 0)} onClick={submit}>
-        {t("channel.link")}
-      </Button>
-    </div>
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("channel.linkTitle")}
+      title={t("channel.linkTitle")}
+      className={WIDE}
+      foot={
+        may ? (
+          <Button
+            variant="main"
+            wide
+            busy={busy}
+            disabled={picked === null || answers.topics?.length === 0}
+            onClick={() => picked && link(groupId, picked.id, answers)}
+          >
+            {t("ch.showHere")}
+          </Button>
+        ) : null
+      }
+    >
+      <Pad>
+        {may ? (
+          <>
+            <Lead>{t("channel.linkAbout")}</Lead>
+            <SearchPill label={t("channel.linkFind")} value={query} onChange={setQuery} autoComplete="off" />
+            {choices.length ? (
+              <Choice
+                label={t("channel.one")}
+                value={picked?.id ?? null}
+                onPick={(id) => {
+                  setPicked(choices.find((c) => c.id === id) ?? null)
+                  setAnswers({ ...answers, topics: null })
+                }}
+                options={choices.map((c) => ({
+                  value: c.id as string,
+                  label: c.name,
+                  sub: c.handle ? `@${c.handle}` : subscribersLabel(c),
+                  lead: <ChannelAvatar channel={c} size={36} />,
+                }))}
+              />
+            ) : null}
+            {picked ? <LinkForm groupId={groupId} channel={picked} value={answers} onChange={setAnswers} /> : null}
+          </>
+        ) : (
+          <Empty icon="lock" title={t("channel.linkNeeds")} />
+        )}
+      </Pad>
+    </Sheet>
   )
 }
 
-/** The sheet titles. */
-export const channelSheetTitle = (s: Sheet): string | null => {
-  switch (s._tag) {
-    case "NewChannel":
-      return t("channel.new")
-    case "FindChannel":
-      return t("channel.find")
-    case "ManageChannels":
-      return t("feed.manage")
-    case "ChannelSettings":
-      return t("channel.settings")
-    case "ShowIn":
-      return s.join ? t("channel.join") : t("channel.showIn")
-    case "FollowTopics":
-      return t("channel.followTopics")
-    case "ManageTopics":
-      return t("channel.manageTopics")
-    case "LinkChannel":
-      return t("channel.linkTitle")
-    case "MovePost":
-      return t("channel.moveTopic")
-    default:
-      return null
-  }
+// ---- posts ------------------------------------------------------------------------------------------------
+
+export const SearchChannel = ({ open, onClose, channelId }: Open & { channelId: string }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const channel = channelById(store, channelId)
+  const [query, setQuery] = useState("")
+  const [found, setFound] = useState<ReadonlyArray<Message> | null | "loading" | "failed">(null)
+  const [tries, setTries] = useState(0)
+  const q = query.trim()
+  useEffect(() => {
+    if (q.length < 2 || !channel) return setFound(null)
+    let live = true
+    setFound((was) => (Array.isArray(was) ? was : "loading"))
+    const timer = setTimeout(
+      () =>
+        session.call("messages.search", { conversationId: channel.conversationId, query: q, limit: 30 }).then(
+          (list) => live && setFound(list),
+          () => live && setFound("failed"),
+        ),
+      200,
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [session, channel?.conversationId, q, tries])
+  return (
+    <Sheet open={open} onCancel={onClose} label={t("ch.search")} title={t("ch.search")} className={WIDE}>
+      <div className="flex min-h-80 flex-auto flex-col gap-2 px-3 pb-3">
+        <SearchPill label={t("ch.searchPosts")} value={query} onChange={setQuery} data-autofocus="" />
+        {found === null ? null : found === "loading" ? (
+          <SkeletonRows rows={3} />
+        ) : found === "failed" ? (
+          <Failed onRetry={() => setTries((n) => n + 1)} />
+        ) : found.length === 0 ? (
+          <Empty icon="search" title={t("ch.searchNone")} />
+        ) : (
+          <RowGroup className="bg-field">
+            {(found as ReadonlyArray<Message>).map((m) => (
+              <Row
+                key={m.id}
+                label={
+                  <span dir="auto" className="line-clamp-2 text-sub">
+                    {messageText(m)}
+                  </span>
+                }
+                sub={`${m.threadRootId === null ? "" : `${t("post.comments")} · `}${rowTime(m.createdAt, Date.now())}`}
+                onClick={() => {
+                  onClose()
+                  const page = channelHref(channelId, "feed")
+                  void navigate(withSide(page, { _tag: "thread", rootId: m.threadRootId ?? m.id, pins: false }))
+                }}
+              />
+            ))}
+          </RowGroup>
+        )}
+      </div>
+    </Sheet>
+  )
 }
 
-export const ChannelSheetBody = ({ s }: { s: Sheet }) => {
-  switch (s._tag) {
-    case "NewChannel":
-      return <NewChannelSheet />
-    case "FindChannel":
-      return <FindChannelSheet />
-    case "ManageChannels":
-      return <ManageChannelsSheet />
-    case "ChannelSettings":
-      return <ChannelSettingsSheet key={s.channelId} s={s} />
-    case "ShowIn":
-      return <ShowInSheet key={s.channelId} s={s} />
-    case "FollowTopics":
-      return <FollowTopicsSheet key={s.channelId} s={s} />
-    case "ManageTopics":
-      return <ManageTopicsSheet key={s.channelId} s={s} />
-    case "LinkChannel":
-      return <LinkChannelSheet key={s.groupId} s={s} />
-    case "MovePost":
-      return <MovePostSheet key={s.messageId} s={s} />
-    default:
-      return null
+export const PostTopic = ({ open, onClose, s }: Open & { s: Of<"PostTopic"> }) => {
+  const { store } = useSessionState()
+  const act = useChannelActions()
+  const channel = channelById(store, s.channelId)
+  const writing = useUi((u) => (channel ? (u.channelTopic[channel.conversationId] ?? null) : null))
+  const message = s.messageId
+    ? (store.messages[channel?.conversationId ?? ""] ?? Object.values(store.feed).flat()).find(
+        (m) => m.id === s.messageId,
+      )
+    : null
+  const value = s.messageId === null ? writing : (message?.tags[0] ?? null)
+  const pick = (id: string) => {
+    if (!channel) return
+    const topicId = id || null
+    if (s.messageId === null) setUi((u) => ({ channelTopic: { ...u.channelTopic, [channel.conversationId]: topicId } }))
+    else void act.setPostTopic(s.messageId, topicId).catch(() => {})
+    onClose()
   }
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("channel.postTopic")}
+      title={t("channel.postTopic")}
+      className={WIDE}
+    >
+      <Pad>
+        <Choice
+          label={t("channel.postTopic")}
+          value={value ?? ""}
+          onPick={pick}
+          options={[
+            { value: "", label: t("channel.noTopic") },
+            ...(channel?.topics ?? []).map((x) => ({ value: x.id, label: topicLabel(x) })),
+          ]}
+        />
+        <RowGroup>
+          <Row icon="plus" label={t("channel.addTopic")} onClick={() => openChannelPage(s.channelId, "topics")} />
+        </RowGroup>
+      </Pad>
+    </Sheet>
+  )
+}
+
+export const EditPost = ({ open, onClose, message }: Open & { message: Message }) => {
+  const session = useSession()
+  const { connection } = useSessionState()
+  const toast = useToast()
+  const [first] = useState(() => draftOfMessage(message))
+  const [text, setText] = useState(first.text)
+  const [busy, setBusy] = useState(false)
+  const long = overLimit(text)
+  const save = () => {
+    const { body, stickers } = resolveStickers(text, first.picks, stickerLibrary(session.getState().store))
+    if (busy || long || (body === "" && !message.content)) return
+    setBusy(true)
+    session
+      .call("messages.edit", { messageId: message.id, body, stickers: spansOf(stickers) })
+      .then(onClose, (e: Error) => toast(e.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Sheet
+      open={open}
+      onCancel={onClose}
+      label={t("post.edit")}
+      title={t("post.edit")}
+      className="md:max-w-140"
+      foot={
+        <Button
+          variant="main"
+          wide
+          busy={busy}
+          disabled={long || connection === "offline" || (text.trim() === "" && !message.content)}
+          onClick={save}
+        >
+          {t("common.save")}
+        </Button>
+      }
+    >
+      <div className="px-3 pb-2">
+        <Field label={t("post.text")} value={text} onChange={setText} rows={7} data-autofocus="" />
+      </div>
+    </Sheet>
+  )
+}
+
+export const DeletePost = ({ open, onClose, messageId }: Open & { messageId: string }) => {
+  const { deletePost } = useChannelActions()
+  const openRoot = useUi((u) => u.threadRootId)
+  return (
+    <Confirm
+      open={open}
+      onClose={onClose}
+      title={t("post.deleteTitle")}
+      text={t("post.deleteText")}
+      action={t("post.delete")}
+      onConfirm={() => {
+        // Its comments stand beside it.
+        if (openRoot === messageId) openThread(null)
+        void deletePost(messageId)
+      }}
+    />
+  )
+}
+
+export const PostEmoji = ({ open, onClose, messageId }: Open & { messageId: string }) => {
+  const act = useMessageActions()
+  return (
+    <Sheet open={open} onCancel={onClose} label={t("post.react")} title={t("post.react")} className={WIDE}>
+      <div className="flex h-96 flex-col">
+        <EmojiPanel
+          onEmoji={(emoji) => {
+            onClose()
+            act.react(messageId, emoji, true, true)
+          }}
+          onSticker={(sticker) => {
+            onClose()
+            act.reactSticker(messageId, sticker, true, true)
+          }}
+        />
+      </div>
+    </Sheet>
+  )
 }

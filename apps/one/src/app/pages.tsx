@@ -1,11 +1,14 @@
 // What the conversation pane shows for an address: every route's page, in one place. The Shell draws it, not the
 // router's Slot, so a page stays while its pane slides away and a conversation survives a change of address (a Room
 // opened from its Group's list, a Thread opened beside it).
-import { groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
+import { channelById, groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
 import { ChannelPane } from "../features/channels/ChannelPane.tsx"
 import { FeedPane } from "../features/channels/Feed.tsx"
+import { NobodyPicked } from "../features/contacts/NobodyPicked.tsx"
+import { PersonPage } from "../features/profile/PersonPage.tsx"
+import { PastStoriesPage } from "../features/stories/PastStories.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
 import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
 import { JoinView } from "../features/join/JoinView.tsx"
@@ -20,14 +23,15 @@ import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
 import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
 import { NotFoundPane } from "./NotFoundPane.tsx"
-import { type AppRoute, conversationHref, replace, withSide } from "./nav.ts"
+import { type AppRoute, back, channelHref, conversationHref, replace, withSide } from "./nav.ts"
 
 export interface Page {
   /** The same page in another address keeps the same key. */
   readonly key: string
   /** `chat`: over the wallpaper, under a top bar of its own that carries Back or the list's button. `card`: on a card;
-   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards. */
-  readonly kind: "chat" | "card" | "pane" | "empty"
+   *  `pane`: on a card too, and with one pane on the same glass as the lists, for a page of cards;
+   *  `glass`: on that glass at every width. */
+  readonly kind: "chat" | "card" | "pane" | "glass" | "empty"
   readonly node: ReactNode
   /** Who the chat is with, for its top bar while the page itself is still to come. */
   readonly title?: string
@@ -61,8 +65,13 @@ export const pageOf = (
       node: <ConversationPane conversationId={o.conversationId} />,
     }
   switch (route._tag) {
-    case "Home":
     case "Contacts":
+      return o.single ? null : { key: "contacts", kind: "empty", node: <NobodyPicked /> }
+    case "Person":
+      return { key: `p:${route.personId}`, kind: "glass", node: <PersonPage id={route.personId} /> }
+    case "PastStories":
+      return { key: "stories", kind: "glass", node: <PastStoriesPage /> }
+    case "Home":
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
       return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }
@@ -84,6 +93,7 @@ export const pageOf = (
       return {
         key: `ch:${route.channelId}`,
         kind: "chat",
+        title: channelById(store, route.channelId)?.name ?? "",
         node: gated(<ChannelPane channelId={route.channelId} />),
       }
     case "ChannelInvite":
@@ -120,7 +130,8 @@ const Loading = () => (
   </div>
 )
 
-/** `/t/<root>`: finds the Thread's conversation and opens the Thread over it, so Back leads to the conversation. */
+/** `/t/<root>`: finds the Thread's conversation and opens the Thread over it, so Back leads to the conversation. A post
+ *  opens in its Channel, with its comments. */
 const ThreadLink = ({ rootId }: { rootId: string }) => {
   const session = useSession()
   const [gone, setGone] = useState(false)
@@ -128,7 +139,14 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
     let live = true
     session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
       ({ root }) =>
-        live && void replace(withSide(conversationHref(root.conversationId), { _tag: "thread", rootId, pins: false })),
+        live &&
+        void replace(
+          withSide(root.channelId ? channelHref(root.channelId, "feed") : conversationHref(root.conversationId), {
+            _tag: "thread",
+            rootId,
+            pins: false,
+          }),
+        ),
       () => live && setGone(true),
     )
     return () => {

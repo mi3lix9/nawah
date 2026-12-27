@@ -25,7 +25,7 @@ export const FeedSettingsPage = () => {
         />
         <NotSaved {...row("tab")} />
       </Section>
-      <Section title={t("feed.newChannels")} hint={t("feed.newChannelsHint")}>
+      <Section title={t("feed.newChannels")}>
         <Choice
           label={t("feed.newChannels")}
           value={prefs.defaultShowIn}

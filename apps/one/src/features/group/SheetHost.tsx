@@ -1,6 +1,7 @@
 // Port of apps/web/src/features/group/sheets.ts (SheetView): frames `ui.sheet` in the app's Sheet (a native sheet on
 // Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
 import { useMobile } from "../../app/layout.ts"
+import { FeedSheets, isFeedSheet } from "../../app/FeedSheets.tsx"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -13,13 +14,10 @@ import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
 import { backInShare, ShareTemplate } from "../new/Share.tsx"
 import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
-import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { isSettingsSheet, SettingsSheets } from "../settings/SettingsSheets.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { packOf, stickerLibrary, type Store } from "@nawah/client"
-import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
-import { PhotoView } from "./sheets.tsx"
 import { StickerPackSheet } from "../stickers/PackSheet.tsx"
 import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
 import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
@@ -43,12 +41,8 @@ const titleOf = (s: SheetT, store: Store) => {
       return t("stickers.savedTitle")
     case "DeleteThread":
       return t("threads.delete")
-    case "PhotoView":
-      return s.name
     case "HtmlPage":
       return s.title
-    case "Profile":
-      return t("profile.title")
     case "DeleteMessages":
       return t("select.deleteTitle", { count: s.ids.length })
     case "PinMessage":
@@ -72,7 +66,7 @@ const titleOf = (s: SheetT, store: Store) => {
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     default:
-      return channelSheetTitle(s) ?? ""
+      return ""
   }
 }
 
@@ -92,10 +86,6 @@ const Body = ({ s }: { s: SheetT }) => {
       return <HtmlPageSheet />
     case "EditAutomation":
       return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
-    case "PhotoView":
-      return <PhotoView s={s} />
-    case "Profile":
-      return <ProfileSheet key={s.id} id={s.id} />
     case "StickerPack":
       return <StickerPackSheet key={`${s.packId}-${s.sticker?.id}`} s={s} />
     case "StickerEditor":
@@ -109,7 +99,7 @@ const Body = ({ s }: { s: SheetT }) => {
     case "MySummaries":
       return <MySummariesSheet key={s.groupId} groupId={s.groupId} />
     default:
-      return <ChannelSheetBody s={s} />
+      return null
   }
 }
 
@@ -167,8 +157,8 @@ const backOf = (s: SheetT) =>
 
 export const SheetHost = () => {
   const asked = useUi((u) => u.sheet)
-  // A Group's sheets and Settings' own draw their header and foot themselves.
-  const s = isGroupSheet(asked) || isSettingsSheet(asked) ? null : asked
+  // Those draw their own frame.
+  const s = isGroupSheet(asked) || isFeedSheet(asked) || isSettingsSheet(asked) ? null : asked
   const newOpen = useUi((u) => u.newOpen)
   const { store } = useSessionState()
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
@@ -216,17 +206,6 @@ export const SheetHost = () => {
             "md:max-w-md",
           s?._tag === "Forward" && "md:max-w-[440px]",
           s?._tag === "MySummaries" && "md:max-w-[440px]",
-          (s?._tag === "NewChannel" ||
-            s?._tag === "FindChannel" ||
-            s?._tag === "ManageChannels" ||
-            s?._tag === "ShowIn" ||
-            s?._tag === "FollowTopics" ||
-            s?._tag === "ManageTopics" ||
-            s?._tag === "MovePost" ||
-            s?._tag === "LinkChannel" ||
-            s?._tag === "ChannelSettings") &&
-            "md:max-w-[480px]",
-          s?._tag === "Profile" && "md:max-w-[420px]",
           (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
           (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
             "md:max-w-[480px]",
@@ -248,6 +227,7 @@ export const SheetHost = () => {
           </>
         ) : null}
       </Sheet>
+      <FeedSheets />
       <GroupSheets />
       <SettingsSheets sheet={asked} />
       {newOpen ? <NewDialog /> : null}

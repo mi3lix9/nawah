@@ -2,7 +2,7 @@
 import { type ReactNode, useRef } from "react"
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { EditFolderSheet } from "../folders/EditFolderSheet.tsx"
-import { ConfirmBlock, ConfirmRemoveContact, EditContact, PickPeople } from "../privacy/PrivacySheets.tsx"
+import { ConfirmBlock, EditContact, PickPeople } from "../privacy/PrivacySheets.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { AccountSheet } from "./AccountSheet.tsx"
 import { InviteSheet } from "./InviteSheet.tsx"
@@ -27,8 +27,6 @@ const draw = (s: Sheet, open: boolean): readonly [key: string, node: ReactNode] 
       return [`folder:${s.folderId}`, <EditFolderSheet {...o} s={s} />]
     case "EditContact":
       return [`contact:${s.personId}`, <EditContact {...o} s={s} />]
-    case "ConfirmRemoveContact":
-      return [`remove:${s.personId}`, <ConfirmRemoveContact {...o} s={s} />]
     case "ConfirmBlock":
       return [`block:${s.personId}:${s.block}`, <ConfirmBlock {...o} s={s} />]
     case "PickPeople":

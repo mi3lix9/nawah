@@ -30,20 +30,22 @@ export interface Placed {
 
 /**
  * Under the opener, or over it when there is no room under it (`side: "top"` asks for over first); its start edge on
- * the opener's (`align: "end"`: its end edge). Always inside the window.
+ * the opener's (`align: "end"`: its end edge). Always inside the window, and over what it keeps free at its bottom.
  */
 export const place = (
   at: Anchor,
   size: { readonly w: number; readonly h: number },
-  win: { readonly w: number; readonly h: number },
+  win: { readonly w: number; readonly h: number; readonly keep?: number },
   o: {
     readonly rtl: boolean
     readonly side?: "top" | "bottom" | undefined
     readonly align?: "start" | "center" | "end" | undefined
   },
 ): Placed => {
-  const under = win.h - (at.y + at.h) - GAP - GUTTER
-  const over = at.y - GAP - GUTTER
+  const end = win.h - (win.keep ?? 0) - GUTTER
+  const under = end - (at.y + at.h) - GAP
+  const foot = Math.min(at.y - GAP, end)
+  const over = foot - GUTTER
   const fitsUnder = size.h <= under
   const fitsOver = size.h <= over
   const top = o.side === "top" ? fitsOver || (!fitsUnder && over > under) : !fitsUnder && (fitsOver || over > under)
@@ -54,16 +56,16 @@ export const place = (
   const room = top ? over : under
   // Neither side holds it: it slides over its opener rather than scroll in a slit.
   if (size.h > room) {
-    const maxHeight = win.h - 2 * GUTTER
+    const maxHeight = end - GUTTER
     return {
       left,
-      top: Math.max(GUTTER, win.h - Math.min(size.h, maxHeight) - GUTTER),
+      top: Math.max(GUTTER, end - Math.min(size.h, maxHeight)),
       maxHeight,
       transformOrigin: `${originX}px ${top ? "bottom" : "top"}`,
     }
   }
   return top
-    ? { left, bottom: win.h - at.y + GAP, maxHeight: over, transformOrigin: `${originX}px bottom` }
+    ? { left, bottom: win.h - foot, maxHeight: over, transformOrigin: `${originX}px bottom` }
     : { left, top: at.y + at.h + GAP, maxHeight: under, transformOrigin: `${originX}px top` }
 }
 

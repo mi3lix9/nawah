@@ -10,7 +10,7 @@ import { Button, Confirm, Empty, Field, Row, RowGroup, SearchPill, Sheet, useToa
 import { useOffline } from "../settings/pieces.tsx"
 import { markSaved } from "../settings/save.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
-import { addContacts, block, removeContact, saveContact, saveRule, unblock } from "./actions.ts"
+import { addContacts, block, saveContact, saveRule, takeOut, unblock } from "./actions.ts"
 
 type Of<T extends Asked["_tag"]> = Extract<Asked, { _tag: T }>
 interface Open<T extends Asked["_tag"]> {
@@ -97,9 +97,10 @@ export const EditContact = ({ open, onClose, s }: Open<"EditContact">) => {
                 label={t("contacts.remove")}
                 flat
                 disabled={offline}
-                onClick={() =>
-                  openSheet({ _tag: "ConfirmRemoveContact", personId: s.personId, name: shownName(p.person) })
-                }
+                onClick={() => {
+                  onClose()
+                  takeOut(session, p.person)
+                }}
               />
             </RowGroup>
           )}
@@ -108,26 +109,6 @@ export const EditContact = ({ open, onClose, s }: Open<"EditContact">) => {
         <Empty icon="user" title={t("profile.gone")} />
       )}
     </Sheet>
-  )
-}
-
-export const ConfirmRemoveContact = ({ open, onClose, s }: Open<"ConfirmRemoveContact">) => {
-  const session = useSession()
-  const toast = useToast()
-  return (
-    <Confirm
-      open={open}
-      onClose={onClose}
-      title={t("contacts.removeName", { name: iso(s.name) })}
-      text={t("contacts.removeBody")}
-      action={t("contacts.remove")}
-      onConfirm={() =>
-        void removeContact(session, s.personId).then(
-          () => toast(t("contacts.removed", { name: iso(s.name) })),
-          (e: Error) => toast(e.message),
-        )
-      }
-    />
   )
 }
 
