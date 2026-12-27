@@ -14,7 +14,7 @@ export const STORY_ROW_HEIGHT = 92
 const firstName = (name: string) => name.split(" ")[0] ?? name
 
 /** The photo and the name under it are one button. */
-const item = cn("flex w-16 shrink-0 flex-col items-center gap-1 rounded-control pt-1 pb-1 text-tiny", press)
+const item = cn("flex w-16 shrink-0 flex-col items-center gap-1 rounded-control pt-1 pb-1 text-label", press)
 
 export const StoryRow = ({ folded }: { folded: boolean }) => {
   const { store } = useSessionState()

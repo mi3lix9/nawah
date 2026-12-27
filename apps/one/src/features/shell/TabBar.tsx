@@ -68,7 +68,7 @@ const TabLink = (o: {
       aria-current={o.active ? "page" : undefined}
       {...(o.active ? { onClick: o.onAgain } : {})}
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
+        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-label",
         o.stacked && "min-h-hit",
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
@@ -83,7 +83,7 @@ const TabLink = (o: {
           />
         ) : null}
         {o.badge ? (
-          <span className="absolute -top-1.5 start-3.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1 text-tiny leading-none font-semibold text-accent-ink">
+          <span className="absolute -top-1.5 start-3.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1 text-label leading-none font-semibold text-accent-ink">
             {o.badge > 99 ? "99+" : String(o.badge)}
           </span>
         ) : null}

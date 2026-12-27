@@ -71,7 +71,8 @@ the theme's: a photo's initials, a switch's knob) and `--scrim` (dims the app be
 | Radius | `--round-pill` 999 · `--round-card` 22 · `--round-sheet` 28 · `--round-bubble` 20 · `--round-control` 14 · `--round-tight` 7 |
 | Motion | `--spring-snappy`, `--spring-snappy-time`, `--spring-smooth`, `--spring-smooth-time`, `--fade-time` 120 ms |
 
-Tailwind reads them: `p-3`, `text-name`, `rounded-card`, `h-hit`. Raw Tailwind palette classes, `text-[…]`, `rounded-[…]`, hex
+Type is in rem and follows the reader's text size, up to 200%; space and control sizes are in px, so a phone keeps its width
+for the words. Tailwind reads them: `p-3`, `text-name`, `rounded-card`, `h-hit`. Raw Tailwind palette classes, `text-[…]`, `rounded-[…]`, hex
 values and `ms` numbers in `apps/one/src` fail `bun run lint` (`scripts/tokens-check.ts`), as do a padding, margin or gap off the
 scale, `text-xs`/`sm` and `rounded-md`/`lg`/`xl`. What stays is in `scripts/tokens-allowed.json`, each file with how many and why.
 

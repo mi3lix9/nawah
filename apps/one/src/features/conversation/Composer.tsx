@@ -424,7 +424,7 @@ const Writing = (p: ComposerProps) => {
       focus={focus}
       quiet={inFull ? false : panel || full}
       className={cn(
-        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-6 wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
+        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-(--write-line) wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
         inFull ? "min-h-60 flex-auto" : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
         !inFull && tall && "md-editor-more",
       )}

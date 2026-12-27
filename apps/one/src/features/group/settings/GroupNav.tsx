@@ -34,7 +34,7 @@ import { Loading, Offline } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
 
 const TILE = cn(
-  "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control bg-bubble px-2 py-2 text-center text-meta font-semibold text-accent-text",
+  "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control bg-bubble px-2 py-2 text-center text-headsub font-semibold text-accent-text",
   press,
 )
 const Face = ({ icon, label }: { icon: IconName; label: string }) => (

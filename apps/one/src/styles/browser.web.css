@@ -4,6 +4,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A hint in an empty field: cut to a few letters it says nothing. What is typed there grows all the way. */
+input::placeholder,
+textarea::placeholder,
+[data-placeholder]:empty::before {
+  font-size: min(1em, 20px);
+}
+
 body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;

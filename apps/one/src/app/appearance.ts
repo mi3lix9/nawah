@@ -8,7 +8,7 @@ import { useEffect, useMemo } from "react"
 import { savedServer } from "../session/backend.ts"
 import { knownInfo } from "../session/serverInfo.ts"
 import { startLocale } from "../session/serverLook.ts"
-import { layoutTokens, type, darkVars } from "@nawah/ui/tokens"
+import { capped, darkVars, layoutTokens, type } from "@nawah/ui/tokens"
 import { useTextScale } from "./device"
 import { type Size, useLayout } from "./layout.ts"
 import { useUi } from "./ui.ts"
@@ -37,10 +37,17 @@ export interface Appearance {
   readonly vars: Readonly<Record<`--${string}`, string>>
 }
 
-/** The type tokens at the system's text size. */
+/** The web's text grows by itself (rem): the capped places stop at their cap. */
+const webCaps = Object.fromEntries(
+  Object.entries(capped).map(([k, c]) => [`--type-${k}`, `min(var(--type-${c.of}), ${c.most}px)`]),
+)
+
+/** The type tokens at the system's text size (native). */
 const textSizes = (scale: number, body: number) => {
   const sizes = { ...Object.fromEntries(Object.entries(type).map(([k, v]) => [`type-${k}`, v])), "type-body": body }
-  return Object.fromEntries(Object.entries(sizes).map(([k, v]) => [`--${k}`, `${v * scale}px`]))
+  const held = Object.entries(capped).map(([k, c]) => [`--type-${k}`, `${Math.min(type[c.of] * scale, c.most)}px`])
+  const own = Object.entries(sizes).map(([k, v]) => [`--${k}`, `${v * scale}px`])
+  return Object.fromEntries([...own, ...held, ["--write-line", `${24 * scale}px`]])
 }
 
 export const useAppearance = (): Appearance => {
@@ -55,6 +62,7 @@ export const useAppearance = (): Appearance => {
   useEffect(() => setUserScheme(theme), [theme])
   return useMemo(() => {
     const vars: Record<`--${string}`, string> = {}
+    if (process.env.ONE_PLATFORM === "web") Object.assign(vars, webCaps)
     if (process.env.ONE_PLATFORM !== "web" && scheme === "dark") Object.assign(vars, darkVars)
     for (const [k, v] of Object.entries(themeTokens(chatTheme, scheme))) vars[`--${k}`] = v
     if (text !== 1) Object.assign(vars, textSizes(text, layoutTokens(size, panes).body))

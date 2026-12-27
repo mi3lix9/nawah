@@ -24,6 +24,17 @@ export const round = { pill: 999, card: 22, sheet: 28, bubble: 20, control: 14, 
 /** Pixels at the default text size (tokens.css has them in rem). `body` changes with the layout: `layoutTokens`. */
 export const type = { page: 26, title: 20, name: 16, sub: 15, meta: 13, tiny: 12 } as const
 
+/**
+ * Text in a place that can't hold 200% (WCAG 1.4.4): which type it is, and the most it grows to, in px.
+ * `label`: the names under the tabs and the stories, and the tab badge, a fifth of a phone wide each.
+ * `head`, `headsub`: a chat header's two lines and the tiles of Group settings, between buttons that keep their size.
+ */
+export const capped = {
+  label: { of: "tiny", most: 16 },
+  head: { of: "name", most: 21 },
+  headsub: { of: "meta", most: 17 },
+} as const
+
 /** The window's size, as the root's `data-size` says it (SPEC §2). */
 export type LayoutSize = "short" | "compact" | "medium" | "expanded" | "large" | "xlarge"
 export type Panes = 1 | 2 | 3
