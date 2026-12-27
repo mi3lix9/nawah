@@ -128,7 +128,7 @@ export const NewChannel = ({ open, onClose }: Open) => {
         <div className="pt-2">
           <ChannelFields form={form} onChange={setForm} errors={errors} />
         </div>
-        <button type="submit" className="sr-only" tabIndex={-1}>
+        <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true">
           {t("ch.make")}
         </button>
       </form>

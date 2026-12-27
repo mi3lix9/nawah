@@ -88,7 +88,7 @@ export const EditPage = ({ channel }: { channel: Channel }) => {
         }}
       >
         <ChannelFields form={form} onChange={setForm} errors={errors} />
-        <button type="submit" className="sr-only" tabIndex={-1}>
+        <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true">
           {t("common.save")}
         </button>
       </form>

@@ -5,8 +5,6 @@ import {
   channelRowById,
   isSaved,
   messageText,
-  pinAction,
-  pinOf,
   sameId,
   type Store,
   bigStickerOf,
@@ -19,7 +17,6 @@ import { t } from "../../i18n.ts"
 import { cn, ContextMenu, IconButton, type MenuItem, press, useToast } from "../../ui/index.ts"
 import { MenuSurface } from "../../ui/Menu.tsx"
 import { useMessageActions } from "../conversation/message/actions.ts"
-import { usePinActions } from "../conversation/pins/actions.ts"
 import { sourcesOf } from "../stickers/source.ts"
 import { copyLink, copyText, useChannelActions } from "./data.ts"
 import { useSlice } from "./slice.ts"
@@ -75,7 +72,6 @@ const Quick = ({ m, store, close }: { m: Message; store: Store; close: () => voi
 const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
   const store = useSlice((s) => (open ? s : null))
   const act = useMessageActions()
-  const pins = usePinActions()
   const toast = useToast()
   const { setSaved } = useChannelActions()
   const above = (close: () => void) => (store ? <Quick m={m} store={store} close={close} /> : null)
@@ -83,7 +79,6 @@ const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
   const admin = amChannelAdmin(channelRowById(store, channel.id))
   const mine = sameId(m.authorId, store.me?.person.id)
   const saved = isSaved(store, m.id)
-  const pinning = pinAction(store, m)
   const big = bigStickerOf(m)
   const sources = store.stickers === null ? [] : sourcesOf(m)
   const items: ReadonlyArray<MenuItem> = (
@@ -103,8 +98,6 @@ const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
       { value: "link", label: t("ctx.copyLink"), icon: "link" },
       big ? { value: "pack", label: t("stickers.viewPack"), icon: "sticker" } : null,
       sources.length > 0 ? { value: "sticker", label: t("stickers.addFrom"), icon: "sticker" } : null,
-      pinning === "pin" ? { value: "pin", label: t("pins.pin"), icon: "pin" } : null,
-      pinning === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
       mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit", separated: true } : null,
       mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
       admin && channel.topics.length > 0 ? { value: "topic", label: t("post.moveTopic"), icon: "tag" } : null,
@@ -129,12 +122,6 @@ const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
         return big ? act.openSticker(big) : undefined
       case "sticker":
         return openSheet({ _tag: "StickerEditor", sources, sticker: null, packId: null, groupId: null })
-      case "pin":
-        return pins.ask(m)
-      case "unpin": {
-        const pin = pinOf(store, m)
-        return pin ? void pins.unpin(pin) : undefined
-      }
       case "edit":
         return openSheet({ _tag: "EditPost", message: m })
       case "removePreview":
