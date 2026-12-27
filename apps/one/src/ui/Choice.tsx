@@ -55,8 +55,15 @@ export function Choice<V extends string>({
         >
           {o.lead ?? (o.icon ? <Icon name={o.icon} size={22} className="text-ink-2" /> : null)}
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-body leading-snug wrap-anywhere">{o.label}</span>
-            {o.sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{o.sub}</span> : null}
+            <span className="text-body leading-snug wrap-anywhere">
+              {/* A name keeps its own direction: "@handle", an emoji at its end. */}
+              <bdi>{o.label}</bdi>
+            </span>
+            {o.sub ? (
+              <span className="text-meta leading-snug wrap-anywhere text-muted">
+                <bdi>{o.sub}</bdi>
+              </span>
+            ) : null}
           </span>
           <Tick on={o.value === value} round />
         </button>

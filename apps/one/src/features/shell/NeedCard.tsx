@@ -37,14 +37,11 @@ export const NeedChip = () => {
   if (needs.all === 0) return null
   return (
     <Link href={inboxHref as never} asChild>
-      <a
-        href={inboxHref}
-        aria-label={t("need.title", { count: needs.all })}
-        className="flex min-h-hit shrink-0 items-center"
-      >
+      <a href={inboxHref} className="flex min-h-hit shrink-0 items-center">
         <span className="flex h-9 items-center gap-1.5 rounded-pill bg-warn-soft px-3 text-sub font-bold text-warn">
           <Icon name="bell" size={18} />
-          {needs.all}
+          <span aria-hidden="true">{needs.all}</span>
+          <span className="sr-only">{t("need.title", { count: needs.all })}</span>
         </span>
       </a>
     </Link>

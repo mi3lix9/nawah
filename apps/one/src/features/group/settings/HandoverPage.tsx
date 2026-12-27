@@ -65,34 +65,36 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
         <>
           <SearchPill label={t("gs.findMember")} value={find} onChange={setFind} />
           {rows.length === 0 ? <Empty icon="search" title={t("gs.nobody")} text={t("gs.tryAnother")} /> : null}
-          <Section title={t("gs.whoTakes")}>
-            <Choice
-              label={t("gs.whoTakes")}
-              value={asked?.id ?? null}
-              options={rows.slice(0, shown).map((m) => ({
-                value: m.id,
-                label: m.name,
-                lead: <MemberFace m={m} size={36} plain />,
-              }))}
-              onPick={(id) => setAsked(rows.find((m) => m.id === id) ?? null)}
-            />
-            {rows.length > shown || more ? (
-              <RowGroup>
-                <Row
-                  tone="accent"
-                  label={
-                    rows.length > shown
-                      ? t("gs.showAll", { count: Math.min(PART, rows.length - shown) })
-                      : t("gs.showMore")
-                  }
-                  onClick={() => {
-                    setShown(shown + PART)
-                    if (rows.length < shown + PART) more?.()
-                  }}
-                />
-              </RowGroup>
-            ) : null}
-          </Section>
+          {rows.length === 0 && !more ? null : (
+            <Section title={t("gs.whoTakes")}>
+              <Choice
+                label={t("gs.whoTakes")}
+                value={asked?.id ?? null}
+                options={rows.slice(0, shown).map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                  lead: <MemberFace m={m} size={36} plain />,
+                }))}
+                onPick={(id) => setAsked(rows.find((m) => m.id === id) ?? null)}
+              />
+              {rows.length > shown || more ? (
+                <RowGroup>
+                  <Row
+                    tone="accent"
+                    label={
+                      rows.length > shown
+                        ? t("gs.showAll", { count: Math.min(PART, rows.length - shown) })
+                        : t("gs.showMore")
+                    }
+                    onClick={() => {
+                      setShown(shown + PART)
+                      if (rows.length < shown + PART) more?.()
+                    }}
+                  />
+                </RowGroup>
+              ) : null}
+            </Section>
+          )}
         </>
       )}
       <HandConfirm asked={asked} onClose={() => setAsked(null)} onConfirm={() => void hand()} />

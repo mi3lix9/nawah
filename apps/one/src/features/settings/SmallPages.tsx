@@ -82,6 +82,7 @@ const KEYS: ReadonlyArray<readonly [title: AllKey, keys: ReadonlyArray<readonly 
   [
     "keys.anywhere",
     [
+      ["keys.search", ["Ctrl", "K"]],
       ["keys.list", ["Ctrl", "B"]],
       ["keys.close", ["Esc"]],
       ["keys.move", ["Alt", "↑ ↓"]],

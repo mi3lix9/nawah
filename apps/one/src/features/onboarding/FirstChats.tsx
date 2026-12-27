@@ -102,6 +102,8 @@ export const MoreChats = () => {
   const { store } = useSessionState()
   const firstRun = useUi((u) => u.firstRun)
   if (firstRun === null || firstRun !== store.me?.person.id || store.home.length > FEW) return null
+  // `FirstChats` is there then, with the same ways.
+  if (store.home.length === 0) return null
   return (
     <section className="flex flex-col gap-2 px-3 py-4">
       <h2 className="m-0 px-3 text-meta font-semibold text-muted">{t("first.more")}</h2>

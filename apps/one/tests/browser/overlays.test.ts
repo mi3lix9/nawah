@@ -139,3 +139,41 @@ test(
   },
   LONG,
 )
+
+test(
+  "a sheet keeps the focus when another page of it comes, and when its button is busy",
+  async () => {
+    const app = await open("/g/g_team/settings", 1440, 900)
+    const inside = () => app.read<boolean>('return document.activeElement.closest("[data-surface]") !== null')
+    await app.tap("Add people")
+    await comes(() => surfaces(app), 1)
+    await app.tap("Send an invite link")
+    await until("the link", () => app.has("Copy"))
+    expect(await inside()).toBe(true)
+
+    const mine = await open("/settings/profile", 390, 844)
+    await mine.tap("Handle")
+    await comes(() => focus(mine), "")
+    await mine.read("document.activeElement.select()")
+    await mine.type("omar")
+    await mine.tap("Save")
+    await comes(() => focus(mine), "Save")
+  },
+  LONG,
+)
+
+test(
+  "a long menu opens at the picked choice",
+  async () => {
+    const app = await open("/settings/status-rules", 390, 844)
+    await app.tap("Choose a ready one")
+    await app.tap("Make my own")
+    await app.tap("Starts: ")
+    const at = () =>
+      app.read<number>(
+        `const m = document.querySelector("[data-surface]").getBoundingClientRect(), r = document.querySelector("[data-surface] [aria-checked=true]").getBoundingClientRect(); return r.top > m.top && r.bottom < m.bottom ? 1 : 0`,
+      )
+    await comes(at, 1)
+  },
+  LONG,
+)

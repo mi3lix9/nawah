@@ -76,6 +76,12 @@ const RULES: ReadonlyArray<Rule> = [
     except: /^src\/motion\/spring\.ts$/,
     use: "spring(value, to, snappy | smooth | bounce) of src/motion",
   },
+  {
+    // A browser centers a button's words in its height; Android starts them at the top.
+    pattern:
+      /"(?=[^"]*(?<![\w-])min-h-hit(?![\w-]))(?=[^"]*(?<![\w-])text-)(?![^"]*(?<![\w-])(?:(?:inline-)?(?:flex|grid)(?![\w-])|gap-|py-|sr-only))[^"]*"/g,
+    use: "flex items-center justify-center beside min-h-hit: Android doesn't center words in a taller button",
+  },
 ]
 
 /** Blanks out comments, keeping every line and column. A comment starts after a space, a bracket or `;`, so neither

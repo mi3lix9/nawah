@@ -46,8 +46,8 @@ export const clockWords = (hhmm: string) => {
 
 export const windowWords = (w: ScheduleWindow) =>
   w.start === w.end
-    ? `${daysWords(w.days)}, ${t("rules.allDay")}`
-    : `${daysWords(w.days)}, ${clockWords(w.start)}–${clockWords(w.end)}`
+    ? `${daysWords(w.days)}${t("rules.listSep")}${t("rules.allDay")}`
+    : `${daysWords(w.days)}${t("rules.listSep")}${clockWords(w.start)}–${clockWords(w.end)}`
 
 export const localWords = (s: string) =>
   new Date(
@@ -60,6 +60,8 @@ export const localWords = (s: string) =>
 
 export const placeWords = (places: ReadonlyArray<Place>, id: string) => {
   const p = places.find((x) => x.id === id)
+  // Not chosen yet, in a rule being made.
+  if (id === "") return t("rules.somePlace")
   return p ? `${p.emoji} ${iso(p.name)}` : t("rules.unknownPlace")
 }
 

@@ -120,7 +120,7 @@ export function Row(p: RowProps) {
       ) : (
         <div className="flex items-center gap-1 pe-2" style={round}>
           {row}
-          {end}
+          <div className="flex shrink-0 items-center gap-1">{end}</div>
         </div>
       )}
       {error ? (

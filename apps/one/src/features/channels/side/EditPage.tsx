@@ -56,7 +56,7 @@ export const EditPage = ({ channel }: { channel: Channel }) => {
         </Button>
       }
     >
-      {offline ? <Note>{t("offlinePosts")}</Note> : null}
+      {offline ? <Note>{t("set.offline")}</Note> : null}
       <div className="flex flex-col items-center gap-3 pb-2">
         <ChannelAvatar channel={channel} size={92} />
         <div className="flex flex-wrap justify-center gap-2">

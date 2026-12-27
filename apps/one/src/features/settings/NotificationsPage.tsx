@@ -186,6 +186,7 @@ const LevelSheet = ({
     <div className="px-2 pb-3">
       <Section title={t("set.levels")}>
         <Choice<NotifyLevel | "group">
+          className="bg-field"
           label={t("set.levels")}
           value={of.value}
           options={[

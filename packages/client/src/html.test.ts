@@ -1,6 +1,6 @@
 import type { Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { HTML_CSP, htmlMessage, messageText, pageLeaveGuard, sandboxedHtml } from "./html.ts"
+import { HTML_CSP, htmlMessage, messageLine, messageText, pageLeaveGuard, sandboxedHtml } from "./html.ts"
 
 const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${HTML_CSP}">`
 const PREFIX = `<!doctype html><html style="color-scheme:light"><head>${CSP_META}`
@@ -115,6 +115,12 @@ describe("htmlMessage", () => {
       { type: "nawah:html-height", height: Infinity },
     ])
       assert.isNull(htmlMessage(data))
+  })
+})
+
+describe("messageLine", () => {
+  it("leaves out the marks of bold, italics and code", () => {
+    assert.strictEqual(messageLine({ kind: "text", body: "**v0.3** is `out`", ref: null } as Message), "v0.3 is out")
   })
 })
 

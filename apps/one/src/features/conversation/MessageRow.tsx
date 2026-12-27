@@ -59,7 +59,7 @@ import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.t
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
-import { reach } from "./message/reach.ts"
+import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
 import { SenderButton, SenderLine } from "./message/Sender.tsx"
 import { setTabStop, useTabStop } from "./message/tabStop.ts"
@@ -155,7 +155,7 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
     !folded &&
     blocks.at(-1)?.type === "paragraph" &&
     runsRtl(m.body) === (dirOf(locale()) === "rtl") &&
-    // Android counts one line too few for a bubble whose last line the time doesn't fit on, and it falls out below.
+    // On a phone the time that doesn't fit on the last line would leave it empty: a longer message gives it its own.
     (web || (m.body.length <= SHORT && !m.body.includes("\n")))
   return (
     <>
@@ -179,7 +179,7 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
       {folded ? (
         <button
           type="button"
-          className="-mb-2 min-h-hit self-start text-sub font-semibold text-accent-text"
+          className="-mb-2 flex min-h-hit items-center self-start text-sub font-semibold text-accent-text"
           onClick={() => {
             unfolded.add(m.id)
             setFolded(false)
@@ -356,7 +356,7 @@ const Talking = (p: MessageRowProps) => {
         <SenderButton
           who={whoOf(directory(store), m.forwardedFrom)}
           act={act}
-          className="flex min-w-0 items-center gap-1 text-start text-meta opacity-80"
+          className={cn("relative flex min-w-0 items-center gap-1 text-start text-meta opacity-80", reachName)}
         >
           <Icon name="forward" size={14} />
           <span className="truncate">
@@ -485,10 +485,7 @@ const Talking = (p: MessageRowProps) => {
           )}
         >
           <span className="flex w-7 shrink-0">{pickable ? <Tick round on={picked} /> : null}</span>
-          <div
-            inert
-            className={cn("flex max-w-[min(78%,520px)] min-w-0 flex-col", mine ? "ms-auto items-end" : "items-start")}
-          >
+          <div inert className={cn("flex max-w-[min(78%,520px)] min-w-0 flex-col", mine && "ms-auto")}>
             {body()}
           </div>
         </div>
@@ -496,6 +493,9 @@ const Talking = (p: MessageRowProps) => {
     )
 
   const stay = p.newest === true
+  // Around one bubble the boxes stretch: Android gives one that shrinks to its text the height of the text on one line,
+  // and what comes after it lies below the bubble.
+  const hug = "items-stretch"
   return (
     <div
       data-side={mine ? "me" : "other"}
@@ -527,7 +527,7 @@ const Talking = (p: MessageRowProps) => {
             act={act}
             className={cn(
               "flex max-w-[min(88%,600px)] min-w-0 flex-col [@media(pointer:coarse)]:select-none",
-              mine ? "items-end" : "items-start",
+              hug,
               wide,
             )}
             onDouble={(touch) => (touch ? mayReact && heart() : asked || reply())}
@@ -553,7 +553,7 @@ const Talking = (p: MessageRowProps) => {
                 tabIndex={stop ? 0 : -1}
                 className={cn(
                   "flex max-w-full min-w-0 scroll-mt-32 scroll-mb-24 flex-col rounded-bubble",
-                  mine ? "items-end" : "items-start",
+                  hug,
                   wide && "w-full",
                   arrival.still,
                 )}
@@ -567,7 +567,7 @@ const Talking = (p: MessageRowProps) => {
             )}
           </MessageMenu>
         ) : (
-          <div className={cn("flex max-w-[min(88%,600px)] min-w-0 flex-col items-start", wide)}>{body()}</div>
+          <div className={cn("flex max-w-[min(88%,600px)] min-w-0 flex-col", hug, wide)}>{body()}</div>
         )}
       </div>
       {readBy}

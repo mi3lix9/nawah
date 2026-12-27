@@ -64,7 +64,7 @@ const MemberRow = ({
         ]}
         onPick={(v) => (v === "message" ? message() : profile())}
       >
-        <button type="button" aria-label={name} onClick={message} className={rowLook}>
+        <button type="button" onClick={message} className={rowLook}>
           {avatar}
           <span className="min-w-0 flex-1 leading-tight">
             <span className="flex items-center gap-1.5">

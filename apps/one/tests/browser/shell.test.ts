@@ -715,3 +715,43 @@ test(
   },
   LONG,
 )
+
+test(
+  "a person's page leaves the same gap to the list as every other page",
+  async () => {
+    const gap = async (path: string) => {
+      const app = await open(path, 1440, 900)
+      const at = () =>
+        app.read<number>(
+          `const l = box(pane("list")), r = [...pane("main").querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)); let c = r; while (c && parseFloat(getComputedStyle(c).borderTopLeftRadius) < 10) c = c.parentElement; return c ? Math.round(box(c).x - l.x - l.w) : -1`,
+        )
+      return until("the card", async () => ((await at()) >= 0 ? { gap: await at() } : null))
+    }
+    const settings = await gap("/settings/theme")
+    expect(settings.gap).toBeGreaterThan(0)
+    expect(await gap("/contacts/p_hussein")).toEqual(settings)
+    expect(await gap("/stories")).toEqual(settings)
+  },
+  LONG,
+)
+
+test(
+  "My story is in My account, also in a short window, where the Story row is folded",
+  async () => {
+    for (const [w, h] of [
+      [844, 390],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/", w, h)
+      await app.tap("My account")
+      const row = 'const s = document.querySelector("[data-surface]"); return s?.getAttribute("aria-label") ?? ""'
+      await until("My account", async () => (await app.read<string>(row)) === "My account")
+      await app.read(
+        'const b = [...document.querySelectorAll("[data-surface] button")].find((e) => e.textContent.startsWith("My story")); b.scrollIntoView(); b.click()',
+      )
+      await until("the Story sheet", async () => (await app.read<string>(row)) === "My story")
+    }
+  },
+  LONG,
+)

@@ -37,6 +37,13 @@ test("color functions, named colors, odd spacing, inline type and radii, springs
   expect(found("const s = { stiffness: 380 }", "src/motion/spring.ts")).toEqual([])
 })
 
+test("a button as tall as a finger centers its words itself", () => {
+  expect(found('<button className={cn("min-h-hit px-3 text-sub", press)} />').length).toBe(1)
+  expect(found('<button className="min-h-hit min-w-0 flex-1 text-sub" />').length).toBe(1)
+  expect(found('<button className="flex min-h-hit items-center text-sub" />')).toEqual([])
+  expect(found('<h1 className="min-h-hit flex-1 py-2 text-title" />')).toEqual([])
+})
+
 test("tokens, layout and data pass", () => {
   const fine = [
     '<p className="p-3 text-name text-accent-text bg-accent rounded-card h-hit ease-snappy duration-snappy" />',

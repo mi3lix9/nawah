@@ -1,6 +1,6 @@
 // My account: what changes during a day, from any screen. My status, Do not disturb, notifications and the theme, each in
 // one press; everything else is in Settings. My photo opens it over a list, the chat's own menu inside a chat.
-import { type ClearAfter, isWorkspace } from "@nawah/client"
+import { type ClearAfter, isWorkspace, storiesOn } from "@nawah/client"
 import { useRef } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -10,6 +10,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { cn, IconButton, Menu, press, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
 import { useStatusActions } from "../status/actions.ts"
+import { openComposer } from "../stories/data.ts"
 import { DndRow, endWords, useMyStatus } from "../status/rows.tsx"
 import { ChipButton, useOffline } from "./pieces.tsx"
 import { pushWord } from "./now.ts"
@@ -102,6 +103,8 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
           <ThemeRow />
         </Section>
         <RowGroup className="bg-field">
+          {/* The Story row folds away in a short window and as the list scrolls: this is always here. */}
+          {storiesOn(store) ? <Row icon="camera" label={t("story.mine")} onClick={() => openComposer()} /> : null}
           {/* A company's people come by its own invite. */}
           {isWorkspace(store) ? null : (
             <Row
