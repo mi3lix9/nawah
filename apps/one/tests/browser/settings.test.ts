@@ -368,3 +368,29 @@ test(
   },
   LONG,
 )
+
+test(
+  "what is wrong with a field is in sight in a low window",
+  async () => {
+    const app = await open("/settings/theme", 844, 390)
+    await app.tap("Copy or paste a theme")
+    await until("the field", () =>
+      app.read<boolean>('return document.querySelector("[data-surface] textarea") !== null'),
+    )
+    await sleep(600)
+    await app.read('document.querySelector("[data-surface] textarea").focus()')
+    await app.type("hello")
+    await app.tap("Use this theme")
+    await until("the error", () =>
+      app.read<boolean>('return document.querySelector("[data-surface] [role=alert]") !== null'),
+    )
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.querySelector("[data-surface] [role=alert]"); const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2))',
+        ),
+      true,
+    )
+  },
+  LONG,
+)

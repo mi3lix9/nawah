@@ -1,5 +1,5 @@
 import type { JSX } from "one/jsx"
-import { type ReactNode, useId } from "react"
+import { type ReactNode, useEffect, useId, useRef } from "react"
 import { cn } from "./cn.ts"
 import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
@@ -40,6 +40,11 @@ export function Field({
 }) {
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
+  const said = useRef<HTMLParagraphElement>(null)
+  // In a low window it may stand under the sheet's button.
+  useEffect(() => {
+    if (error) said.current?.scrollIntoView?.({ block: "nearest" })
+  }, [error])
   const shared = {
     ...firstField(input),
     id,
@@ -99,6 +104,7 @@ export function Field({
       </div>
       {about ? (
         <p
+          ref={said}
           id={about}
           {...(error ? { role: "alert" as const } : {})}
           className={cn(
