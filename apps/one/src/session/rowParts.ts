@@ -127,11 +127,10 @@ const facesOn = (store: Store, m: Message) => {
 }
 
 const CHAT_QUIET: ReadonlySet<keyof Store> = new Set<keyof Store>([
-  "home",
-  "conversations",
-  "inbox",
-  "threads",
-  "threadUnread",
+  ...(["home", "conversations", "contacts", "people", "outsideContacts"] as const),
+  ...(["inbox", "threads", "threadUnread", "threadLists", "threadSubscribed", "threadMuted", "roots", "pins"] as const),
+  ...(["roles", "pageMembers", "overwrites", "bans", "statusRules", "connections", "privacy", "botRequests"] as const),
+  ...(["followUps", "feed", "feedPrefs", "savedPosts", "stickers", "steps", "todos"] as const),
 ])
 
 /** The same for a chat in the list; its `row` comes to it as its own. */
@@ -149,7 +148,10 @@ export const sameForChat = (a: Store, b: Store, row: HomeRow): boolean =>
         )
       }
       case "groups":
-        return row.type === "group" ? a.groups[row.group.id] === b.groups[row.group.id] : sameRooms(a, b)
+        return row.type !== "group" || alike(a.groups[row.group.id], b.groups[row.group.id])
+      case "summaries":
+        // Most of it is what a Bot does; a row shows its line.
+        return alike(a.summaries.nowLines, b.summaries.nowLines) && alike(a.summaries.mine, b.summaries.mine)
       case "typing":
         return row.type === "group" || a.typing[row.conversation.id] === b.typing[row.conversation.id]
       default:

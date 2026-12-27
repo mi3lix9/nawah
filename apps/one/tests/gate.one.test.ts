@@ -97,6 +97,14 @@ test("a chat in the list keeps still while messages come elsewhere, and says who
   expect(sameForChat(base, but({ typing: { d: { p_a: 1 } } }), row)).toBe(true)
   expect(sameForChat(base, but({ typing: { c: { p_a: 1 } } }), row)).toBe(false)
   expect(sameForChat(base, but({ stories: {} }), row)).toBe(false)
+  // A Group was opened: its Rooms, roles and pins came, and a Bot's settings there.
+  const opened = { groups: { g: {} }, roles: { g: [] }, pins: { c: {} }, statusRules: {} }
+  expect(sameForChat(base, but({ ...opened, summaries: { ...base.summaries, groupSettings: { b: [] } } }), row)).toBe(
+    true,
+  )
+  expect(sameForChat(base, but({ summaries: { ...base.summaries, nowLines: { c: { text: "New" } } } }), row)).toBe(
+    false,
+  )
   const group = { type: "group", group: { id: "g" }, singleRoomConversationId: "c" } as never
   expect(sameForChat(base, but({ messages: { ...base.messages, d: [] } }), group)).toBe(true)
   expect(sameForChat(base, but({ messages: { c: [] } }), group)).toBe(false)

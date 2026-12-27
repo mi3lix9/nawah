@@ -53,8 +53,21 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
   const { store, connection } = useSessionState()
   const online = connection === "online"
   const route = useAppRoute()
-  const [unread, setUnread] = useState<Unread | null>(null)
-  const [ready, setReady] = useState(false)
+  // What is here already is there from the first draw, which can take its time; known only after it, all of the messages would
+  // be drawn in one go.
+  const [here] = useState(() => {
+    const { conversations, messages } = session.getState().store
+    const [view, list] = [conversations[conversationId], messages[conversationId]]
+    return view && list
+      ? { unread: { seq: view.lastReadSeq, until: list.at(-1)?.seq ?? 0 }, ready: !needsOlder(list, view.lastReadSeq) }
+      : null
+  })
+  const [unread, setUnread] = useState<Unread | null>(here?.unread ?? null)
+  const [ready, setReady] = useState(here?.ready ?? false)
+  /** The conversation that `unread` and `ready` are about. */
+  const visit = useRef(conversationId)
+  /** Its first mark is taken, and the pages back to it are here or on their way. */
+  const marked = useRef(here?.ready ?? false)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   /** What only I see here is loaded: the server is told I read this only after that. */
@@ -67,8 +80,12 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
 
   // The visit starts over for another conversation.
   useLayoutEffect(() => {
-    setUnread(null)
-    setReady(false)
+    if (visit.current !== conversationId) {
+      visit.current = conversationId
+      marked.current = false
+      setUnread(null)
+      setReady(false)
+    }
     setFailed(false)
     shouldMark.current = makeReadMarker()
     newest.current = 0
@@ -138,8 +155,9 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
   // The first mark of the visit, and the pages back to the first message after it (at most UNREAD_PAGES more). Before the
   // screen is drawn when they are here already.
   useLayoutEffect(() => {
-    if (!view || !list || unread !== null) return
-    setUnread({ seq: view.lastReadSeq, until: last })
+    if (!view || !list || marked.current) return
+    marked.current = true
+    setUnread((u) => u ?? { seq: view.lastReadSeq, until: last })
     if (!needsOlder(list, view.lastReadSeq)) return setReady(true)
     let live = true
     const reach = async () => {
@@ -155,7 +173,7 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
     return () => {
       live = false
     }
-    // Once a visit: `unread` is null only at its start.
+    // Once a visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, conversationId, loaded])
 

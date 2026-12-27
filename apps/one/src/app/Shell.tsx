@@ -4,7 +4,16 @@
 // what is open (./nav.ts); the panes only follow it.
 import { homeGroupId, isWorkspace } from "@nawah/client"
 import { router, Slot } from "one"
-import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  type ReactNode,
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
@@ -287,7 +296,10 @@ export const Shell = () => {
 
   // ── what each pane holds ──
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
-  const pageKept = useKept<Page>(page, moving)
+  // Beside the list a page takes the other's place without a movement. It is built while the old one still stands, in
+  // pieces between the frames, and the pressed row is marked at once.
+  const next = useDeferredValue(page)
+  const pageKept = useKept<Page>(single || page === null || next === null ? page : next, moving)
   const sideKept = useKept<Side>(shownSide, moving)
   const roomsNow = useMemo(
     () =>
