@@ -1,56 +1,144 @@
 import type { Overwrite, OverwriteScope } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { openToAll, openToSome, roomAccess, roomChanges, letIn, letOut, roomStep } from "./roomAccess.ts"
+import { FakeDb } from "./fake/db.ts"
+import { mayWith, roomChanges, roomSight, roomStep, sightChange, withAccessRow, withSight } from "./roomAccess.ts"
 
 const scope = { kind: "room", id: "r_1" } as unknown as OverwriteScope
 const row = (kind: "role" | "member", id: string, allow: Array<string>, deny: Array<string> = []) =>
   ({ scope, target: { kind, id }, allow, deny }) as unknown as Overwrite
 const all = "ro_all"
 
+const roles = [
+  { id: all, everyone: true, permissions: ["ViewRoom", "SendMessages"] },
+  { id: "ro_1", everyone: false, permissions: [] },
+  { id: "ro_2", everyone: false, permissions: [] },
+  { id: "ro_admin", everyone: false, permissions: ["Administrator"] },
+] as never
+const closed = [row("role", all, [], ["ViewRoom"])]
+const nobody = () => []
+const me = { roleIds: [], memberId: "p_me" }
+
 describe("who can see a Room", () => {
-  it("everyone, until everyone is kept out", () => {
-    assert.deepStrictEqual(roomAccess([], all), { some: false, who: [] })
-    assert.deepStrictEqual(roomAccess([row("role", "ro_1", ["ViewRoom"])], all).some, false)
+  it("everyone, until it or its Section keeps everyone out", () => {
+    assert.deepStrictEqual(roomSight(roles, [[], []], nobody), { all: true, roles: [], members: [] })
+    assert.deepStrictEqual(roomSight(roles, [[], closed], nobody), { all: false, roles: [], members: [] })
+    assert.deepStrictEqual(roomSight(roles, [closed, []], nobody), { all: false, roles: [], members: [] })
+  })
+
+  it("who the Section lets in is let into its Rooms, until the Room itself keeps everyone out", () => {
+    const some = [...closed, row("role", "ro_1", ["ViewRoom"]), row("member", "p_1", ["ViewRoom"])]
+    assert.deepStrictEqual(roomSight(roles, [some, []], nobody), { all: false, roles: ["ro_1"], members: ["p_1"] })
+    assert.deepStrictEqual(roomSight(roles, [some, closed], nobody), { all: false, roles: [], members: [] })
+  })
+
+  it("names who is kept out of a Room everyone else sees", () => {
+    assert.deepStrictEqual(roomSight(roles, [[], [row("role", "ro_2", [], ["ViewRoom"])]], nobody), {
+      all: true,
+      roles: ["ro_2"],
+      members: [],
+    })
+  })
+
+  it("opening a Room inside a closed Section needs a yes of its own; closing it again takes that back", () => {
+    const everyone = { kind: "role", id: all } as const
+    const open = withSight(roles, [closed, []], all, everyone, true)
+    assert.deepStrictEqual(open, { target: everyone, allow: ["ViewRoom"], deny: [] } as never)
+    const rows = withAccessRow([], scope, open)
+    assert.isTrue(roomSight(roles, [closed, rows], nobody).all)
+    assert.deepStrictEqual(withSight(roles, [closed, rows], all, everyone, false).allow, [])
+    // In the open, closing is a no and opening again only takes it away.
+    assert.deepStrictEqual(withSight(roles, [[], []], all, everyone, false).deny, ["ViewRoom"])
+    assert.deepStrictEqual(withSight(roles, [[], closed], all, everyone, true), {
+      target: everyone,
+      allow: [],
+      deny: [],
+    } as never)
+  })
+
+  it("taking out someone the Section lets in needs a no of its own, and leaves their other answers alone", () => {
+    const some = [...closed, row("member", "p_1", ["ViewRoom"])]
     assert.deepStrictEqual(
-      roomAccess(
-        [row("role", all, [], ["ViewRoom"]), row("role", "ro_1", ["ViewRoom"]), row("member", "p_1", ["SendMessages"])],
-        all,
-      ),
-      { some: true, who: [{ kind: "role", id: "ro_1" }] },
+      withSight(roles, [some, [row("member", "p_1", ["React"])]], all, { kind: "member", id: "p_1" }, false),
+      { target: { kind: "member", id: "p_1" }, allow: ["React"], deny: ["ViewRoom"] } as never,
     )
   })
+})
 
-  it("closing it leaves the other permissions alone", () => {
-    const rows = [row("role", all, ["SendMessages"], ["React"])]
-    assert.deepStrictEqual(openToSome(rows, all), {
-      target: { kind: "role", id: all },
-      allow: ["SendMessages"],
-      deny: ["React", "ViewRoom"],
-    })
+describe("who a change shows or hides a Room", () => {
+  it("nobody, when both Sections say the same", () => {
+    assert.isNull(sightChange(roles, [closed, []], [closed, []], nobody, me))
+    assert.isNull(sightChange(roles, [[], []], [[row("role", all, [], ["React"])], []], nobody, me))
   })
 
-  it("opening it again takes the keep-out away, nothing else", () => {
-    const rows = [row("role", all, [], ["ViewRoom", "SendMessages"]), row("role", "ro_1", ["ViewRoom"])]
-    assert.deepStrictEqual(openToAll(rows, all), {
-      target: { kind: "role", id: all },
-      allow: [],
-      deny: ["SendMessages"],
-    })
+  it("out of a closed Section everyone gains it, those let in keep it", () => {
+    const some = [...closed, row("role", "ro_1", ["ViewRoom"])]
+    const change = sightChange(roles, [some, []], [[], []], nobody, me)!
+    assert.isTrue(change.gains.all)
+    assert.deepStrictEqual(change.loses, { all: false, roles: [], members: [] })
+    assert.strictEqual(change.me, "gains")
   })
 
-  it("one more, one less", () => {
-    const rows = [row("member", "p_1", ["ViewRoom", "SendMessages"])]
-    assert.deepStrictEqual(letIn(rows, { kind: "role", id: "ro_1" }), {
-      target: { kind: "role", id: "ro_1" },
-      allow: ["ViewRoom"],
-      deny: [],
-    })
-    assert.deepStrictEqual(letOut(rows, { kind: "member", id: "p_1" }), {
-      target: { kind: "member", id: "p_1" },
-      allow: ["SendMessages"],
-      deny: [],
-    })
+  it("into a closed one everyone but them loses it, me too unless I can do everything", () => {
+    const some = [...closed, row("role", "ro_1", ["ViewRoom"]), row("member", "p_1", ["ViewRoom"])]
+    const change = sightChange(roles, [[], []], [some, []], nobody, me)!
+    assert.isTrue(change.loses.all)
+    assert.deepStrictEqual(change.keep, { roles: ["ro_1"], members: ["p_1"] })
+    assert.strictEqual(change.me, "loses")
+    assert.isNull(sightChange(roles, [[], []], [some, []], nobody, { ...me, roleIds: ["ro_admin"] })!.me)
   })
+
+  it("one person taken out is named alone, and not when a role still shows it to them", () => {
+    const with1 = [...closed, row("member", "p_1", ["ViewRoom"])]
+    assert.deepStrictEqual(sightChange(roles, [[], with1], [[], closed], nobody, me)!.loses, {
+      all: false,
+      roles: [],
+      members: ["p_1"],
+    })
+    const role1 = row("role", "ro_1", ["ViewRoom"])
+    assert.isNull(sightChange(roles, [[], [...with1, role1]], [[], [...closed, role1]], () => ["ro_1"], me))
+  })
+})
+
+it("every answer is the server's, whatever a Section and a Room say", () => {
+  const db = new FakeDb(() => 1_760_000_000_000)
+  const groupId = [...db.groups.values()].find((g) => g.ownerId === db.meId)!.id
+  const inside = [...db.rooms.values()].find((r) => r.groupId === groupId && r.sectionId !== null)!
+  const everyone = db.roleBook.list(groupId).find((r) => r.everyone)!
+  const helper = db.roleBook.create(groupId, {
+    name: "Helper",
+    color: null,
+    permissions: [],
+    mentionable: false,
+    hoist: false,
+  })
+  const others = db.members.filter((m) => m.groupId === groupId && m.memberId !== db.meId).map((m) => m.memberId)
+  db.roleBook.assign(groupId, others[0]!, helper.id, true)
+  const scopes = [
+    { kind: "section", id: inside.sectionId! },
+    { kind: "room", id: inside.id },
+  ] as const
+  const targets = [
+    { kind: "role", id: everyone.id },
+    { kind: "role", id: helper.id },
+    { kind: "member", id: others[0]! },
+  ] as const
+  // Every mix of yes, no and nothing for the three targets in both places.
+  for (let mix = 0; mix < 3 ** 6; mix++) {
+    scopes.forEach((at, i) =>
+      targets.forEach((target, j) => {
+        const state = Math.floor(mix / 3 ** (i * 3 + j)) % 3
+        db.roleBook.overwritesSet(at, target, state === 1 ? ["ViewRoom"] : [], state === 2 ? ["ViewRoom"] : [])
+      }),
+    )
+    const layers = scopes.map((at) => db.roleBook.overwritesGet(at))
+    const now = db.roleBook.list(groupId)
+    for (const m of db.members.filter((x) => x.groupId === groupId && x.memberId !== db.meId))
+      assert.strictEqual(
+        mayWith(now, layers, { roleIds: m.roleIds, memberId: m.memberId }, "ViewRoom"),
+        db.roleBook.roomPermissions(inside, m.memberId).includes("ViewRoom"),
+        `${m.memberId} ${mix}`,
+      )
+  }
 })
 
 it("the changes a Room makes are counted one permission at a time, who sees it aside", () => {

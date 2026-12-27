@@ -1,5 +1,5 @@
 // Adding a Room: its name, what it is for, who sees it and where it stands.
-import { can, channelsOn, type GroupView, isRoomName, roomNameInput } from "@nawah/client"
+import { can, channelsOn, type GroupView, isRoomName, roomNameInput, roomSight } from "@nawah/client"
 import type { RoomKind } from "@nawah/contracts"
 import { useState } from "react"
 import { navigate, roomHref } from "../../app/nav.ts"
@@ -11,6 +11,7 @@ import { useRoomActions } from "./roomActions.ts"
 import { KIND_ICON } from "./RoomIcon.tsx"
 import { PeoplePick } from "./settings/PeoplePick.tsx"
 import { SectionPick } from "./settings/RoomPage.tsx"
+import { sectionScope, useOverwrites } from "./settings/useOverwrites.ts"
 import { useRoles } from "./useRoles.ts"
 
 const KINDS: ReadonlyArray<RoomKind> = ["chat", "announcements", "forum"]
@@ -19,7 +20,8 @@ export const AddRoomSheet = ({ view, open, onClose }: { view: GroupView; open: b
   const { store } = useSessionState()
   const toast = useToast()
   const act = useRoomActions(view.group.id)
-  const roles = useRoles(view.group.id).filter((r) => !r.everyone)
+  const allRoles = useRoles(view.group.id)
+  const roles = allRoles.filter((r) => !r.everyone)
   const [name, setName] = useState("")
   const [kind, setKind] = useState<RoomKind>("chat")
   const [some, setSome] = useState(false)
@@ -28,6 +30,9 @@ export const AddRoomSheet = ({ view, open, onClose }: { view: GroupView; open: b
   const [picking, setPicking] = useState(false)
   const [bad, setBad] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const manages = can(view.myPermissions, "ManageRoles")
+  const above = useOverwrites(view, open && manages && sectionId ? sectionScope(sectionId) : null)
+  const closed = allRoles.length > 0 && !roomSight(allRoles, [above.rows], () => []).all
   const ids = (k: "role" | "member") => who.flatMap((x) => (x.startsWith(`${k}:`) ? [x.slice(k.length + 1)] : []))
   const add = () => {
     if (busy) return
@@ -98,12 +103,21 @@ export const AddRoomSheet = ({ view, open, onClose }: { view: GroupView; open: b
               onPick={setKind}
             />
           </Section>
-          <Section title={t("gs.whoSees")} {...(some ? { hint: t("gs.seeSomeText") } : {})}>
+          <Section
+            title={t("gs.whoSees")}
+            {...(some
+              ? { hint: t("gs.seeSomeText") }
+              : closed
+                ? { hint: t("gs.sectionClosed") }
+                : sectionId && !manages
+                  ? { hint: t("gs.sectionMaybe") }
+                  : {})}
+          >
             <Segmented
               label={t("gs.whoSees")}
               value={some ? "some" : "all"}
               options={[
-                { value: "all", label: t("gs.seeAll") },
+                { value: "all", label: t(closed ? "gs.seeSection" : "gs.seeAll") },
                 { value: "some", label: t("gs.seeSome") },
               ]}
               onPick={(v) => setSome(v === "some")}

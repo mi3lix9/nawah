@@ -1,5 +1,17 @@
 // Getting people into a Group: adding those I know, a link for anyone else, and a Bot.
-import { botDot, can, type GroupView, isWorkspace, mayJoin, sameId, shownName } from "@nawah/client"
+import {
+  botDot,
+  can,
+  type GroupView,
+  isCapped,
+  isWorkspace,
+  keepMembers,
+  knownMembers,
+  mayJoin,
+  memberOf,
+  sameId,
+  shownName,
+} from "@nawah/client"
 import { MAX_ADD_PEOPLE, type PersonWithStatus } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openNewBot, openSheet } from "../../app/ui.ts"
@@ -49,6 +61,7 @@ export const InviteSheet = ({
           if (added.length > 0) toast(t("gs.addedPeople", { count: added.length }))
           setLeft(picked.filter((p) => skipped.includes(p.person.id)))
           setPicked([])
+          if (added.length + skipped.length === 0) toast(t("gs.alreadyIn"))
           if (skipped.length === 0) onClose()
         },
         (e: Error) => toast(e.message),
@@ -131,7 +144,22 @@ const People = ({
   const { store } = useSessionState()
   const { find, search, found, asked } = usePeopleSearch()
   useEffect(() => void loadContactsList(session).catch(() => {}), [session])
-  const inside = new Set<string>(view.members.map((m) => m.memberId))
+  const inside = new Set<string>(knownMembers(store, view.group.id).map((m) => m.memberId))
+  // A capped Group's list doesn't have everyone: the server says who of those found is in it.
+  const ask = asked && isCapped(view) ? find.trim() : ""
+  useEffect(() => {
+    if (ask === "") return
+    const groupId = view.group.id
+    const timer = setTimeout(
+      () =>
+        session.call("groups.memberPage", { groupId, query: ask, after: null, limit: 100 }).then(
+          (p) => session.update((s) => keepMembers(s, groupId, p.members)),
+          () => {},
+        ),
+      200,
+    )
+    return () => clearTimeout(timer)
+  }, [session, ask, view.group.id])
   const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
   const known = [...picked, ...recentPeople(store, 20), ...store.contacts]
   const people = (asked ? found : known).filter(
@@ -203,7 +231,7 @@ const Bots = ({ view, close }: { view: GroupView; close: () => void }) => {
       <RowGroup className="bg-field">
         {store.bots.length === 0 ? <p className="m-0 p-3 text-sub text-muted">{t("addBot.none")}</p> : null}
         {store.bots.map((b) => {
-          const here = view.members.some((m) => (m.memberId as string) === b.bot.id)
+          const here = memberOf(store, groupId, b.bot.id) !== undefined
           const may = mayJoin(b.bot, groupId)
           return (
             <Row

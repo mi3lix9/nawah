@@ -1,5 +1,5 @@
 // Picking people (and Bots, and roles) from a Group in a sheet: found by name, drawn a part at a time.
-import type { GroupView } from "@nawah/client"
+import { type GroupView, knownMembers } from "@nawah/client"
 import type { Role } from "@nawah/contracts"
 import { useMemo, useState } from "react"
 import { t } from "../../../i18n.ts"
@@ -20,10 +20,11 @@ export const useMemberRows = (view: GroupView, find: string, keep: (m: Member) =
   const pages = useMemberPages(view, find, large)
   const members = large ? (pages.found?.people ?? null) : all.members
   const rows = useMemo(
-    () => (members ? memberRows(memberItems(store, members, view.members, [], large ? "" : find)) : []),
+    () =>
+      members ? memberRows(memberItems(store, members, knownMembers(store, view.group.id), [], large ? "" : find)) : [],
     // Of the store it reads only who is here, which a picker doesn't show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [members, view.members, large, find],
+    [members, view.members, store.pageMembers[view.group.id], large, find],
   )
   return {
     rows: rows.filter(keep),
@@ -51,7 +52,7 @@ export const useMembersById = (view: GroupView, ids: ReadonlyArray<string>) => {
               people: members.people.filter((p) => wanted.has(p.person.id)),
               bots: members.bots.filter((b) => wanted.has(b.bot.id)),
             },
-            view.members,
+            knownMembers(store, view.group.id),
             [],
           ),
         )

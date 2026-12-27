@@ -1,44 +1,48 @@
 // What people can do in one Room, or in the Rooms of a Section: the Group's answer for each permission, and a different
 // one where it is wanted.
 import {
+  accessRow,
+  type AccessLayers,
+  type AccessTarget,
   can,
   canEditRole,
   type GroupView,
+  mayWith,
+  memberOf,
   myTopPosition,
   type OverwriteState,
   overwriteState,
   topPositionOf,
   withOverwriteState,
 } from "@nawah/client"
-import type { OverwriteScope, Permission, Role } from "@nawah/contracts"
+import type { OverwriteScope, Permission } from "@nawah/contracts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Chip, Choice, Icon, Row, RowGroup, Sheet } from "../../../ui/index.ts"
 import { useRoomActions } from "../roomActions.ts"
+import { useSight } from "../sight.tsx"
 import { useRoles } from "../useRoles.ts"
 import { flagWords, ROOM_CAN } from "./flags.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
 import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { RoomGone } from "./RoomPage.tsx"
-import { useOverwrites } from "./useOverwrites.ts"
+import { sectionScope, useOverwrites } from "./useOverwrites.ts"
 
-type Target = { readonly kind: "role" | "member"; readonly id: string }
+type Target = AccessTarget
 const same = (a: Target, b: Target) => a.kind === b.kind && a.id === b.id
-
-/** What the Group's roles say: for a role what everyone may and itself adds, for a person all their roles. */
-const inGroup = (roles: ReadonlyArray<Role>, held: ReadonlyArray<string>, flag: Permission) =>
-  roles.some(
-    (r) =>
-      (r.everyone || held.includes(r.id)) && (r.permissions.includes(flag) || r.permissions.includes("Administrator")),
-  )
 
 export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: OverwriteScope }) => {
   const { store } = useSessionState()
   const groupId = view.group.id
   const act = useRoomActions(groupId)
   const roles = useRoles(groupId)
-  const { rows, ready, failed, retry } = useOverwrites(scope)
+  const sight = useSight(view)
+  const { rows, ready: own, failed, retry } = useOverwrites(view, scope)
+  // A Room starts from what its Section says.
+  const above = scope.kind === "room" ? view.rooms.find((r) => r.room.id === scope.id)?.room.sectionId : null
+  const parent = useOverwrites(view, above ? sectionScope(above) : null)
+  const ready = own && (!above || parent.ready)
   const [picked, setPicked] = useState<Target | null>(null)
   const [extra, setExtra] = useState<ReadonlyArray<Target>>([])
   const { rows: people } = useMembersById(
@@ -56,7 +60,14 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
   if (!ready || !everyone)
     return (
       <Page title={t("gs.roomCan")} nested>
-        <Waiting failed={failed} title={t("gs.permsFailed")} retry={retry} />
+        <Waiting
+          failed={failed || parent.failed}
+          title={t("gs.permsFailed")}
+          retry={() => {
+            retry()
+            if (above) parent.retry()
+          }}
+        />
       </Page>
     )
   const all: Target = { kind: "role", id: everyone.id }
@@ -75,12 +86,31 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
   const editable =
     can(view.myPermissions, "ManageRoles") &&
     (role ? canEditRole(store, groupId, role) : topPositionOf(store, groupId, now.id) < myTopPosition(store, groupId))
-  const held = role ? [role.id as string] : (view.members.find((m) => m.memberId === now.id)?.roleIds ?? [])
+  const held = role ? [role.id as string] : (memberOf(store, groupId, now.id)?.roleIds ?? [])
   const row = rows.find((r) => same(r.target as Target, now))
   const mine = view.rooms.find((r) => r.room.id === scope.id)?.myPermissions ?? view.myPermissions
-  const answer = (f: Permission) => t(inGroup(roles, held, f) ? "gs.yes" : "gs.no")
-  const set = (f: Permission, state: OverwriteState) =>
-    void act.setAccess(scope, { target: now as never, ...withOverwriteState(row, f, state) })
+  /** Without a row of their own here: what the Group, the Section and the rows of the others give. */
+  const others: AccessLayers = [parent.rows, rows.filter((r) => !same(r.target, now))]
+  const who = { roleIds: same(now, all) ? [] : held, ...(now.kind === "member" ? { memberId: now.id } : {}) }
+  const answer = (f: Permission) => t(mayWith(roles, others, who, f) ? "gs.yes" : "gs.no")
+  const set = (f: Permission, state: OverwriteState) => {
+    const change = (list: typeof rows) => ({
+      target: now as never,
+      ...withOverwriteState(accessRow(list, now), f, state),
+    })
+    const run = () => void act.setAccess(scope, change)
+    if (f !== "ViewRoom") return run()
+    sight.ask(
+      { _tag: "Row", scope, make: (layers) => change(layers.at(-1)!) },
+      { title: t("gs.sight.title"), action: t("gs.sight.do"), run },
+    )
+  }
+  /** Closing a Room to everyone also closes it to me, unless I can do everything. */
+  const locked = (f: Permission) =>
+    f === "ViewRoom" &&
+    same(now, all) &&
+    !can(view.myPermissions, "Administrator") &&
+    mayWith(roles, [parent.rows, rows], { roleIds: [] }, f)
   const here = (state: OverwriteState) => t(state === "allow" ? "gs.yesHere" : "gs.noHere")
   return (
     <Page title={t("gs.roomCan")} nested>
@@ -131,20 +161,23 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
             options={[
               {
                 value: "inherit",
-                label: t("gs.sameAsGroup"),
+                label: t(parent.rows.length > 0 ? "gs.sameAsSection" : "gs.sameAsGroup"),
                 sub: t("gs.sameIs", { answer: answer(lastFlag) }),
               },
               // I can only allow what I may do here myself.
               ...(mine.includes(lastFlag) || overwriteState(row, lastFlag) === "allow"
                 ? [{ value: "allow" as const, label: t("gs.yesHere") }]
                 : []),
-              { value: "deny", label: t("gs.noHere") },
+              ...(locked(lastFlag) ? [] : [{ value: "deny" as const, label: t("gs.noHere") }]),
             ]}
             onPick={(state) => {
               setFlag(null)
               set(lastFlag, state)
             }}
           />
+          {locked(lastFlag) ? (
+            <p className="m-0 px-1 text-meta text-muted">{t("gs.cantClose", { flag: t("perm.flag.Administrator") })}</p>
+          ) : null}
         </div>
       </Sheet>
       <Sheet
@@ -174,6 +207,7 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
           />
         </div>
       </Sheet>
+      {sight.dialog}
     </Page>
   )
 }

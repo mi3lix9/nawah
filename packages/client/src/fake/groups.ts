@@ -30,7 +30,7 @@ const SECTIONS = [
   ["Help", "🙋", 11],
 ] as const
 
-/** City Runners: 1,248 Members, 100 Rooms in six Sections. */
+/** City Runners: 1,248 Members, two of them admins, 100 Rooms in six Sections. */
 export const seedBigGroup = (db: FakeDb, people = 1248) => {
   const now = db.now()
   const groupId = "g_big" as GroupId
@@ -65,7 +65,8 @@ export const seedBigGroup = (db: FakeDb, people = 1248) => {
       custom: null,
       lastSeen: null,
     })
-    join(id, "member")
+    // One admin who joined after the 500 the server gives at once.
+    join(id, i === 900 ? "admin" : "member")
   }
   db.addRoom(groupId, "general", null, "Everything about running", "💬")
   SECTIONS.forEach(([name, icon, count], s) => {

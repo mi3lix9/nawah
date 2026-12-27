@@ -13,7 +13,7 @@ const make = (session: Session, groupId: string, o: InviteOptions) =>
   session.call("groups.createInvite", { groupId: groupId as never, expiresInMs: o.days * DAY, maxUses: o.uses })
 
 /** The links that work, and the one to send now. */
-export const useInvites = (groupId: string) => {
+export const useInvites = (groupId: string, makes: boolean) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
@@ -22,7 +22,8 @@ export const useInvites = (groupId: string) => {
   const [people, setPeople] = useState<ReadonlyArray<PersonWithStatus>>([])
   const [next, setNext] = useState<InviteCursor | null>(null)
   const [mine, setMine] = useState<Invite | null>(null)
-  const [state, setState] = useState<"loading" | "ready" | "failed" | "stopped">("loading")
+  /** `list`: I may see and stop the links here, but make none. */
+  const [state, setState] = useState<"loading" | "ready" | "failed" | "stopped" | "list">("loading")
   const [listFailed, setListFailed] = useState(false)
   const load = (after: InviteCursor | null) =>
     session.call("groups.invites", { groupId: groupId as never, after, limit: PART }).then((page) => {
@@ -47,6 +48,7 @@ export const useInvites = (groupId: string) => {
     setListFailed(false)
     void load(null).then(
       (invites) => {
+        if (!makes) return setState("list")
         const one = usable(invites, me, Date.now())
         if (!one) return another(USUAL)
         setMine(one)
@@ -55,11 +57,12 @@ export const useInvites = (groupId: string) => {
       // An older server has no list; a link can still be made.
       () => {
         setListFailed(true)
+        if (!makes) return setState("list")
         return another(USUAL)
       },
     )
   }
-  useEffect(start, [session, groupId])
+  useEffect(start, [session, groupId, makes])
   return {
     state,
     mine,

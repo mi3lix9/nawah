@@ -4,7 +4,10 @@ import {
   botDot,
   botStateWords,
   customOf,
+  knownMembers,
   mayOpenBotChat,
+  MEMBER_CAP,
+  memberOf as memberIn,
   presenceOf,
   sameId,
   statusWords,
@@ -51,7 +54,6 @@ const roomOf = (store: Store, conversationId: string) => {
 const memberOf = (store: Store, conversationId: string, id: string): Member | null => {
   const room = roomOf(store, conversationId)
   const groupId = room?.conversation.groupId
-  const roles = groupId ? (store.groups[groupId]?.members ?? []) : []
   for (const { members } of [
     ...(room ? [room] : []),
     ...Object.values(store.conversations),
@@ -61,7 +63,7 @@ const memberOf = (store: Store, conversationId: string, id: string): Member | nu
     const bots = members.bots.filter((m) => sameId(m.bot.id, id))
     if (people.length + bots.length === 0) continue
     const [m] = memberRows(memberItems(store, { people, bots }, [], []))
-    const role = roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
+    const role = (groupId ? memberIn(store, groupId, id)?.role : undefined) ?? "member"
     return m?.kind === "person" ? { ...m, role } : (m ?? null)
   }
   return null
@@ -377,11 +379,15 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
   const groupId = room?.conversation.groupId ?? null
   const roles = useRoles(groupId)
   const inGroup = groupId ? store.groups[groupId]?.members : undefined
+  const paged = groupId ? store.pageMembers[groupId] : undefined
+  // The server gives as many here; a Room can have more.
+  const capped = room !== undefined && room.members.people.length + room.members.bots.length >= MEMBER_CAP
   const items = useMemo(
-    () => (room ? memberItems(store, room.members, inGroup ?? [], roles) : []),
+    () =>
+      room ? memberItems(store, room.members, groupId ? knownMembers(store, groupId) : [], roles, "", capped) : [],
     // Of the store it reads only who is here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [room?.members, inGroup, roles, store.presence],
+    [room?.members, inGroup, paged, capped, roles, store.presence],
   )
   if (!room) return null
   const hide = () => {
@@ -402,7 +408,13 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
         initialRowCount={20}
         style={{ flex: 1 }}
         header={<KeepLive />}
-        footer={<div className="h-4" />}
+        footer={
+          capped ? (
+            <p className="m-0 p-4 text-meta text-muted">{t("gs.firstMembers", { count: MEMBER_CAP })}</p>
+          ) : (
+            <div className="h-4" />
+          )
+        }
         renderItem={(x) => (
           <PanelItem x={x} store={store} conversationId={conversationId} over={!canDock} ask={setAsked} />
         )}

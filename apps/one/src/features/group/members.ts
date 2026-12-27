@@ -1,18 +1,20 @@
 // Who is in a Group, for the screens that list them. Up to LARGE everyone comes at once, with who is here now; a larger
 // Group comes a part at a time, and the server looks for a name. Shared by the pages beside each other.
-import type { GroupView } from "@nawah/client"
-import type { ConversationMembers, MemberCursor } from "@nawah/contracts"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { type GroupView, isCapped, keepMembers } from "@nawah/client"
+import type { MemberCursor } from "@nawah/contracts"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
+import { memberPager, type PagerState, type People, unite } from "./memberPager.ts"
 
 const LARGE = 200
 /** The most the server gives at once. */
 const PART = 100
+/** Changes this close together are read as one. */
+const SETTLE = 300
 
-export const isLarge = (view: GroupView) => view.members.length > LARGE
+export const isLarge = (view: GroupView) => isCapped(view) || view.members.length > LARGE
 
-type People = Pick<ConversationMembers, "people" | "bots">
 interface Loaded {
   /** Everyone, or of a large Group those who came so far. */
   readonly members: People | null
@@ -38,20 +40,15 @@ const write = (session: Session, groupId: string, next: Loaded) => {
   for (const f of listeners) f()
 }
 
-const unite = (a: People | null, b: People): People => {
-  if (a === null) return b
-  const people = new Set(b.people.map((p) => p.person.id))
-  const bots = new Set(b.bots.map((x) => x.bot.id))
-  return {
-    people: [...a.people.filter((p) => !people.has(p.person.id)), ...b.people],
-    bots: [...a.bots.filter((x) => !bots.has(x.bot.id)), ...b.bots],
-  }
-}
 const idsOf = (p: People | null) =>
   new Set<string>([...(p?.people ?? []).map((x) => x.person.id), ...(p?.bots ?? []).map((x) => x.bot.id)])
 
+/** Its members go to the store too, with their roles: a large Group's own list leaves people out. */
 const page = (session: Session, view: GroupView, query: string, after: MemberCursor | null) =>
-  session.call("groups.memberPage", { groupId: view.group.id, query, after, limit: PART })
+  session.call("groups.memberPage", { groupId: view.group.id, query, after, limit: PART }).then((p) => {
+    session.update((s) => keepMembers(s, view.group.id, p.members))
+    return p
+  })
 
 const load = (session: Session, view: GroupView) => {
   const groupId = view.group.id
@@ -88,103 +85,118 @@ export const useMembers = (view: GroupView) => {
   }
 }
 
+const onward = (session: Session, view: GroupView, next: MemberCursor) =>
+  page(session, view, "", next).then(
+    (p) => {
+      const now = read(session, view.group.id)
+      write(session, view.group.id, { ...now, members: unite(now.members, p.profiles), next: p.next })
+    },
+    () => write(session, view.group.id, { ...read(session, view.group.id), failed: true }),
+  )
+
 /** Loads parts of a large Group until these are among them, or everyone is. */
 export const useWanted = (view: GroupView, ids: ReadonlyArray<string>) => {
   const session = useSession()
   const loaded = useSyncExternalStore(subscribe, () => read(session, view.group.id))
   const known = idsOf(loaded.members)
-  const lacking = isLarge(view) && loaded.next !== null && !loaded.failed && ids.some((id) => !known.has(id))
+  const unknown = isLarge(view) && loaded.members !== null && !loaded.failed && ids.some((id) => !known.has(id))
+  const lacking = unknown && loaded.next !== null
+  // Everyone was read, and then the Group changed: someone new is among them.
+  const late = unknown && loaded.next === null && loaded.of !== view.members
+  useEffect(() => {
+    if (late) load(session, view)
+  }, [session, late, view])
   const next = loaded.next
   useEffect(() => {
     if (!lacking || next === null) return
-    page(session, view, "", next).then(
-      (p) => {
-        const now = read(session, view.group.id)
-        write(session, view.group.id, { ...now, members: unite(now.members, p.profiles), next: p.next })
-      },
-      () => write(session, view.group.id, { ...read(session, view.group.id), failed: true }),
-    )
+    void onward(session, view, next)
     // One part at a time: its answer moves `next`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, lacking, next])
   return lacking
 }
 
-interface Found {
-  readonly key: string
-  readonly people: People
-  readonly order: ReadonlyArray<string>
-  readonly total: number
-  readonly next: MemberCursor | null
+/** For a capped Group: reading the members it leaves out, as far as I want to look. null: everyone is known. */
+export const useReadOn = (view: GroupView) => {
+  const session = useSession()
+  const loaded = useSyncExternalStore(subscribe, () => read(session, view.group.id))
+  const [busy, setBusy] = useState(false)
+  if (!isCapped(view) || loaded.members === null || loaded.next === null) return null
+  const next = loaded.next
+  return {
+    busy,
+    read: loaded.members.people.length + loaded.members.bots.length,
+    more: () => {
+      setBusy(true)
+      void onward(session, view, next).finally(() => setBusy(false))
+    },
+  }
 }
 
-/** A large Group's members whose name or handle has `find`, in the order they joined; more on `loadMore`. */
-export const useMemberPages = (view: GroupView, find: string, on: boolean) => {
+/** How many are in the Group, Bots too; null until a capped one was asked. */
+export const useMemberTotal = (view: GroupView | undefined): number | null => {
   const session = useSession()
-  const query = find.trim().replace(/^@/, "")
-  const key = `${view.group.id} ${query}`
-  const [found, setFound] = useState<Found | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [tries, setTries] = useState(0)
+  const [total, setTotal] = useState<{ readonly id: string; readonly n: number } | null>(null)
+  const capped = view !== undefined && isCapped(view)
   useEffect(() => {
-    if (!on) return
+    if (!view || !capped) return
     let live = true
-    // Typing asks once it pauses.
     const timer = setTimeout(
       () =>
-        page(session, view, query, null).then(
-          (p) => {
-            if (!live) return
-            setFailed(null)
-            setFound({
-              key,
-              people: p.profiles,
-              order: p.members.map((m) => m.memberId),
-              total: p.total,
-              next: p.next,
-            })
-          },
-          () => live && setFailed(key),
+        session.call("groups.memberPage", { groupId: view.group.id, query: "", after: null, limit: 1 }).then(
+          (p) => live && setTotal({ id: view.group.id, n: p.total }),
+          () => {},
         ),
-      query === "" ? 0 : 200,
+      SETTLE,
     )
     return () => {
       live = false
       clearTimeout(timer)
     }
-    // Asked again when the Group has another number of members, not at every change of one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, key, on, tries, view.members.length])
-  const loadMore = () => {
-    if (busy || !found?.next || found.key !== key) return
-    setBusy(true)
-    page(session, view, query, found.next)
-      .then(
-        (p) =>
-          setFound(
-            (f) =>
-              f && {
-                ...f,
-                people: unite(f.people, p.profiles),
-                order: [...f.order, ...p.members.map((m) => m.memberId)],
-                next: p.next,
-              },
-          ),
-        // It stays where it is; reaching the end again tries again.
-        () => {},
-      )
-      .finally(() => setBusy(false))
-  }
-  // While another name is looked for, the last answer stays.
+  }, [session, capped, view?.members])
+  if (!view) return null
+  return capped ? (total?.id === view.group.id ? total.n : null) : view.members.length
+}
+
+const NONE: PagerState = { found: null, query: "", failed: false }
+
+/** A large Group's members whose name or handle has `find`, in the order they joined; more on `loadMore`. */
+export const useMemberPages = (view: GroupView, find: string, on: boolean) => {
+  const session = useSession()
+  const groupId = view.group.id
+  const query = find.trim().replace(/^@/, "")
+  const [state, setState] = useState(NONE)
+  const pager = useMemo(
+    () =>
+      memberPager({
+        ask: (q, after) => session.call("groups.memberPage", { groupId, query: q, after, limit: PART }),
+        say: setState,
+        keep: (members) => session.update((s) => keepMembers(s, groupId, members)),
+      }),
+    [session, groupId],
+  )
+  useEffect(() => {
+    if (!on) return
+    // Typing asks once it pauses.
+    const timer = setTimeout(() => void pager.search(query), query === "" ? 0 : 200)
+    return () => clearTimeout(timer)
+  }, [pager, query, on])
+  // Someone joined, left or got a role: what is loaded is read again, once for changes close together.
+  const seen = useRef(view.members)
+  useEffect(() => {
+    if (!on || seen.current === view.members) return
+    const timer = setTimeout(() => {
+      seen.current = view.members
+      void pager.refresh()
+    }, SETTLE)
+    return () => clearTimeout(timer)
+  }, [pager, on, view.members])
   return {
-    found,
-    waiting: found?.key !== key,
-    failed: failed === key,
-    retry: () => {
-      setFailed(null)
-      setTries((n) => n + 1)
-    },
-    loadMore,
+    found: state.found,
+    waiting: state.found?.query !== query,
+    failed: state.failed,
+    retry: () => void pager.retry(),
+    loadMore: pager.more,
   }
 }

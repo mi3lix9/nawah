@@ -1,10 +1,11 @@
 // Group settings › System messages: the Room that says who joined, or none, and who sees who removed someone.
 import type { GroupView } from "@nawah/client"
 import type { RemoverShown, SystemMessageSettings } from "@nawah/contracts"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { iso, t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { Choice, Row, RowGroup, Section, Sheet, useToast } from "../../../ui/index.ts"
+import { editsOf } from "../edits.ts"
 import { KIND_ICON, RoomGlyph } from "../RoomIcon.tsx"
 import { Lead, Page, Waiting } from "./Page.tsx"
 
@@ -26,14 +27,28 @@ export const MessagesPage = ({ view }: { view: GroupView }) => {
   // Ids are in the order of time: the smallest is the Group's first Room, where the other lines go.
   const first = rooms.reduce<(typeof rooms)[number] | null>((a, r) => (a === null || r.id < a.id ? r : a), null)
   const joinRoom = rooms.find((r) => r.id === settings?.joinRoomId)
-  const save = (next: SystemMessageSettings) => {
-    const was = settings
-    setAsking(null)
-    setSettings(next)
-    session.call("groups.setSystemMessages", { groupId, ...next }).then(setSettings, (e: Error) => {
-      setSettings(was)
-      toast(e.message)
+  const shown = useRef(settings)
+  shown.current = settings
+  const edits = useMemo(() => {
+    const read = () => session.call("groups.systemMessages", { groupId })
+    return editsOf<SystemMessageSettings>({
+      get: () => shown.current!,
+      show: setSettings,
+      // Both go together: the one I didn't touch is what it is now, not what it was when the page opened.
+      send: async (next, was) => {
+        const now = await read()
+        return session.call("groups.setSystemMessages", {
+          groupId,
+          joinRoomId: next.joinRoomId === was.joinRoomId ? now.joinRoomId : next.joinRoomId,
+          showRemover: next.showRemover === was.showRemover ? now.showRemover : next.showRemover,
+        })
+      },
+      read,
     })
+  }, [session, groupId])
+  const save = (patch: Partial<SystemMessageSettings>) => {
+    setAsking(null)
+    void edits.change((s) => ({ ...s, ...patch })).then((e) => e && toast(e.message))
   }
   const named = (name: string) => t("gs.inRoom", { room: iso(`#${name}`) })
   return (
@@ -79,7 +94,7 @@ export const MessagesPage = ({ view }: { view: GroupView }) => {
                 ...(r.icon ? { lead: <RoomGlyph icon={r.icon} size={20} /> } : { icon: KIND_ICON[r.kind] }),
               })),
             ]}
-            onPick={(v) => settings && save({ ...settings, joinRoomId: v === NONE ? null : (v as never) })}
+            onPick={(v) => save({ joinRoomId: v === NONE ? null : (v as never) })}
           />
         </div>
       </Sheet>
@@ -99,7 +114,7 @@ export const MessagesPage = ({ view }: { view: GroupView }) => {
               value,
               label: t(`gs.remover.${value}`),
             }))}
-            onPick={(showRemover) => settings && save({ ...settings, showRemover })}
+            onPick={(showRemover) => save({ showRemover })}
           />
         </div>
       </Sheet>

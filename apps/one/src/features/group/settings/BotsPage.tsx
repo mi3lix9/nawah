@@ -11,8 +11,9 @@ import { Button, Choice, Empty, Icon, Row, RowGroup, Sheet, useToast } from "../
 import { useLoad } from "../../agents/data.ts"
 import { modeWord } from "../../bot/settings/modes.tsx"
 import { BotAvatar } from "../../shell/avatars.tsx"
-import { AskMember, type Asked } from "../MemberActions.tsx"
+import { AskMember, type Asked, botNeeds, mayRemoveBots, useCanAct } from "../MemberActions.tsx"
 import { Lead, Page, Waiting } from "./Page.tsx"
+import { useMembersById } from "./PeoplePick.tsx"
 
 const load = (session: Session, groupId: string) =>
   session.run((call) => loadGroupBots(call, groupId as GroupBot["groupId"])).then(session.update)
@@ -32,10 +33,13 @@ export const BotsPage = ({ view }: { view: GroupView }) => {
   const toast = useToast()
   const groupId = view.group.id
   const { error, retry } = useLoad(groupId, load)
+  const may = useCanAct(groupId)
   const [openId, setOpenId] = useState<string | null>(null)
   const [asked, setAsked] = useState<Asked | null>(null)
   const bots = groupBotsOf(store, groupId)
   const open = bots?.find((b) => b.botId === openId)
+  // Its role here says whether I may remove it.
+  const { loading } = useMembersById(view, open ? [open.botId] : [])
   const add = can(view.myPermissions, "AddBots") ? (
     <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId, first: "bots" })}>
       <Icon name="plus" size={18} />
@@ -108,17 +112,21 @@ export const BotsPage = ({ view }: { view: GroupView }) => {
                 limit(open, v === NONE ? null : (v as RuntimeMode))
               }}
             />
-            <RowGroup className="bg-field">
-              <Row
-                icon="userMinus"
-                tone="danger"
-                label={t("gs.removeMember")}
-                onClick={() => {
-                  setOpenId(null)
-                  setAsked({ what: "remove", id: open.botId, name: open.displayName })
-                }}
-              />
-            </RowGroup>
+            {may.remove(open.botId) ? (
+              <RowGroup className="bg-field">
+                <Row
+                  icon="userMinus"
+                  tone="danger"
+                  label={t("gs.removeMember")}
+                  onClick={() => {
+                    setOpenId(null)
+                    setAsked({ what: "remove", id: open.botId, name: open.displayName })
+                  }}
+                />
+              </RowGroup>
+            ) : loading ? null : (
+              <p className="m-0 px-3 text-meta text-muted">{mayRemoveBots(view) ? t("gs.higher") : botNeeds()}</p>
+            )}
           </div>
         ) : null}
       </Sheet>

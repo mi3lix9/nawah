@@ -1,9 +1,21 @@
 // Group settings › Summaries: what I want of them, and for whoever manages the Bots which one may read the Group.
-import { can, directory, groupSettingOf, type GroupView, summariesOn, whoOf } from "@nawah/client"
+import {
+  can,
+  directory,
+  groupBotsOf,
+  groupSettingOf,
+  type GroupView,
+  isCapped,
+  knownMembers,
+  loadGroupBots,
+  summariesOn,
+  whoOf,
+} from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { useEffect } from "react"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
+import type { Session } from "../../../session/session.ts"
 import { Empty, Row, RowGroup, Section, useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
@@ -17,6 +29,9 @@ const CHOICES = [
   ["nowLine", "chat"],
 ] as const
 
+const loadBots = (session: Session, groupId: string) =>
+  session.run((call) => loadGroupBots(call, groupId as never)).then(session.update)
+
 export const SummariesPage = ({ view }: { view: GroupView }) => {
   const session = useSession()
   const { store } = useSessionState()
@@ -25,9 +40,16 @@ export const SummariesPage = ({ view }: { view: GroupView }) => {
   const on = summariesOn(store)
   const manages = on && can(view.myPermissions, "ManageBots")
   const { error, retry } = useLoad(on ? groupId : null, loadMine)
+  // A capped Group's own list may leave a Bot out.
+  useLoad(manages && isCapped(view) ? groupId : null, loadBots)
   const { rows } = useMembersById(
     view,
-    view.members.map((m) => m.memberId as string).filter((id) => isBotMember(id as never)),
+    [
+      ...new Set([
+        ...knownMembers(store, groupId).map((m) => m.memberId as string),
+        ...(groupBotsOf(store, groupId) ?? []).map((b) => b.botId as string),
+      ]),
+    ].filter((id) => isBotMember(id as never)),
   )
   const bots = rows.flatMap((m) => (m.kind === "bot" ? [m.b] : []))
   const ids = manages ? bots.map((b) => b.bot.id).join(" ") : ""

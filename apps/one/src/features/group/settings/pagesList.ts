@@ -12,6 +12,8 @@ export interface PageEntry {
   readonly sub?: AllKey
   /** The permission it needs. */
   readonly needs?: Permission
+  /** Or this one instead. */
+  readonly orNeeds?: Permission
   /** The server has it. */
   readonly on?: (store: Store) => boolean
 }
@@ -22,7 +24,7 @@ export const PAGES: ReadonlyArray<{ readonly title: AllKey; readonly pages: Read
     pages: [
       { page: "members", icon: "users", label: "gs.members" },
       { page: "roles", icon: "shield", label: "gs.roles" },
-      { page: "invite", icon: "link", label: "gs.inviteLink", needs: "CreateInvites" },
+      { page: "invite", icon: "link", label: "gs.inviteLink", needs: "CreateInvites", orNeeds: "ManageGroup" },
       { page: "banned", icon: "ban", label: "gs.banned", needs: "BanMembers" },
     ],
   },
@@ -52,6 +54,9 @@ export const PAGES: ReadonlyArray<{ readonly title: AllKey; readonly pages: Read
   },
 ]
 
+export const opens = (view: GroupView, p: PageEntry) =>
+  !p.needs || can(view.myPermissions, p.needs) || (p.orNeeds !== undefined && can(view.myPermissions, p.orNeeds))
+
 export const entryOf = (page: GroupPage): PageEntry | undefined =>
   PAGES.flatMap((x) => x.pages).find((x) => x.page === page)
 
@@ -62,7 +67,7 @@ export const pagesFor = (view: GroupView, store: Store, find: string, say: (key:
     title,
     pages: pages.filter(
       (p) =>
-        (!p.needs || can(view.myPermissions, p.needs)) &&
+        opens(view, p) &&
         (!p.on || p.on(store)) &&
         (q === "" || [p.label, ...(p.sub ? [p.sub] : [])].some((k) => say(k).toLowerCase().includes(q))),
     ),

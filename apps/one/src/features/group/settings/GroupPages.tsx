@@ -14,7 +14,7 @@ import { InvitePage } from "./InvitePage.tsx"
 import { MembersPage } from "./MembersPage.tsx"
 import { MessagesPage } from "./MessagesPage.tsx"
 import { Denied, Loading, Page, allowed } from "./Page.tsx"
-import { entryOf } from "./pagesList.ts"
+import { entryOf, opens } from "./pagesList.ts"
 import { RoomAccessPage } from "./RoomAccessPage.tsx"
 import { RoomCanPage } from "./RoomCanPage.tsx"
 import { RoomPage } from "./RoomPage.tsx"
@@ -41,8 +41,7 @@ export const GroupPages = ({ route }: { route: Route }) => {
         <Loading />
       </Page>
     )
-  if (entry?.needs && !allowed(view, entry.needs))
-    return <Denied view={view} title={t(entry.label)} flag={entry.needs} />
+  if (entry?.needs && !opens(view, entry)) return <Denied view={view} title={t(entry.label)} flag={entry.needs} />
   return <Draw view={view} route={{ ...route, page }} />
 }
 

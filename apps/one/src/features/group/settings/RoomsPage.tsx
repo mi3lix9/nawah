@@ -8,11 +8,13 @@ import { Button, Icon, IconButton, Row, RowGroup } from "../../../ui/index.ts"
 import { useRoomActions } from "../roomActions.ts"
 import { RoomTile } from "../RoomIcon.tsx"
 import { SectionSheet } from "../SectionSheet.tsx"
+import { useSight } from "../sight.tsx"
 import { Moves } from "./Moves.tsx"
 import { Lead, LookOnly, Page } from "./Page.tsx"
 
 export const RoomsPage = ({ view }: { view: GroupView }) => {
   const act = useRoomActions(view.group.id)
+  const sight = useSight(view)
   const [ordering, setOrdering] = useState(false)
   const [section, setSection] = useState<string | null>(null)
   const [moved, setMoved] = useState<{ id: string; by: -1 | 1 } | null>(null)
@@ -27,8 +29,15 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
     return (
       to &&
       (() => {
+        // With the press, not after the question: the row must know before it is drawn in its new place.
         setMoved({ id, by })
-        void act.moveRoom(id, to.sectionId, to.position)
+        const run = () => void act.moveRoom(id, to.sectionId, to.position)
+        const room = rooms.find((r) => r.room.id === id)!.room
+        if (to.sectionId === room.sectionId) return run()
+        sight.ask(
+          { _tag: "Move", room, sectionId: to.sectionId },
+          { title: t("gs.sight.moveTitle"), action: t("gs.sight.move"), run },
+        )
       })
     )
   }
@@ -119,6 +128,7 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
         </div>
       ) : null}
       <SectionSheet view={view} asked={section} onClose={() => setSection(null)} />
+      {sight.dialog}
     </Page>
   )
 }

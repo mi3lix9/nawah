@@ -1,5 +1,5 @@
 // Group settings › Roles: every role, the highest first, in an order arrows change; and making a new one.
-import { can, canEditRole, type GroupView, myTopPosition } from "@nawah/client"
+import { can, canEditRole, type GroupView, isCapped, myTopPosition } from "@nawah/client"
 import type { Permission, Role } from "@nawah/contracts"
 import { useMemo, useState } from "react"
 import { groupSettingsHref, openGroupSettings } from "../../../app/nav.ts"
@@ -29,11 +29,13 @@ export const RolesPage = ({ view }: { view: GroupView }) => {
   const act = useRoleActions(groupId)
   const [ordering, setOrdering] = useState(false)
   const [making, setMaking] = useState(false)
+  // A capped Group's list leaves people out: no number then, rather than a wrong one.
   const counts = useMemo(() => {
+    if (isCapped(view)) return null
     const n = new Map<string, number>()
     for (const m of view.members) for (const r of m.roleIds) n.set(r, (n.get(r) ?? 0) + 1)
     return n
-  }, [view.members])
+  }, [view])
   const manage = can(view.myPermissions, "ManageRoles")
   const top = myTopPosition(store, groupId)
   const listed = roles.filter((r) => !r.everyone).sort((a, b) => b.position - a.position)
@@ -68,7 +70,7 @@ export const RolesPage = ({ view }: { view: GroupView }) => {
               key={r.id}
               lead={<RoleDot role={r} />}
               label={<bdi style={r.color ? { color: roleInk(r) } : {}}>{r.name}</bdi>}
-              sub={roleCount(counts.get(r.id) ?? 0)}
+              {...(counts ? { sub: roleCount(counts.get(r.id) ?? 0) } : {})}
               {...(ordering
                 ? { end: <Moves name={r.name} up={step(r, -1)} down={step(r, 1)} /> }
                 : { href: groupSettingsHref(groupId, "roles", r.id) })}

@@ -1,6 +1,6 @@
 // The list of Group settings: who the Group is, what I do most, and every page by name. With one pane a page itself;
 // beside a page it fills the list pane.
-import { can, isWorkspace } from "@nawah/client"
+import { can, isCapped, isWorkspace } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useRef, useState } from "react"
@@ -28,6 +28,7 @@ import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
 import { useDeleteGroup } from "../deleted.ts"
 import { MuteSheet, useNotify } from "../MuteSheet.tsx"
+import { useMemberTotal } from "../members.ts"
 import { addWords, memberCount } from "../say.ts"
 import { Loading, Offline } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
@@ -70,6 +71,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const [deleting, setDeleting] = useState(false)
   const { remove } = useDeleteGroup()
   const view = store.groups[groupId]
+  const total = useMemberTotal(view)
   const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
   const list = useRef<HTMLDivElement>(null)
   const ready = view !== undefined
@@ -89,12 +91,13 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
       </div>
     )
   const bots = view.members.filter((m) => isBotMember(m.memberId)).length
+  const capped = isCapped(view)
   const people = view.members.length - bots
   const values = {
-    members: view.members.length,
+    members: total,
     roles: roles.length > 1 ? roles.length - 1 : null,
     rooms: view.rooms.length,
-    bots: bots || null,
+    bots: capped ? null : bots || null,
   } as Record<string, number | null | undefined>
   const shown = pagesFor(view, store, find, t)
   const owner = isOwner(view)
@@ -112,7 +115,9 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
                 <h2 dir="auto" className="m-0 pt-2 text-title leading-tight font-bold wrap-anywhere">
                   {view.group.name}
                 </h2>
-                <p className="m-0 text-sub text-muted">{memberCount(people, bots)}</p>
+                <p className="m-0 text-sub text-muted">
+                  {capped ? (total === null ? "" : memberCount(total, 0)) : memberCount(people, bots)}
+                </p>
               </div>
               <div className="flex gap-2 pb-1">
                 {can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots") ? (
@@ -176,7 +181,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         open={deleting}
         onClose={() => setDeleting(false)}
         title={t("gs.deleteGroupTitle", { name: iso(view.group.name) })}
-        text={t("gs.deleteGroupText", { count: people })}
+        text={capped ? t("gs.deleteGroupTextAll") : t("gs.deleteGroupText", { count: people })}
         action={t("gs.deleteGroup")}
         onConfirm={() => void remove(groupId)}
       />

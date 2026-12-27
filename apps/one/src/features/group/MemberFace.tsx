@@ -26,4 +26,9 @@ export const useMemberLine = () => {
 
 /** "Designers · 12" */
 export const headWords = (item: Extract<MemberItem, { kind: "head" }>) =>
-  `${item.title === null ? (item.role?.name ?? "") : t(`gs.${item.title}`)} · ${formatNumber(item.count)}`
+  [
+    item.title === null ? (item.role?.name ?? "") : t(`gs.${item.title}`),
+    item.count === null ? "" : formatNumber(item.count),
+  ]
+    .filter(Boolean)
+    .join(" · ")

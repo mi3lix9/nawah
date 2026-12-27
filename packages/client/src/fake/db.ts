@@ -121,6 +121,7 @@ import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
+import { MEMBER_CAP } from "../roles.ts"
 import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
@@ -512,17 +513,18 @@ export class FakeDb {
   }
 
   private membersOf(conversationId: string): ConversationMembers {
-    const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const all = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    const ids = all.length > MEMBER_CAP ? all.sort().slice(0, MEMBER_CAP) : all
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
       // Bots that wrote here without being members: guests.
       guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => this.bots.has(m) && !ids.includes(m))
+        .filter((m) => this.bots.has(m) && !all.includes(m))
         .map((m) => this.botWithStatus(m)),
       // People who wrote here and have since left or been removed.
       former: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
-        .filter((m) => m.startsWith("p_") && !ids.includes(m) && this.people.has(m))
+        .filter((m) => m.startsWith("p_") && !all.includes(m) && this.people.has(m))
         .map((m) => this.personWithStatus(m)),
     }
   }
@@ -1714,7 +1716,7 @@ export class FakeDb {
           level: this.chats.roomNotify(room.conversationId).level,
           mutedUntil: this.chats.roomNotify(room.conversationId).mutedUntil,
         })),
-      members: this.members.filter((m) => m.groupId === groupId),
+      members: this.firstMembers(groupId),
       me,
       myPermissions,
       channelLinks: this.channels.linksOf(groupId),
@@ -1748,9 +1750,20 @@ export class FakeDb {
     )
   }
 
+  /** As many as the server gives in one answer: the first who joined. */
+  private firstMembers(groupId: string) {
+    return this.members
+      .filter((m) => m.groupId === groupId)
+      .sort((a, b) => a.joinedAt - b.joinedAt || (a.memberId < b.memberId ? -1 : 1))
+      .slice(0, MEMBER_CAP)
+  }
+
   groupMembers(groupId: string): ConversationMembers {
     this.groupInfo(groupId)
-    const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
+    return this.profiles(this.firstMembers(groupId).map((m) => m.memberId))
+  }
+
+  profiles(ids: ReadonlyArray<string>): ConversationMembers {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),

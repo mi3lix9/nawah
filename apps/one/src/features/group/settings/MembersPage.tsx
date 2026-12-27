@@ -1,5 +1,5 @@
 // Group settings › Members: everyone, by role and by who is here, found by name; a press opens the one.
-import type { GroupView } from "@nawah/client"
+import { type GroupView, knownMembers } from "@nawah/client"
 import * as UI from "one/ui"
 import { memo, useMemo, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
@@ -65,11 +65,20 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
       members === null
         ? []
         : large
-          ? pageItems(store, members, view.members, pages.found!.order, pages.found!.total)
+          ? pageItems(store, members, knownMembers(store, view.group.id), pages.found!.order, pages.found!.total)
           : memberItems(store, members, view.members, roles, find),
     // Of the store it reads only who is here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [members, pages.found, large, view.members, roles, large ? "" : find, store.presence],
+    [
+      members,
+      pages.found,
+      large,
+      view.members,
+      store.pageMembers[view.group.id],
+      roles,
+      large ? "" : find,
+      store.presence,
+    ],
   )
   const invites = allowed(view, "CreateInvites") || allowed(view, "AddBots")
   const invite = () => openSheet({ _tag: "AddMembers", groupId: view.group.id })

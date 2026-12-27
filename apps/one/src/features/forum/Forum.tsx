@@ -14,7 +14,7 @@ import {
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
 import * as UI from "one/ui"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -102,6 +102,8 @@ const usePosts = (conversationId: string, closed: boolean) => {
   const session = useSession()
   const key = `${conversationId}:${closed}`
   const [state, setState] = useState({ key: "", failed: false, more: false, busy: false })
+  const wanted = useRef(key)
+  wanted.current = key
   const load = (before: ChatMessage | null) =>
     session
       .call("threads.inConversation", {
@@ -114,9 +116,12 @@ const usePosts = (conversationId: string, closed: boolean) => {
       .then(
         (rows) => {
           session.update((s) => loadThreadList(s, conversationId, rows))
-          setState({ key, failed: false, more: rows.length === PART, busy: false })
+          // The other list was picked meanwhile: this answer says nothing about it.
+          if (wanted.current === key) setState({ key, failed: false, more: rows.length === PART, busy: false })
         },
-        () => setState((s) => ({ key, failed: true, more: s.key === key && s.more, busy: false })),
+        () =>
+          wanted.current === key &&
+          setState((s) => ({ key, failed: true, more: s.key === key && s.more, busy: false })),
       )
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(null), [key])
@@ -124,6 +129,9 @@ const usePosts = (conversationId: string, closed: boolean) => {
   return {
     loaded,
     failed: loaded && state.failed,
+    /** Older ones are still on the server. */
+    more: loaded && state.more && !state.failed,
+    busy: state.busy,
     retry: () => {
       setState({ key: "", failed: false, more: false, busy: false })
       void load(null)
@@ -137,6 +145,8 @@ const usePosts = (conversationId: string, closed: boolean) => {
 }
 
 const ALL = "all"
+/** Fewer than this leave a tall window half empty. */
+const FEW = 12
 const Column = ({ children }: { children: ReactNode }) => (
   <div className="mx-auto w-full max-w-column px-3">{children}</div>
 )
@@ -150,6 +160,14 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
   if (!room) return null
   const tag = room.tags.find((x) => x.id === tagId) ?? null
   const rows = forumPosts(store, conversationId, closed, tag?.id ?? null)
+  // A tag looks through the Posts that are here: with few of them it reads on, and says there are none only at the end.
+  const reads = posts.more && rows.length < FEW
+  const { busy, loadMore } = posts
+  useEffect(() => {
+    if (reads && !busy) loadMore()
+    // Each part's answer asks for the next.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reads, busy])
   const canPost = can(myConversationPermissions(store, conversationId) ?? [], "SendMessages")
   const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
@@ -222,7 +240,7 @@ export const PostsList = ({ conversationId }: { conversationId: string }) => {
             <div className="glass m-auto w-full max-w-95 rounded-card">
               <Failed title={t("gs.postsFailed")} onRetry={posts.retry} />
             </div>
-          ) : !posts.loaded ? (
+          ) : !posts.loaded || posts.more ? (
             <div
               role="status"
               aria-label={t("gs.postsLoading")}

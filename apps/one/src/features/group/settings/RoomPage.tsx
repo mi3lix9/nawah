@@ -1,11 +1,12 @@
 // One Room's settings: its name, icon and what it is about, its Section, who sees it, a forum's tags, and deleting it.
-import { can, type GroupView, isRoomName, roomAccess, roomChanges, roomNameInput } from "@nawah/client"
-import { MAX_POST_TAGS, MAX_ROOM_TAGS, type OverwriteScope, type Room, RoomTagName } from "@nawah/contracts"
+import { can, type GroupView, isRoomName, memberOf, roomChanges, roomNameInput, roomSight } from "@nawah/client"
+import { MAX_POST_TAGS, MAX_ROOM_TAGS, type Room, RoomTagName } from "@nawah/contracts"
 import { Schema } from "effect"
 import { One } from "one"
 import { useState } from "react"
 import { groupSettingsHref, openGroupSettings, replace, roomHref } from "../../../app/nav.ts"
 import { t } from "../../../i18n.ts"
+import { useSessionState } from "../../../session/provider.tsx"
 import {
   Button,
   Choice,
@@ -22,13 +23,14 @@ import {
   useToast,
 } from "../../../ui/index.ts"
 import { appOrigin } from "../origin"
-import { useRoomActions } from "../roomActions.ts"
+import { type TagDraft, useRoomActions } from "../roomActions.ts"
 import { RoomGlyph, RoomIconSheet } from "../RoomIcon.tsx"
+import { useSight } from "../sight.tsx"
 import { useRoles } from "../useRoles.ts"
 import { Moves } from "./Moves.tsx"
 import { LookOnly, Page } from "./Page.tsx"
 import { SavedField } from "./SavedField.tsx"
-import { useOverwrites } from "./useOverwrites.ts"
+import { useLayers } from "./useOverwrites.ts"
 
 const isTagName = Schema.is(RoomTagName)
 
@@ -88,11 +90,12 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
   const [asking, setAsking] = useState<"icon" | "section" | "delete" | null>(null)
   const manage = can(view.myPermissions, "ManageRooms")
   const roles = can(view.myPermissions, "ManageRoles")
-  const scope: OverwriteScope = { kind: "room", id: room.id }
-  const { rows, ready } = useOverwrites(roles ? scope : null)
-  const everyone = useRoles(groupId).find((r) => r.everyone)
-  const some = everyone ? roomAccess(rows, everyone.id).some : false
-  const changes = roomChanges(rows)
+  const { store } = useSessionState()
+  const sight = useSight(view)
+  const { layers, own, ready } = useLayers(view, roles ? room : null)
+  const allRoles = useRoles(groupId)
+  const seen = roomSight(allRoles, layers, (id) => memberOf(store, groupId, id)?.roleIds ?? [])
+  const changes = roomChanges(own)
   const inSection = view.sections.find((s) => s.id === room.sectionId)?.name ?? t("gs.noSection")
   const end = Math.max(-1, ...view.rooms.map((r) => r.room.position)) + 1
   return (
@@ -120,7 +123,7 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
             clean={roomNameInput}
             ok={isRoomName}
             bad={t("gs.roomBad")}
-            save={(name) => act.saveRoom(room, { name })}
+            save={(name) => act.saveRoom(room.id, (r) => ({ ...r, name }))}
           />
         </div>
       </div>
@@ -132,7 +135,7 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
         maxLength={250}
         disabled={!manage}
         ok={() => true}
-        save={(topic) => act.saveRoom(room, { topic: topic || null })}
+        save={(topic) => act.saveRoom(room.id, (r) => ({ ...r, topic: topic || null }))}
       />
       <Section>
         <RowGroup>
@@ -147,7 +150,17 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
               <Row
                 icon="eye"
                 label={t("gs.whoSeesRow")}
-                value={ready ? t(some ? "gs.seeSome" : "gs.seeAll") : ""}
+                value={
+                  !ready || allRoles.length === 0
+                    ? ""
+                    : t(
+                        !seen.all
+                          ? "gs.seeSome"
+                          : seen.roles.length + seen.members.length > 0
+                            ? "gs.seeMost"
+                            : "gs.seeAll",
+                      )
+                }
                 href={groupSettingsHref(groupId, "rooms", room.id, "access")}
               />
               <Row
@@ -160,7 +173,9 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
           ) : null}
         </RowGroup>
       </Section>
-      {room.kind === "forum" && manage ? <Tags room={room} save={(tags) => act.saveRoom(room, { tags })} /> : null}
+      {room.kind === "forum" && manage ? (
+        <Tags room={room} change={(edit) => act.saveRoom(room.id, (r) => ({ ...r, tags: edit(r.tags) }))} />
+      ) : null}
       <Section {...(manage && view.rooms.length === 1 ? { hint: t("gs.lastRoom") } : {})}>
         <RowGroup>
           <Row
@@ -183,14 +198,24 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
         open={asking === "icon"}
         value={room.icon ?? ""}
         kind={room.kind}
-        onPick={(icon) => void act.saveRoom(room, { icon: icon || null })}
+        onPick={(icon) => void act.saveRoom(room.id, (r) => ({ ...r, icon: icon || null }))}
         onClose={() => setAsking(null)}
       />
       <SectionPick
         view={view}
         open={asking === "section"}
         value={room.sectionId}
-        onPick={(id) => id !== room.sectionId && void act.moveRoom(room.id, id, end)}
+        onPick={(id) =>
+          id !== room.sectionId &&
+          sight.ask(
+            { _tag: "Move", room, sectionId: id },
+            {
+              title: t("gs.sight.moveTitle"),
+              action: t("gs.sight.move"),
+              run: () => void act.moveRoom(room.id, id, end),
+            },
+          )
+        }
         onClose={() => setAsking(null)}
       />
       <Confirm
@@ -204,27 +229,35 @@ const TheRoom = ({ view, room }: { view: GroupView; room: Room }) => {
           void act.deleteRoom(room.id)
         }}
       />
+      {sight.dialog}
     </Page>
   )
 }
 
-type TagDraft = { readonly id: string | null; readonly name: string }
+type Tagged = ReadonlyArray<TagDraft>
 
-/** A forum's tags: each change saves the whole list. */
-const Tags = ({ room, save }: { room: Room; save: (tags: ReadonlyArray<TagDraft>) => Promise<boolean> }) => {
+/** A forum's tags. The server takes the whole list, so each change is made on the list as it is by then. */
+const Tags = ({ room, change }: { room: Room; change: (edit: (tags: Tagged) => Tagged) => Promise<boolean> }) => {
   const [asked, setAsked] = useState<{ readonly id: string | null } | null>(null)
   const [name, setName] = useState("")
   const [bad, setBad] = useState(false)
   const [busy, setBusy] = useState(false)
-  const tags: ReadonlyArray<TagDraft> = room.tags.map(({ id, name }) => ({ id, name }))
-  const open = (tag: TagDraft | null) => {
+  const tags = room.tags
+  const open = (tag: { readonly id: string; readonly name: string } | null) => {
     setName(tag?.name ?? "")
     setBad(false)
     setAsked({ id: tag?.id ?? null })
   }
+  /** Past the neighbour it stood beside when I pressed. */
   const swap = (i: number, j: number) => {
-    if (!tags[j]) return null
-    return () => void save(tags.map((x, k) => (k === i ? tags[j]! : k === j ? tags[i]! : x)))
+    const [one, other] = [tags[i]!, tags[j]]
+    if (!other) return null
+    return () =>
+      void change((all) => {
+        const at = (id: string) => all.find((x) => x.id === id)
+        const [a, b] = [at(one.id), at(other.id)]
+        return a && b ? all.map((x) => (x === a ? b : x === b ? a : x)) : all
+      })
   }
   const submit = async () => {
     const n = name.trim()
@@ -232,8 +265,9 @@ const Tags = ({ room, save }: { room: Room; save: (tags: ReadonlyArray<TagDraft>
     if (!isTagName(n) || tags.some((x) => x.id !== asked?.id && x.name.toLowerCase() === n.toLowerCase()))
       return setBad(true)
     setBusy(true)
-    const ok = await save(
-      asked?.id ? tags.map((x) => (x.id === asked.id ? { ...x, name: n } : x)) : [...tags, { id: null, name: n }],
+    const id = asked?.id
+    const ok = await change((all) =>
+      id ? all.map((x) => (x.id === id ? { ...x, name: n } : x)) : [...all, { id: null, name: n }],
     )
     setBusy(false)
     if (ok) setAsked(null)
@@ -255,7 +289,7 @@ const Tags = ({ room, save }: { room: Room; save: (tags: ReadonlyArray<TagDraft>
                 <IconButton
                   label={t("gs.removeTag", { name: x.name })}
                   icon="close"
-                  onClick={() => void save(tags.filter((_, j) => j !== i))}
+                  onClick={() => void change((all) => all.filter((y) => y.id !== x.id))}
                 />
               </>
             }

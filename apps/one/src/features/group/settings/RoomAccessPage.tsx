@@ -1,138 +1,168 @@
-// Who can see a Room: the whole Group, or only the roles and people picked here.
+// Who can see a Room: the whole Group, or only the roles and people picked here or let in by its Section.
 import {
+  type AccessTarget,
   can,
   type GroupView,
-  letIn,
-  letOut,
+  mayWith,
+  memberOf,
   myTopPosition,
-  openToAll,
-  openToSome,
-  roomAccess,
+  roomSight,
   topPositionOf,
+  withSight,
 } from "@nawah/client"
-import type { OverwriteScope } from "@nawah/contracts"
+import type { Room } from "@nawah/contracts"
 import { useState } from "react"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, IconButton, Row, RowGroup, Segmented, Sheet } from "../../../ui/index.ts"
 import { MemberFace } from "../MemberFace.tsx"
 import { useRoomActions } from "../roomActions.ts"
 import { RoleDot } from "../RoleDot.tsx"
+import { useSight } from "../sight.tsx"
 import { useRoles } from "../useRoles.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
 import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { RoomGone } from "./RoomPage.tsx"
-import { useOverwrites } from "./useOverwrites.ts"
+import { roomScope, useLayers } from "./useOverwrites.ts"
 
 export const RoomAccessPage = ({ view, roomId }: { view: GroupView; roomId: string }) => {
-  const scope = { kind: "room", id: roomId } as OverwriteScope
+  const room = view.rooms.find((r) => r.room.id === roomId)?.room
+  return room ? <Access view={view} room={room} /> : <RoomGone view={view} />
+}
+
+const Access = ({ view, room }: { view: GroupView; room: Room }) => {
+  const groupId = view.group.id
+  const scope = roomScope(room.id)
   const { store } = useSessionState()
-  const act = useRoomActions(view.group.id)
-  const roles = useRoles(view.group.id)
-  const { rows, ready, failed, retry } = useOverwrites(scope)
-  const { rows: people } = useMembersById(
-    view,
-    rows.flatMap((r) => (r.target.kind === "member" ? [r.target.id as string] : [])),
-  )
+  const act = useRoomActions(groupId)
+  const sight = useSight(view)
+  const roles = useRoles(groupId)
+  const { layers, ready, failed, retry } = useLayers(view, room)
+  const rolesOf = (id: string) => memberOf(store, groupId, id)?.roleIds ?? []
+  const { all, ...own } = roomSight(roles, layers, rolesOf)
+  const { rows: people } = useMembersById(view, own.members)
   const [adding, setAdding] = useState(false)
+  const [picked, setPicked] = useState<ReadonlyArray<AccessTarget>>([])
   const everyone = roles.find((r) => r.everyone)
-  if (!view.rooms.some((r) => r.room.id === roomId)) return <RoomGone view={view} />
   if (!ready || !everyone)
     return (
       <Page title={t("gs.whoSeesRow")} nested>
         <Waiting failed={failed} title={t("gs.permsFailed")} retry={retry} />
       </Page>
     )
-  const { some, who } = roomAccess(rows, everyone.id)
-  const has = (kind: string, id: string) => who.some((w) => w.kind === kind && w.id === id)
   /** Closing it keeps out everyone, me too, unless my role lets me do everything. */
   const closes = can(view.myPermissions, "Administrator")
-  const top = myTopPosition(store, view.group.id)
-  const above = (memberId: string) => topPositionOf(store, view.group.id, memberId) >= top
-  const out = (kind: "role" | "member", id: string, name: string) => (
-    <IconButton
-      label={`${t("gs.remove")}: ${name}`}
-      icon="close"
-      onClick={() => void act.setAccess(scope, letOut(rows, { kind, id }))}
-    />
+  const top = myTopPosition(store, groupId)
+  const above = (memberId: string) => topPositionOf(store, groupId, memberId) >= top
+  const set = (target: AccessTarget, see: boolean) =>
+    void act.setAccess(scope, (rows) => withSight(roles, [layers[0]!, rows], everyone.id, target, see))
+  const ask = (target: AccessTarget, see: boolean, action: string) =>
+    sight.ask(
+      { _tag: "Row", scope, make: (now) => withSight(roles, now, everyone.id, target, see) },
+      { title: t("gs.sight.title"), action, run: () => set(target, see) },
+    )
+  const out = (target: AccessTarget, name: string) => (
+    <IconButton label={`${t("gs.remove")}: ${name}`} icon="close" onClick={() => ask(target, false, t("gs.remove"))} />
+  )
+  const inside = (kind: string, id: string) => !all && own[kind === "role" ? "roles" : "members"].includes(id)
+  /** Whoever sees it already isn't offered: let in here, by the Section or by a role that can do everything. */
+  const sees = (roleIds: ReadonlyArray<string>, memberId?: string) =>
+    mayWith(roles, layers, { roleIds, ...(memberId ? { memberId } : {}) }, "ViewRoom")
+  const isPicked = (kind: string, id: string) => picked.some((x) => x.kind === kind && x.id === id)
+  const close = () => {
+    setAdding(false)
+    setPicked([])
+  }
+  const names = [...roles.flatMap((r) => (own.roles.includes(r.id) ? [r.name] : [])), ...people.map((m) => m.name)].map(
+    iso,
   )
   return (
     <Page title={t("gs.whoSeesRow")} nested>
-      {closes || some ? (
+      {closes || !all ? (
         <Segmented
           label={t("gs.whoSeesRow")}
-          value={some ? "some" : "all"}
+          value={all ? "all" : "some"}
           options={[
             { value: "all", label: t("gs.seeAll") },
             { value: "some", label: t("gs.seeSome") },
           ]}
-          onPick={(v) =>
-            (v === "some") !== some &&
-            void act.setAccess(scope, (v === "some" ? openToSome : openToAll)(rows, everyone.id))
-          }
+          onPick={(v) => (v === "all") !== all && ask({ kind: "role", id: everyone.id }, v === "all", t("gs.sight.do"))}
         />
       ) : null}
       <div className="pt-2">
-        <Lead>{t(some ? "gs.seeSomeText" : "gs.seeAllText")}</Lead>
-        {closes || some ? null : <Lead>{t("gs.cantClose", { flag: t("perm.flag.Administrator") })}</Lead>}
+        <Lead>{t(all ? "gs.seeAllText" : "gs.seeSomeText")}</Lead>
+        {all && names.length > 0 ? <Lead>{t("gs.seeAllBut", { who: names.join(" · ") })}</Lead> : null}
+        {closes || !all ? null : <Lead>{t("gs.cantClose", { flag: t("perm.flag.Administrator") })}</Lead>}
       </div>
-      {some ? (
+      {all ? null : (
         <RowGroup>
           <Row icon="shield" label={t("gs.ownerAndAdmins")} value={t("gs.always")} />
           {roles
-            .filter((r) => has("role", r.id))
+            .filter((r) => inside("role", r.id))
             .map((r) => (
               <Row
                 key={r.id}
                 lead={<RoleDot role={r} />}
                 label={<bdi>{r.name}</bdi>}
-                {...(r.position < top ? { end: out("role", r.id, r.name) } : {})}
+                {...(r.position < top ? { end: out({ kind: "role", id: r.id }, r.name) } : {})}
               />
             ))}
-          {people
-            .filter((m) => has("member", m.id))
-            .map((m) =>
-              m.id === view.me.memberId || above(m.id) ? (
-                <Row
-                  key={m.id}
-                  lead={<MemberFace m={m} size={36} plain />}
-                  label={<bdi>{m.name}</bdi>}
-                  value={m.id === view.me.memberId ? t("gs.you") : ""}
-                />
-              ) : (
-                <Row
-                  key={m.id}
-                  lead={<MemberFace m={m} size={36} plain />}
-                  label={<bdi>{m.name}</bdi>}
-                  end={out("member", m.id, m.name)}
-                />
-              ),
-            )}
+          {people.map((m) =>
+            m.id === view.me.memberId || above(m.id) ? (
+              <Row
+                key={m.id}
+                lead={<MemberFace m={m} size={36} plain />}
+                label={<bdi>{m.name}</bdi>}
+                value={m.id === view.me.memberId ? t("gs.you") : ""}
+              />
+            ) : (
+              <Row
+                key={m.id}
+                lead={<MemberFace m={m} size={36} plain />}
+                label={<bdi>{m.name}</bdi>}
+                end={out({ kind: "member", id: m.id }, m.name)}
+              />
+            ),
+          )}
           <Row icon="plus" tone="accent" label={t("gs.addWho")} onClick={() => setAdding(true)} />
         </RowGroup>
-      ) : null}
+      )}
       <Sheet
         open={adding}
-        onCancel={() => setAdding(false)}
+        onCancel={close}
         label={t("gs.addWho")}
         title={t("gs.addWho")}
         className="md:max-w-105"
         foot={
-          <Button variant="main" wide onClick={() => setAdding(false)}>
-            {t("gs.done")}
-          </Button>
+          <>
+            <p className="m-0 px-1 pb-2 text-center text-meta text-muted">{t("gs.letInText")}</p>
+            <Button
+              variant="main"
+              wide
+              disabled={picked.length === 0}
+              onClick={() => {
+                for (const x of picked) set(x, true)
+                close()
+              }}
+            >
+              {t("gs.letIn")}
+            </Button>
+          </>
         }
       >
         <div className="px-3">
           <PeoplePick
             view={view}
-            roles={roles.filter((r) => !r.everyone && r.position < top)}
-            keep={(m) => m.id !== view.me.memberId && !above(m.id)}
-            picked={has}
-            onToggle={(kind, id, on) => void act.setAccess(scope, (on ? letIn : letOut)(rows, { kind, id }))}
+            roles={roles.filter((r) => !r.everyone && r.position < top && !sees([r.id]))}
+            keep={(m) => m.id !== view.me.memberId && !above(m.id) && !sees(rolesOf(m.id), m.id)}
+            picked={isPicked}
+            onToggle={(kind, id, on) =>
+              setPicked((list) => (on ? [...list, { kind, id }] : list.filter((x) => x.kind !== kind || x.id !== id)))
+            }
           />
         </div>
       </Sheet>
+      {sight.dialog}
     </Page>
   )
 }

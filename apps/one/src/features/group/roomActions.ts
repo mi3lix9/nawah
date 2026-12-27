@@ -1,11 +1,13 @@
 // What the Rooms screens do. Each reloads the Group, so every list of its Rooms agrees.
-import { markConversationRead, type OverwriteChange, setOverwrites } from "@nawah/client"
-import type { GroupId, OverwriteScope, RoomKind, RoomWithUnread } from "@nawah/contracts"
+import { markConversationRead, type OverwriteChange } from "@nawah/client"
+import type { GroupId, Overwrite, OverwriteScope, Room, RoomKind, RoomWithUnread } from "@nawah/contracts"
 import { useMemo } from "react"
 import { useSession } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
 import { reloadGroup } from "./data.ts"
+import { editsBy } from "./edits.ts"
+import { changeOverwrites } from "./overwrites.ts"
 
 interface NewRoom {
   readonly name: string
@@ -25,6 +27,39 @@ export const markRoomsRead = (session: Session, rooms: ReadonlyArray<RoomWithUnr
     session.call("conversations.markRead", { conversationId: id, seq: 2_147_483_647 }).catch(() => {})
   }
 }
+
+/** A new tag has no id yet. */
+export type TagDraft = { readonly id: string | null; readonly name: string }
+type RoomDraft = Pick<Room, "name" | "topic" | "icon"> & { readonly tags: ReadonlyArray<TagDraft> }
+const sameTags = (a: ReadonlyArray<TagDraft>, b: ReadonlyArray<TagDraft>) =>
+  a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.name === b[i]!.name)
+
+/** The server takes a Room's name and topic whole: each change is made on the Room as the one before it left it. */
+const rooms = editsBy<Session, RoomDraft>((session, roomId) => {
+  const get = () => {
+    const views = Object.values(session.getState().store.groups)
+    return views.flatMap((v) => v.rooms).find((r) => r.room.id === roomId)?.room as Room
+  }
+  return {
+    get,
+    show: () => {},
+    send: async (next, was) => {
+      const room = await session.call("groups.updateRoom", {
+        roomId: roomId as never,
+        name: next.name,
+        topic: next.topic,
+        ...(next.icon === was.icon ? {} : { icon: next.icon }),
+        ...(sameTags(next.tags, was.tags) ? {} : { tags: next.tags }),
+      })
+      await reloadGroup(session, room.groupId)
+      return room
+    },
+    read: async () => {
+      await reloadGroup(session, get().groupId)
+      return get()
+    },
+  }
+})
 
 const make = (session: Session, toast: (text: string) => void, groupId: GroupId) => {
   /** Whether it was saved; a failure says why. */
@@ -53,24 +88,13 @@ const make = (session: Session, toast: (text: string) => void, groupId: GroupId)
       await reloadGroup(session, groupId)
       return room
     },
-    saveRoom: (
-      room: RoomWithUnread["room"],
-      patch: {
-        name?: string
-        topic?: string | null
-        icon?: string | null
-        tags?: ReadonlyArray<{ id: string | null; name: string }>
-      },
-    ) =>
-      done(
-        session.call("groups.updateRoom", {
-          roomId: room.id,
-          name: room.name,
-          topic: room.topic,
-          icon: room.icon,
-          ...(patch as object),
+    saveRoom: (roomId: string, edit: (room: RoomDraft) => RoomDraft): Promise<boolean> =>
+      rooms(session, roomId)
+        .change(edit)
+        .then((e) => {
+          if (e) toast(e.message)
+          return e === null
         }),
-      ),
     moveRoom: (roomId: string, sectionId: string | null, position: number) =>
       done(session.call("groups.moveRoom", { roomId: roomId as never, sectionId: sectionId as never, position })),
     deleteRoom: (roomId: string) => done(session.call("groups.deleteRoom", { roomId: roomId as never })),
@@ -78,17 +102,11 @@ const make = (session: Session, toast: (text: string) => void, groupId: GroupId)
     renameSection: (sectionId: string, name: string) =>
       done(session.call("groups.updateSection", { sectionId: sectionId as never, name })),
     deleteSection: (sectionId: string) => done(session.call("groups.deleteSection", { sectionId: sectionId as never })),
-    /** What is different here for one role or person. */
-    setAccess: async (scope: OverwriteScope, change: OverwriteChange) => {
-      try {
-        const list = await session.call("overwrites.set", { scope, ...change } as never)
-        session.update((s) => setOverwrites(s, scope, list))
-        await reloadGroup(session, groupId)
-      } catch (e) {
-        toast((e as Error).message)
-        const list = await session.call("overwrites.get", { scope }).catch(() => null)
-        if (list) session.update((s) => setOverwrites(s, scope, list))
-      }
+    /** What is different here for one role or person: shown at once, on the rows as they are when its turn comes. */
+    setAccess: async (scope: OverwriteScope, change: (rows: ReadonlyArray<Overwrite>) => OverwriteChange) => {
+      const e = await changeOverwrites(session, scope, change)
+      if (e) toast(e.message)
+      else await reloadGroup(session, groupId)
     },
   }
 }

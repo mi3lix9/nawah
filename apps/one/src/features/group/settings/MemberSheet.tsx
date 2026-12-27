@@ -1,5 +1,5 @@
 // One Member: writing to them, their profile, their roles, and taking them out of the Group.
-import { assignableRoles, can, type GroupView, rolesOfMember, sameId } from "@nawah/client"
+import { assignableRoles, can, type GroupView, memberOf, rolesOfMember, sameId } from "@nawah/client"
 import { One } from "one"
 import { useState } from "react"
 import { conversationHref, navigate } from "../../../app/nav.ts"
@@ -7,7 +7,7 @@ import { openSheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, type IconName, press, Row, RowGroup, Section, Sheet, useToast } from "../../../ui/index.ts"
-import { AskMember, type Asked, useCanAct } from "../MemberActions.tsx"
+import { AskMember, type Asked, botNeeds, mayRemoveBots, useCanAct } from "../MemberActions.tsx"
 import { MemberFace, useMemberLine } from "../MemberFace.tsx"
 import type { Member } from "../memberList.ts"
 import { useRoleActions } from "../roleActions.ts"
@@ -74,7 +74,7 @@ const Body = ({ view, m, close, ask }: { view: GroupView; m: Member; close: () =
   const act = useRoleActions(groupId)
   const may = useCanAct(groupId)
   const me = sameId(m.id, store.me?.person.id)
-  const held = view.members.find((x) => x.memberId === m.id)
+  const held = memberOf(store, groupId, m.id)
   const mine = m.kind === "bot" && sameId(m.b.bot.ownerId, store.me?.person.id)
   const giveable = assignableRoles(store, groupId)
   const has = held ? rolesOfMember(store, groupId, held) : []
@@ -82,7 +82,9 @@ const Body = ({ view, m, close, ask }: { view: GroupView; m: Member; close: () =
   const fixed = has.filter((r) => !giveable.some((g) => g.id === r.id))
   const remove = may.remove(m.id)
   const ban = may.ban(m.id)
-  const manages = can(view.myPermissions, "RemoveMembers") || can(view.myPermissions, "BanMembers")
+  const manages = (["RemoveMembers", ...(m.kind === "bot" ? ["ManageBots"] : ["BanMembers"])] as const).some((f) =>
+    can(view.myPermissions, f as never),
+  )
   const message = () => {
     const chat =
       m.kind === "person"
@@ -164,7 +166,9 @@ const Body = ({ view, m, close, ask }: { view: GroupView; m: Member; close: () =
           </RowGroup>
         </Section>
       ) : manages && !me ? (
-        <p className="m-0 px-3 pt-3 text-meta text-muted">{t("gs.higher")}</p>
+        <p className="m-0 px-3 pt-3 text-meta text-muted">
+          {m.kind === "bot" && !mayRemoveBots(view) ? botNeeds() : t("gs.higher")}
+        </p>
       ) : null}
     </div>
   )

@@ -3,8 +3,9 @@ import { can, type GroupView } from "@nawah/client"
 import { useState } from "react"
 import { openGroupSettings } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
-import { Button, Confirm, Field, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
+import { Button, Field, Row, RowGroup, Section, Sheet, useToast } from "../../ui/index.ts"
 import { useRoomActions } from "./roomActions.ts"
+import { useSight } from "./sight.tsx"
 
 /** `asked`: "new", or a Section's id. */
 export const SectionSheet = ({
@@ -23,7 +24,7 @@ export const SectionSheet = ({
   const [name, setName] = useState("")
   const [bad, setBad] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [deleting, setDeleting] = useState<string | null>(null)
+  const sight = useSight(view)
   if (asked !== last) {
     setLast(asked)
     if (asked !== null) {
@@ -102,7 +103,15 @@ export const SectionSheet = ({
                     sub={t("gs.deleteSectionText")}
                     onClick={() => {
                       onClose()
-                      setDeleting(section.id)
+                      sight.ask(
+                        { _tag: "DeleteSection", sectionId: section.id },
+                        {
+                          title: t("gs.deleteSectionTitle"),
+                          always: t("gs.deleteSectionText"),
+                          action: t("gs.deleteSection"),
+                          run: () => void act.deleteSection(section.id),
+                        },
+                      )
                     }}
                   />
                 ) : null}
@@ -111,14 +120,7 @@ export const SectionSheet = ({
           ) : null}
         </form>
       </Sheet>
-      <Confirm
-        open={deleting !== null}
-        onClose={() => setDeleting(null)}
-        title={t("gs.deleteSectionTitle")}
-        text={t("gs.deleteSectionText")}
-        action={t("gs.deleteSection")}
-        onConfirm={() => deleting && void act.deleteSection(deleting)}
-      />
+      {sight.dialog}
     </>
   )
 }

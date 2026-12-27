@@ -29,7 +29,8 @@ export type MemberItem =
       /** One of the app's own headings, or null for a role shown together: `role` has its name. */
       readonly title: "owner" | "admins" | "online" | "notOnline" | "bots" | "members" | null
       readonly role: Role | null
-      readonly count: number
+      /** null: the list has only some of them. */
+      readonly count: number | null
     }
   | {
       readonly kind: "member"
@@ -48,14 +49,16 @@ const byName = new Intl.Collator(undefined, { sensitivity: "base" })
 export const memberItems = (
   store: Store,
   list: { readonly people: ReadonlyArray<PersonWithStatus>; readonly bots: ReadonlyArray<BotWithStatus> },
-  /** The Group's own member list: who left it is left out. Empty for a conversation without one. */
+  /** Who is known to be in the Group (`knownMembers`): anyone else is left out. Empty for a conversation without one. */
   members: ReadonlyArray<GroupMember>,
   roles: ReadonlyArray<Role>,
   find = "",
+  /** The Group has more people than `members` says: nobody is left out, and no heading says how many it has. */
+  capped = false,
 ): ReadonlyArray<MemberItem> => {
   const q = find.trim().replace(/^@/, "").toLowerCase()
   const of = new Map(members.map((m) => [m.memberId as string, m]))
-  const here = (id: string) => of.size === 0 || of.has(id)
+  const here = (id: string) => capped || of.size === 0 || of.has(id)
   const matches = (m: Member) => q === "" || m.name.toLowerCase().includes(q) || m.handle.toLowerCase().includes(q)
   const sorted = <M extends Member>(ms: ReadonlyArray<M>) =>
     ms.filter((m) => here(m.id) && matches(m)).sort((a, b) => byName.compare(a.name, b.name))
@@ -92,7 +95,7 @@ export const memberItems = (
     role: Role | null = null,
   ) => {
     if (ms.length === 0) return
-    items.push({ kind: "head", key, title, role, count: ms.length })
+    items.push({ kind: "head", key, title, role, count: capped ? null : ms.length })
     for (const [i, m] of ms.entries())
       items.push({ kind: "member", key: m.id, m, first: i === 0, last: i === ms.length - 1 })
   }

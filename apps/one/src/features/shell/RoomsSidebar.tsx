@@ -1,6 +1,6 @@
 // An open Group's Rooms: its name on top, then its Sections with their Rooms, the Channels linked into it, and under
 // each Room the Threads I follow there. Every row has its menu on a right click, a long press and a button.
-import { can, type GroupView, loadThreadList, myRoomPermissions, sameId, threadIsUnread } from "@nawah/client"
+import { can, type GroupView, isCapped, loadThreadList, myRoomPermissions, sameId, threadIsUnread } from "@nawah/client"
 import {
   type ChannelLink,
   countsUnread,
@@ -53,6 +53,7 @@ import { appOrigin } from "../group/origin"
 import { markRoomsRead, useRoomActions } from "../group/roomActions.ts"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
+import { useMemberTotal } from "../group/members.ts"
 import { addWords, memberCount } from "../group/say.ts"
 import { Offline } from "../group/settings/Page.tsx"
 import { SectionSheet } from "../group/SectionSheet.tsx"
@@ -483,6 +484,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const [muting, setMuting] = useState(false)
   const notify = useNotify(view.group.id)
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
+  const total = useMemberTotal(view)
   const manage = can(view.myPermissions, "ManageRooms")
   const invites = can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots")
   const unread = view.rooms.filter((r) => r.unread)
@@ -532,7 +534,11 @@ const GroupHead = ({ view }: { view: GroupView }) => {
               <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
             </span>
             <span className="block truncate text-meta text-muted">
-              {memberCount(people, view.members.length - people)}
+              {total === null
+                ? ""
+                : isCapped(view)
+                  ? memberCount(total, 0)
+                  : memberCount(people, view.members.length - people)}
             </span>
           </span>
           <span className="sr-only">, {t("gs.settings")}</span>

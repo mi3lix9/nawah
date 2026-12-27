@@ -1,5 +1,5 @@
 // A Group's invite link: the code to point a phone at, the link to copy or send, when it ends and how many it lets in.
-import { homeRowRef, homeRowTitle, isWorkspace } from "@nawah/client"
+import { can, homeRowRef, homeRowTitle, isWorkspace } from "@nawah/client"
 import type { Invite } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { One } from "one"
@@ -20,6 +20,7 @@ import {
   Section,
   Sheet,
   Skeleton,
+  SkeletonRows,
   useToast,
 } from "../../ui/index.ts"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
@@ -42,7 +43,8 @@ const dateOf = (at: number) => new Intl.DateTimeFormat(intlTag(), { day: "numeri
 export const InviteCard = ({ groupId, sheet = false }: { groupId: string; sheet?: boolean }) => {
   const { store } = useSessionState()
   const toast = useToast()
-  const links = useInvites(groupId)
+  const makes = can(store.groups[groupId]?.myPermissions ?? [], "CreateInvites")
+  const links = useInvites(groupId, makes)
   const { mine: invite, state } = links
   const [asking, setAsking] = useState<"days" | "uses" | "share" | null>(null)
   const [stopping, setStopping] = useState<Invite | null>(null)
@@ -60,7 +62,20 @@ export const InviteCard = ({ groupId, sheet = false }: { groupId: string; sheet?
   const uses = usesOf(options.uses)
   return (
     <>
-      {state === "stopped" ? (
+      {!makes ? (
+        <>
+          <p className="m-0 px-3 pb-1 text-sub text-ink-2">
+            {t("gs.linksOnly", { flag: t("perm.flag.CreateInvites") })}
+          </p>
+          {state === "loading" ? (
+            <RowGroup className={card}>
+              <SkeletonRows rows={3} />
+            </RowGroup>
+          ) : links.others.length === 0 && !links.listFailed ? (
+            <Empty icon="link" title={t("gs.noLinks")} />
+          ) : null}
+        </>
+      ) : state === "stopped" ? (
         <RowGroup className={card}>
           <Empty
             icon="link"

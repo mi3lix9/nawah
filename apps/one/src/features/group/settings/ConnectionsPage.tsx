@@ -117,16 +117,28 @@ export const ConnectionPage = ({ view, id }: { view: GroupView; id: string }) =>
   )
 }
 
+interface Fields {
+  readonly name: string
+  readonly roomId: string
+  readonly enabled: boolean
+  readonly from: string
+}
+
 const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; saved: Connection | undefined }) => {
   const session = useSession()
   const toast = useToast()
   const groupId = view.group.id
   const rooms = view.rooms.map((r) => r.room)
-  const [name, setName] = useState(saved?.name ?? t(`gs.conn.${kind}`))
-  const [roomId, setRoomId] = useState<string>(saved?.roomId ?? rooms[0]?.id ?? "")
-  const [enabled, setEnabled] = useState(saved?.enabled ?? true)
+  /** What I changed here; the rest is what is saved, also when someone else changes it meanwhile. */
+  const [mine, setMine] = useState<Partial<Fields>>({})
+  const fieldsOf = (c: Connection | undefined): Fields => ({
+    name: c?.name ?? t(`gs.conn.${kind}`),
+    roomId: c?.roomId ?? rooms[0]?.id ?? "",
+    enabled: c?.enabled ?? true,
+    from: c?.fromAddress ?? "",
+  })
+  const { name, roomId, enabled, from } = { ...fieldsOf(saved), ...mine }
   const [key, setKey] = useState("")
-  const [from, setFrom] = useState(saved?.fromAddress ?? "")
   const [bad, setBad] = useState<"name" | "key" | null>(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -137,23 +149,28 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
     enabled !== saved.enabled ||
     key.trim() !== "" ||
     from.trim() !== (saved.fromAddress ?? "")
-  const save = () => {
+  const save = async () => {
     if (busy) return
     if (name.trim() === "") return setBad("name")
     if (kind === "telegram" && !saved && key.trim() === "") return setBad("key")
+    setBusy(true)
+    // It goes whole: what I didn't touch is read again first.
+    if (saved) await loadConnections(session, groupId).catch(() => {})
+    const now = session.getState().store.connections[groupId]?.find((c) => c.id === saved?.id) ?? saved
+    const all = { ...fieldsOf(now), ...mine }
     const draft: ConnectionDraft = {
       kind,
-      name: name.trim(),
-      roomId: roomId as never,
-      enabled,
+      name: all.name.trim(),
+      roomId: all.roomId as never,
+      enabled: all.enabled,
       ...(key.trim() ? { secret: key.trim() } : {}),
-      ...(kind === "email" && from.trim() ? { fromAddress: from.trim() } : {}),
+      ...(kind === "email" && all.from.trim() ? { fromAddress: all.from.trim() } : {}),
     }
-    setBusy(true)
-    saveConnection(session, groupId, saved?.id ?? null, draft).then(
+    await saveConnection(session, groupId, saved?.id ?? null, draft).then(
       (c) => {
         setBusy(false)
         setKey("")
+        setMine({})
         toast(t("gs.saved"))
         // A new one goes on to its own page, which has its address.
         if (!saved) void replace(groupSettingsHref(groupId, "connections", c.id))
@@ -179,7 +196,7 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          save()
+          void save()
         }}
       >
         {saved?.lastError ? (
@@ -199,7 +216,7 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
           error={bad === "name" ? t("gs.connNameBad") : null}
           onChange={(v) => {
             setBad(null)
-            setName(v)
+            setMine({ ...mine, name: v })
           }}
         />
         {kind === "telegram" ? (
@@ -223,18 +240,23 @@ const Form = ({ view, kind, saved }: { view: GroupView; kind: ConnectionKind; sa
             type="email"
             placeholder="support@example.com"
             value={from}
-            onChange={setFrom}
+            onChange={(v) => setMine({ ...mine, from: v })}
           />
         ) : null}
         <Select
           label={t("gs.landsInRow")}
           value={roomId}
           options={rooms.map((r) => ({ value: r.id as string, label: iso(`#${r.name}`) }))}
-          onPick={setRoomId}
+          onPick={(v) => setMine({ ...mine, roomId: v })}
           field
         />
         <RowGroup>
-          <Row label={t("ag.on")} sub={t("gs.connOnSub")} on={enabled} onToggle={setEnabled} />
+          <Row
+            label={t("ag.on")}
+            sub={t("gs.connOnSub")}
+            on={enabled}
+            onToggle={(on) => setMine({ ...mine, enabled: on })}
+          />
         </RowGroup>
         {saved || kind === "telegram" ? null : (
           <p className="m-0 px-3 text-meta text-muted">{t(kind === "email" ? "gs.connAfterEmail" : "gs.connAfter")}</p>
