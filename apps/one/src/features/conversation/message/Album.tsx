@@ -1,24 +1,17 @@
 // The photos and videos of a message in one frame: rows of tiles that share a height, each as wide as its own shape asks.
 import { albumLayout, formatDuration } from "@nawah/client"
 import type { Media, Message } from "@nawah/contracts"
-import { useWindowSize } from "one"
 import { type ReactNode, useRef, useState } from "react"
-import { useMobile } from "../../../app/layout.ts"
 import { t } from "../../../i18n.ts"
 import { type Box, boxOf } from "../../../motion/index.ts"
 import { cn, Icon } from "../../../ui/index.ts"
 import type { MessageActions } from "./actions.ts"
+import { useContentWidth } from "./room.ts"
 import { useMedia } from "./useMediaUrl.ts"
 import { VideoThumb } from "./Video"
 import { Viewer } from "./Viewer.tsx"
 
 const GAP = 3
-
-/** How wide what a message carries may be, here. */
-export const useContentWidth = (most: number) => {
-  const { width } = useWindowSize()
-  return Math.min(most, Math.round(width * (useMobile() ? 0.72 : 0.5)))
-}
 
 export const Mosaic = ({
   ratios,

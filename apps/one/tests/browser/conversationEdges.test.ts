@@ -358,3 +358,47 @@ test(
   },
   LONG,
 )
+
+test(
+  "photos and a poll stay inside their bubble, in a narrow window and in a Thread's pane",
+  async () => {
+    for (const [w, h] of [
+      [700, 900],
+      [844, 390],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/g/g_team", w, h)
+      const root = await onServer<string>(
+        app,
+        `const pic = (name) => d.addMedia({ name, kind: "image", width: 1200, height: 900 }, "image/svg+xml", 0, "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#3b82f6"/></svg>'))
+        const c = { id: [...d.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId }
+        const root = list(c).find((m) => m.body.startsWith("Plan for this week")).id
+        const poll = { question: "Where to on Friday?", options: [{ id: "a", text: "The sea" }, { id: "b", text: "The desert" }], multiple: false, anonymous: false, quiz: false }
+        for (const threadRootId of [null, root]) for (const who of ["p_hussein", d.meId]) {
+          say(c, who, "Photos", { threadRootId, content: { _tag: "media", items: [pic("a.jpg"), pic("b.jpg"), pic("c.jpg")] } })
+          say(c, who, "", { threadRootId, content: { _tag: "poll", poll, tallies: [], mine: [], voters: 0, closed: false } })
+        }
+        return root`,
+      )
+      const past = () =>
+        app.read<string>(`
+          const wide = [...document.querySelectorAll(".talk-bubble")].filter((b) => {
+            const r = b.getBoundingClientRect()
+            return [...b.querySelectorAll("*")].some((e) => { const q = e.getBoundingClientRect(); return !e.closest("pre") && q.width > 0 && (q.right > r.right + 0.5 || q.left < r.left - 0.5) })
+          })
+          return wide.map((b) => b.innerText.slice(0, 20)).join()`)
+      await openChat(app, "general")
+      expect(await inChat<number>(app, 'return main.querySelectorAll("[data-album]").length')).toBeGreaterThan(0)
+      expect(await past()).toBe("")
+      await app.read(
+        `history.pushState(null, "", location.pathname + "?thread=${root}"); dispatchEvent(new PopStateEvent("popstate"))`,
+      )
+      await until("the Thread's photos", () =>
+        app.read<boolean>('return pane("side")?.querySelector("[data-album]") !== null'),
+      )
+      await sleep(SLIDE)
+      expect(await past()).toBe("")
+    }
+  },
+  LONG,
+)

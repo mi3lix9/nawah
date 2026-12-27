@@ -492,8 +492,9 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const unread = view.rooms.filter((r) => r.unread)
   const groupId = view.group.id
   /** Too narrow for the name and two buttons: Search is in the menu. */
-  const { listWidth } = useLayout()
-  const slim = !single && listWidth < 340
+  const { listWidth, size } = useLayout()
+  // A column of its own beside the list (xlarge) is narrow whatever the list is.
+  const slim = !single && (size === "xlarge" || listWidth < 340)
   const items = keep([
     slim && { value: "search", label: t("list.search"), icon: "search" },
     invites && { value: "invite", label: addWords(store), icon: "userPlus" },

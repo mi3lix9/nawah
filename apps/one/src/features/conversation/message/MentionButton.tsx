@@ -31,7 +31,8 @@ export const MentionButton = ({ id, label }: { id: string; label: string }) => (
     onClick={() => openMemberProfile(id)}
     {...(process.env.ONE_PLATFORM === "web"
       ? {
-          onPointerEnter: (e: At & { pointerType: string }) => e.pointerType === "mouse" && cardUnder(id, e),
+          // Moved, not entered: a page that opens under a mouse at rest shows no card.
+          onPointerMove: (e: At & { pointerType: string }) => e.pointerType === "mouse" && cardUnder(id, e),
           onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && leaveSender(),
           onFocus: focusCard(id),
           onBlur: leaveSender,

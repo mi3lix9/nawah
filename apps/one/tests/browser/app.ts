@@ -88,6 +88,11 @@ const ownStorage = (kept: Readonly<Record<string, string>>) => `
   if (sessionStorage.getItem("started") === null)
     for (const [k, v] of Object.entries({ started: "1", ...${JSON.stringify(kept)} })) sessionStorage.setItem(k, v)
   Object.defineProperty(window, "localStorage", { value: sessionStorage })
+  // Its databases too: a page that opens clears away the kept photos that none of its own messages has.
+  const own = sessionStorage.getItem("own") ?? crypto.randomUUID()
+  sessionStorage.setItem("own", own)
+  const openDb = indexedDB.open.bind(indexedDB)
+  indexedDB.open = (name, version) => openDb(name + "-" + own, version)
 `
 
 /** With `device`, what this device has kept: the app then talks to a real server, and there is none at this address. */

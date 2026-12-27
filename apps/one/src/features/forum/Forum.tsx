@@ -13,11 +13,12 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message as ChatMessage, Room, RoomTag } from "@nawah/contracts"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import type { VirtualListHandle } from "one/ui"
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openThread } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Button,
@@ -71,7 +72,7 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
       }}
     >
       <WhoAvatar who={who} size={36} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="@container flex min-w-0 flex-1 flex-col gap-1">
         <span dir="auto" className={cn("text-name leading-snug wrap-anywhere", fresh ? "font-bold" : "font-medium")}>
           {threadName(post) || t("title.thread")}
         </span>
@@ -94,15 +95,18 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
             <Icon name="thread" size={16} />
             {t("gs.replies", { count: post.replyCount })}
           </span>
-          <span>
-            <bdi>{who.name}</bdi>
-            {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
-          </span>
-          {fresh ? (
-            <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">
-              {t("gs.new")}
+          {/* On a phone always a line of its own: beside the replies it would stand there in one Post and not in the next. */}
+          <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5 @md:basis-auto">
+            <span>
+              <bdi>{who.name}</bdi>
+              {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
             </span>
-          ) : null}
+            {fresh ? (
+              <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">
+                {t("gs.new")}
+              </span>
+            ) : null}
+          </span>
         </span>
       </span>
     </button>
@@ -181,6 +185,21 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
     // Each answer asks for the next part, also one so fast that nothing was drawn while it was on its way.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reads, turn])
+  // The list keeps what is being read where it is when a Post comes above it. At the top that would hide the newest one:
+  // two Posts are known here, and the others come while the Room opens.
+  const list = useRef<VirtualListHandle>(null)
+  const shown = `${closed} ${tag?.id}`
+  const read = useRef("")
+  const top = rows[0]?.id
+  useLayoutEffect(() => {
+    if (read.current === shown) return
+    let frames = 6
+    let frame = requestAnimationFrame(function up() {
+      list.current?.scrollTo({ y: 0, animated: false })
+      if (--frames > 0) frame = requestAnimationFrame(up)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [top, shown])
   const canPost = can(myConversationPermissions(store, conversationId) ?? [], "SendMessages")
   const newPost = () =>
     openSheet({ _tag: "NewPost", conversationId, groupId: room.groupId as string, roomId: room.id as string })
@@ -209,7 +228,7 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
               label={t("gs.tags")}
               items={[
                 { value: ALL, label: t("gs.allTags"), checked: tag === null },
-                ...room.tags.map((x) => ({ value: x.id as string, label: x.name, checked: x.id === tag?.id })),
+                ...room.tags.map((x) => ({ value: x.id as string, label: iso(x.name), checked: x.id === tag?.id })),
               ]}
               onPick={(v) => setTagId(v === ALL ? null : v)}
               trigger={
@@ -234,7 +253,12 @@ export const PostsList = ({ conversationId, insets }: { conversationId: string; 
       </Column>
       {rows.length > 0 ? (
         <PageList
-          key={`${closed} ${tag?.id}`}
+          key={shown}
+          ref={list}
+          onScroll={(e) => {
+            // Somebody's own scroll: from then on their place is kept, until they are back at the top.
+            if (e.userInitiated) read.current = e.offset.y > 8 ? shown : ""
+          }}
           items={rows}
           itemKey={(p) => p.id}
           estimatedRowHeight={112}

@@ -256,3 +256,102 @@ test(
   },
   LONG,
 )
+
+test(
+  "a member's card takes the focus from its row and gives it back, also after the full profile",
+  async () => {
+    for (const [w, h] of [
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/g/g_team", w, h)
+      await openChat(app, "general")
+      const row = () =>
+        app.read<boolean>('return document.activeElement === document.querySelector("[data-member=p_hussein]")')
+      const inCard = () =>
+        app.read<boolean>(
+          'const d = document.activeElement.closest("[role=dialog]"); return d !== null && !d.matches("[data-surface]") && d.getAttribute("aria-label") === "Hussein Al-Hakim"',
+        )
+      // Beside a wide conversation the list is open already.
+      if (w === 390) {
+        await app.tap("More about this chat")
+        await app.pick("Members")
+      }
+      await until("the list", () =>
+        app.read<boolean>('const r = document.querySelector("[data-member=p_hussein]"); r?.focus(); return !!r'),
+      )
+      await app.key("Enter")
+      await comes(inCard, true)
+      await app.key("Escape")
+      await comes(row, true)
+      await app.key("Enter")
+      await comes(inCard, true)
+      // Its first control: photo and name, which open the profile.
+      await app.key("Tab")
+      await app.key("Enter")
+      await until("the profile", () => app.read<boolean>('return document.querySelector("[data-surface]") !== null'))
+      await sleep(SLIDE)
+      await app.key("Escape")
+      await comes(row, true)
+    }
+  },
+  LONG,
+)
+
+test(
+  "a change that is saved late leaves the focus where I went meanwhile",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await openChat(app, "Hussein Al-Hakim")
+    // A slow server, then a slow page: the frame in which the composer takes the focus again comes late.
+    for (const late of [
+      'nawahFake.trouble.slow.set("messages.edit", 1200)',
+      "nawahFake.trouble.slow.clear(); const next = requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => next(f), 400)",
+    ]) {
+      await app.read('pane("main").querySelector("[contenteditable]").focus()')
+      await app.key("ArrowUp")
+      await until("the edit", async () => /^composer:./.test(await focus(app)))
+      await type(app, " x")
+      await app.read(late)
+      await app.key("Enter")
+      if (late.includes("next")) await comes(() => focus(app), "composer:")
+      await app.key("Tab")
+      await shiftTab(app)
+      await app.read('document.querySelector("[data-stop]").focus()')
+      await app.key("ArrowDown")
+      const there = await focus(app)
+      expect(there).not.toContain("composer:")
+      await sleep(1600)
+      expect(await focus(app)).toBe(there)
+    }
+  },
+  LONG,
+)
+
+test(
+  "a sender's card shows for a mouse that moves to them, not when they scroll under one at rest",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await openChat(app, "general")
+    const mouse = (x: number, y: number) => app.view.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y })
+    const card = () => app.read<boolean>('return document.querySelector("[data-sender-card]") !== null')
+    /** The last photo but one. */
+    const face = () =>
+      inChat<{ x: number; y: number }>(
+        app,
+        'const r = [...main.querySelectorAll("[data-sender-open][aria-hidden]")].at(-2).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }',
+      )
+    const at = await face()
+    await mouse(at.x, at.y + 40)
+    await inChat(
+      app,
+      'for (let e = all.at(-1); e !== main; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY !== "visible") { e.scrollTop -= 40; break }',
+    )
+    await comes(async () => Math.round((await face()).y - at.y), 40)
+    await sleep(900)
+    expect(await card()).toBe(false)
+    await mouse(at.x + 2, at.y + 40)
+    await comes(card, true)
+  },
+  LONG,
+)

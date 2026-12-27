@@ -50,6 +50,11 @@ body {
   text-align: right;
 }
 
+/* A hint that is longer than its field ends in "…". */
+input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 /* Native feel: UI chrome isn't selectable. Opt back in with `select-text` (message text, profiles); fields stay editable. */
 body {
   user-select: none;

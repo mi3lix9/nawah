@@ -74,9 +74,11 @@ test("turned around in flight it keeps its speed, and the first promise says it 
     if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
     const at = x.get()
     const second = spring(x, 0, smooth)
+    // Read all the while: on a busy machine a timer comes only after it has turned back.
+    let top = at
+    for (const end = performance.now() + 12; performance.now() < end;) top = Math.max(top, x.get())
+    if (!(top > at + 1)) throw new Error("it stopped dead instead of slowing down")
     expect(await first).toBe(false)
-    await wait(12)
-    if (!(x.get() > at)) throw new Error("it stopped dead instead of slowing down")
     expect(await second).toBe(true)
   }))
 

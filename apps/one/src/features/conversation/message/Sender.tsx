@@ -34,7 +34,8 @@ export const SenderButton = ({
     onClick={() => act.profile(who.id)}
     {...(process.env.ONE_PLATFORM === "web"
       ? {
-          onPointerEnter: (e: { clientX: number; clientY: number; pointerType: string }) =>
+          // Moved, not entered: a page that opens under a mouse at rest shows no card.
+          onPointerMove: (e: { clientX: number; clientY: number; pointerType: string }) =>
             e.pointerType === "mouse" && hoverSender(who.id, e.clientX, e.clientY),
           onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && leaveSender(),
         }
