@@ -18,17 +18,21 @@ import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
-const motionOf = (atOnce: () => boolean) => {
-  const move = {
+/**
+ * What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. A row that grew shows its
+ * new part as the spring goes; one that is being `written` grows again before that, and would never show its end.
+ */
+const motionOf = (atOnce: () => boolean, written: () => boolean) => {
+  const on = (now: () => boolean) => ({
     layout: () => {
-      if (atOnce()) return { progress: Values.value(1), finished: Promise.resolve() }
+      if (now()) return { progress: Values.value(1), finished: Promise.resolve() }
       const progress = Values.value(0)
       return { progress, finished: spring(progress, 1, snappy) }
     },
-  }
+  })
+  const move = on(atOnce)
   // Older messages land at once: what I am reading stays where it is.
-  return { prepend: null, append: move, insert: move, remove: move, move, resize: move }
+  return { prepend: null, append: move, insert: move, remove: move, move, resize: on(() => atOnce() || written()) }
 }
 
 // The same function on every draw: with a new one the list would go through all of its rows again.
@@ -213,7 +217,12 @@ export const Scroller = ({
   const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
-  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
+  const [motion] = useState(() =>
+    motionOf(
+      () => fitting.current !== 0,
+      () => latest.current.rows.some((r) => r.writing),
+    ),
+  )
   const note = () => {
     const { rows, insets } = latest.current
     const i = rowAt(insets.top) + 1

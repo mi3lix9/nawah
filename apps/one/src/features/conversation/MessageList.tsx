@@ -29,6 +29,8 @@ export interface Row {
   readonly unread?: boolean
   /** Somebody else's, and new since I opened the chat. */
   readonly fresh?: boolean
+  /** A Bot is still writing it. */
+  readonly writing?: boolean
 }
 
 export const messageRows = (
@@ -47,6 +49,7 @@ export const messageRows = (
       ref: m.ref,
       at: m.createdAt,
       fresh: p.fresh,
+      writing: m.streaming,
       // Made only for the rows on screen.
       get node() {
         return (

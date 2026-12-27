@@ -371,7 +371,7 @@ dialog[open],
   }
 }
 .turn-caret > :last-child > :not(ul, ol, pre, div):last-child::after,
-.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child::after {
+.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child > :last-child > :last-child::after {
   content: "";
   display: inline-block;
   width: 0.5em;

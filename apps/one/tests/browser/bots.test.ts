@@ -88,6 +88,56 @@ test(
 )
 
 test(
+  "a long answer is whole down to its round end in every frame while it is written",
+  async () => {
+    for (const [w, h] of [
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const app = await chat(w, h)
+      await say(app, "long answer")
+      await until("a long answer", () => app.read<boolean>('return pane("main").innerText.includes("Part 41:")'))
+      // One plays a row that grew by cutting it (`clip-path`) and letting the cut out again.
+      const seen = (await app.view.evaluate(`(async () => {
+        const main = document.querySelector("[data-pane=main]")
+        const seen = { cut: 0, grew: 0 }
+        const last = () => [...main.querySelectorAll("[data-bubble]")].at(-1)
+        const height = last().offsetHeight
+        for (let i = 0; i < 60; i++) {
+          await new Promise(requestAnimationFrame)
+          for (let e = last(); e !== main; e = e.parentElement) {
+            const by = /^inset\\(\\S+ \\S+ ([\\d.]+)px/.exec(e.style.clipPath)
+            if (by) seen.cut = Math.max(seen.cut, Number(by[1]))
+          }
+        }
+        seen.grew = last().offsetHeight - height
+        return seen
+      })()`)) as { cut: number; grew: number }
+      expect(seen.grew).toBeGreaterThan(200)
+      expect([w, seen.cut]).toEqual([w, 0])
+    }
+  },
+  LONG,
+)
+
+test(
+  "the caret stands after the last word, in a list too",
+  async () => {
+    const app = await chat(390, 844)
+    await say(app, "long answer")
+    // Drawn on what holds the words, not on the row of the list's item, where it would go to its far end.
+    const inList = await until("a list being written", () =>
+      app.read<{ words: boolean; row: boolean } | null>(`
+        const item = document.querySelector(".turn-caret > :last-child > :is(ul, ol):last-child > li:last-child")
+        const has = (e) => getComputedStyle(e, "::after").content !== "none"
+        return item?.lastElementChild.lastElementChild && { words: has(item.lastElementChild.lastElementChild), row: has(item) }`),
+    )
+    expect(inList).toEqual({ words: true, row: false })
+  },
+  LONG,
+)
+
+test(
   "a turn that breaks says what to do, and a message its computer can't take can be cancelled",
   async () => {
     const app = await chat(390, 844)
