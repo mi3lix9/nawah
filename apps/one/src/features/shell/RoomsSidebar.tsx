@@ -567,6 +567,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   return (
     <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
       <RoomsBack />
+      <Offline />
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
       ))}
