@@ -65,6 +65,15 @@ test("nothing to keep is nothing kept, and what can't be read is nothing", () =>
 })
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
+/** A copy takes as long as the machine needs; one that never comes fails. */
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await wait(10)
+}
+const has = async (d: { readonly files: ReadonlyMap<string, unknown> }, ...ids: ReadonlyArray<string>) => {
+  const now = () => [...d.files.keys()]
+  await until(() => now().join() === ids.join())
+  expect(now()).toEqual([...ids])
+}
 
 /** A device, and the tabs of the app open on it. They share the account module, so all of them follow a sign-in. */
 const device = (o: { size?: number; room?: number; slow?: number } = {}) => {
@@ -254,17 +263,33 @@ test("a file is only copied when its message doesn't go at once, and never past 
   await wait(40)
   expect(d.files.size).toBe(0)
   t.change(() => ({ pending: { y: message("y", { files: [file] }) } }))
-  await wait(40)
-  expect([...d.files.keys()]).toEqual(["y/a"])
+  await has(d, "y/a")
   t.change((u) => ({ pending: { ...u.pending, z: failed("z", { files: [{ ...file, key: "b" }] }) } }))
-  await wait(40)
+  await until(() => d.said.length > 0)
   expect([...d.files.keys()]).toEqual(["y/a"])
   expect(d.said.length).toBe(1)
+  // Its timer looks once more, and finds no room either.
+  await wait(40)
   // Room again: the message in memory is kept after all.
   t.change((u) => ({ pending: { z: u.pending.z! } }))
   t.change((u) => ({ drafts: { ...u.drafts, c_9: "." } }))
-  await wait(40)
-  expect([...d.files.keys()]).toEqual(["z/b"])
+  await has(d, "z/b")
+})
+
+test("a file that takes long is copied too when the clock is behind the timer", async () => {
+  someone++
+  const d = device()
+  const t = d.tab()
+  signIn("ali")
+  const { now } = Date
+  const at = now()
+  Date.now = () => at
+  try {
+    t.change(() => ({ pending: { y: message("y", { files: [file] }) } }))
+    await has(d, "y/a")
+  } finally {
+    Date.now = now
+  }
 })
 
 test("files nobody's messages name are cleared away at the start", async () => {

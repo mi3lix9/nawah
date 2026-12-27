@@ -121,8 +121,8 @@ export const makeUnsent = (io: {
   let base = NOTHING
   /** Files this device has, or is about to; `gone` once nothing here needs one any more. */
   let kept = new Map<string, { gone: boolean }>()
-  /** Since when a message is on its way. */
-  const since = new Map<string, number>()
+  /** The messages on their way, and whether that takes long. Its timer says so: a clock can be a moment behind it. */
+  const long = new Map<string, boolean>()
   let opening: Promise<unknown> = Promise.resolve()
   let isFull = false
 
@@ -159,15 +159,19 @@ export const makeUnsent = (io: {
     const files = filesOf(pending)
     const ids = new Set(files.map((f) => f.id))
     for (const id of [...kept.keys()]) if (!ids.has(id)) dropFile(id)
-    for (const id of [...since.keys()]) if (!pending[id]) since.delete(id)
+    for (const id of [...long.keys()]) if (!pending[id]) long.delete(id)
     const once = io.onceMs ?? ONCE_MS
     for (const { id, file, p } of files) {
       if (kept.has(id) || file.uri === "") continue
-      if (!since.has(p.clientId)) {
-        since.set(p.clientId, Date.now())
-        setTimeout(save, once + 1)
+      if (!long.has(p.clientId)) {
+        long.set(p.clientId, false)
+        setTimeout(() => {
+          if (!long.has(p.clientId)) return
+          long.set(p.clientId, true)
+          save()
+        }, once)
       }
-      if (p.failed || p.waiting || Date.now() - since.get(p.clientId)! >= once) keepFile(id, file.uri)
+      if (p.failed || p.waiting || long.get(p.clientId)) keepFile(id, file.uri)
     }
   }
 
@@ -275,7 +279,7 @@ export const makeUnsent = (io: {
     queue(async () => uris.forEach(io.release))
     who = null
     base = NOTHING
-    since.clear()
+    long.clear()
     isFull = false
   }
   const leftElsewhere = () => {
