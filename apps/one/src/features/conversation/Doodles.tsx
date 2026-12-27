@@ -1,12 +1,10 @@
 // Native: the chat wallpaper's doodles. The native engine doesn't paint an SVG data URL as a background, so the theme's
-// tile (the `--wallpaper-pattern` token, the same markup the web paints) is drawn as inline SVG, repeated.
+// tile (the `--wallpaper-pattern` token, the same markup the web paints) is a picture, repeated. Not inline SVG: Android
+// draws that anew in every frame of everything that moves, 250 MB of bitmaps for the tiles of all panes.
 import { PATTERN_TILE } from "@nawah/ui/theme"
-import { createElement, type ReactNode } from "react"
 import { useAppearance } from "../../app/appearance.ts"
 
 type Node = { tag: string; attrs: Record<string, string>; kids: Array<Node> }
-
-const camel = (k: string) => k.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
 
 /** The tile's markup as a tree, with each `<use href='#id'>` replaced by a `<g>` of that def's shapes. */
 const parse = (svg: string): Node => {
@@ -37,18 +35,18 @@ const parse = (svg: string): Node => {
   return resolve(svgNode)
 }
 
-const render = (n: Node, key: number): ReactNode => {
-  const props: Record<string, unknown> = { key }
-  for (const [k, v] of Object.entries(n.attrs)) if (k !== "xmlns" && k !== "id") props[camel(k)] = v
-  return createElement(n.tag, props, ...n.kids.map(render))
-}
+const markup = (n: Node): string =>
+  `<${n.tag}${Object.entries(n.attrs)
+    .map(([k, v]) => ` ${k}="${v}"`)
+    .join("")}>${n.kids.map(markup).join("")}</${n.tag}>`
 
-const cache = new Map<string, ReactNode>()
-const tileOf = (token: string): ReactNode | null => {
+const cache = new Map<string, string>()
+const tileOf = (token: string): string | null => {
   const m = /^url\("data:image\/svg\+xml,(.*)"\)$/.exec(token)
   if (!m) return null
   let tile = cache.get(token)
-  if (tile === undefined) cache.set(token, (tile = render(parse(decodeURIComponent(m[1]!)), 0)))
+  if (tile === undefined)
+    cache.set(token, (tile = `data:image/svg+xml,${encodeURIComponent(markup(parse(decodeURIComponent(m[1]!))))}`))
   return tile
 }
 
@@ -63,9 +61,7 @@ export const Doodles = () => {
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
       <div className="flex flex-wrap" style={{ width: COLS * PATTERN_TILE }}>
         {Array.from({ length: COLS * ROWS }, (_, i) => (
-          <div key={i} style={{ width: PATTERN_TILE, height: PATTERN_TILE }}>
-            {tile}
-          </div>
+          <img key={i} src={tile} alt="" style={{ width: PATTERN_TILE, height: PATTERN_TILE }} />
         ))}
       </div>
     </div>

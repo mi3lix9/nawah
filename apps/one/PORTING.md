@@ -103,6 +103,9 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **`One.Updates.reload()` rejects in a build without an update server**: `restart()` (`src/app/restart`) starts the app again.
 - **TalkBack reads a `VirtualList`'s `footer` before its rows** (Android): `PageList` makes its `end` the last row; `footer` is for space alone. A list inside a sheet stays `UI.VirtualList`.
 - **A box that fits its text can be one line too low** (Android) when the last line wraps only because of what follows the words (a bubble's time). On phones the time has its own line unless the message is short (`Text` in `MessageRow.tsx`).
+- **Inline SVG is drawn into a new bitmap in every frame of anything that moves** (Android). An icon is nothing; the
+  wallpaper's tiles were 250 MB a frame. What is large or repeated is an `<img>` with the SVG as a data URL (hex colors: `hsl()`
+  is black there). Look with `atrace gfx view`: "Texture upload" in every frame.
 - **`onContextMenu` ends a long press** (Android): the system's own event cancels the gesture. Web only.
 - **A gesture's ref must keep its identity.** An inline `ref={(el) => …}` is new on every render and detaches the gesture under the finger. Two refs on one element: `useRefs` (`src/motion`).
 - **The web's `Portal` moves every open portal when one closes**, and what moves loses the focus. Overlays use `src/ui/Layer.web.tsx`.
