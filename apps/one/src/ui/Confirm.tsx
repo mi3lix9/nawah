@@ -1,5 +1,7 @@
+import { useEffect } from "react"
 import { Button } from "./Button.tsx"
 import { Surface } from "./Surface.tsx"
+import { toasts } from "./toasts.ts"
 import { word } from "./words.ts"
 
 /** Asks once, before what can't be undone: what happens, a solid button that says it, and Cancel under it. */
@@ -11,6 +13,7 @@ export function Confirm({
   action,
   cancel,
   danger = true,
+  also,
   onConfirm,
 }: {
   open: boolean
@@ -21,8 +24,13 @@ export function Confirm({
   action: string
   cancel?: string
   danger?: boolean
+  /** The same and more: a second button under the first. */
+  also?: { readonly label: string; readonly onPick: () => void }
   onConfirm: () => void
 }) {
+  useEffect(() => {
+    if (open) toasts.clear()
+  }, [open])
   return (
     <Surface
       open={open}
@@ -45,6 +53,17 @@ export function Confirm({
         >
           {action}
         </Button>
+        {also ? (
+          <Button
+            wide
+            onClick={() => {
+              onClose()
+              also.onPick()
+            }}
+          >
+            {also.label}
+          </Button>
+        ) : null}
         {/* A stray Enter cancels. */}
         <Button wide data-autofocus="" onClick={onClose}>
           {cancel ?? word("cancel")}

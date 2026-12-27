@@ -6,8 +6,9 @@ import { STRIP } from "../../app/panes.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
 import { FeedList } from "../channels/Feed.tsx"
+import { GroupNav } from "../group/settings/GroupNav.tsx"
 import { SettingsNav } from "../settings/SettingsNav.tsx"
-import { ContactsList } from "./ContactsList.tsx"
+import { ContactsList } from "../contacts/ContactsList.tsx"
 import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
 import { TabBar } from "./TabBar.tsx"
@@ -19,6 +20,7 @@ export const ListPane = ({
   strip,
   closed,
   width,
+  settingsOf,
 }: {
   tab: Tab
   /** Only the photos. */
@@ -26,7 +28,10 @@ export const ListPane = ({
   /** The strip is all there is; else an open Group's Rooms stand over the rest of this card. */
   closed: boolean
   width: number
+  /** The Group whose settings stand here, beside one of their pages. */
+  settingsOf: string | null
 }) => {
+  const chats = tab === "chats" && settingsOf === null
   const short = useLayout().size === "short"
   const workspace = isWorkspace(useSessionState().store)
   return (
@@ -41,14 +46,16 @@ export const ListPane = ({
         {/* Under another tab it is clear too: Android draws the fields and icons of what is only invisible. */}
         {/* The strip clips the list, laid out at its full width: nothing reflows, so its scroll stays. */}
         <div
-          className={cn("flex min-h-0 flex-1 flex-col", tab !== "chats" && "invisible absolute inset-0 opacity-0")}
-          inert={tab !== "chats"}
+          className={cn("flex min-h-0 flex-1 flex-col", !chats && "invisible absolute inset-0 opacity-0")}
+          inert={!chats}
           data-rail={strip ? "" : undefined}
           style={strip ? { width } : {}}
         >
           {workspace ? <WorkspaceList rail={strip} /> : <HomeList rail={strip} />}
         </div>
-        {tab === "settings" ? (
+        {settingsOf !== null ? (
+          <GroupNav key={settingsOf} groupId={settingsOf} />
+        ) : tab === "settings" ? (
           <SettingsNav />
         ) : tab === "contacts" ? (
           workspace ? (

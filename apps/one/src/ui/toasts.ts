@@ -66,9 +66,13 @@ export const makeToasts = (clock: Clock = real) => {
   /** It leaves the screen, and what waited behind it happens. */
   const close = (n: number) => drop(n)?.held?.commit()
 
-  const add = (entry: Omit<ToastEntry, "id">, left: number | null, held?: Held) => {
-    // A plain note replaces the one before it; one with a button stays until its own time.
+  /** The plain notes go: another comes, or a question whose buttons they would cover. One with a button stays. */
+  const clear = () => {
     for (const t of live) if (!t.held && !t.entry.action) drop(t.entry.id)
+  }
+
+  const add = (entry: Omit<ToastEntry, "id">, left: number | null, held?: Held) => {
+    clear()
     const t: Live = { entry: { ...entry, id: ++id }, ...(held ? { held } : {}), left, since: 0, stop: null }
     live = [...live, t]
     start(t)
@@ -83,6 +87,7 @@ export const makeToasts = (clock: Clock = real) => {
     },
     shown: () => shown,
     close,
+    clear,
     show: (text: string, action?: ToastAction) => add(action ? { text, action } : { text }, action ? null : TOAST_MS),
     hold: (text: string, label: string, held: Held) => {
       const n: number = add(
