@@ -143,9 +143,15 @@ test(
   async () => {
     const app = await open("/", 1024, 768)
     await openRoom(app)
+    // It failed once on a busy machine and never in 180 tries to repeat it: if it does again, this says what was pressed.
+    await app.read(
+      'window.moves = []; for (const k of ["pushState", "replaceState"]) { const f = history[k]; history[k] = function (s, t, u) { moves.push(k + " " + u); return f.apply(this, arguments) } } addEventListener("click", (e) => moves.push("click " + (e.target.closest("button, a")?.getAttribute("aria-label") ?? e.target.tagName)), true); return 1',
+    )
     await app.tap("Members, 8")
     await sleep(SLIDE)
-    await comes(async () => (await app.path()).includes("side=members"), true)
+    await until("Members", async () => (await app.path()).includes("side=members")).catch(async () => {
+      throw new Error(`Members didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
+    })
     await app.resize(1440, 900)
     await sleep(400)
     await app.tap("Members, 8")
