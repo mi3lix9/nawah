@@ -89,7 +89,7 @@ test(
       await sleep(SLIDE)
       const now = await top(was.id)
       expect(now).not.toBeNull()
-      expect(Math.abs(now!.y - was.y)).toBeLessThan(30)
+      expect(Math.abs(now!.y - was.y)).toBeLessThanOrEqual(1)
     }
   },
   LONG,

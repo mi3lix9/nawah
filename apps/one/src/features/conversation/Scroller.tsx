@@ -135,6 +135,7 @@ export const Scroller = ({
     return from - 1
   }
   const height = useRef(0)
+  const width = useRef(0)
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
@@ -185,11 +186,40 @@ export const Scroller = ({
     [],
   )
 
+  // Another width wraps every message again, and the list holds its topmost row, which is under the bar: what is being
+  // read is the first one below it. Known once the list rests, it goes back to where it was; at the end the list stays there.
+  const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
+  const fitting = useRef(0)
+  const note = () => {
+    const { rows, insets } = latest.current
+    const i = rowAt(insets.top) + 1
+    const y = topOf(i)
+    reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
+  }
+  const fit = () => {
+    const place = reading.current
+    if (!place) return
+    const start = performance.now()
+    let still = 0
+    cancelAnimationFrame(fitting.current)
+    const step = () => {
+      const index = latest.current.rows.findIndex((r) => r.key === place.key)
+      const want = latest.current.insets.top + place.y
+      still = Math.abs((topOf(index) ?? Infinity) - want) <= 0.5 ? still + 1 : 0
+      if (index < 0 || still > 3 || performance.now() - start > SETTLE) return void (fitting.current = 0)
+      if (still === 0) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
+      fitting.current = requestAnimationFrame(step)
+    }
+    step()
+  }
+  useEffect(() => () => cancelAnimationFrame(fitting.current), [])
+
   // Once the list rests, Tab leads to the last message on screen; the arrow keys walk from there.
   const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const rest = () => {
     clearTimeout(resting.current)
     resting.current = setTimeout(() => {
+      if (fitting.current === 0) note()
       const { rows, insets } = latest.current
       const lowest = rowAt(height.current - insets.bottom - 24)
       const last = rows.findLastIndex((r, i) => r.id !== undefined && i <= lowest)
@@ -291,6 +321,8 @@ export const Scroller = ({
             }}
             onViewportLayout={(e) => {
               height.current = e.height
+              if (width.current !== 0 && width.current !== e.width) fit()
+              width.current = e.width
               rest()
               look()
             }}
@@ -298,6 +330,8 @@ export const Scroller = ({
               // Somebody's own scroll, not the list following its end.
               if (e.userInitiated) {
                 clearTimeout(arriving.current)
+                cancelAnimationFrame(fitting.current)
+                fitting.current = 0
                 showDay.current(topDay())
               }
               following.current = e.followingEnd
