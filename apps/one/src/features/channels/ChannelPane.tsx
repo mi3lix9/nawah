@@ -57,7 +57,7 @@ const Topics = ({ channel, row, value }: { channel: Channel; row: ChannelRow | n
         >
           <span
             className={cn(
-              "flex h-9 items-center gap-1.5 rounded-pill px-3 text-sub font-medium whitespace-nowrap",
+              "flex h-9 min-w-hit items-center justify-center gap-1.5 rounded-pill px-3 text-sub font-medium whitespace-nowrap",
               press,
               value === id ? "bg-ink text-bg" : "text-ink",
             )}

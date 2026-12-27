@@ -66,23 +66,36 @@
 
   /** How far a press still reaches `e`, from its middle outwards (its padding, its ::after, its label). */
   const reach = (e) => {
-    const p = spot(e)
-    if (!p) return null
     const mine = (x, y) => {
       const hit = document.elementFromPoint(x, y)
       return hit !== null && (e.contains(hit) || [...(e.labels ?? [])].some((l) => l.contains(hit)))
     }
-    const go = (dx, dy) => {
-      let n = 0
-      while (n < 44 && mine(p.x + dx * (n + 1), p.y + dy * (n + 1))) n++
-      return n
+    const from = (p) => {
+      const go = (dx, dy) => {
+        let n = 0
+        while (n < 44 && mine(p.x + dx * (n + 1), p.y + dy * (n + 1))) n++
+        return n
+      }
+      return { w: go(-1, 0) + go(1, 0) + 1, h: go(0, -1) + go(0, 1) + 1 }
     }
-    return { w: go(-1, 0) + go(1, 0) + 1, h: go(0, -1) + go(0, 1) + 1 }
+    // Under a bar or at the edge of the window it is cut short; in the middle it is itself.
+    const all = ["nearest", "center"]
+      .map((block) => landing(e, block))
+      .filter(Boolean)
+      .map(from)
+    return all.length === 0 ? null : { w: Math.max(...all.map((x) => x.w)), h: Math.max(...all.map((x) => x.h)) }
   }
   const inSentence = (e) =>
     getComputedStyle(e).display === "inline" &&
     [...(e.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.data.trim().length > 1)
-  const small = () =>
+  const small = () => {
+    const at = [...document.querySelectorAll("*")].filter((e) => e.scrollTop !== 0 || e.scrollLeft !== 0)
+    const was = at.map((e) => [e, e.scrollLeft, e.scrollTop])
+    const out = tooSmall()
+    for (const [e, x, y] of was) e.scrollTo(x, y)
+    return out
+  }
+  const tooSmall = () =>
     all(PRESS, top() ?? document).flatMap((e) => {
       if (e.matches("[aria-hidden=true]")) return []
       const r = e.getBoundingClientRect()

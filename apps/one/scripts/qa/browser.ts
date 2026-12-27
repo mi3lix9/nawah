@@ -62,6 +62,9 @@ export const launch = async () => {
     await p.exited
     rmSync(dir, { recursive: true, force: true })
   }
+  // Stopped halfway, it leaves no Chrome behind.
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => void close().then(() => process.exit(1)))
   return { send, listeners, close }
 }
 export type Browser = Awaited<ReturnType<typeof launch>>

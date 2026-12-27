@@ -171,7 +171,10 @@ const FileRow = ({ m }: { m: Media }) => (
       </span>
       <span className="text-xs opacity-70">{formatBytes(m.size)}</span>
     </div>
-    <Download m={m} className="h-9 w-9 shrink-0 rounded-full opacity-80 hover:bg-[var(--hover)]" />
+    <Download
+      m={m}
+      className="relative h-9 w-9 shrink-0 rounded-full after:absolute after:-inset-1 after:content-[''] opacity-80 hover:bg-[var(--hover)]"
+    />
   </div>
 )
 

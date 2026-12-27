@@ -136,3 +136,25 @@ test(
   },
   LONG,
 )
+
+test(
+  "a sheet keeps the focus when another page of it comes, and when its button is busy",
+  async () => {
+    const app = await open("/g/g_team/settings", 1440, 900)
+    const inside = () => app.read<boolean>('return document.activeElement.closest("[data-surface]") !== null')
+    await app.tap("Add people")
+    await comes(() => surfaces(app), 1)
+    await app.tap("Send an invite link")
+    await until("the link", () => app.has("Copy"))
+    expect(await inside()).toBe(true)
+
+    const mine = await open("/settings/profile", 390, 844)
+    await mine.tap("Handle")
+    await comes(() => focus(mine), "")
+    await mine.read("document.activeElement.select()")
+    await mine.type("omar")
+    await mine.tap("Save")
+    await comes(() => focus(mine), "Save")
+  },
+  LONG,
+)

@@ -37,6 +37,34 @@ const standing = (el: HTMLElement | null): HTMLElement | null => {
 }
 
 /**
+ * What had the focus in `box` can go: another page of the sheet takes its place, or its button is busy. The focus stays
+ * in the box, and goes back to that button when it can be pressed again.
+ */
+const hold = (box: HTMLElement) => {
+  let last: HTMLElement | null = null
+  let waits = false
+  const note = (e: FocusEvent) => {
+    waits = false
+    if (e.target !== box && e.target instanceof HTMLElement) last = e.target
+  }
+  const watch = new MutationObserver(() => {
+    if (open.at(-1) !== box) return
+    const can = last !== null && last.isConnected && !last.matches(":disabled")
+    if (waits && can && focused() === box) return last?.focus({ preventScroll: true })
+    // The browser lets go of a disabled button only when it draws next.
+    if (focused() !== null && !focused()?.matches(":disabled")) return
+    box.focus({ preventScroll: true })
+    waits = last?.isConnected === true
+  })
+  box.addEventListener("focusin", note)
+  watch.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] })
+  return () => {
+    box.removeEventListener("focusin", note)
+    watch.disconnect()
+  }
+}
+
+/**
  * `opener` gets the focus back, or something in it: Safari doesn't focus a clicked button, so what had the focus can't
  * say it. `had` is what did before the overlay's own content took it.
  */
@@ -53,7 +81,9 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
   sync()
   if (!box.contains(document.activeElement))
     (box.querySelector<HTMLElement>("[data-autofocus]") ?? box).focus({ preventScroll: true })
+  const release = hold(box)
   return () => {
+    release()
     const i = open.lastIndexOf(box)
     if (i >= 0) open.splice(i, 1)
     sync()
