@@ -1,7 +1,9 @@
 // The frame of every conversation (a chat, a Room, a Thread, a Bot's Thread, a channel): the messages fill it, and the top
 // bar and the composer float over them. Their real heights keep the first and the last message clear.
 import type { ReactNode } from "react"
+import { useVisible } from "../../app/visible.ts"
 import { cn, KeepLive } from "../../ui/index.ts"
+import { useNoticeFoot } from "../../ui/noticePlace.ts"
 import { useHeight } from "./useHeight.ts"
 
 export interface Insets {
@@ -26,6 +28,7 @@ export const Talk = ({
 }) => {
   const [top, headRef] = useHeight(72)
   const [bottom, footRef] = useHeight(68)
+  useNoticeFoot(useVisible() ? bottom : 0)
   return (
     <section aria-label={label} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...data}>
       <div ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-col gap-2">

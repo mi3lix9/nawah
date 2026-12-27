@@ -112,11 +112,11 @@ test(
       )
     await comes(() => side("Reply number 230."), true)
     await comes(() => threadLeft(app, root), false)
-    for (let i = 0; i < 40 && !(await side("Reply number 1.")); i++) {
+    await until("the first reply", async () => {
       await wheel(app, -3000, "side")
       await sleep(120)
-    }
-    expect(await side("Reply number 1.")).toBe(true)
+      return side("Reply number 1.")
+    })
     expect(await app.read<string>('return pane("side").textContent')).toContain("230 replies")
     await onServer(app, `say(chat("p_zahraa"), "p_zahraa", "One below", { threadRootId: "${root}" })`)
     await sleep(900)
@@ -169,6 +169,7 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     await onServer(app, 'd.receiveRequest("p_mahdi", "Can I ask?")')
+    await app.tap("1 person wants to chat")
     await openChat(app, "Mahdi")
     // Turned down on another device.
     await onServer(app, 'd.deleteRequest(chat("p_mahdi").id)')
@@ -188,7 +189,8 @@ test(
     await until("what happened", () =>
       app.read<boolean>("return /no longer in|not in .* any more/i.test(document.body.textContent)"),
     )
-    expect(await app.read<boolean>('return document.querySelector("[data-pane=main] [role=status]") === null')).toBe(
+    await comes(
+      () => app.read<boolean>('return document.querySelector("[data-pane=main] [role=status]") === null'),
       true,
     )
   },
@@ -327,6 +329,29 @@ test(
     await app.read('pane("main").querySelector("[data-pin-line] button").click()')
     await until("the pinned message", () => inChat<boolean>(app, 'return msgWith("(4)") !== undefined'))
     expect(await app.read<number>("return window.lost.length")).toBe(0)
+  },
+  LONG,
+)
+
+test(
+  "a notice stands clear of what is in the composer's place",
+  async () => {
+    const app = await open("/", 390, 844)
+    await openChat(app, "Hussein Al-Hakim")
+    await app.tap("More about this chat")
+    await app.pick("Block")
+    await until("the question", () =>
+      app.read<boolean>(
+        'const b = [...document.querySelectorAll("[role*=dialog] button")].find((x) => x.textContent === "Block" && !x.closest("[role=menu], [role^=menuitem]")); b?.click(); return b !== undefined',
+      ),
+    )
+    const space = () =>
+      app.read<number>(
+        'return pane("main").querySelector("[data-gate]").getBoundingClientRect().top - document.querySelector("[data-notice]").getBoundingClientRect().bottom',
+      )
+    await until("the notice", async () => (await space()) !== null)
+    await sleep(500)
+    expect(await space()).toBeGreaterThanOrEqual(0)
   },
   LONG,
 )
