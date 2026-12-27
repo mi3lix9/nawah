@@ -1,5 +1,14 @@
 // Selecting chats: how many at the top, and what to do with them at the bottom, in the tabs' place.
-import { folderCtx, homeRowKey, homeRowRef, inFolder, isPinned, MUTE_CHOICES, type MuteFor } from "@nawah/client"
+import {
+  folderCtx,
+  homeRowKey,
+  homeRowRef,
+  inFolder,
+  isPinned,
+  isWorkspace,
+  MUTE_CHOICES,
+  type MuteFor,
+} from "@nawah/client"
 import type { HomeRow } from "@nawah/contracts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -49,6 +58,7 @@ export const PickBar = ({
   const act = useRowActions()
   const folders = useFolderActions()
   const chosen = rows.filter((r) => picked.includes(homeRowKey(r)))
+  const company = isWorkspace(store)
   const none = chosen.length === 0
   const allPinned = !none && chosen.every((r) => isPinned(store, folderId, homeRowRef(r)))
   const run = (f: () => void) => () => {
@@ -61,9 +71,16 @@ export const PickBar = ({
       aria-label={t("list.actions")}
       className="flex shrink-0 gap-1 border-t border-glass-border p-1 max-md:pb-[max(4px,env(safe-area-inset-bottom))]"
     >
-      <button type="button" disabled={none} className={tool} onClick={run(() => act.pin(chosen, folderId, !allPinned))}>
-        {face(allPinned ? "pinOff" : "pin", t(allPinned ? "folders.unpin" : "folders.pin"))}
-      </button>
+      {company ? null : (
+        <button
+          type="button"
+          disabled={none}
+          className={tool}
+          onClick={run(() => act.pin(chosen, folderId, !allPinned))}
+        >
+          {face(allPinned ? "pinOff" : "pin", t(allPinned ? "folders.unpin" : "folders.pin"))}
+        </button>
+      )}
       <Menu
         label={t("mute.title")}
         side="top"
@@ -79,7 +96,7 @@ export const PickBar = ({
       <button type="button" disabled={none} className={tool} onClick={run(() => act.markRead(chosen))}>
         {face("checkCheck", t("list.read"))}
       </button>
-      {store.folders.folders.length === 0 ? null : (
+      {company || store.folders.folders.length === 0 ? null : (
         <Menu
           label={t("folders.addTo")}
           side="top"

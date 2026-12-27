@@ -1,15 +1,26 @@
 // Search from every screen: my chats, Groups and Channels, people in my Contacts, Rooms, and the messages this device
 // has, which stand in for the server's (./useSearchAll.ts) until it answers. Pure.
 import {
+  homeGroupId,
   homeRowActivity,
   homeRowTitle,
   isMainFlow,
+  isWorkspace,
+  membersWithoutChat,
   pinNoticeExcerpt,
   messageText,
   shownName,
   type Store,
 } from "@nawah/client"
-import type { ChannelRow, HomeRow, Message, PersonWithStatus, Room } from "@nawah/contracts"
+import type {
+  BotWithStatus,
+  Channel,
+  ConversationMembers,
+  HomeRow,
+  Message,
+  PersonWithStatus,
+  Room,
+} from "@nawah/contracts"
 
 export type FindKind = "people" | "groups" | "rooms" | "messages"
 export const FIND_KINDS: ReadonlyArray<FindKind> = ["people", "groups", "rooms", "messages"]
@@ -17,7 +28,9 @@ export const FIND_KINDS: ReadonlyArray<FindKind> = ["people", "groups", "rooms",
 export type FoundChat =
   | { readonly _tag: "chat"; readonly row: HomeRow }
   | { readonly _tag: "person"; readonly person: PersonWithStatus }
-  | { readonly _tag: "channel"; readonly row: ChannelRow }
+  | { readonly _tag: "bot"; readonly bot: BotWithStatus }
+  /** `groupId`: only linked into this Group, where it opens; null: one I subscribe to. */
+  | { readonly _tag: "channel"; readonly channel: Channel; readonly groupId: string | null }
 export interface FoundRoom {
   readonly groupId: string
   readonly group: string
@@ -60,29 +73,65 @@ const best = <A>(all: ReadonlyArray<A>, names: (a: A) => ReadonlyArray<string>, 
 const isGroup = (r: HomeRow) => r.type === "group"
 const personOf = (r: HomeRow) => (r.type === "conversation" ? r.members.people[0] : undefined)
 
-export const findAll = (store: Store, query: string, kind: FindKind | null): Found => {
+/** `members`: everyone on a company server, who are found without a chat too. */
+export const findAll = (
+  store: Store,
+  query: string,
+  kind: FindKind | null,
+  members: ConversationMembers | null = null,
+): Found => {
   const q = wordsOf(query)
   if (q === "") return { chats: [], rooms: [], messages: [] }
   const wants = (k: FindKind) => kind === null || kind === k
-  const home = [...store.home].sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
+  // The company's own Group isn't a chat of its list: its Rooms are found.
+  const own = homeGroupId(store)
+  const home = store.home
+    .filter((r) => own === null || !isGroup(r))
+    .sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
   const inHome = new Set(home.flatMap((r) => personOf(r)?.person.id ?? []))
+  const more = members ? membersWithoutChat(store, members, "") : { people: [], bots: [] }
+  const linked = store.server.rules.channels
+    ? Object.values(store.groups).flatMap((g) =>
+        g.channelLinks
+          .filter((l) => store.channels[l.channelId] === undefined)
+          .map((l) => ({ _tag: "channel" as const, channel: l.channel, groupId: g.group.id as string })),
+      )
+    : []
+  const contacts = store.contacts.filter((p) => !inHome.has(p.person.id))
+  const known = new Set(contacts.map((p) => p.person.id as string))
   const chats: ReadonlyArray<FoundChat> = [
     ...home
       .filter((r) => (isGroup(r) ? wants("groups") : wants("people")))
       .map((row) => ({ _tag: "chat" as const, row })),
     ...(wants("people")
-      ? store.contacts.filter((p) => !inHome.has(p.person.id)).map((person) => ({ _tag: "person" as const, person }))
+      ? [
+          ...[...contacts, ...more.people.filter((p) => !known.has(p.person.id))].map((person) => ({
+            _tag: "person" as const,
+            person,
+          })),
+          ...more.bots.map((bot) => ({ _tag: "bot" as const, bot })),
+        ]
       : []),
-    ...(kind === null ? Object.values(store.channels).map((row) => ({ _tag: "channel" as const, row })) : []),
+    ...(kind === null
+      ? [
+          ...Object.values(store.channels).map((r) => ({
+            _tag: "channel" as const,
+            channel: r.channel,
+            groupId: null,
+          })),
+          ...linked,
+        ]
+      : []),
   ]
   const namesOf = (c: FoundChat): ReadonlyArray<string> => {
-    if (c._tag === "channel") return [c.row.channel.name]
+    if (c._tag === "channel") return [c.channel.name]
+    if (c._tag === "bot") return [c.bot.bot.displayName, c.bot.bot.handle]
     if (c._tag === "person") return [shownName(c.person.person), c.person.person.displayName, c.person.person.handle]
     const p = personOf(c.row)?.person
     return [homeRowTitle(c.row), ...(p ? [p.displayName, p.handle] : [])]
   }
   const rooms = Object.values(store.groups).flatMap((g) =>
-    g.rooms.length > 1
+    g.rooms.length > 1 || isWorkspace(store)
       ? g.rooms.map((r) => ({ groupId: g.group.id as string, group: g.group.name, room: r.room }))
       : [],
   )

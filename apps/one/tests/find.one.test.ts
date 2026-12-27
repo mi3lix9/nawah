@@ -95,3 +95,20 @@ test("the Inbox counts each thing once, and reading it takes it off the card but
   expect(needsOf(read).all).toBe(needs.approvals)
   expect(inboxOf(read).length).toBe(inboxOf(s).length)
 })
+
+test("on a company server Rooms and everyone who works here are found, and its own Group isn't a chat", async () => {
+  const open = await store
+  const members = await ask((call) => call("groups.members", { groupId: "g_team" as never }))
+  const s: Store = {
+    ...open,
+    contacts: [],
+    home: open.home.filter((r) => r.type === "group"),
+    server: { ...open.server, rules: { ...open.server.rules, mode: "workspace" } },
+    myServer: { ...open.myServer, homeGroupId: "g_team" as never },
+  }
+  const kinds = (q: string) => findAll(s, q, null, members).chats.map((c) => c._tag)
+  expect(kinds("hussein")).toEqual(["person"])
+  expect(kinds("atlas")).toEqual(["bot"])
+  expect(kinds("nawah team")).toEqual([])
+  expect(findAll(s, "gener", null, members).rooms.length).toBe(1)
+})

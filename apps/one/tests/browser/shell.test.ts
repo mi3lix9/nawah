@@ -615,3 +615,87 @@ test(
   },
   LONG,
 )
+
+test(
+  "a company server: search finds Rooms and people, Select chats selects, and the Inbox is one press away",
+  async () => {
+    const app = await open("/?workspace", 390, 844)
+    await app.tap("2 things need you")
+    await sleep(SLIDE)
+    await comes(() => app.path(), "/inbox")
+    await app.tap("Back")
+    await sleep(SLIDE)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await type(app, "gener")
+    await comes(() => app.read<boolean>('return !!pane("list").querySelector("section[aria-label=Rooms] mark")'), true)
+    // Its one Group is no kind to choose.
+    await comes(() => app.has("Groups"), false)
+    await app.tap("Close search")
+    await app.tap("Filter chats")
+    await app.tap("Select chats")
+    await app.tap("Hussein Al-Hakim")
+    await comes(() => app.has("1 selected"), true)
+    // No pins on a company's list.
+    await comes(() => app.has("Pin"), false)
+    await app.tap("Cancel")
+    await comes(() => app.has("Filter chats"), true)
+  },
+  LONG,
+)
+
+test(
+  "a swipe over the Folder tabs goes to the next one and back",
+  async () => {
+    const app = await open("/", 390, 844)
+    const on = () => app.read<string>('return said([...document.querySelectorAll("[aria-pressed=true]")].find(seen))')
+    await until("the tabs", async () => (await on()) !== "")
+    const first = await on()
+    await swipe(app, "Unread", -90)
+    await until("Unread", async () => (await on()).startsWith("Unread"))
+    await swipe(app, "Unread", 90)
+    await comes(on, first)
+  },
+  LONG,
+)
+
+test(
+  "each chat says which one of how many it is, also far down where only some are drawn",
+  async () => {
+    const app = await open("/?chats=many", 390, 844)
+    const places = () =>
+      app.read<string>(
+        'const all = [...pane("list").querySelectorAll("[role=list] [role=listitem]")]; return all.length === 0 ? "" : all[0].ariaPosInSet + "/" + all[0].ariaSetSize',
+      )
+    await until("the list", async () => (await places()).startsWith("1/12"))
+    const size = (await places()).split("/")[1]
+    await app.read('pane("list").querySelector("nav[aria-label=Chats] > div").scrollTop = 40000')
+    await until("a place far down", async () => Number((await places()).split("/")[0]) > 300)
+    expect((await places()).split("/")[1]).toBe(size!)
+  },
+  LONG,
+)
+
+test(
+  "⌘K stays shut under a sheet, and closing the search gives the keyboard back",
+  async () => {
+    const app = await open("/", 1440, 900)
+    const find = () =>
+      app.read(
+        'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }))',
+      )
+    await app.tap("New Chat, Group or Bot")
+    await sleep(SLIDE)
+    await find()
+    await sleep(300)
+    expect(await app.has("Close search")).toBe(false)
+    await app.key("Escape")
+    await sleep(SLIDE)
+    await app.read("document.querySelector('[aria-label=\"Resize the chat list\"]').focus()")
+    await find()
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    await comes(() => focused(app), "Resize the chat list")
+  },
+  LONG,
+)

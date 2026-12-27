@@ -2,11 +2,14 @@
 // by kind. Opening something keeps the words for next time.
 import {
   applyGroupGet,
+  botDot,
   directory,
   eachFew,
   homeRowActivity,
   homeRowKey,
   homeRowTitle,
+  isWorkspace,
+  mayOpenBotChat,
   messageText,
   presenceOf,
   rowTime,
@@ -15,10 +18,11 @@ import {
   type Who,
   whoOf,
 } from "@nawah/client"
-import type { HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
+import type { BotWithStatus, HomeRow, Message, PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect, useMemo } from "react"
 import {
   channelHref,
+  groupChannelHref,
   conversationHref,
   navigate,
   roomHref,
@@ -26,7 +30,7 @@ import {
   type SettingsPage,
   withSide,
 } from "../../app/nav.ts"
-import { setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, cn, Empty, Icon, type IconName, useToast, KeepLive } from "../../ui/index.ts"
@@ -36,10 +40,11 @@ import { revealMessage } from "../conversation/reveal"
 import { snippet, splitHits } from "../conversation/Search.tsx"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { pageShown, titleOf } from "../settings/SettingsNav.tsx"
-import { ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
+import { BotAvatar, ChannelAvatar, PersonAvatar, WhoAvatar } from "./avatars.tsx"
 import { hrefOf, RowPhoto } from "./ChatRow.tsx"
 import { FIND_KINDS, findAll, type FoundChat, placeOf, plain, unloadedGroups, wordsOf } from "./find.ts"
 import { foundIt, setFind } from "./findState.ts"
+import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useSearchAll } from "./useSearchAll.ts"
 
 const PHOTO = 40
@@ -129,7 +134,11 @@ export const FindPage = ({ now }: { now: number }) => {
   const kind = useUi((u) => u.find?.kind ?? null)
   const last = useUi((u) => u.lastSearches)
   const q = wordsOf(query)
-  const found = findAll(store, query, kind)
+  // A company server: everyone who works here is found, and its one Group is no kind of its own.
+  const company = isWorkspace(store)
+  const members = useGroupMembers(useHomeGroup())
+  const found = findAll(store, query, kind, members)
+  const recent = store.home.filter((r) => !company || r.type !== "group")
   const pages =
     q === "" || kind !== null
       ? []
@@ -169,6 +178,15 @@ export const FindPage = ({ now }: { now: number }) => {
       (c) => go(conversationHref(c.id)),
       (e: Error) => toast(e.message),
     )
+  const openBot = ({ bot }: BotWithStatus) => {
+    if (mayOpenBotChat(bot, store.me?.person.id))
+      return void session.call("bots.openChat", { botId: bot.id }).then(
+        (c) => go(conversationHref(c.id)),
+        (e: Error) => toast(e.message),
+      )
+    foundIt()
+    openSheet({ _tag: "Profile", id: bot.id })
+  }
   const openMessage = (m: Message) => {
     const { conversationId: id, threadRootId: root } = m
     const inThread = root !== null && !m.alsoSentToRoom
@@ -190,14 +208,25 @@ export const FindPage = ({ now }: { now: number }) => {
           <Hits text={shownName(c.person.person)} query={query} />
         </span>
       </Line>
-    ) : c._tag === "channel" ? (
+    ) : c._tag === "bot" ? (
       <Line
-        key={c.row.channel.id}
-        lead={<ChannelAvatar channel={c.row.channel} size={PHOTO} />}
-        onClick={() => go(channelHref(c.row.channel.id))}
+        key={c.bot.bot.id}
+        lead={<BotAvatar bot={c.bot.bot} size={PHOTO} dot={botDot(store, c.bot)} />}
+        onClick={() => openBot(c.bot)}
       >
         <span dir="auto" className="truncate text-body">
-          <Hits text={c.row.channel.name} query={query} />
+          <Hits text={c.bot.bot.displayName} query={query} />
+        </span>
+        <span className="text-meta text-muted">{t("who.bot")}</span>
+      </Line>
+    ) : c._tag === "channel" ? (
+      <Line
+        key={c.channel.id}
+        lead={<ChannelAvatar channel={c.channel} size={PHOTO} />}
+        onClick={() => go(c.groupId === null ? channelHref(c.channel.id) : groupChannelHref(c.groupId, c.channel.id))}
+      >
+        <span dir="auto" className="truncate text-body">
+          <Hits text={c.channel.name} query={query} />
         </span>
         <span className="text-meta text-muted">{t("channel.one")}</span>
       </Line>
@@ -220,7 +249,7 @@ export const FindPage = ({ now }: { now: number }) => {
         className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-3 pb-1"
         style={{ scrollbarWidth: "none" }}
       >
-        {FIND_KINDS.map((k) => (
+        {FIND_KINDS.filter((k) => !company || k !== "groups").map((k) => (
           <Chip
             key={k}
             label={t(k === "people" || k === "groups" ? `listKind.${k}` : `find.${k}`)}
@@ -259,9 +288,9 @@ export const FindPage = ({ now }: { now: number }) => {
                 ))}
               </Part>
             )}
-            {store.home.length === 0 ? null : (
+            {recent.length === 0 ? null : (
               <Part title={t("find.recent")}>
-                {[...store.home]
+                {recent
                   .sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
                   .slice(0, 6)
                   .map(rowLine)}
@@ -298,7 +327,7 @@ export const FindPage = ({ now }: { now: number }) => {
                   >
                     <span dir="auto" className="truncate text-body">
                       <Hits text={r.room.name} query={query} />
-                      <span className="text-muted">{` · ${r.group}`}</span>
+                      {company ? null : <span className="text-muted">{` · ${r.group}`}</span>}
                     </span>
                   </Line>
                 ))}

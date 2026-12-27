@@ -46,7 +46,6 @@ export const webEn = {
   // a workspace: one Group, one list
   "ws.menu": "{name} menu",
   "ws.pick": "Pick a room, a chat or a Bot.",
-  "ws.find": "Search rooms, people and Bots",
   "ws.findPeople": "Search people and Bots",
   "ctx.member": "Member actions",
   "ws.noChats": "No chats yet. Pick someone in People.",
@@ -1696,7 +1695,6 @@ export const webAr: Translation<typeof webEn> = {
   newWhat: "محادثة أو مجموعة أو بوت جديد",
   "ws.menu": "قائمة {name}",
   "ws.pick": "اختر غرفة أو محادثة أو بوتًا.",
-  "ws.find": "ابحث في الغرف والأشخاص والبوتات",
   "ws.findPeople": "ابحث في الأشخاص والبوتات",
   "ctx.member": "إجراءات العضو",
   "ws.noChats": "لا محادثات بعد. اختر شخصًا من «الأشخاص».",

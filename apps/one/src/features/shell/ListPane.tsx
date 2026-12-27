@@ -14,7 +14,6 @@ import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
 import { TabBar } from "./TabBar.tsx"
 import type { Tab } from "./tabs.ts"
-import { WorkspaceList } from "./WorkspaceList.tsx"
 
 export const ListPane = ({
   tab,
@@ -54,7 +53,7 @@ export const ListPane = ({
           data-rail={strip ? "" : undefined}
           style={strip ? { width } : {}}
         >
-          {workspace ? <WorkspaceList rail={rail} /> : <HomeList rail={rail} />}
+          <HomeList rail={rail} />
         </div>
         {settingsOf !== null ? (
           <GroupNav key={settingsOf} groupId={settingsOf} />

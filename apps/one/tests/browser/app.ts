@@ -60,7 +60,7 @@ const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
   // With or without what is hidden from a screen reader: a photo's initials, a Room's icon.
   const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
-  const named = (name) => [...document.querySelectorAll("a, button, [role]")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
+  const named = (name) => [...document.querySelectorAll("a, button, [role]:not([role=list], [role=listitem])")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `

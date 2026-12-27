@@ -1,5 +1,6 @@
 // The Chats tab: my photo, search and New at the top; then stories, what waits for me, my Folders and the chats, which
-// scroll together. Only the rows near the screen are drawn. `rail`: its strip of photos.
+// scroll together. Only the rows near the screen are drawn. `rail`: its strip of photos. On a company server the same
+// list has the company at the top and its Rooms over the chats, and no Folders and no pins.
 import {
   channelActivity,
   chatsChannelRows,
@@ -7,11 +8,13 @@ import {
   folderRows,
   homeRowActivity,
   homeRowKey,
+  isWorkspace,
   presenceOf,
+  workspaceChats,
 } from "@nawah/client"
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import * as UI from "one/ui"
-import { useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
@@ -27,6 +30,8 @@ import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 import { AccountButton } from "./AccountMenu.tsx"
 import { ChatRow } from "./ChatRow.tsx"
+import { Company, RailRooms } from "./Company.tsx"
+import { useHomeGroup } from "./home.ts"
 import { useMuteClock } from "./clock.ts"
 import { FindPage } from "./FindPage.tsx"
 import { FindField } from "./FindField.tsx"
@@ -34,10 +39,12 @@ import { useListTopBy } from "./listTop.ts"
 import { NeedCard, NeedChip } from "./NeedCard.tsx"
 import { PickBar, PickHead } from "./Picking.tsx"
 import { RequestsCard } from "./Requests.tsx"
-import { asksMe, requestsOf } from "./requests.ts"
+import { withoutRequests } from "./requests.ts"
+import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
 import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
+import { homeTab } from "./tabs.ts"
 
 type ListItem =
   | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }
@@ -59,11 +66,15 @@ export const mergeChannels = (
 const keyOf = (i: ListItem) => (i._tag === "channel" ? (i.row.channel.id as string) : homeRowKey(i.row))
 
 /** Which chats show, inside the search field. Lit while one is picked. */
-const FilterButton = ({ kind }: { kind: ListKind }) => (
+const FilterButton = ({ kind, company }: { kind: ListKind; company: boolean }) => (
   <Menu
     label={t("list.show")}
     items={[
-      ...LIST_KINDS.map((k) => ({ value: k, label: t(`listKind.${k}`), checked: k === kind })),
+      ...LIST_KINDS.filter((k) => !company || k !== "groups").map((k) => ({
+        value: k,
+        label: t(`listKind.${k}`),
+        checked: k === kind,
+      })),
       { value: "select", label: t("list.select"), icon: "check", separated: true },
     ]}
     onPick={(v) => setUi(v === "select" ? { picking: [] } : { listKind: v as ListKind })}
@@ -89,17 +100,18 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const session = useSession()
   const { store: whole, chats } = useSessionState()
   // Who asks to chat waits in a card of their own, and isn't counted among my chats.
-  const store = useMemo(
-    () => (requestsOf(whole).length === 0 ? whole : { ...whole, home: whole.home.filter((r) => !asksMe(whole, r)) }),
-    [whole],
-  )
+  const store = withoutRequests(whole)
+  const company = isWorkspace(store)
+  const view = useHomeGroup()
+  const [folded, setFolded] = useState(false)
   const route = useAppRoute()
   const { size, panes } = useLayout()
   const single = panes === 1
   const short = size === "short"
   const finding = useUi((u) => u.find !== null)
   const picking = useUi((u) => u.picking)
-  const kind = useUi((u) => u.listKind)
+  const asked = useUi((u) => u.listKind)
+  const kind = company && asked === "groups" ? "all" : asked
   const picked = useUi((u) => u.folderId)
   const firstRun = useUi((u) => u.firstRun)
   /** How far down the list is: past the stories their stack stands in the header, and much further a way back up. */
@@ -107,10 +119,14 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const tick = useNow()
   const now = Math.max(tick, useMuteClock(store.home))
   // A Folder deleted elsewhere falls back to All chats. The strip has no Folders: it shows all.
-  const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
-  const rows = folderRows(store, folderId, now).filter(({ row }) => rail || ofKind(row, kind))
+  const folderId = rail || company ? null : (folderById(store, picked)?.id ?? null)
+  /** Everyone's chats; the company's own Group stands over them, as its Rooms. */
+  const mine = company ? workspaceChats(store).map((row) => ({ row, pinned: false })) : folderRows(store, folderId, now)
+  const rows = mine.filter(({ row }) => rail || ofKind(row, kind))
   const channels = picking ? [] : chatsChannelRows(store, folderId, now).filter((r) => rail || channelOfKind(r, kind))
-  const items = mergeChannels(rows, channels)
+  const all = mergeChannels(rows, channels)
+  const shut = company && folded && !rail && !picking
+  const items = shut ? [] : all
   const open = openConversationId(route, store, single)
   const isActive = (row: HomeRow) =>
     row.type === "group"
@@ -119,14 +135,28 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       : open === row.conversation.id
   const me = store.me
   const plain = !rail && !picking
-  const few = plain && store.home.length <= 1
+  const few = plain && !company && store.home.length <= 1
+  const nav = useRef<HTMLElement | null>(null)
+  const some = items.length > 0
+  // The rows' own box is the list; what stands over them isn't in it. (Web: One draws that box and gives it no role.)
+  useLayoutEffect(() => {
+    const box = nav.current?.querySelector?.("[data-one-list-key]")?.parentElement
+    if (!some || !box?.setAttribute) return
+    box.setAttribute("role", "list")
+    return () => box.removeAttribute("role")
+  }, [some, chats])
 
   const top = plain ? (
     <>
       {short || store.home.length === 0 ? null : <StoryRow folded={false} />}
       {short ? null : <NeedCard />}
       <RequestsCard now={now} />
-      {few ? null : (
+      {company && short ? (
+        <div className="flex px-3">
+          <NeedChip />
+        </div>
+      ) : null}
+      {few || company ? null : (
         <FolderTabs
           store={store}
           folderId={folderId}
@@ -135,7 +165,15 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           before={short ? <NeedChip /> : null}
         />
       )}
-      {kind === "all" || kind === "unread" ? null : (
+      {company && view ? (
+        <div className={single ? "px-1" : undefined}>
+          <GroupRooms view={view} />
+          <div className="px-2 pt-2">
+            <FoldHead name={t("tabs.chats")} folded={folded} toggle={() => setFolded((f) => !f)} />
+          </div>
+        </div>
+      ) : null}
+      {kind === "all" || (kind === "unread" && !company) ? null : (
         <div className="mx-3 mb-2 flex min-h-hit items-center rounded-control bg-field ps-4 text-sub text-ink-2">
           <span role="status" className="min-w-0 flex-1">
             {t("list.showing", { kind: t(`listKind.${kind}`) })}
@@ -146,11 +184,15 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
         </div>
       )}
     </>
+  ) : rail && company && view ? (
+    <RailRooms view={view} open={open} />
   ) : null
 
   const empty =
     chats === "failed" ? (
       <Failed title={t("list.failed")} text={t("list.failedText")} onRetry={session.reload} />
+    ) : shut ? null : company && mine.length === 0 ? (
+      <p className="rail-fade m-0 px-4 py-2 text-sub text-muted">{t("ws.noChats")}</p>
     ) : store.home.length === 0 ? (
       // With one pane the ways to someone are here; beside a list they are the page.
       single && me ? (
@@ -177,21 +219,27 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
         <PickHead count={picking.length} />
       ) : (
         <TabHeader
-          title={t("tabs.chats")}
+          titled={company}
+          title={company && view ? <Company view={view} /> : homeTab(store).label}
           rail={rail}
           lead={
-            finding || !me ? null : <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} />
+            finding || !me || company ? null : (
+              <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} />
+            )
           }
           action={
             finding ? null : (
               <>
                 <StoryStack shown={short || far > STORY_ROW_HEIGHT} />
+                {company && me ? (
+                  <AccountButton me={me} dnd={myStatus(store, me).dnd} dot={presenceOf(store, me)} />
+                ) : null}
                 <NewButton />
               </>
             )
           }
         >
-          <FindField trailing={<FilterButton kind={kind} />} />
+          <FindField trailing={<FilterButton kind={kind} company={company} />} />
         </TabHeader>
       )}
       {finding ? <FindPage now={now} /> : null}
@@ -207,7 +255,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
             <SkeletonRows rows={9} photo label={t("list.loading")} />
           </div>
         ) : (
-          <nav aria-label={t("tabs.chats")} className="flex min-h-0 flex-1 flex-col">
+          <nav ref={nav} aria-label={homeTab(store).label} className="flex min-h-0 flex-1 flex-col">
             <UI.VirtualList
               ref={list}
               items={items}
@@ -223,7 +271,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               }
               empty={empty}
               footer={
-                plain && kind === "all" && folderId === null && firstRun !== null && firstRun === me?.person.id ? (
+                plain &&
+                !company &&
+                kind === "all" &&
+                folderId === null &&
+                firstRun !== null &&
+                firstRun === me?.person.id ? (
                   <MoreChats />
                 ) : few && store.home.length === 1 ? (
                   <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
@@ -243,26 +296,29 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                 const at = y > 900 ? 900 : y > STORY_ROW_HEIGHT ? STORY_ROW_HEIGHT + 1 : 0
                 if (at !== far) setFar(at)
               }}
-              renderItem={(item) =>
-                item._tag === "channel" ? (
-                  <ChannelListRow
-                    row={item.row}
-                    from="chats"
-                    badge
-                    active={route._tag === "Channel" && route.channelId === item.row.channel.id}
-                  />
-                ) : (
-                  <ChatRow
-                    row={item.row}
-                    active={isActive(item.row)}
-                    pinned={item.pinned}
-                    folderId={folderId}
-                    now={now}
-                    touch={!rail}
-                    picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
-                  />
-                )
-              }
+              // Only the rows near the screen exist: each says which one it is, of how many.
+              renderItem={(item, i) => (
+                <div role="listitem" aria-setsize={items.length} aria-posinset={i + 1}>
+                  {item._tag === "channel" ? (
+                    <ChannelListRow
+                      row={item.row}
+                      from="chats"
+                      badge
+                      active={route._tag === "Channel" && route.channelId === item.row.channel.id}
+                    />
+                  ) : (
+                    <ChatRow
+                      row={item.row}
+                      active={isActive(item.row)}
+                      pinned={item.pinned}
+                      folderId={folderId}
+                      now={now}
+                      touch={!rail}
+                      picked={picking && !rail ? picking.includes(homeRowKey(item.row)) : null}
+                    />
+                  )}
+                </div>
+              )}
             />
           </nav>
         )}
