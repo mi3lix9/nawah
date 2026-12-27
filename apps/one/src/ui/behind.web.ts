@@ -3,9 +3,13 @@
 const open: Array<HTMLElement> = []
 /** Where each one gives the focus back to. */
 const backs = new WeakMap<Element, HTMLElement | null>()
-/** What such an element stood in, from the inside out, noted while it was in the page: it may be gone by then (deleted
- *  meanwhile, maybe in the same moment as another sheet takes this one's place). */
-const around = new WeakMap<Element, ReadonlyArray<HTMLElement>>()
+interface Stood {
+  readonly at: DOMRect
+  readonly parents: ReadonlyArray<HTMLElement>
+}
+/** Where such an element stood, and in what, from the inside out, noted while it was in the page: it may be gone by then
+ *  (deleted meanwhile, maybe in the same moment as another sheet takes this one's place). */
+const around = new WeakMap<Element, Stood>()
 let marked: Array<HTMLElement> = []
 
 /** The scrim of the open one and the toasts stay in reach. */
@@ -32,6 +36,23 @@ const sync = () => {
 const parentsOf = (el: HTMLElement | null): ReadonlyArray<HTMLElement> => {
   const up = el?.parentElement ?? null
   return up ? [up, ...parentsOf(up)] : []
+}
+
+/** How far an element is from a place. */
+const apart = (el: HTMLElement, at: DOMRect) => {
+  const { x, y, width, height } = el.getBoundingClientRect()
+  return Math.hypot(x + width / 2 - at.x - at.width / 2, y + height / 2 - at.y - at.height / 2)
+}
+
+const nearest = ({ at, parents }: Stood) => {
+  for (const el of parents) {
+    const all = el.isConnected ? [...el.querySelectorAll<HTMLElement>(NEAR)] : []
+    const [near] = all
+      .filter((x) => x.checkVisibility() && !x.closest("[inert]"))
+      .sort((a, b) => apart(a, at) - apart(b, at))
+    if (near) return near
+  }
+  return null
 }
 
 /** What has the focus now; null when nothing does. */
@@ -88,7 +109,7 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
       : null
   const to = target ?? standing(had instanceof HTMLElement ? had : null)
   backs.set(box, to)
-  if (to?.isConnected) around.set(to, parentsOf(to))
+  if (to?.isConnected) around.set(to, { at: to.getBoundingClientRect(), parents: parentsOf(to) })
   open.push(box)
   sync()
   if (!box.contains(document.activeElement))
@@ -103,11 +124,16 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
     if (focused() !== null && !box.contains(focused())) return
     const back = standing(backs.get(box) ?? null)
     if (back?.isConnected) return back.focus({ preventScroll: true })
-    // Gone: what is nearest to where it stood.
-    for (const el of (back && around.get(back)) ?? []) {
-      const near = el.isConnected ? [...el.querySelectorAll<HTMLElement>(NEAR)].find((x) => x.checkVisibility()) : null
-      if (near) return near.focus({ preventScroll: true })
-    }
+    // Gone: what is nearest to where it stood. Once the page is drawn anew: what stands there now may go too (choosing
+    // messages makes a checkbox of each), and a list that loses its focused row jumps.
+    const stood = back && around.get(back)
+    if (!stood) return
+    setTimeout(() => {
+      // Another sheet took this one's place: that one gives it back.
+      if (open.length > 0) return
+      // This one may still be fading out, with the focus in it.
+      if (focused() === null || box.contains(focused())) nearest(stood)?.focus({ preventScroll: true })
+    }, 100)
   }
 }
 

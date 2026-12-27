@@ -482,3 +482,24 @@ test(
   },
   LONG,
 )
+
+test(
+  "Select keeps the message I chose in sight, with the focus on it",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await app.tap("general")
+    await sleep(SLIDE)
+    await until("the messages", () =>
+      inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'),
+    )
+    await pick(app, "main", "before lunch", "More", "Select")
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.activeElement; return e.matches("[role=checkbox][aria-checked=true]") && e.textContent.includes("before lunch") && e.getBoundingClientRect().bottom < innerHeight',
+        ),
+      true,
+    )
+  },
+  LONG,
+)
