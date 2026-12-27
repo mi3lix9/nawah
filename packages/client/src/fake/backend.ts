@@ -74,8 +74,15 @@ const withStates = <H extends object>(db: FakeDb, handlers: H): H => {
   const { fail = [], wait = [] } = db.options
   if (fail.length + wait.length === 0) return handlers
   const all: Record<string, unknown> = { ...(handlers as Record<string, unknown>) }
-  for (const name of fail)
-    if (name in all) all[name] = () => Effect.fail(new Invalid({ message: "The server had a problem" }))
+  for (const name of fail) {
+    const works = all[name] as ((payload: unknown) => Effect.Effect<unknown, unknown>) | undefined
+    // Asked at each call: `nawahFake.options.fail.length = 0` and the server is well again.
+    if (works)
+      all[name] = (payload: unknown) =>
+        Effect.suspend(() =>
+          fail.includes(name) ? Effect.fail(new Invalid({ message: "The server had a problem" })) : works(payload),
+        )
+  }
   for (const name of wait) if (name in all) all[name] = () => Effect.never
   return all as H
 }

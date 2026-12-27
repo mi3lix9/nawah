@@ -137,8 +137,8 @@ test(
     await say(app, "long answer")
     await until("Stop", () => app.has("Stop Atlas"))
     await app.tap("New Thread")
-    await until("Stop for the other Thread", () => app.has("Stop \u2068Atlas\u2069 in \u2068long answer"))
-    expect(await bar(app)).toContain("Works in \u2068long answer")
+    await until("Stop for the other Thread", () => app.has("Stop \u2068Atlas\u2069 in “\u2068long answer"))
+    expect(await bar(app)).toContain("Works in “\u2068long answer")
     await app.tap("Stop \u2068Atlas\u2069 in")
     await comes(() => app.has("Stop"), false)
   },
@@ -196,6 +196,72 @@ test(
     await app.tap("People")
     await shows(app, "Who can use it?")
     await shows(app, says)
+  },
+  LONG,
+)
+
+test(
+  "what doesn't load says so and can be tried again: a Thread and the list of Threads",
+  async () => {
+    const app = await open("/?fail=threads.list,threads.inConversation", 1024, 768)
+    /** The server is well again. */
+    const heal = () => app.read("nawahFake.options.fail.length = 0")
+    await app.tap("Atlas")
+    const failed = (id: string) => () =>
+      app.read<boolean>(`return pane("${id}").innerText.includes("Couldn't load this")`)
+    await until("the Thread's failure", failed("main"))
+    // The message box stays at the bottom.
+    expect(await app.read<number>('return innerHeight - box(pane("main").querySelector(".md-editor")).y')).toBeLessThan(
+      120,
+    )
+    await app.tap("All Threads")
+    await until("the list's failure", failed("side"))
+    await heal()
+    await app.tap("Try again")
+    await until("a list", async () => !(await failed("main")()) || !(await failed("side")()))
+    await app.tap("Try again")
+    await until("both", async () => !(await failed("main")()) && !(await failed("side")()))
+  },
+  LONG,
+)
+
+test(
+  "Connections that don't load aren't shown as none",
+  async () => {
+    const app = await open("/settings/bots?fail=connections.list", 1024, 768)
+    await app.tap("Atlas settings")
+    await app.tap("Connections")
+    await shows(app, "Couldn't load this")
+    await app.read("nawahFake.options.fail.length = 0")
+    await app.tap("Try again")
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("Couldn\'t load this")'), false)
+  },
+  LONG,
+)
+
+test(
+  "a computer's models that don't load are missed out loud",
+  async () => {
+    const app = await open("/settings/bots?fail=connectors.models", 1024, 768)
+    await app.tap("Atlas settings")
+    await app.tap("More options")
+    await shows(app, "Couldn't load this")
+    await app.read("nawahFake.options.fail.length = 0")
+    await app.tap("Try again")
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("Couldn\'t load this")'), false)
+  },
+  LONG,
+)
+
+test(
+  "a Connection in Bot settings opens its page in the Group's settings",
+  async () => {
+    const app = await open("/settings/bots", 1024, 768)
+    await app.tap("Atlas settings")
+    await app.tap("Connections")
+    await app.tap("Telegram")
+    await comes(async () => /^\/g\/[^/]+\/settings\/connections\/new-telegram$/.test(await app.path()), true)
+    await comes(() => app.read<boolean>('return document.body.innerText.includes("Group not found")'), false)
   },
   LONG,
 )

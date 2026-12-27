@@ -39,7 +39,7 @@ import {
 } from "../bot/settings/parts.tsx"
 import { pickPhoto } from "../settings/photo.ts"
 import { BOT_COLOR, lookOf } from "../shell/avatars.tsx"
-import { runSetting } from "./BotFields.tsx"
+import { ModelsNote, runSetting } from "./BotFields.tsx"
 import { useAllGroups } from "./parts.tsx"
 import { Shown } from "./TemplateText.tsx"
 
@@ -456,6 +456,7 @@ export const ComputerStep = ({
             />
           </li>
         </List>
+        <ModelsNote connectorId={form.connectorId ?? ""} />
         {form.place === "project" && !(projects && projects.length > 0) ? (
           <NoRows load={projects ? null : load} empty={t("bs.noProjects")} />
         ) : null}

@@ -11,8 +11,11 @@ import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Empty, Icon, IconButton, SearchPill, SkeletonRows, KeepLive } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { ThreadContextMenu, ThreadMenuButton } from "../../thread/threads.tsx"
+import { loadThreads } from "../../thread/actions.ts"
+import { useLoad } from "../../agents/data.ts"
 import { NextRow } from "../../agents/NextRow.tsx"
 import { botOfChat, botThreadRows, type ThreadState } from "../mode.ts"
+import { NoRows } from "../settings/parts.tsx"
 import { Live } from "../turn/Turn.tsx"
 import { useNewThread, useOpenBotThread } from "./Header.tsx"
 import { useWindowed } from "./windowed.ts"
@@ -33,8 +36,11 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
   const b = botOfChat(store, conversationId)
   const rows = useMemo(() => botThreadRows(store, conversationId, query), [store, conversationId, query])
   const { shown, more } = useWindowed(rows.length, `${conversationId} ${query}`)
+  // The page loads it with the chat; here again, when that failed.
+  const known = store.threadLists[conversationId] !== undefined
+  const load = useLoad(known ? null : conversationId, (session, id) => loadThreads(session, id, false))
   if (!b) return null
-  const loaded = store.threadLists[conversationId] !== undefined || rows.length > 0
+  const loaded = known || rows.length > 0
   const now = Date.now()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -57,8 +63,11 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" onScroll={more}>
         <KeepLive />
+        {!known && load.error ? <NoRows load={load} empty="" /> : null}
         {!loaded ? (
-          <SkeletonRows rows={6} />
+          load.error ? null : (
+            <SkeletonRows rows={6} />
+          )
         ) : rows.length === 0 ? (
           query.trim() === "" ? (
             <Empty icon="thread" title={t("chat.none")} text={t("chat.noneSub", { bot: iso(b.bot.displayName) })} />

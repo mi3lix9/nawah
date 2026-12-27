@@ -9,7 +9,7 @@ import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Confirm, Field, Icon, useToast } from "../../../ui/index.ts"
 import { PhotoError, PhotoMenu } from "../../group/PhotoMenu.tsx"
-import { runSetting } from "../../new/BotFields.tsx"
+import { ModelsNote, runSetting } from "../../new/BotFields.tsx"
 import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
@@ -309,6 +309,7 @@ export const General = ({
             />
           </li>
         </List>
+        <ModelsNote connectorId={connectorId} />
       </More>
 
       <div className="mt-6 flex flex-wrap gap-2">

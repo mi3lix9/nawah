@@ -17,6 +17,7 @@ import { MessageRow } from "../conversation/MessageRow.tsx"
 import { Scroller } from "../conversation/Scroller.tsx"
 import { SelectBar, useSelected } from "../conversation/select.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { NoRows } from "../bot/settings/parts.tsx"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
@@ -27,11 +28,15 @@ import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agent
 const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
   const session = useSession()
   const { store } = useSessionState()
-  const toast = useToast()
+  const [error, setError] = useState<string | null>(null)
   // Opened by its link, its conversation may arrive after it: then the root has a list to go into.
   const waiting = root ? null : Object.keys(store.messages).join()
+  const load = () => {
+    setError(null)
+    loadThread(session, rootId).catch((e: Error) => setError(e.message))
+  }
   useEffect(() => {
-    loadThread(session, rootId).catch((e: Error) => toast(e.message))
+    load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, rootId, waiting])
   const visible = useVisible()
@@ -50,6 +55,7 @@ const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
     // `writing` stands for the messages: it moves when a reply starts or finishes, not as its text arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, rootId, unread, loaded, writing, visible])
+  return { error, retry: load }
 }
 
 /** The rename field, in place of the thread's title. */
@@ -136,7 +142,7 @@ export const ThreadPanel = ({
   const root = findRoot(store, rootId)
   // A threads-mode Bot chat shows its thread as its page; the side panel stays out of it.
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
-  useOpenThread(rootId, root)
+  const load = useOpenThread(rootId, root)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   if (botPage && !full) return null
@@ -177,9 +183,12 @@ export const ThreadPanel = ({
 
   const body =
     !root || !replies ? (
-      <p role="status" className="p-6 text-sm text-[var(--muted)]">
-        {t("common.loading")}
-      </p>
+      // As tall as the messages will be: the message box stays where it belongs.
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("p-4", column)}>
+          <NoRows load={load} empty="" />
+        </div>
+      </div>
     ) : full ? (
       // A full-width Bot thread reads as one chat: one list.
       <Scroller
