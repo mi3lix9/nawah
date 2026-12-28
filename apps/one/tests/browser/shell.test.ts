@@ -715,3 +715,22 @@ test(
   },
   LONG,
 )
+
+test(
+  "a person's page leaves the same gap to the list as every other page",
+  async () => {
+    const gap = async (path: string) => {
+      const app = await open(path, 1440, 900)
+      const at = () =>
+        app.read<number>(
+          `const l = box(pane("list")), r = [...pane("main").querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)); let c = r; while (c && parseFloat(getComputedStyle(c).borderTopLeftRadius) < 10) c = c.parentElement; return c ? Math.round(box(c).x - l.x - l.w) : -1`,
+        )
+      return until("the card", async () => ((await at()) >= 0 ? { gap: await at() } : null))
+    }
+    const settings = await gap("/settings/theme")
+    expect(settings.gap).toBeGreaterThan(0)
+    expect(await gap("/contacts/p_hussein")).toEqual(settings)
+    expect(await gap("/stories")).toEqual(settings)
+  },
+  LONG,
+)

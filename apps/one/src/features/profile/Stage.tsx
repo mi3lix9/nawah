@@ -46,8 +46,8 @@ export const SHADE = "from-[color-mix(in_srgb,var(--stage)_73%,transparent)] to-
 
 /** Its title and Close, over the picture. */
 export const StageBar = ({ title, onClose }: { title: string; onClose: () => void }) => (
-  <div className={cn("absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b p-2 pb-8", SHADE)}>
-    <b dir="auto" className="min-w-0 flex-1 truncate ps-2 text-name font-semibold">
+  <div className={cn("absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b p-2 ps-4 pb-8", SHADE)}>
+    <b dir="auto" className="min-w-0 flex-1 truncate text-name font-semibold">
       {title}
     </b>
     <IconButton label={word("close")} icon="close" className={onStage} onClick={onClose} />

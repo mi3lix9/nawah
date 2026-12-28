@@ -85,7 +85,7 @@ const People = ({
   const group = (title: string, people: ReadonlyArray<PersonWithStatus>) =>
     people.length === 0 ? null : (
       <Section title={title}>
-        <RowGroup>{people.map(row)}</RowGroup>
+        <RowGroup className="bg-field">{people.map(row)}</RowGroup>
       </Section>
     )
   return (
@@ -188,7 +188,7 @@ const NewChat = () => {
       <People
         onPick={open}
         starts={
-          <RowGroup>
+          <RowGroup className="bg-field">
             {startsOf(store, () => {
               close()
               openSheet({ _tag: "MyInvite" })

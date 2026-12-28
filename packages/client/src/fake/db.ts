@@ -2726,6 +2726,7 @@ export class FakeDb {
     const group = this.groups.get(invite.groupId)!
     return {
       group,
+      // People, not Bots, as the server counts them.
       memberCount: this.members.filter((m) => m.groupId === group.id && m.memberId.startsWith("p_")).length,
       expiresAt: invite.expiresAt,
     }

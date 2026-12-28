@@ -99,3 +99,6 @@ export const messageText = (
       : m.stickers && isStickerOnly(m.body, m.stickers)
         ? tClient("sticker.preview", { emoji: m.body })
         : bodyWords(m)
+
+/** The same on one plain line, for lists and results: bold, italics and code marks go. */
+export const messageLine = (m: Parameters<typeof messageText>[0]) => messageText(m).replace(/\*\*|__|`/g, "")

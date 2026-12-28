@@ -1,6 +1,6 @@
 // A channel as a row, the same shape as a chat row: photo (📢 on it among chats), name, time, the newest post, and its
 // unread posts as a grey count (posts, not messages). Used in Chats and when searching the Feed.
-import { channelActivity, channelMuted, messageText, postTopic, rowTime } from "@nawah/client"
+import { channelActivity, channelMuted, messageLine, postTopic, rowTime } from "@nawah/client"
 import type { ChannelRow } from "@nawah/contracts"
 import { Link } from "one"
 import { channelHref } from "../../app/nav.ts"
@@ -14,8 +14,7 @@ export const channelPreview = (row: ChannelRow): string => {
   const m = row.lastPost
   if (!m) return row.channel.about ?? t("channel.noPosts")
   const topic = postTopic(row.channel, m)
-  // One plain line: bold, italics and code marks go.
-  const text = m.deletedAt !== null ? t("message.deleted") : messageText(m).replace(/\*\*|__|`/g, "")
+  const text = m.deletedAt !== null ? t("message.deleted") : messageLine(m)
   return topic?.emoji ? `${topic.emoji} ${text}` : text
 }
 

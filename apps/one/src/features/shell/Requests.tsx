@@ -32,7 +32,7 @@ const Request = ({ row, now, onClose }: { row: RequestRow; now: number; onClose:
     })
   }
   return (
-    <li className="flex flex-col gap-2 rounded-card bg-bubble p-3">
+    <li className="flex flex-col gap-2 rounded-card bg-field p-3">
       <button
         type="button"
         className={cn("flex min-h-hit items-start gap-3 rounded-control text-start text-ink", ringInside)}

@@ -1,4 +1,4 @@
 {
   "extends": "./.one/types/tsconfig/web.json",
-  "exclude": ["node_modules", "tests/browser"]
+  "exclude": ["node_modules", "tests/browser", "scripts/qa"]
 }

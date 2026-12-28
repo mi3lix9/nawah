@@ -10,7 +10,7 @@ import {
   homeRowTitle,
   isWorkspace,
   mayOpenBotChat,
-  messageText,
+  messageLine,
   presenceOf,
   rowTime,
   shownName,
@@ -319,7 +319,7 @@ export const FindPage = ({ now }: { now: number }) => {
                       <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, now)}</span>
                     </span>
                     <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">
-                      <Hits text={snippet(messageText(m), query)} query={query} />
+                      <Hits text={snippet(messageLine(m), query)} query={query} />
                     </span>
                   </Line>
                 ))}

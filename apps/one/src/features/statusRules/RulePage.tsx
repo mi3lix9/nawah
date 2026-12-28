@@ -129,6 +129,7 @@ const PlaceRow = ({ label, value, onPick }: { label: string; value: string; onPi
           ) : (
             <>
               <Choice
+                className="bg-field"
                 label={label}
                 value={value}
                 options={places.map((p) => ({ value: p.id as string, label: `${p.emoji} ${p.name}` }))}

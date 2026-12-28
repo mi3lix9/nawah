@@ -195,7 +195,7 @@ export const StatusRulesPage = () => {
     <Row
       icon="mapPin"
       label={t("rules.places")}
-      value={places.map((p) => p.name).join(", ") || t("set.none")}
+      value={places.map((p) => p.name).join(t("rules.listSep")) || t("set.none")}
       href={settingsHref("places")}
     />
   )

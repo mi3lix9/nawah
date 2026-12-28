@@ -52,7 +52,6 @@ export const Company = ({ view }: { view: GroupView }) => {
       trigger={
         <button
           type="button"
-          aria-label={t("ws.menu", { name: view.group.name })}
           className={cn(
             "flex max-w-full min-w-0 items-center rounded-control text-start text-ink",
             mobile
@@ -60,7 +59,10 @@ export const Company = ({ view }: { view: GroupView }) => {
               : "min-h-hit gap-2.5 px-1.5 text-name font-semibold hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
           )}
         >
-          <CompanyLogo view={view} size={mobile ? 36 : 28} />
+          {/* A Group without a photo shows its initials: not part of its name. */}
+          <span aria-hidden="true" className="flex shrink-0">
+            <CompanyLogo view={view} size={mobile ? 36 : 28} />
+          </span>
           <span dir="auto" className="truncate">
             {view.group.name}
           </span>
