@@ -6,6 +6,7 @@ import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
 import { hiddenFromReader } from "../ui/hiddenFromReader.ts"
 import { cn } from "../ui/index.ts"
+import { KeyboardRoom } from "../ui/KeyboardRoom.tsx"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
 import { capture } from "./capture.ts"
@@ -131,6 +132,8 @@ export const Pane = ({
           <Latch closed={covered}>{held ? null : children}</Latch>
         </OnScreen>
       </div>
+      {/* The list's tabs stay under the keyboard, as in the system's own apps. */}
+      {id === "list" ? null : <KeyboardRoom />}
       {grip ? (
         // While the pane moves, all of it can be caught; at rest, only its edge.
         <div
