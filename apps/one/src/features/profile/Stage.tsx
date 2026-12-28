@@ -5,6 +5,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react"
 import { fadeMs } from "@nawah/ui/tokens"
 import { cn, IconButton, Layer, useDismiss } from "../../ui/index.ts"
 import { enter, focused } from "../../ui/behind"
+import { KeyboardRoom } from "../../ui/KeyboardRoom.tsx"
+import { SCREEN } from "../../ui/LayerBox.tsx"
 import { word } from "../../ui/words.ts"
 
 export const Stage = ({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) => {
@@ -26,7 +28,10 @@ export const Stage = ({ label, onClose, children }: { label: string; onClose: ()
           tabIndex={-1}
           data-stage=""
           motion={{ opacity: alpha }}
-          className="bg-stage text-stage-ink [&_:focus-visible]:outline-stage-ink fixed inset-0 flex flex-col outline-none"
+          className={cn(
+            "bg-stage text-stage-ink [&_:focus-visible]:outline-stage-ink flex flex-col outline-none",
+            SCREEN,
+          )}
           style={{
             paddingTop: "env(safe-area-inset-top)",
             paddingRight: "env(safe-area-inset-right)",
@@ -35,6 +40,7 @@ export const Stage = ({ label, onClose, children }: { label: string; onClose: ()
           }}
         >
           {children}
+          <KeyboardRoom of={box} />
         </div>
       </UI.Focus.Scope>
     </Layer>

@@ -15,6 +15,7 @@ import { t } from "../../../i18n.ts"
 import { type Box, boxOf, flight, reducedMotion, smooth, snappy, speedometer, spring } from "../../../motion/index.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Confirm, Icon, IconButton, type IconName, Layer, press, useToast } from "../../../ui/index.ts"
+import { SCREEN } from "../../../ui/LayerBox.tsx"
 import { enter, focused } from "../../../ui/behind"
 import { pushDismiss } from "../../../ui/dismiss.ts"
 import { useNoticePlace } from "../../../ui/noticePlace.ts"
@@ -340,7 +341,7 @@ export const Viewer = ({
   const fail = (e: Error) => toast(e.message || t("common.error"))
   return (
     <Layer>
-      <div aria-hidden="true" data-over="" className="fixed inset-0 bg-stage" motion={{ opacity: shade }} />
+      <div aria-hidden="true" data-over="" className={cn("bg-stage", SCREEN)} motion={{ opacity: shade }} />
       <UI.Focus.Scope contain restore={!web} className="contents">
         <div
           ref={box}
@@ -349,7 +350,7 @@ export const Viewer = ({
           aria-label={t("see.photos")}
           tabIndex={-1}
           data-surface="viewer"
-          className="fixed inset-0 flex flex-col text-stage-ink outline-none"
+          className={cn("flex flex-col text-stage-ink outline-none", SCREEN)}
           style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
           onKeyDown={(e) => {
             // The slider of a video has the arrows for itself.
