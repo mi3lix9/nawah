@@ -302,23 +302,6 @@ button:not(:disabled) {
 .enter-rise {
   animation: enter-rise var(--dur-2) var(--ease-out) both;
 }
-/* A phone's threads drawer in a Bot chat slides in from the end edge, like Telegram's topics. */
-@keyframes drawer-from-start {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes drawer-from-end {
-  from {
-    transform: translateX(100%);
-  }
-}
-.drawer-end[role="dialog"] {
-  animation: drawer-from-end var(--dur-2) var(--ease-out) both;
-}
-:root[dir="rtl"] .drawer-end[role="dialog"] {
-  animation-name: drawer-from-start;
-}
 dialog[open],
 [role="dialog"] {
   animation: enter-pop var(--dur-2) var(--ease-out) both;
@@ -371,6 +354,34 @@ dialog[open],
 /* Posts under a floating bar dissolve before its edge. */
 .post-fade {
   mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
+}
+
+/* A Bot's turn: the dot that breathes while it works, and the caret right after its last word. */
+.turn-live {
+  animation: turn-live calc(var(--spring-smooth-time) * 1.6) linear infinite alternate;
+}
+@keyframes turn-live {
+  to {
+    opacity: 0.25;
+  }
+}
+.turn-caret > :last-child > :not(ul, ol, pre, div):last-child::after,
+.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-inline-start: 0.2em;
+  border-radius: calc(var(--round-tight) / 3);
+  vertical-align: -0.15em;
+  background: var(--bot);
+  animation: turn-live calc(var(--spring-smooth-time) * 1.6) linear infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-live,
+  .turn-caret *::after {
+    animation: none !important;
+  }
 }
 
 /* The welcome: the bar of the scene on screen fills while it plays; how long that takes comes from the scene. */

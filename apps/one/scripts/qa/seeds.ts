@@ -3,6 +3,7 @@
 const push = (permission: string, more = "") =>
   `Object.defineProperty(Notification, "permission", { configurable: true, get: () => "${permission}" }); ${more}`
 const EVERY_DAY = "[0,1,2,3,4,5,6]"
+const ATLAS = `const atlas = [...db.bots.values()].find((b) => b.handle === "atlas"), chat = [...db.conversations.values()].find((c) => c.botId === atlas.id);`
 const PHOTO = `const c = document.createElement("canvas"); c.width = c.height = 200; const g = c.getContext("2d"); g.fillStyle = "#3a7bd5"; g.fillRect(0, 0, 200, 200); g.fillStyle = "#ffd36e"; g.fillRect(50, 50, 100, 100);
   const photo = { contentType: "image/jpeg", data: c.toDataURL("image/jpeg").split(",")[1] };`
 
@@ -51,4 +52,26 @@ export const SEEDS: Readonly<Record<string, string>> = {
     const chat = [...db.conversations.values()].find((x) => x.kind === "chat" && db.participants.get(x.id).has("p_mama"));
     db.emit({ _tag: "MessageUpserted", message: db.insertMessage({ conversationId: chat.id, authorId: db.meId, body: "The trip", content: { _tag: "media", items: [pic("#3b82f6", "sea.jpg"), pic("#10b981", "forest.jpg"), pic("#f59e0b", "desert.jpg")] } }) })`,
   photo: `${PHOTO} db.setMyPhoto(photo); db.setGroupPhoto("g_team", photo)`,
+  botoff: `${ATLAS} db.setBotStatus(atlas.id, "off", "off, messages wait")`,
+  onechat: `${ATLAS} db.updateBot(atlas.id, { chatMode: "single" })`,
+  instructed: `${ATLAS} db.updateBot(atlas.id, { soul: "Calm and short.", instructions: "Read the notes in docs/ first.\\nAnswer in three points at most." })`,
+  // A Bot nobody has written to yet.
+  newbot: `const { t3ProjectId, connectorId } = [...db.bots.values()].find((b) => b.handle === "atlas");
+    const rex = db.createBot({ connectorId, t3ProjectId, handle: "rex", displayName: "Rex", replyIn: "mention", runtimeMode: "auto", model: null });
+    db.openBotChat(rex.id)`,
+  manythreads: `${ATLAS} for (let i = 60; i > 0; i--) {
+      const createdAt = Date.now() - i * 5 * 3600e3;
+      const asked = db.insertMessage({ conversationId: chat.id, authorId: db.meId, body: i % 7 === 0 ? "راجع ملاحظات الاجتماع رقم " + i : "Task " + i + (i % 5 === 0 ? ": read every note of the last quarter and write down what we promised to whom" : ": check the site"), createdAt });
+      db.insertMessage({ conversationId: chat.id, authorId: atlas.id, kind: "bot-reply", threadRootId: asked.id, body: "Done.", createdAt: createdAt + 6e4 });
+    }`,
+  // The Bots of the team run have done all the steps they may.
+  runlimit: `const run = [...db.agents.teamRuns.values()][0]; db.agents.setRun({ ...run, state: "limit", maxSteps: run.steps.length })`,
+  // Atlas was made from a template that has a newer version since, and I changed its instructions.
+  newversion: `${ATLAS} const ts = db.templates, kept = [...ts.all.values()].find((k) => k.versions[0].name === "Writer"), from = kept.versions[0];
+    ts.made.set(atlas.id, { key: [...ts.all].find(([, k]) => k === kept)[0], from, skills: from.skills });
+    db.updateBot(atlas.id, { soul: from.soul, instructions: from.instructions + "\\nAlways in Arabic." });
+    ts.release(kept.ref, { soul: from.soul + "\\nKind, and never in a hurry.", instructions: from.instructions.replace(/\\n.*$/, "") + "\\nAsk who will read it.", description: "Drafts, edits and shortens your text" });
+    db.saveBot({ ...db.bots.get(atlas.id), template: ts.info(kept, ts.made.get(atlas.id)) })`,
+  noupdate: `db.trouble.fail.add("templates.updateFor")`,
+  inbox: `history.pushState(null, "", "/inbox" + location.search); dispatchEvent(new PopStateEvent("popstate"))`,
 }

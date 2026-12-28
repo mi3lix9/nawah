@@ -41,8 +41,7 @@ export const jumpToMessage = (session: Session, m: Target): Promise<void> => {
   const { threadRootId } = m
   if (threadRootId !== null && getUi().threadRootId !== threadRootId) {
     // A Bot chat's Thread is its page, not beside it.
-    if (isBotThreads(session.getState().store, m.conversationId))
-      setUi({ threadRootId, threadRename: null, botDrawer: false })
+    if (isBotThreads(session.getState().store, m.conversationId)) setUi({ threadRootId, threadRename: null })
     else openThread(threadRootId)
   }
   return showMessage(session, m)

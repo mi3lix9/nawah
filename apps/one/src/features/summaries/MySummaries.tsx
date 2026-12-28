@@ -34,7 +34,7 @@ export const MySummariesSheet = ({ groupId }: { groupId: string }) => {
         <NoRows load={mine === undefined ? load : null} empty={t("sum.noReader")} />
       ) : (
         <>
-          <p className="text-[13px] text-[var(--muted)]">{t("sum.mineLead", { bot: iso(mine.botName) })}</p>
+          <p className="text-meta text-muted">{t("sum.mineLead", { bot: iso(mine.botName) })}</p>
           <List label={t("sum.title")}>
             {CHOICES.map((c) => (
               <li key={c}>
@@ -42,7 +42,7 @@ export const MySummariesSheet = ({ groupId }: { groupId: string }) => {
               </li>
             ))}
           </List>
-          <p role="status" className="min-h-5 text-xs text-[var(--muted)]">
+          <p role="status" className="min-h-5 text-meta text-muted">
             {state ? t(`bs.save.${state}`) : ""}
           </p>
         </>

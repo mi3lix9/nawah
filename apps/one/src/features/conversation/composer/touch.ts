@@ -4,3 +4,4 @@ export const touchKeyboard = () => true
 export const busyElsewhere = () => true
 /** Nothing has the keyboard: what had it was taken away. */
 export const focusLost = () => false
+export const writing = () => false

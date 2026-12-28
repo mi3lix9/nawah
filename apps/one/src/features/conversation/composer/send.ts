@@ -7,7 +7,8 @@ import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { release } from "../attach/release" // no extension: the platform file wins
-import { makeSender } from "./sender.ts"
+import { makeSender, threadKey } from "./sender.ts"
+import { touchKeyboard, writing } from "./touch" // no extension: the platform file wins
 import { filesOpened } from "./unsent.ts"
 
 export { draftLink, draftTarget, editKey, reloadStickers, threadKey } from "./sender.ts"
@@ -92,9 +93,11 @@ const sent = (session: Session, message: Message, clientId: string, draftKey: st
   if (!opens) return
   session.update((s) => ({ ...s, threads: { [message.id]: [], ...s.threads } }))
   // A threads-mode Bot chat shows its thread as the page itself (native would otherwise push an empty /t/ screen).
-  if (chatModeOf(store, message.conversationId) === "threads")
-    setUi({ threadRootId: message.id, threadRename: null, botDrawer: false, threadsPanel: null })
-  else openThread(message.id)
+  if (chatModeOf(store, message.conversationId) === "threads") {
+    // Its message box is another one: whoever was writing goes on there.
+    if (!touchKeyboard() && writing()) focusComposer(threadKey(message.id))
+    setUi({ threadRootId: message.id, threadRename: null, threadsPanel: null })
+  } else openThread(message.id)
 }
 
 export const { resolveDraft, submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend, editSend } =

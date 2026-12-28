@@ -122,7 +122,7 @@ for (const line of await lines()) {
     if (o.state && !new RegExp(`^(${o.state})$`).test(state)) continue
     for (const size of pick(o.size, Object.keys(HEIGHTS))) {
       const width = Number(size)
-      const height = HEIGHTS[width]!
+      const height = HEIGHTS[width] ?? 1024
       const modes = pick(o.mode, MODES).filter((mode) => {
         const cell = { id: line.id, state, size: `${width}x${height}`, mode }
         if (done.has(keyOf(cell))) return false

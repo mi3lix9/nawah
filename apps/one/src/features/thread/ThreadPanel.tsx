@@ -12,8 +12,11 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Failed, IconButton, useToast } from "../../ui/index.ts"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
+import { boxStop } from "../bot/chat/Stop.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
+import { threadKey } from "../conversation/composer/send.ts"
 import { Composer } from "../conversation/Composer.tsx"
+import { OfflineNote } from "../conversation/OfflineNote.tsx"
 import { CountLine } from "../conversation/message/lines.tsx"
 import { messageRows, useSentCount, useTailRows } from "../conversation/MessageList.tsx"
 import { MessageRow } from "../conversation/MessageRow.tsx"
@@ -64,7 +67,7 @@ const useOpenThread = (rootId: string, root: ChatMessage | undefined) => {
     if (!list) return
     if (visible) {
       const { goneIds } = getUi()
-      const shows = (m: ChatMessage) => shownMessages(store, [m], goneIds).length > 0
+      const shows = (m: ChatMessage) => shownMessages([m], goneIds).length > 0
       // The server only knows a Thread as read to its end.
       if (newest.current === null || readTo(list, newest.current, shows) < (list.at(-1)?.seq ?? 0)) return
     }
@@ -184,7 +187,7 @@ export const ThreadPanel = ({
 }: {
   rootId: string
   /** A Bot chat with Threads: the Thread is the page, under the Bot's own bar. */
-  full?: { readonly header: ReactNode; readonly below?: ReactNode }
+  full?: { readonly header: ReactNode; /** Right over the composer. */ readonly above?: ReactNode }
 }) => {
   const { store } = useSessionState()
   const { single } = useShell()
@@ -197,13 +200,13 @@ export const ThreadPanel = ({
   const kept = findRoot(store, rootId)
   const root = useMemo(() => kept && shownRoot(kept, gone), [kept, gone])
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
+  const bot = botPage ? botOfChat(store, root.conversationId) : undefined
   const { failed, retry, onSeen, onTop, complete } = useOpenThread(rootId, root)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   const sent = useSentCount(root?.conversationId ?? "", rootId)
   const me = store.me?.person.id ?? null
-  const { approvals } = store
-  const talk = useMemo(() => shownMessages(store, replies ?? [], gone), [replies, gone, approvals])
+  const talk = useMemo(() => shownMessages(replies ?? [], gone), [replies, gone])
   const rows = useMemo(() => {
     if (!root) return []
     return messageRows(full ? [root, ...talk] : talk, {
@@ -268,7 +271,6 @@ export const ThreadPanel = ({
       head={
         <>
           {bar}
-          {full?.below}
           {root && !full ? <OwnerBar root={root} /> : null}
           {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
@@ -279,20 +281,24 @@ export const ThreadPanel = ({
         selected ? (
           <SelectTools list={selected} />
         ) : root ? (
-          <Composer
-            conversationId={root.conversationId}
-            threadRootId={rootId}
-            // A Bot's Thread is the conversation: no "Reply in Thread".
-            {...(botPage
-              ? {
-                  placeholder: t("placeholder.botThread", {
-                    name: botOfChat(store, root.conversationId)?.bot.displayName ?? "",
-                  }),
-                }
-              : channel
-                ? { placeholder: t("post.writeComment") }
-                : {})}
-          />
+          <>
+            {full?.above}
+            {/* Beside a chat, the chat says it. */}
+            {single || full ? <OfflineNote /> : null}
+            <Composer
+              conversationId={root.conversationId}
+              threadRootId={rootId}
+              // A Bot's Thread is the conversation: no "Reply in Thread".
+              {...(botPage
+                ? {
+                    placeholder: t("placeholder.botThread", { name: bot?.bot.displayName ?? "" }),
+                    idle: boxStop(store, bot, root.conversationId, rootId, threadKey(rootId)),
+                  }
+                : channel
+                  ? { placeholder: t("post.writeComment") }
+                  : {})}
+            />
+          </>
         ) : null
       }
     >

@@ -1,14 +1,9 @@
 // The window New Bot, the gallery, "Share as a template" and a template's update are drawn in: one size, a header with
 // Back on a phone, and the page. The pages themselves use the parts of Bot settings.
-import { useMobile } from "../../app/layout.ts"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
-import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, IconButton, type IconName } from "../../ui/index.ts"
-import { focusRing, rowClass, Tile, Words } from "../bot/settings/parts.tsx"
-
-export const usePhone = useMobile
+import { Icon, type IconName } from "../../ui/index.ts"
+import { BarTitle, rowClass, WindowBar, Words } from "../bot/settings/parts.tsx"
 
 /** Loads my Groups that aren't in the store yet, for a list of them; whether some are still on their way. */
 export const useAllGroups = (): boolean => {
@@ -44,71 +39,31 @@ export const usePageFocus = (place: string): RefObject<HTMLHeadingElement | null
 export const Window = ({
   title,
   back,
-  backLabel,
   place,
+  end,
   children,
 }: {
   title: string
   /** null: this is the first page. */
   back: (() => void) | null
-  /** Where Back goes, on a wide screen. */
-  backLabel: string
   /** The page, so each opens at its top. */
   place: string
+  /** In the bar, before Close. */
+  end?: ReactNode
   children: ReactNode
-}) => {
-  const phone = usePhone()
-  return (
-    <>
-      <header className="flex h-[54px] shrink-0 items-center gap-2 border-b border-[var(--rule)] ps-5 pe-3 max-md:px-2">
-        {phone && back ? (
-          <IconButton icon="back" label={t("common.back")} className="max-md:h-11 max-md:w-11" onClick={back} />
-        ) : null}
-        <h2 className={cn("min-w-0 flex-1 truncate text-base font-semibold", phone && !back && "ps-3")}>{title}</h2>
-        <IconButton
-          icon="close"
-          label={t("common.close")}
-          className="max-md:h-11 max-md:w-11"
-          onClick={() => openSheet(null)}
-        />
-      </header>
-      <main
-        key={place}
-        data-page={place}
-        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !phone && back && "[&>div:first-of-type]:pt-2")}
-      >
-        {!phone && back ? (
-          <button
-            type="button"
-            className={cn(
-              "mx-5 mt-4 flex items-center gap-1 self-start rounded-md py-1 text-[13px] text-[var(--accent)]",
-              focusRing,
-            )}
-            onClick={back}
-          >
-            <Icon name="back" size={15} />
-            {backLabel}
-          </button>
-        ) : null}
-        {children}
-      </main>
-    </>
-  )
-}
+}) => (
+  <>
+    <WindowBar title={title} back={back} end={end} />
+    <main key={place} data-page={place} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <BarTitle.Provider value={title}>{children}</BarTitle.Provider>
+    </main>
+  </>
+)
 
 /** A row that only says something. */
 export const InfoRow = ({ icon, title, sub }: { icon: IconName; title: ReactNode; sub?: ReactNode }) => (
-  <div className={cn(rowClass, "min-h-[60px]")}>
-    <Tile icon={icon} />
+  <div className={rowClass}>
+    <Icon name={icon} size={22} className="text-ink-2" />
     <Words title={title} sub={sub} />
   </div>
-)
-
-/** A labelled field; `error` is read out with it. */
-export const Field = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => (
-  <label className="flex flex-col gap-1.5">
-    <span className="text-sm font-semibold">{label}</span>
-    {children}
-    {hint ? <span className="text-[12.5px] text-[var(--muted)]">{hint}</span> : null}
-  </label>
 )

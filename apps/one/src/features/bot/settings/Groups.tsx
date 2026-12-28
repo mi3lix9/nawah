@@ -123,9 +123,7 @@ const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) =
             title={o.title}
             sub={
               <>
-                <span className={cn(custom && "font-medium text-[var(--warn)]")}>
-                  {t(custom ? "bs.custom" : "bs.same")}
-                </span>
+                <span className={cn(custom && "font-medium text-warn")}>{t(custom ? "bs.custom" : "bs.same")}</span>
                 {o.runs !== undefined && o.runs !== (value ?? o.own) ? (
                   <span className="block">{t("bs.runsAs", { mode: modeWord(o.runs) })}</span>
                 ) : null}
@@ -141,7 +139,7 @@ const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) =
           <Button
             variant="ghost"
             aria-label={t("bs.resetName", { name: o.title })}
-            className="me-2 h-8 px-2.5 text-[13px] text-[var(--accent)] max-md:h-11"
+            className="me-2 h-8 px-2.5 text-meta text-accent-text"
             onClick={() => change({ [o.key]: null })}
           >
             {t("bs.reset")}

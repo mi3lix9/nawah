@@ -9,6 +9,9 @@ import {
 } from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { loadModels, useLoad } from "../agents/data.ts"
+import { Hint, NoRows } from "../bot/settings/parts.tsx"
 
 /** A form's mode or model control, as the field it sets. Unknown values fall back to Auto and the default model. */
 export const runSetting = (store: Store, connectorId: string, field: "runtimeMode" | "model", value: string) =>
@@ -33,3 +36,18 @@ export const modeNote = (store: Store, connectorId: string, mode: RuntimeMode, m
  *  every mode is there. */
 export const modeLimitNote = (store: Store, words: "permissions" | "bs.mode") =>
   modesCapped(store) ? t("permissions.serverMax", { mode: t(`${words}.${store.server.rules.botMaxAccess}`) }) : null
+
+/** Under the model picker, until the computer's models are there: without them it offers only the default. */
+export const ModelsNote = ({ connectorId }: { connectorId: string }) => {
+  const { store } = useSessionState()
+  const known = connectorId === "" || store.models[connectorId] !== undefined
+  const load = useLoad(known ? null : connectorId, loadModels)
+  if (known) return null
+  return load.error ? (
+    <div className="mt-2">
+      <NoRows load={load} empty="" />
+    </div>
+  ) : (
+    <Hint>{t("common.loading")}</Hint>
+  )
+}

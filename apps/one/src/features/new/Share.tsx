@@ -1,5 +1,6 @@
 // "Share as a template" (sheet `ShareBotTemplate`): what is shared and what never is, what the scan found, who sees it,
 // then the link, a chat, a file or a folder for GitHub. A Bot shared before starts from what is shared now.
+import { ringInside } from "../../ui/press.ts"
 import {
   canShareDraft,
   changedSinceShared,
@@ -41,9 +42,8 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { getUi, openSheet, setDraft, type Sheet, type SharePage } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { AlertDialog, Button, cn, Icon, SearchField, Skeleton, Textarea, useToast } from "../../ui/index.ts"
+import { AlertDialog, Button, cn, Icon, SearchPill, Skeleton, useToast } from "../../ui/index.ts"
 import {
-  focusRing,
   Heading,
   LinkRow,
   List,
@@ -56,10 +56,11 @@ import {
   rowClass,
   SmallButton,
   SwitchRow,
+  TextArea,
   Words,
 } from "../bot/settings/parts.tsx"
 import { appOrigin } from "../group/origin.ts"
-import { Field, useAllGroups, usePageFocus, Window } from "./parts.tsx"
+import { useAllGroups, usePageFocus, Window } from "./parts.tsx"
 import { categoryWords, Findings, ReadPage } from "./Preview.tsx"
 import { saveFile } from "./saveFile.ts"
 
@@ -73,7 +74,26 @@ export const backInShare = (s: ShareSheet): Sheet =>
   s.page ? { _tag: "ShareBotTemplate", botId: s.botId } : { _tag: "BotSettings", botId: s.botId, tab: "general" }
 
 /** What stops sharing, in words that say what to do. */
-const Problem = ({ finding, go }: { finding: TemplateFinding; go: (place: TemplatePlace) => void }) => {
+const Problem = ({ finding, go, bot }: { finding: TemplateFinding; go: (place: TemplatePlace) => void; bot: Bot }) => {
+  // It has no instructions: nothing to read there, only somewhere to write them.
+  if (
+    finding.rule === "field" &&
+    finding.field === "instructions" &&
+    bot.soul.trim() === "" &&
+    bot.instructions.trim() === ""
+  )
+    return (
+      <Note
+        action={
+          <SmallButton onClick={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "instructions" })}>
+            {t("share.openInstructions")}
+          </SmallButton>
+        }
+      >
+        <b className="block font-semibold">{t("share.noInstructions", { name: iso(bot.displayName) })}</b>
+        {t("share.noInstructionsDo")}
+      </Note>
+    )
   const place = findingPlace(finding)
   const file =
     place?.part === "recipe" ? t(place.file === "soul" ? "share.part.soul" : "share.part.instructions") : finding.file
@@ -268,8 +288,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           footer={
             recipe ? (
               <Button
-                variant="primary"
-                className="max-md:h-11"
+                variant="main"
+
                 onClick={() => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "instructions" })}
               >
                 <Icon name="edit" size={15} />
@@ -290,9 +310,9 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             </Note>
           ) : (
             <div role="status" aria-label={t("common.loading")} className="flex flex-col gap-3">
-              <Skeleton className="h-40 rounded-xl" />
-              <Skeleton className="h-24 rounded-xl" />
-              <Skeleton className="h-32 rounded-xl" />
+              <Skeleton className="h-40 rounded-card" />
+              <Skeleton className="h-24 rounded-card" />
+              <Skeleton className="h-32 rounded-card" />
             </div>
           )}
         </Page>
@@ -322,8 +342,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           <>
             {audience === "public" ? (
               <Button
-                variant="primary"
-                className="max-md:h-11 max-md:flex-1"
+                variant="main"
+
                 disabled={!ready || busy}
                 onClick={() => void downloadFolder()}
               >
@@ -332,8 +352,8 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
               </Button>
             ) : (
               <Button
-                variant="primary"
-                className="max-md:h-11 max-md:flex-1"
+                variant="main"
+
                 disabled={!ready || busy || same}
                 onClick={() => void publish()}
               >
@@ -348,7 +368,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
                 )}
               </Button>
             )}
-            <Button className="max-md:h-11" disabled={!ready || busy} onClick={() => void downloadFile()}>
+            <Button disabled={!ready || busy} onClick={() => void downloadFile()}>
               {t("share.file")}
             </Button>
           </>
@@ -369,24 +389,38 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             </Note>
           </div>
         ) : null}
+        {errors.length > 0 ? (
+          <div
+            ref={anyChanged(moved) ? undefined : stopped}
+            data-share-errors=""
+            aria-live="polite"
+            className="mb-3 flex flex-col gap-2"
+          >
+            {errors.map((f, i) => (
+              <Problem key={i} finding={f} go={read} bot={bot} />
+            ))}
+          </div>
+        ) : null}
         {shared && url ? (
           <section
             aria-label={t("share.now")}
-            className="mb-1 flex flex-col gap-3 rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5"
+            className="mb-1 flex flex-col gap-3 rounded-card border border-accent bg-accent-soft p-3.5"
           >
             <div className="flex flex-col">
-              <h4 className="text-sm font-semibold">
+              <h4 className="text-sub font-semibold">
                 {t(shared.delisted ? "share.delisted" : shared.listed ? "share.nowServer" : "share.nowLink")}
               </h4>
-              <p className="text-[12.5px] text-[var(--ink-2)]" aria-live="polite">
+              <p className="text-meta text-ink-2" aria-live="polite">
                 {since && anyChanged(since) ? t("share.since", { parts: partWords(since) }) : t("share.sinceNothing")}
               </p>
             </div>
             <code
               dir="ltr"
               data-share-url=""
+              // A narrow window scrolls it: with the arrow keys too.
+              tabIndex={0}
               className={cn(
-                "rounded-md bg-[var(--bg)] px-2.5 py-2 text-start font-mono text-xs select-text",
+                "rounded-control bg-bg px-2.5 py-2 text-start font-mono text-meta select-text",
                 // The apps don't draw what a text scrolls to.
                 process.env.ONE_PLATFORM === "web" ? "overflow-x-auto whitespace-nowrap" : "break-all",
               )}
@@ -396,11 +430,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             <div className="flex flex-wrap gap-2">
               <SmallButton onClick={() => void copy()}>{t("share.copy")}</SmallButton>
               <SmallButton onClick={() => go({ _tag: "chat" })}>{t("share.toChat")}</SmallButton>
-              <Button
-                variant="danger"
-                className="ms-auto h-8 px-3 text-[13px] max-md:h-11"
-                onClick={() => setAsking(true)}
-              >
+              <Button variant="danger" className="ms-auto" onClick={() => setAsking(true)}>
                 {t("share.stop")}
               </Button>
             </div>
@@ -423,7 +453,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             ) : (
               <div className={rowClass}>
                 <Words title={t("share.always")} />
-                <span className="shrink-0 text-[13px] text-[var(--ink-2)]">{t("share.alwaysOn")}</span>
+                <span className="shrink-0 text-meta text-ink-2">{t("share.alwaysOn")}</span>
               </div>
             )}
           </li>
@@ -453,25 +483,13 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           </More>
         ) : null}
         {draft.computer !== "ready" ? (
-          <p className="mt-2 text-[12.5px] text-[var(--muted)]">
+          <p className="mt-2 text-meta text-muted">
             {t(draft.computer === "offline" ? "share.offline" : "share.outdated")}
           </p>
         ) : null}
 
         <Heading>{t("share.never")}</Heading>
-        <p className="text-[13px] text-[var(--muted)]">{t("share.neverHint")}</p>
-        {errors.length > 0 ? (
-          <div
-            ref={anyChanged(moved) ? undefined : stopped}
-            data-share-errors=""
-            aria-live="polite"
-            className="mt-3 flex flex-col gap-2"
-          >
-            {errors.map((f, i) => (
-              <Problem key={i} finding={f} go={read} />
-            ))}
-          </div>
-        ) : null}
+        <p className="text-meta text-muted">{t("share.neverHint")}</p>
         {warnings.length > 0 ? (
           <>
             <Heading hint={t("share.warningsHint")}>{t("gal.findings")}</Heading>
@@ -491,11 +509,11 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
           pick={(who) => change(edits, who)}
         />
         {audience === "public" ? (
-          <ol className="mt-3 flex list-decimal flex-col gap-1.5 ps-5 text-[13px]">
+          <ol className="mt-3 flex list-decimal flex-col gap-1.5 ps-5 text-meta">
             <li>{t("share.github1")}</li>
             <li>
               {t("share.github2")}{" "}
-              <code dir="ltr" className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-xs select-text">
+              <code dir="ltr" className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-meta select-text">
                 nawah-bot
               </code>
             </li>
@@ -528,12 +546,7 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
   }
   const title = t("share.title", { name: iso(bot.displayName) })
   return (
-    <Window
-      title={title}
-      back={() => openSheet(backInShare(s))}
-      backLabel={page ? t("share.back") : t("bs.general")}
-      place={place}
-    >
+    <Window title={title} back={() => openSheet(backInShare(s))} place={place}>
       {body()}
     </Window>
   )
@@ -565,17 +578,15 @@ const About = ({
   }
   return (
     <div className="flex flex-col gap-4">
-      <Field label={t("share.description")} hint={t("share.descriptionHint")}>
-        <Textarea
-          rows={2}
-          dir="auto"
-          maxLength={300}
-          className="max-md:text-[16px]"
-          value={description}
-          onChange={(e) => describe(e.currentTarget.value)}
-          onBlur={leave}
-        />
-      </Field>
+      <TextArea
+        label={t("share.description")}
+        hint={t("share.descriptionHint")}
+        rows={2}
+        max={300}
+        value={description}
+        onChange={describe}
+        onBlur={leave}
+      />
       <List>
         <li>
           <PickRow
@@ -607,20 +618,18 @@ const About = ({
           />
         </li>
       </List>
-      <Field label={t("gal.firstTask")} hint={t("share.firstTaskHint")}>
-        <Textarea
-          rows={2}
-          dir="auto"
-          maxLength={MAX_PROMPT_LENGTH}
-          className="max-md:text-[16px]"
-          value={task}
-          onChange={(e) => {
-            setTask(e.currentTarget.value)
-            type({ ...edits, firstTask: e.currentTarget.value.trim() || null })
-          }}
-          onBlur={leave}
-        />
-      </Field>
+      <TextArea
+        label={t("gal.firstTask")}
+        hint={t("share.firstTaskHint")}
+        rows={2}
+        max={MAX_PROMPT_LENGTH}
+        value={task}
+        onChange={(text) => {
+          setTask(text)
+          type({ ...edits, firstTask: text.trim() || null })
+        }}
+        onBlur={leave}
+      />
     </div>
   )
 }
@@ -640,9 +649,9 @@ const ChatPage = ({ url, titleRef }: { url: string | null; titleRef: Ref<HTMLHea
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("share.toChat")} lead={t("share.toChatLead")} />
-      <SearchField label={t("select.search")} value={query} onChange={setQuery} className="mb-3" />
+      <SearchPill label={t("select.search")} value={query} onChange={setQuery} className="mb-3" />
       {targets.length === 0 ? (
-        <p role="status" className="py-6 text-center text-sm text-[var(--muted)]">
+        <p role="status" className="py-6 text-center text-sub text-muted">
           {t("select.none")}
         </p>
       ) : (
@@ -652,7 +661,7 @@ const ChatPage = ({ url, titleRef }: { url: string | null; titleRef: Ref<HTMLHea
               <button
                 type="button"
                 data-share-to={x.conversationId}
-                className={cn(rowClass, focusRing, "transition-colors hover:bg-[var(--hover)]")}
+                className={cn(rowClass, ringInside, "")}
                 onClick={() => pick(x.conversationId)}
               >
                 <Words title={x.title} sub={x.sub} auto />

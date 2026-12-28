@@ -168,7 +168,7 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
     if (known === undefined || !list || !ready) return
     const { goneIds } = getUi()
     const last = list.at(-1)?.seq ?? 0
-    const at = whole ? last : readTo(list, newest.current, (m) => shownMessages(s, [m], goneIds).length > 0)
+    const at = whole ? last : readTo(list, newest.current, (m) => shownMessages([m], goneIds).length > 0)
     // Further up, what arrives is unread.
     if (onScreen) session.setOpenConversation(conversationId, at >= last)
     if (!visible) {

@@ -71,6 +71,8 @@ export interface ComposerProps {
   readonly threadRootId: string | null
   /** Overrides the placeholder (a threads-mode Bot chat's open Thread). */
   readonly placeholder?: string
+  /** In the microphone's place while nothing is written (Stop, while a Bot works). */
+  readonly idle?: ReactNode
 }
 
 const NO_PICKS = {}
@@ -506,7 +508,7 @@ const Writing = (p: ComposerProps) => {
   const rec = voice.rec
   const go =
     editing !== null ? null : empty && !rec && !waits ? (
-      <VoiceButton voice={voice} />
+      (p.idle ?? <VoiceButton voice={voice} />)
     ) : rec?.mode === "hold" ? (
       <VoiceButton voice={voice} />
     ) : (

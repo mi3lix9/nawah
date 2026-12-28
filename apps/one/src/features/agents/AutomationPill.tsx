@@ -3,6 +3,7 @@
 // is read right under its line, with its Thread; while it waits for its owner, that is said there too.
 import {
   approvalDecider,
+  approvalWords,
   AUTOMATION_QUIET_REF,
   AUTOMATION_RUN_REF,
   automationRunWords,
@@ -23,6 +24,7 @@ import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { cn, Icon } from "../../ui/index.ts"
+import { press } from "../../ui/press.ts"
 import { loadThread } from "../thread/load.ts"
 
 export const isAutomationPill = (m: Message) =>
@@ -57,17 +59,16 @@ export const AutomationPill = ({
   const words = quiet
     ? t("ag.quietRun", { time: timeLabel(m.createdAt) })
     : `${automationRunWords(m.body)} · ${timeLabel(m.createdAt)}`
-  const pill = cn(
-    "glass inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-xs",
-    quiet ? "text-[var(--muted)] opacity-80" : "font-medium text-[var(--ink-2)]",
-  )
+  // Our own line, so the page's direction, not the name's.
   const inside = (
     <>
-      <span aria-hidden="true">{quiet ? "✓" : "⏰"}</span>
-      {/* Our own line, so the page's direction, not the name's. The apps wrap a long one: Android measures Arabic beside
-          Latin too narrow, and would cut a short one too. */}
-      <span className={process.env.ONE_PLATFORM === "web" ? "truncate" : "min-w-0 text-center"}>{words}</span>
+      <Icon name={quiet ? "eye" : "clock"} size={16} />
+      <span className="min-w-0 text-center wrap-anywhere">{words}</span>
     </>
+  )
+  const look = cn(
+    "glass inline-flex max-w-full items-center gap-2 rounded-pill px-4 py-1.5 text-meta",
+    quiet ? "text-muted" : "font-medium text-ink-2",
   )
   const reply = opens ? runPost(store, m) : null
   const card = opens ? runWaits(store, m) : null
@@ -82,21 +83,13 @@ export const AutomationPill = ({
           <button
             type="button"
             aria-label={t("ag.openRun", { name: words })}
-            // A finger's height by its own box: One draws an `::after` with an inset over the messages around it.
-            className="group inline-flex max-w-full rounded-full outline-none max-md:-my-2.5 max-md:py-2.5"
+            className={cn(look, "min-h-hit", press)}
             onClick={() => openThread(m.id)}
           >
-            <span
-              className={cn(
-                pill,
-                "transition group-hover:brightness-95 group-focus-visible:outline-2 group-focus-visible:outline-[var(--accent)]",
-              )}
-            >
-              {inside}
-            </span>
+            {inside}
           </button>
         ) : (
-          <span className={pill}>{inside}</span>
+          <span className={look}>{inside}</span>
         )}
       </div>
       {reply && post ? post(reply) : null}
@@ -105,35 +98,38 @@ export const AutomationPill = ({
   )
 }
 
-/** "Nettra waits for your OK", to its card; for everyone else, whom it waits for and nothing more. */
+/** "Atlas waits for your OK", to its card; for everyone else, whom it waits for and nothing more. */
 const Waits = ({ root, card }: { root: Message; card: Message }) => {
   const { store } = useSessionState()
   const dir = directory(store)
   const decider = approvalDecider(store, card, botOwnerId(store, card.authorId))
   const mine = decider !== null && sameId(decider, store.me?.person.id)
-  const name = iso(whoOf(dir, card.authorId).name)
+  const bot = iso(whoOf(dir, card.authorId).name)
   const question = card.body === QUESTION_BODY
+  const asked = card.ref ? store.approvals[card.ref] : undefined
   return (
-    <div className="flex justify-center px-4 py-1.5" data-run-waits="">
+    <div className="mx-auto flex w-full max-w-column px-3 py-1.5" data-run-waits="">
       <button
         type="button"
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--warn-soft)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] shadow-xs focus-visible:outline-2 focus-visible:outline-[var(--accent)] max-md:min-h-11 max-md:px-4 max-md:text-[13px]"
+        className={cn(
+          "flex min-h-14 w-full max-w-120 items-center gap-3 rounded-bubble bg-bubble px-4 py-2.5 text-start text-bubble-ink",
+          press,
+        )}
         onClick={() => openThread(root.id)}
       >
-        <span className="flex text-[var(--warn)]">
-          <Icon name="hand" size={14} />
+        <Icon name={question ? "info" : "shield"} size={22} className="text-warn" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-name font-semibold">
+            {mine
+              ? t(question ? "ag.waitsAnswer" : "ag.waitsYou", { name: bot })
+              : t(question ? "apv.waitsAnswer" : "apv.waitsFor", {
+                  bot,
+                  owner: decider ? iso(whoOf(dir, decider).name.split(" ")[0]!) : t("approval.theOwner"),
+                })}
+          </span>
+          <bdi className="truncate text-sub text-muted">{asked ? approvalWords(asked) : t("run.waitsSub")}</bdi>
         </span>
-        <span className="min-w-0 truncate">
-          {mine
-            ? t(question ? "ag.waitsAnswer" : "ag.waitsYou", { name })
-            : t(question ? "question.waits" : "approval.waits", {
-                bot: name,
-                owner: iso(decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")),
-              })}
-        </span>
-        <span className="flex rtl:-scale-x-100">
-          <Icon name="chevronRight" size={13} />
-        </span>
+        <Icon name="chevronRight" size={18} className="text-muted rtl:-scale-x-100" />
       </button>
     </div>
   )

@@ -6,8 +6,10 @@ import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
-import { NextCapsule } from "../agents/NextCapsule.tsx"
-import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
+import { BotHeader } from "../bot/chat/Header.tsx"
+import { NeedsYou } from "../bot/chat/NeedsYou.tsx"
+import { boxStop } from "../bot/chat/Stop.tsx"
+import { BotThreadsPage } from "../bot/chat/Page.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { FirstBar } from "../onboarding/FirstBar.tsx"
 import { PostsList } from "../forum/Forum.tsx"
@@ -22,11 +24,11 @@ import { messageRows, useSentCount, useTailRows } from "./MessageList.tsx"
 import { shownMessages } from "./onScreen.ts"
 import { loadOlder, PAGE } from "./pages.ts"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
+import { OfflineNote } from "./OfflineNote.tsx"
 import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
 import { Talk, TalkSpace } from "./Talk.tsx"
-import { BackPill } from "./topbar.tsx"
 
 /** In place of the composer, in a chat with someone I blocked. */
 const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
@@ -36,21 +38,6 @@ const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
     </Button>
   </Gate>
 )
-
-/** Over the composer while the connection is gone; what waits goes by itself once it is back (composer/Outbox.tsx). */
-export const OfflineNote = () => {
-  const { connection } = useSessionState()
-  if (connection !== "offline") return null
-  return (
-    <div role="status" className="glass mx-3 mb-2 flex min-h-13 items-center gap-3 rounded-card px-4 py-2">
-      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-pill bg-warn" />
-      <span className="flex min-w-0 flex-1 flex-col text-sub">
-        <b className="font-semibold">{t("talk.offlineTitle")}</b>
-        <span className="text-ink-2">{t("talk.offlineText")}</span>
-      </span>
-    </div>
-  )
-}
 
 /**
  * Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. With `none` of the loaded
@@ -142,12 +129,12 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const view = store.conversations[conversationId]
   const list = store.messages[conversationId]
   const me = store.me?.person.id ?? null
-  const { approvals, followUps } = store
+  const { followUps } = store
   const only = store.summaries.privateMessages[conversationId]
   // Every live event draws this again; the rows only when what they show has changed.
   const rows = useMemo(() => {
     if (!list || !unread) return []
-    const shown = shownMessages(store, list, gone)
+    const shown = shownMessages(list, gone)
     // What arrives while I'm here isn't new to me: the count stays as it opened.
     const until = list.filter((m) => m.seq <= unread.until)
     const divider = firstUnread(until, unread.seq, me)
@@ -170,7 +157,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       }),
       ...own.end,
     ]
-  }, [conversationId, list, unread, gone, me, approvals, followUps, only])
+  }, [conversationId, list, unread, gone, me, followUps, only])
 
   const request = useRequest(view)
   const starting = newGroupOf(store, conversationId) !== null
@@ -204,11 +191,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         ) : !view ? (
           <TalkSkeleton.Bar conversationId={conversationId} />
         ) : bot ? (
-          <>
-            <BotChatHeader conversationId={conversationId} back={<BackPill />} />
-            <NeedsYouStrip bot={bot} />
-            <NextCapsule bot={bot.bot} />
-          </>
+          <BotHeader bot={bot} conversationId={conversationId} rootId={null} />
         ) : (
           <ConversationHeader view={view} />
         )
@@ -227,10 +210,15 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
               <AskComposer key={`${conversationId} ${asking.botId}`} bot={asking} />
             ) : (
               <>
+                {bot ? <NeedsYou bot={bot} conversationId={conversationId} /> : null}
                 <OfflineNote />
                 <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}
-                <Composer conversationId={conversationId} threadRootId={null} />
+                <Composer
+                  conversationId={conversationId}
+                  threadRootId={null}
+                  idle={boxStop(store, bot, conversationId, "main", conversationId)}
+                />
               </>
             )}
           </>

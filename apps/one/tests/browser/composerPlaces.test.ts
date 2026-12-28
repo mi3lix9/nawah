@@ -41,10 +41,14 @@ const has = (app: App, pane: string, name: string) =>
   app.read<boolean>(
     `return [...pane("${pane}").querySelectorAll("[data-composer] button")].some((e) => e.getAttribute("aria-label") === "${name}")`,
   )
-/** Opens a Thread of the Bot from its list, also from under a sheet. */
+/** Opens a Thread of the Bot from its list beside the chat, also from under a sheet. */
 const thread = async (app: App, name: string) => {
+  if (!(await app.read<boolean>('return location.search.includes("side=threads")'))) {
+    await app.tap("All Threads")
+    await sleep(700)
+  }
   await app.read(
-    `[...document.querySelectorAll("[data-pane] a, [data-pane] button")].find((e) => e.textContent.startsWith("${name}")).click()`,
+    `[...pane("side").querySelectorAll("button")].find((e) => e.textContent.startsWith("${name}")).click()`,
   )
   await sleep(700)
 }

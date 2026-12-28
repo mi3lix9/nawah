@@ -140,8 +140,10 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
   const dir = directory(store)
   const loaded = store.threads[m.id] ?? []
   const people = [...new Set(loaded.filter((r) => r.kind !== "bot-step").map((r) => r.authorId as string))].slice(0, 3)
-  // An Approval in there waits for me (C15).
-  const waits = loaded.some((r) => r.kind === "approval" && r.ref && store.approvals[r.ref]?.state === "pending")
+  // An Approval in there waits for me (C15), also when the Thread isn't loaded.
+  const waits =
+    store.botThreads[m.id] === "needs-you" ||
+    loaded.some((r) => r.kind === "approval" && r.ref && store.approvals[r.ref]?.state === "pending")
   const count = t("replies.count", { count: m.replyCount })
   const title = m.threadTitle && !isPromptTitle(m) ? m.threadTitle : null
   const words = waits ? t("talk.waitsForOk") : [count, title].filter(Boolean).join(" · ")
@@ -158,7 +160,7 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
     >
       <span aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-current opacity-15" />
       {waits ? (
-        <Icon name="hand" size={18} />
+        <Icon name="shield" size={18} />
       ) : people.length > 0 ? (
         <span aria-hidden="true" className="flex">
           {people.map((id, i) => (

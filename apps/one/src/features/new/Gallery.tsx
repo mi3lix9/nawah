@@ -25,10 +25,21 @@ import * as UI from "one/ui"
 import { type Ref, useEffect, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, Input, Menu, SearchField } from "../../ui/index.ts"
-import { Chips, focusRing, Heading, LinkRow, List, Note, NoRows, Page, PageHead, Tile } from "../bot/settings/parts.tsx"
+import { Button, cn, Field, Icon, IconButton, Menu, SearchPill } from "../../ui/index.ts"
+import {
+  Chips,
+  Forward,
+  Heading,
+  LinkRow,
+  List,
+  Note,
+  NoRows,
+  Page,
+  PageHead,
+  rowPress,
+  TextButton,
+} from "../bot/settings/parts.tsx"
 import { pickFiles } from "../conversation/attach/pick.ts"
-import { Field, usePhone } from "./parts.tsx"
 import { Badges, categoryIcon, categoryWords, Findings, originWords } from "./Preview.tsx"
 import { Shown } from "./TemplateText.tsx"
 
@@ -101,37 +112,32 @@ const Card = ({ template, open }: { template: TemplateListing; open: () => void 
   <button
     type="button"
     data-template={template.name}
-    className={cn(
-      "flex min-w-0 flex-col gap-1.5 rounded-xl border border-[var(--rule)] p-3 text-start transition-colors hover:bg-[var(--hover)]",
-      focusRing,
-    )}
+    className={cn(rowPress, "rounded-card bg-surface-2 py-3")}
     onClick={open}
   >
-    <span className="flex w-full items-start justify-between gap-2">
-      <Tile icon={categoryIcon(template.category)} />
-      <span className="flex min-w-0 flex-wrap justify-end gap-1">
-        <Badges status={template.status} warnings={template.warnings} />
+    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-pill bg-bot-soft text-bot">
+      <Icon name={categoryIcon(template.category)} size={24} />
+    </span>
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span dir="auto" className="text-name font-semibold wrap-anywhere">
+        <Shown text={template.name} />
+      </span>
+      <span dir="auto" className="line-clamp-2 text-meta wrap-anywhere text-muted">
+        <Shown text={template.description} />
+      </span>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted">
+        <span dir="auto">{template.author ? <Shown text={template.author.name} /> : originWords(template.status)}</span>
         {template.stars === null ? null : (
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--muted)] tabular-nums">
-            <Icon name="star" size={12} />
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Icon name="star" size={14} />
             <span className="sr-only">{t("gal.stars")}</span>
             {formatNumber(template.stars)}
           </span>
         )}
+        <Badges status={template.status} warnings={template.warnings} />
       </span>
     </span>
-    <span dir="auto" className="line-clamp-1 w-full text-sm font-semibold [overflow-wrap:anywhere]">
-      <Shown text={template.name} />
-    </span>
-    <span dir="auto" className="line-clamp-2 w-full text-[12.5px] text-[var(--muted)] [overflow-wrap:anywhere]">
-      <Shown text={template.description} />
-    </span>
-    <span className="mt-auto flex w-full justify-between gap-2 pt-1 text-xs text-[var(--muted)]">
-      <span dir="auto" className="min-w-0 truncate">
-        {template.author ? <Shown text={template.author.name} /> : originWords(template.status)}
-      </span>
-      <span className="shrink-0">{categoryWords(template.category)}</span>
-    </span>
+    <Forward />
   </button>
 )
 
@@ -144,8 +150,6 @@ export const Gallery = ({
   open: (ref: TemplateRef) => void
   openLink: () => void
 }) => {
-  const phone = usePhone()
-  const columns = phone ? 1 : 3
   useEffect(state.start, [])
   // Back from a preview: the row that was at the top, before the new list says it is at its start.
   const [from] = useState(() => state.top.current)
@@ -157,9 +161,6 @@ export const Gallery = ({
   }, [])
   const { query, page, error } = state
   const list = page?.templates ?? []
-  const rows = Array.from({ length: Math.ceil(list.length / columns) }, (_, i) =>
-    list.slice(i * columns, (i + 1) * columns),
-  )
   const sorted = query.sort !== "stars"
   const community = page?.community.state
   const wantsCommunity = query.tab === "all" || query.tab === "community"
@@ -191,29 +192,21 @@ export const Gallery = ({
       trigger={
         <IconButton
           icon="filter"
-          size={16}
           label={t("gal.filter")}
-          className={cn("h-7 w-7 max-md:h-11 max-md:w-11", (sorted || query.category) && "text-[var(--accent)]")}
+          className={cn((sorted || query.category) && "text-accent-text")}
         />
       }
     />
   )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col gap-3 px-5 pt-5 pb-3 max-md:px-4 max-md:pt-4">
-        <div className="flex gap-2">
-          <SearchField
-            label={t("gal.search")}
-            value={query.query}
-            onChange={(v) => state.change({ query: v })}
-            trailing={filter}
-            className="h-9 flex-1 max-md:h-11"
-          />
-          <Button className="max-md:h-11 max-md:px-3" onClick={openLink}>
-            <Icon name="link" size={15} />
-            {t(phone ? "gal.pasteShort" : "gal.paste")}
-          </Button>
-        </div>
+      <div className="flex shrink-0 flex-col gap-3 px-5 pt-5 pb-3 max-md:pt-4">
+        <SearchPill
+          label={t("gal.search")}
+          value={query.query}
+          onChange={(v) => state.change({ query: v })}
+          trailing={filter}
+        />
         <Chips
           label={t("gal.where")}
           value={query.tab}
@@ -225,27 +218,27 @@ export const Gallery = ({
           ]}
           pick={(tab) => tab !== query.tab && state.change({ tab })}
         />
-        {query.category ? (
-          <button
-            type="button"
-            className={cn(
-              "inline-flex min-h-8 items-center gap-1.5 self-start rounded-full bg-[var(--accent-soft)] px-3 text-[13px] max-md:min-h-11",
-              focusRing,
-            )}
-            aria-label={t("gal.removeCategory", { name: categoryWords(query.category) })}
-            onClick={() => state.change({ category: null })}
-          >
-            {categoryWords(query.category)}
-            <Icon name="close" size={12} />
-          </button>
-        ) : null}
+        <div className="-my-2 flex flex-wrap gap-x-4">
+          <TextButton icon="link" onClick={openLink}>
+            {t("gal.linkRow")}
+          </TextButton>
+          {query.category ? (
+            <TextButton
+              icon="close"
+              label={t("gal.removeCategory", { name: categoryWords(query.category) })}
+              onClick={() => state.change({ category: null })}
+            >
+              {categoryWords(query.category)}
+            </TextButton>
+          ) : null}
+        </div>
         {wantsCommunity && (community === "off" || community === "waiting") ? (
           <Note tone="info">{t(community === "off" ? "gal.communityOff" : "gal.communityWaiting")}</Note>
         ) : null}
         {error && page ? <NoRows load={{ error, retry: state.retry }} empty="" /> : null}
       </div>
       {page === null || list.length === 0 ? (
-        <div className="px-5 max-md:px-4" aria-live="polite">
+        <div className="px-5" aria-live="polite">
           {/* With the community off, its own tab says so above. */}
           {page !== null && query.tab === "community" && community !== "on" ? null : (
             <NoRows
@@ -257,10 +250,10 @@ export const Gallery = ({
       ) : (
         <UI.VirtualList
           // Another question starts at its top.
-          key={`${columns} ${query.tab} ${query.category} ${query.sort}`}
-          items={rows}
-          itemKey={(row) => templateKey(row[0]!.ref)}
-          estimatedRowHeight={150}
+          key={`${query.tab} ${query.category} ${query.sort}`}
+          items={list}
+          itemKey={(template) => templateKey(template.ref)}
+          estimatedRowHeight={104}
           overscan={3}
           ref={scroller}
           onRange={({ first }) => {
@@ -268,11 +261,9 @@ export const Gallery = ({
           }}
           onEndReached={state.more}
           style={{ flex: 1 }}
-          renderItem={(row) => (
-            <div className="grid grid-cols-1 gap-2 px-5 pb-2 max-md:px-4 md:grid-cols-3">
-              {row.map((template) => (
-                <Card key={templateKey(template.ref)} template={template} open={() => open(template.ref)} />
-              ))}
+          renderItem={(template) => (
+            <div className="px-5 pb-2 max-md:px-4">
+              <Card template={template} open={() => open(template.ref)} />
             </div>
           )}
         />
@@ -341,26 +332,23 @@ export const LinkPage = ({
           if (ready && busy === null) resolve(link)
         }}
       >
-        <Field label={t("gal.linkLabel")}>
-          <Input
-            dir="ltr"
-            inputMode="url"
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={500}
-            placeholder="https://github.com/owner/repository"
-            className="max-md:h-11 max-md:text-[16px]"
-            value={link}
-            onChange={(e) => {
-              setLink(e.currentTarget.value)
-              setSeveral([])
-              setError(null)
-            }}
-          />
-        </Field>
-        <Button variant="primary" type="submit" className="self-start max-md:h-11" disabled={!ready || busy !== null}>
-          {t(busy === "link" ? "common.loading" : "gal.linkOpen")}
+        <Field
+          label={t("gal.linkLabel")}
+          type="url"
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={500}
+          placeholder="https://github.com/owner/repository"
+          value={link}
+          onChange={(v) => {
+            setLink(v)
+            setSeveral([])
+            setError(null)
+          }}
+        />
+        <Button variant="main" type="submit" wide busy={busy === "link"} disabled={!ready || busy !== null}>
+          {t("gal.linkOpen")}
         </Button>
       </form>
       <div aria-live="polite" className="flex flex-col gap-3 pt-3 empty:hidden">
@@ -397,7 +385,7 @@ export const LinkPage = ({
         </>
       ) : null}
       <Heading hint={t("gal.fileHint")}>{t("gal.file")}</Heading>
-      <Button className="self-start max-md:h-11" disabled={busy !== null} onClick={pick}>
+      <Button className="self-start" busy={busy === "file"} disabled={busy !== null} onClick={pick}>
         <Icon name="file" size={15} />
         {t("gal.fileOpen")}
       </Button>

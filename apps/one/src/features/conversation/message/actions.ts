@@ -1,5 +1,5 @@
 // What a message can do.
-import { type Approval, type ApprovalDecision, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
+import { type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
 import {
   applyLive,
   chunks,
@@ -60,8 +60,6 @@ export const useMessageActions = () => {
     session.update((s) =>
       applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
     )
-  const decided = (approval: Approval) =>
-    session.update((s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }))
   return {
     /** `picked`: from the full emoji set, so it joins Recent as in the composer. */
     react: (messageId: string, emoji: string, on: boolean, picked = false) => {
@@ -203,10 +201,6 @@ export const useMessageActions = () => {
     showMessage: (messageId: string, conversationId: string, pane: Pane) =>
       jumpToQuoted(session, messageId, conversationId, pane),
     openPage: (messageId: string, title: string) => openSheet({ _tag: "HtmlPage", messageId, title }),
-    decide: (approvalId: string, decision: ApprovalDecision) =>
-      session.call("approvals.decide", { approvalId: approvalId as never, decision }).then(decided, fail),
-    answer: (approvalId: string, answers: Parameters<typeof session.call<"approvals.answer">>[1]["answers"]) =>
-      session.call("approvals.answer", { approvalId: approvalId as never, answers }).then(decided, fail),
   }
 }
 

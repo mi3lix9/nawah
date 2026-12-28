@@ -21,6 +21,7 @@ export type BotSection =
   | "memory"
   | "tasks"
   | "team"
+  | "connections"
   | "activity"
   | "people"
   | "permissions"
@@ -34,8 +35,12 @@ export type BotTaskView =
 
 /** A page of New Bot. `read`: one text of the template in full. */
 export type NewBotPage =
+  | { readonly _tag: "job" }
   | { readonly _tag: "kind" }
+  | { readonly _tag: "name" }
   | { readonly _tag: "make" }
+  /** Connect a computer. */
+  | { readonly _tag: "connect" }
   | { readonly _tag: "gallery" }
   /** Paste a GitHub link, or open a file. */
   | { readonly _tag: "link" }
@@ -256,7 +261,6 @@ export interface Ui {
   } | null
   /** A Bot chat's threads search, and its phone drawer. */
   readonly botThreadsQuery: string
-  readonly botDrawer: boolean
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
   /** A recording I walked away from, by the draft key it was made under: it waits there to be sent or thrown away. */
@@ -395,7 +399,6 @@ let state: Ui = {
   listKind: "all",
   search: null,
   botThreadsQuery: "",
-  botDrawer: false,
   replyingTo: {},
   voiceDrafts: {},
   linkDismissed: {},
@@ -483,6 +486,6 @@ export const openSheet = (sheet: Sheet | null) => setUi({ sheet })
 export const openNewBot = (homeGroupId?: string) =>
   setUi({
     newOpen: false,
-    sheet: { _tag: "NewBot", pages: [{ _tag: "kind" }], ...(homeGroupId ? { homeGroupId } : {}) },
+    sheet: { _tag: "NewBot", pages: [{ _tag: "job" }], ...(homeGroupId ? { homeGroupId } : {}) },
   })
 export const setDraft = (key: string, text: string) => setUi((u) => ({ drafts: { ...u.drafts, [key]: text } }))

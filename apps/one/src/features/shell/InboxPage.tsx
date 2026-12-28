@@ -8,8 +8,7 @@ import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
-import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
-import { useMessageActions } from "../conversation/message/actions.ts"
+import { HeldCard } from "../bot/turn/Held.tsx"
 import { revealMessage } from "../conversation/reveal"
 import { BackPill, TopBar } from "../conversation/topbar.tsx"
 import { WhoAvatar } from "./avatars.tsx"
@@ -32,7 +31,6 @@ const card = "flex w-full flex-col gap-1 rounded-card bg-bubble p-3 text-start t
 
 const ApprovalItem = ({ approval }: { approval: Approval }) => {
   const { store } = useSessionState()
-  const act = useMessageActions()
   const who = whoOf(directory(store), approval.botId)
   const said = store.messages[approval.conversationId]?.find((m) => m.ref === approval.id)
   const place = placeOf(store, approval.conversationId).name
@@ -61,7 +59,7 @@ const ApprovalItem = ({ approval }: { approval: Approval }) => {
           {t("need.open")}
         </Button>
       </div>
-      <ApprovalCard
+      <HeldCard
         m={
           said ?? {
             id: approval.id as never,
@@ -74,7 +72,6 @@ const ApprovalItem = ({ approval }: { approval: Approval }) => {
           }
         }
         store={store}
-        act={act}
       />
     </li>
   )

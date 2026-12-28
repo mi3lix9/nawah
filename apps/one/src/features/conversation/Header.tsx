@@ -1,4 +1,4 @@
-// The top bar of a Room, a Group with one Room, or a chat with a person. A Bot chat's is BotChatHeader (bot/chat.tsx).
+// The top bar of a Room, a Group with one Room, or a chat with a person. A Bot chat's is BotHeader (bot/chat/Header.tsx).
 import {
   can,
   type ConversationView,
@@ -12,33 +12,23 @@ import {
 import { useRef } from "react"
 import { useLayout } from "../../app/layout.ts"
 import { closeSide, openGroupSettings, openSide, useAddress } from "../../app/nav.ts"
-import { threadName } from "../../app/select.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { IconButton, Menu, type MenuItem } from "../../ui/index.ts"
+import { isBotThreads } from "../bot/mode.ts"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
 import { openAccount } from "../settings/AccountSheet.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
-import { findRoot } from "../thread/load.ts"
 import { useFreshThreads } from "../thread/threads.tsx"
 import { useTypingWords } from "./message/typing.ts"
 import { PinLine } from "./pins/Pins.tsx"
 import { togglePins } from "./pins/actions.ts"
 import { openSearch } from "./Search.tsx"
 import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
-
-/** The open Thread's name, or null when none is open. */
-export const useOpenThreadName = () => {
-  const { store } = useSessionState()
-  const rootId = useUi((u) => u.threadRootId)
-  if (rootId === null) return null
-  const root = findRoot(store, rootId)
-  return (root && threadName(root)) || t("title.thread")
-}
 
 /** Shows or hides who is in a Room: beside the conversation when it fits, and then kept open, else over it. */
 const useMembersToggle = () => {
@@ -58,7 +48,7 @@ const useMembersToggle = () => {
 }
 
 /** Everything else about this chat, with words. */
-const ChatMenu = ({
+export const ChatMenu = ({
   view,
   settings,
 }: {
@@ -67,7 +57,6 @@ const ChatMenu = ({
 }) => {
   const { store } = useSessionState()
   const c = view.conversation
-  const fresh = useFreshThreads(c.id)
   const folders = useFolderActions()
   const members = useMembersToggle()
   const { listShown } = useShell()
@@ -75,6 +64,9 @@ const ChatMenu = ({
   const room = c.kind === "room"
   const group = c.groupId ? store.groups[c.groupId] : undefined
   const forum = group?.rooms.find((r) => r.room.conversationId === c.id)?.room.kind === "forum"
+  // Its page is a list of Posts, or one Thread of a Bot, with a way to the others: nothing to pin or select in it.
+  const paged = forum || isBotThreads(store, c.id)
+  const fresh = useFreshThreads(c.id) && !paged
   const now = Date.now()
   // Mute, pin and Folders are the chat list's; a Room of several is not a row there.
   const row = store.home.find((r) =>
@@ -83,14 +75,14 @@ const ChatMenu = ({
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
   const items = (
     [
-      forum || c.request
+      paged || c.request
         ? null
         : {
             value: "threads",
             label: fresh ? `${t("threads.title")} · ${t("common.unread")}` : t("threads.title"),
             icon: "thread",
           },
-      forum || c.request ? null : { value: "pins", label: t("talk.pinnedMessages"), icon: "pin" },
+      paged || c.request ? null : { value: "pins", label: t("talk.pinnedMessages"), icon: "pin" },
       room
         ? {
             value: "members",
@@ -98,13 +90,15 @@ const ChatMenu = ({
             icon: "users",
           }
         : null,
-      forum || c.request ? null : { value: "select", label: t("talk.selectMessages"), icon: "check" },
+      paged || c.request ? null : { value: "select", label: t("talk.selectMessages"), icon: "check" },
       { value: "search", label: t("search.chat"), icon: "search" },
       ...(row ? chatFolderItems(store, row, null, now).map((i, n) => (n === 0 ? { ...i, separated: true } : i)) : []),
       { ...settings, separated: true },
       // My photo leads there wherever it is on screen.
       listShown ? null : { value: "account", label: t("account.title"), icon: "user" },
-      !room && other ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true } : null,
+      c.kind === "chat" && other
+        ? { value: "block", label: t("blocked.block"), icon: "ban", danger: true, separated: true }
+        : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)
   return (

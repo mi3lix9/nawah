@@ -40,9 +40,9 @@ import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
 import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
 import { RequestNotice } from "../bot/access.tsx"
-import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
-import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
+import { HeldCard } from "../bot/turn/Held.tsx"
+import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
 import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
@@ -139,6 +139,14 @@ const unfolded = new Set<string>()
 /** Letters that surely leave room for the time after them, on a narrow phone too. */
 const SHORT = 20
 
+/** What the words of a message are drawn with. */
+const drawing = (m: Message, store: Store, act: MessageActions) => ({
+  stickers: m.stickers,
+  onSticker: act.openSticker,
+  mentioned: bodyMentions(store, m),
+  onHashtag: searchTag(m.conversationId),
+})
+
 /** The words, with the small print on their last line when both run the same way, else under them. */
 const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
   const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
@@ -155,10 +163,7 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
         <div className={cn("flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text", m.streaming && "caret")}>
           <Markdown
             blocks={blocks}
-            stickers={m.stickers}
-            onSticker={act.openSticker}
-            mentioned={bodyMentions(store, m)}
-            onHashtag={searchTag(m.conversationId)}
+            {...drawing(m, store, act)}
             // Holds the small print's place at the end of the last line; it is drawn over it, in the corner.
             tail={
               tucked ? (
@@ -187,6 +192,21 @@ const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageA
     </>
   )
 }
+
+/** A Bot's turn: its words as they come, how it ended, and the small print under them. */
+const TurnWords = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => (
+  <>
+    <div className="flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
+      <TurnText
+        m={m}
+        names={bodyNames(store, m)}
+        draw={(blocks) => <Markdown blocks={blocks} {...drawing(m, store, act)} />}
+      />
+      <TurnEnd m={m} store={store} />
+    </div>
+    <span className="-mt-0.5 flex justify-end">{meta}</span>
+  </>
+)
 
 // ---- the visible buttons -------------------------------------------------------------------------------------------
 
@@ -276,7 +296,10 @@ const Talking = (p: MessageRowProps) => {
   const first = p.previous === null || !runs(p.previous, m)
   const last = !p.next || !runs(m, p.next)
   const deleted = m.deletedAt !== null
-  const card = m.kind === "approval" || m.kind === "bot-html" || (m.kind === "bot-reply" && !m.body && m.streaming)
+  const card = (m.kind === "approval" && m.ref !== null) || m.kind === "bot-html"
+  /** A Bot's turn keeps one width from its first line to its last word. */
+  const turn = m.kind === "bot-reply" && !deleted
+  const wide = (card || turn) && "w-full max-w-160"
   const big = m.kind === "text" && !deleted ? bigStickerOf(m) : null
   const bubbled = !card && !deleted && big === null
 
@@ -367,15 +390,7 @@ const Talking = (p: MessageRowProps) => {
               <SenderLine m={m} who={who} store={store} act={act} />
             </div>
           ) : null}
-          {m.kind === "approval" && m.ref ? (
-            <ApprovalCard m={m} store={store} act={act} />
-          ) : m.kind === "bot-html" ? (
-            <PageCard m={m} act={act} />
-          ) : (
-            <div className="talk-pill rounded-bubble px-2">
-              <WorkingRow m={m} store={store} />
-            </div>
-          )}
+          {m.kind === "approval" ? <HeldCard m={m} store={store} /> : <PageCard m={m} act={act} />}
           {reactions}
           {replies ? <div className="rounded-bubble bg-bubble px-3.25 pb-1.75">{replies}</div> : null}
         </div>
@@ -412,12 +427,15 @@ const Talking = (p: MessageRowProps) => {
       <div
         data-bubble=""
         data-internal={internal ? "" : undefined}
-        className={cn(bubbleClass(mine, first, last), flashed && "talk-flash")}
+        className={cn(bubbleClass(mine, first, last), flashed && "talk-flash", turn && "w-full")}
         style={internal ? internalStyle : undefined}
       >
         {above}
+        {turn ? <TurnStatus m={m} store={store} /> : null}
         {content ? <MessageContent m={m} content={content} act={act} mine={mine} /> : null}
-        {m.body === "" ? (
+        {turn ? (
+          <TurnWords m={m} store={store} act={act} meta={meta} />
+        ) : m.body === "" ? (
           <span className="flex justify-end">{meta}</span>
         ) : (
           <Text m={m} store={store} act={act} meta={meta} />
@@ -428,9 +446,6 @@ const Talking = (p: MessageRowProps) => {
       </div>
     )
   }
-  /** In a Thread, or in a Bot chat without Threads: what it did, folded under its reply. */
-  const steps =
-    m.kind === "bot-reply" && !p.run && (inThread || m.botTurnId !== null) ? <StepsDetails m={m} store={store} /> : null
 
   const receipts = !inThread && mine && room && !channel ? readFaces(store, m.conversationId) : null
   const readBy =
@@ -479,8 +494,8 @@ const Talking = (p: MessageRowProps) => {
 
   const stay = p.newest === true
   // Around one bubble the boxes stretch: Android gives one that shrinks to its text the height of the text on one line,
-  // and what comes after it lies below the bubble. A browser needs it only to keep a bubble apart from wider steps.
-  const hug = web && steps ? (mine ? "items-end" : "items-start") : "items-stretch"
+  // and what comes after it lies below the bubble.
+  const hug = "items-stretch"
   return (
     <div
       data-side={mine ? "me" : "other"}
@@ -513,7 +528,7 @@ const Talking = (p: MessageRowProps) => {
             className={cn(
               "flex max-w-[min(88%,600px)] min-w-0 flex-col [@media(pointer:coarse)]:select-none",
               hug,
-              card && "w-full",
+              wide,
             )}
             onDouble={(touch) => (touch ? mayReact && heart() : asked || reply())}
             beside={(open) => (
@@ -539,7 +554,7 @@ const Talking = (p: MessageRowProps) => {
                 className={cn(
                   "flex max-w-full min-w-0 scroll-mt-32 scroll-mb-24 flex-col rounded-bubble",
                   hug,
-                  card && "w-full",
+                  wide && "w-full",
                   arrival.still,
                 )}
                 style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
@@ -548,12 +563,11 @@ const Talking = (p: MessageRowProps) => {
                 onKeyDown={walk}
               >
                 {body(open)}
-                {steps}
               </div>
             )}
           </MessageMenu>
         ) : (
-          <div className={cn("flex max-w-[min(88%,600px)] min-w-0 flex-col", hug, card && "w-full")}>{body()}</div>
+          <div className={cn("flex max-w-[min(88%,600px)] min-w-0 flex-col", hug, wide)}>{body()}</div>
         )}
       </div>
       {readBy}

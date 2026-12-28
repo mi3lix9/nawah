@@ -1,10 +1,10 @@
 // What a list shows, what of it has been on screen, and how far that reads it. Pure.
-import { approvalClosed, deletedGone, type Store } from "@nawah/client"
+import { deletedGone } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 
-/** What a list shows: no closed approvals, no Bot steps (they fold under their reply), nothing deleted. */
-export const shownMessages = (store: Store, list: ReadonlyArray<Message>, gone: ReadonlyArray<string>) =>
-  list.filter((m) => !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m) && !gone.includes(m.id))
+/** What a list shows: no Bot steps (they fold inside their reply), nothing deleted. */
+export const shownMessages = (list: ReadonlyArray<Message>, gone: ReadonlyArray<string>) =>
+  list.filter((m) => m.kind !== "bot-step" && !deletedGone(m) && !gone.includes(m.id))
 
 /** A Thread's first message, as it stands while its delete waits for Undo: it holds the Thread, so its words go, not it. */
 export const shownRoot = (root: Message, gone: ReadonlyArray<string>): Message =>
@@ -45,8 +45,8 @@ export const newestOnScreen = <E>(
   return 0
 }
 
-/** How far a list is read with `newest` on screen: what comes right after it and has no row of its own (a Bot's steps, a
- *  closed Approval) is passed with it. 0: nothing that shows has been on screen yet. */
+/** How far a list is read with `newest` on screen: what comes right after it and has no row of its own (a Bot's
+ *  steps) is passed with it. 0: nothing that shows has been on screen yet. */
 export const readTo = (list: ReadonlyArray<Message>, newest: number, shows: (m: Message) => boolean) => {
   if (newest === 0 && list.some(shows)) return 0
   const next = list.findIndex((m) => m.seq > newest && shows(m))
