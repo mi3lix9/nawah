@@ -33,7 +33,7 @@ export const DayFloat = ({ show, top }: { show: { current: ShowDay }; top: numbe
       )}
       style={{ top: top + 4 }}
     >
-      {label ? <Pill>{label}</Pill> : null}
+      {label ? <Pill floats>{label}</Pill> : null}
     </div>
   )
 }

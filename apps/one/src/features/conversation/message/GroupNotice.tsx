@@ -112,7 +112,7 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
         data-glass=""
         className="talk-pill relative inline-block max-w-[min(90%,440px)] rounded-control px-3 py-1 text-center text-meta text-ink-2"
       >
-        <GlassFill radius={14} />
+        <GlassFill line radius={14} />
         {/* Only what was pinned can be long. Cut short, the line would also cut how far a press reaches the names in it. */}
         <span className={cn("relative wrap-anywhere", event.type === "pinned" && "line-clamp-3")}>
           {fill(text, {
