@@ -81,20 +81,36 @@ export const Lead = ({ children }: { children: ReactNode }) => (
   <p className="m-0 px-3 pb-1 text-sub text-pretty wrap-anywhere text-ink-2">{children}</p>
 )
 
-export const Loading = ({ label }: { label?: string }) => (
+export const Loading = ({ label, photo = false }: { label?: string; photo?: boolean }) => (
   <RowGroup>
-    <SkeletonRows rows={5} {...(label ? { label } : {})} />
+    <SkeletonRows rows={photo ? 8 : 5} photo={photo} {...(label ? { label } : {})} />
   </RowGroup>
 )
 
 /** What a page shows until its own data is there. */
-export const Waiting = ({ failed, title, retry }: { failed: boolean; title: string; retry: () => void }) =>
-  failed ? <Failed title={title} onRetry={retry} /> : <Loading />
+export const Waiting = ({
+  failed,
+  title,
+  retry,
+  photo = false,
+}: {
+  failed: boolean
+  title: string
+  retry: () => void
+  /** What comes is people. */
+  photo?: boolean
+}) => (failed ? <Failed title={title} onRetry={retry} /> : <Loading photo={photo} />)
 
 /** While the Group itself isn't here. */
-export const WaitingGroup = ({ groupId, title }: { groupId: string; title?: string }) => (
-  <Waiting {...useGroupFailed(groupId)} title={title ?? t("gs.messagesFailed")} />
-)
+export const WaitingGroup = ({
+  groupId,
+  title,
+  photo = false,
+}: {
+  groupId: string
+  title?: string
+  photo?: boolean
+}) => <Waiting photo={photo} {...useGroupFailed(groupId)} title={title ?? t("gs.messagesFailed")} />
 
 /** Who can change what I may not: the owner by name, once the Members are known. */
 export const useWhoCan = (view: GroupView) => {

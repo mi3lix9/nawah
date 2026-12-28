@@ -24,6 +24,7 @@ import {
   useToast,
   useRowInSight,
 } from "../../../ui/index.ts"
+import { Places, useFoundPlaces } from "../../shell/Places.tsx"
 import { GroupAvatar } from "../../shell/avatars.tsx"
 import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { openComposer } from "../../stories/data.ts"
@@ -72,6 +73,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const [leaving, setLeaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { remove } = useDeleteGroup()
+  const places = useFoundPlaces(find)
   const view = store.groups[groupId]
   const total = useMemberTotal(view)
   const open = route._tag === "GroupSettings" && !single ? (route.page ?? "members") : null
@@ -155,7 +157,10 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
               </RowGroup>
             </Section>
           ))}
-          {shown.length === 0 ? <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} /> : null}
+          {places.length > 0 ? <Places places={places} query={find.trim()} onGo={() => setFind("")} /> : null}
+          {shown.length + places.length === 0 ? (
+            <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} />
+          ) : null}
           {find !== "" ? null : owner || leaves ? (
             <Section {...(owner ? { hint: t("gs.ownerLeaves") } : {})}>
               <RowGroup>

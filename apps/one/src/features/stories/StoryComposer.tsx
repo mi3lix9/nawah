@@ -221,23 +221,31 @@ const Backgrounds = ({ value, onPick }: { value: number; onPick: (i: number) => 
   const all = STORY_BACKGROUNDS.map((_, i) => String(i))
   const radio = useRadios(all, String(value), (v) => onPick(Number(v)))
   return (
-    <div role="radiogroup" aria-label={t("story.background")} className="flex justify-center">
-      {all.map((v, i) => (
-        <button
-          key={v}
-          {...radio(i)}
-          aria-label={t("story.backgroundN", { n: i + 1 })}
-          className="flex h-hit max-w-11 min-w-0 flex-1 items-center justify-center rounded-pill"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "h-7 w-7 rounded-pill ring-offset-2 ring-offset-stage",
-              value === i ? "ring-3 ring-stage-ink" : "ring-1 ring-stage-ctl",
-            )}
-            style={{ background: storyBackground(i) }}
-          />
-        </button>
+    // In two halves: where one row of them has no room, they stand four over four, each still as wide as a finger.
+    <div role="radiogroup" aria-label={t("story.background")} className="flex flex-wrap justify-center">
+      {[all.slice(0, all.length / 2), all.slice(all.length / 2)].map((half) => (
+        <div key={half[0]} className="flex shrink-0">
+          {half.map((v) => {
+            const i = Number(v)
+            return (
+              <button
+                key={v}
+                {...radio(i)}
+                aria-label={t("story.backgroundN", { n: i + 1 })}
+                className="flex h-hit w-hit items-center justify-center rounded-pill"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-7 w-7 rounded-pill ring-offset-2 ring-offset-stage",
+                    value === i ? "ring-3 ring-stage-ink" : "ring-1 ring-stage-ctl",
+                  )}
+                  style={{ background: storyBackground(i) }}
+                />
+              </button>
+            )
+          })}
+        </div>
       ))}
     </div>
   )

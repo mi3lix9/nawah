@@ -465,7 +465,7 @@ test(
         const all = [...m.querySelectorAll("[data-message-id]")]`
       const first = () =>
         app.read<{ id: string; y: number }>(
-          `${bubble}; const e = all.filter((e) => at(e) >= -10).sort((a, b) => at(a) - at(b))[0]; return { id: e.dataset.messageId, y: at(e) }`,
+          `${bubble}; const e = all.filter((e) => at(e) >= -1).sort((a, b) => at(a) - at(b))[0]; return { id: e.dataset.messageId, y: at(e) }`,
         )
       const wheel = async (deltaY: number) => {
         await app.view.cdp("Input.dispatchMouseEvent", {
@@ -859,3 +859,46 @@ test("the button beside a wide message of mine has 44 to press, clear of the str
     await comes(async () => (await reach()) >= 44, true)
   }
 }, 90_000)
+
+test(
+  "in a long Thread the first whole reply stays at another width, also right under one that the bar cuts",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await app.tap("general")
+    await sleep(SLIDE)
+    await app.read(
+      '[...document.querySelectorAll("[data-replies]")].find((e) => e.textContent.includes("2 replies")).click()',
+    )
+    await sleep(SLIDE)
+    const list = `const s = pane("side"), all = [...s.querySelectorAll("[data-message-id]")], bar = s.querySelector("[data-topbar]").getBoundingClientRect().bottom
+      const at = (e) => (e.querySelector("[data-bubble]") ?? e).getBoundingClientRect().top - bar
+      let rolls = all[0]; while (rolls && !/auto|scroll/.test(getComputedStyle(rolls).overflowY)) rolls = rolls.parentElement`
+    // Each takes four lines on a phone and fewer beside a list.
+    await app.read(`const d = nawahFake, r = [...d.rooms.values()].find((x) => x.name === "general"), root = new URLSearchParams(location.search).get("thread")
+      for (let i = 0; i < 30; i++) d.emit({ _tag: "MessageUpserted", message: d.insertMessage({ conversationId: r.conversationId, threadRootId: root, authorId: i % 2 ? "p_hussein" : "p_omar", body: i + " the release notes need one more look before lunch and then we can ship it to everybody who asked for it" }) })
+      return 1`)
+    await sleep(1200)
+    for (let i = 0; i < 6; i++) {
+      await app.view.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: 200, y: 400, deltaX: 0, deltaY: -250 })
+      await sleep(150)
+    }
+    await sleep(500)
+    // The bar cuts this one by five.
+    await app.read(`${list}; const e = all.filter((e) => at(e) >= 0)[0]; rolls.scrollTop += at(e) + 5; return 1`)
+    await sleep(700)
+    const was = await app.read<{ id: string; y: number; cut: number }>(
+      `${list}; const e = all.filter((e) => at(e) >= -1)[0]; return { id: e.dataset.messageId, y: at(e), cut: Math.max(...all.map(at).filter((y) => y < -1)) }`,
+    )
+    expect(Math.abs(was.cut + 5)).toBeLessThan(1.5)
+    const now = () => app.read<number>(`${list}; return at(all.find((e) => e.dataset.messageId === "${was.id}"))`)
+    for (const [w, h] of [
+      [768, 1024],
+      [390, 844],
+    ] as const) {
+      await app.resize(w, h)
+      await sleep(1300)
+      expect(Math.abs((await now()) - was.y)).toBeLessThanOrEqual(2)
+    }
+  },
+  LONG,
+)
