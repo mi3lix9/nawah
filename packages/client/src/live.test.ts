@@ -620,6 +620,30 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("a person's new message ends their typing where they wrote it, a change to an old one does not", () =>
+    Effect.sync(() => {
+      const c = "c" as never
+      const hassan = "p_hassan" as Message["authorId"]
+      const typing = (store: Store, memberId: string, threadRootId: string | null = null) =>
+        applyLive(
+          store,
+          { _tag: "Typing", conversationId: c, threadRootId: threadRootId as never, memberId: memberId as never },
+          none,
+        )
+      const old = msg({ conversationId: c, authorId: hassan, seq: 3 })
+      let store: Store = { ...emptyStore, messages: { c: [old] } }
+      store = typing(typing(typing(store, "p_hassan"), "p_h"), "p_hassan", "m_root")
+      const liked = { ...old, reactions: [{ emoji: "👍", memberIds: [], sticker: null }] }
+      store = applyLive(store, { _tag: "MessageUpserted", message: liked }, none)
+      assert.isDefined(store.typing["c"]!["p_hassan"], "somebody reacted to what they said before")
+      const said = msg({ conversationId: c, authorId: hassan, seq: 4 })
+      store = applyLive(store, { _tag: "MessageUpserted", message: said }, none)
+      assert.isUndefined(store.typing["c"]!["p_hassan"], "it is said")
+      assert.isDefined(store.typing["c"]!["p_h"], "another one still types")
+      assert.isDefined(store.typing["m_root"]!["p_hassan"], "and so does Hassan in a Thread")
+    }),
+  )
+
   it.effect("typing in a thread shows in that thread, not in the room's main flow", () =>
     Effect.sync(() => {
       const store = applyLive(

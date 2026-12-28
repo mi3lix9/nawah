@@ -160,6 +160,8 @@ export const makeSession = (o: {
   let disposed = false
   let disposing: Promise<void> | null = null
   const timers = new Set<ReturnType<typeof setTimeout>>()
+  /** The timer that ends each person's typing. */
+  const typing = new Map<string, ReturnType<typeof setTimeout>>()
 
   const tell = oncePerFrame(() => listeners.forEach((l) => l()))
   const set = (next: SessionState, when: "now" | "soon" = "now") => {
@@ -414,10 +416,15 @@ export const makeSession = (o: {
           if (event._tag === "Typing") {
             const where = typingWhere(event)
             const token = state.store.typing[where]?.[event.memberId] ?? 0
+            // Typing that ended with a message counts from the start again: the timer of before would end the next one.
+            const key = `${where} ${event.memberId}`
+            clearTimeout(typing.get(key))
             const t = setTimeout(() => {
               timers.delete(t)
+              typing.delete(key)
               update((s) => expireTyping(s, where, event.memberId, token))
             }, TYPING_MS)
+            typing.set(key, t)
             timers.add(t)
           }
         }
