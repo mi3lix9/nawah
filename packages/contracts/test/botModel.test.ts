@@ -127,6 +127,7 @@ describe("wire: a new client with an older server", () => {
       computerName: null,
       gatesFollowMode: false,
       avatar: null,
+      hideInT3: true,
     })
     expect(decode(Bot, { ...oldBot, runsOn: "user" })).toMatchObject({ id: "b_1" })
     expect(decode(LiveEvent, { _tag: "BotStatusChanged", status })).toEqual({ _tag: "BotStatusChanged", status })
@@ -183,6 +184,11 @@ describe("wire: connectors", () => {
   it("StartTurn from an older server, and an approval from an older connector", () => {
     expect(decode(ConnectorCommand, { ...start, preferModel: null })).toEqual(start)
     expect(decode(TurnEvent, asked)).toEqual(asked)
+  })
+  it("hiding T3 threads: StartTurn keeps the flag, HideThreads decodes", () => {
+    expect(decode(ConnectorCommand, { ...start, hideInT3: true })).toEqual({ ...start, hideInT3: true })
+    const hide = { _tag: "HideThreads", commandId: "c", t3ThreadIds: ["a", "b"], hidden: false }
+    expect(decode(ConnectorCommand, hide)).toEqual(hide)
   })
   it("an older server drops the whole text a new connector sends", () => {
     const Old = Schema.TaggedStruct("ApprovalRequested", {

@@ -86,6 +86,7 @@ import { ReadingService } from "./summaries/ReadingService.ts"
 import { SummaryChanges } from "./summaries/SummaryChanges.ts"
 import { SummaryEvents } from "./summaries/SummaryEvents.ts"
 import { SummaryThreads } from "./summaries/SummaryThreads.ts"
+import { T3Hiding } from "./bots/T3Hiding.ts"
 import { SummarySettings } from "./summaries/SummarySettings.ts"
 import { TeamRunService } from "./teams/TeamRunService.ts"
 import { TemplateBots } from "./templates/TemplateBots.ts"
@@ -190,6 +191,7 @@ export const makeAppLayer = <E, R>(
     BotRequests.layer,
     BotPlaces.layer,
     BotKinds.layer,
+    T3Hiding.layer,
     StoryService.layer,
     TeamRunService.layer,
     // Bot templates: the gallery, sharing, and Bots made from one (specs/bot-model/SPEC.md §3, §4).

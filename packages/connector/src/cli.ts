@@ -3,7 +3,8 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { Console, Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
-import { claim, keepLinked } from "./nawah.ts"
+import { T3_HIDDEN_TAG } from "@nawah/contracts"
+import { claim, keepLinked, tagsThreads } from "./nawah.ts"
 import {
   type ConnectorConfig,
   defaultConfigPath,
@@ -80,6 +81,23 @@ export const registerMcpServer = (name: string, spec: { bun: string; script: str
     )
   })
 
+/**
+ * Turns on T3's hiding of tagged threads, so the Bot threads tagged `T3_HIDDEN_TAG` leave its lists. Once: answers true when
+ * T3 has it on now. Never stops the connector.
+ */
+export const turnOnT3Hiding = Effect.gen(function* () {
+  const t3 = yield* T3Client
+  return yield* t3.hideTagged(T3_HIDDEN_TAG).pipe(
+    Effect.tap((changed) => (changed ? Console.log("T3 now hides the threads of Bots that hide them.") : Effect.void)),
+    Effect.as(true),
+    Effect.catch((e) =>
+      Console.log(`Could not turn on hiding of Bot threads in T3 (${e.message}); they show in T3's lists.`).pipe(
+        Effect.as(false),
+      ),
+    ),
+  )
+})
+
 /** `revoke` is injectable so tests do not need the `t3` CLI. */
 export const startLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
@@ -96,6 +114,8 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
         script: process.argv[1] ?? "nawah-connector",
         ...(process.env.NAWAH_CONNECTOR_CONFIG ? { configPath: defaultConfigPath() } : {}),
       })
+      if (config.t3HidingOn !== true && tagsThreads(t3Version) && (yield* turnOnT3Hiding))
+        yield* saveConfig({ ...config, mcpServer: name, t3HidingOn: true }).pipe(Effect.ignore)
       return yield* keepLinked(
         {
           nawahUrl: config.nawahUrl,

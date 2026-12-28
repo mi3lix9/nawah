@@ -6,6 +6,7 @@ import {
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_DELETE_THREAD,
+  CAPABILITY_HIDE_THREADS,
   CAPABILITY_MODE_CAP,
   CAPABILITY_RESUME,
   CAPABILITY_SKILLS,
@@ -48,6 +49,14 @@ export interface SessionInfo {
 }
 
 /** One socket to Nawah: hello, then commands until the stream or socket ends. Followers end with it. */
+/** T3 tags threads from 0.1.18; one whose version it didn't say ("unknown", while T3 was down) is given the benefit. */
+export const tagsThreads = (t3Version: string) => {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(t3Version)
+  if (!m) return true
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  return major > 0 || minor > 1 || (minor === 1 && patch >= 18)
+}
+
 const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -76,6 +85,7 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
           CAPABILITY_RESUME,
           CAPABILITY_ALL_STEPS,
           CAPABILITY_DELETE_THREAD,
+          ...(tagsThreads(info.t3Version) ? [CAPABILITY_HIDE_THREADS] : []),
         ],
       })
       yield* onHello

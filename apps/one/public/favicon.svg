@@ -1,5 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Nawah">
-  <rect width="64" height="64" rx="16" fill="#0f766e"/>
-  <path d="M16 37.8A17 17 0 1 1 26.2 48" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="32" cy="32" r="6.5" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Nawah">
+  <defs>
+    <linearGradient id="nawah-gradient" gradientUnits="userSpaceOnUse" x1="70" y1="470" x2="450" y2="40">
+      <stop offset="0" stop-color="#4348b8"/>
+      <stop offset=".45" stop-color="#2f86bd"/>
+      <stop offset="1" stop-color="#36cdb4"/>
+    </linearGradient>
+  </defs>
+  <path d="M63.7 373.7A232 232 0 1 1 158 454.3C128 474 92 486 54 488C42 488 38 478 45 469C62 446 70 412 63.7 373.7Z" fill="url(#nawah-gradient)"/>
+  <g transform="translate(81.92 67.92) scale(0.68)">
+    <g fill="none" stroke="#fff" stroke-width="58" stroke-linecap="round">
+      <path d="M46.1 189.5C47.9 267.4 80.9 438.1 167.1 438.1C200.8 438.1 233.9 397.8 252.8 372.3C287.3 324.5 325.4 298.3 325.4 260.8C325.4 213 289.7 188.7 260.8 188.7C221.8 188.7 190.6 214.5 190.6 260.9C190.6 295.5 216.5 311.5 265.4 357.8"/>
+      <path d="M46.1 189.5C47.9 267.4 80.9 438.1 167.1 438.1"/>
+      <path d="M265.4 357.8C290.9 389.8 311.2 437.2 360.2 437.2C415.8 437.2 465.9 332.5 465.9 266C465.9 164 413.4 100.5 343 74.1"/>
+    </g>
+  </g>
 </svg>

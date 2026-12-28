@@ -43,6 +43,7 @@ export type BotEdit = Partial<
     | "chatAccess"
     | "levelCaps"
     | "paused"
+    | "hideInT3"
     | "soul"
     | "instructions"
     | "runtimeMode"

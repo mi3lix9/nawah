@@ -31,6 +31,10 @@ The link code is one-time. If the claim fails, the T3 session just issued is rev
 | `forget` | delete the config and revoke the T3 session this connector issued |
 | `mcp` | the stdio MCP server T3 runs for each agent; `start` adds it to T3 (`settings.mcpServers.nawah`), never run it by hand |
 
+### Bot threads in T3
+
+On T3 0.1.18 and later the first `start` turns on T3's hiding of tagged threads (`hideTaggedThreads`, with `bot` added to `hiddenThreadTags`), and the threads of Bots with "Hide its threads in T3 Code" on (the default) are tagged `bot`. To see a Bot's threads again, turn its switch off in Nawah (old threads are untagged when the computer is on). T3 0.1.18 has no switch of its own for this: `server.updateSettings` with `hideTaggedThreads: false` shows every tagged thread.
+
 ### Run in the background
 
 ```sh

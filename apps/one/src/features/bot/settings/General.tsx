@@ -310,6 +310,18 @@ export const General = ({
           </li>
         </List>
         <ModelsNote connectorId={connectorId} />
+        <div className="mt-3">
+          <List>
+            <li>
+              <SwitchRow
+                title={t("bs.hideInT3")}
+                sub={t("bs.hideInT3Hint")}
+                on={bot.hideInT3}
+                set={(on) => void save({ hideInT3: on })}
+              />
+            </li>
+          </List>
+        </div>
       </More>
 
       <div className="mt-6 flex flex-wrap gap-2">

@@ -396,8 +396,11 @@ From `@t3tools/contracts` (pinned). Names checked in `/workspace/t3code/packages
 | Follow a turn | `orchestration.subscribeThread` → `message.updated`, `turn-item.updated`, `provider-turn.updated`, `runtime-request.updated` |
 | Answer an approval | `orchestration.dispatchCommand` with `{ type: "runtime-request.respond", threadId, requestId, decision }` |
 | Stop | `orchestration.dispatchCommand` with `{ type: "thread.stop", threadId }` |
+| Hide a Bot's thread (T3 0.1.18+) | `orchestration.dispatchCommand` with `{ type: "thread.tag.set", threadId, tag: "bot", tagged }` |
 
-T3's MCP endpoint is **not** used, because it cannot approve permission requests (`apps/server/src/mcp/toolkits/thread/tools.ts:152`: "this cannot approve a permission request"). The connector also calls `server.updateSettings` once per `start`, to give T3's agents the Nawah MCP server (§9.6).
+T3's MCP endpoint is **not** used, because it cannot approve permission requests (`apps/server/src/mcp/toolkits/thread/tools.ts:152`: "this cannot approve a permission request"). The connector also calls `server.updateSettings` once per `start`, to give T3's agents the Nawah MCP server (§9.6), and once ever to turn on T3's `hideTaggedThreads` with `bot` added to `hiddenThreadTags` (others kept).
+
+**Hidden Bot threads.** Each Bot has "Hide its threads in T3 Code" (`hideInT3`, on by default). Its `StartTurn` carries `hideInT3`, and the connector tags the thread `bot` on every such turn, before its message; a failed tag never fails the turn. Summary turns are always hidden. Threads from earlier turns are tagged, or untagged when it is turned off, with `HideThreads` when the Bot's computer comes on (`bots.t3_hidden_synced`, `T3Hiding`); a computer without `CAPABILITY_HIDE_THREADS` (T3 before 0.1.18) gets neither.
 
 ### 9.4 Connector API (`ConnectorRpcs`, server ⇄ connector)
 

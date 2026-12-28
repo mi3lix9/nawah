@@ -1302,6 +1302,8 @@ export class NawahRpcs extends RpcGroup.make(
       chatAccess: Schema.optionalKey(ChatAccess),
       levelCaps: Schema.optionalKey(LevelCaps),
       paused: Schema.optionalKey(Schema.Boolean),
+      /** Off shows its T3 threads in its owner's T3 again, old ones too, once the computer is on. */
+      hideInT3: Schema.optionalKey(Schema.Boolean),
       /** Changing the soul or the instructions raises `recipeVersion`. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),

@@ -12,6 +12,11 @@ export const ConnectorConfig = Schema.Struct({
   t3SessionId: Schema.optional(Schema.String),
   /** The name of Nawah's MCP server in this T3 (`newMcpServerName`); absent until the first `start`. */
   mcpServer: Schema.optional(Schema.String),
+  /**
+   * T3's tag hiding was turned on once (`hideTaggedThreads`, with the Bots' tag in `hiddenThreadTags`). Never again
+   * after: the person may turn it off in T3.
+   */
+  t3HidingOn: Schema.optional(Schema.Boolean),
 })
 export type ConnectorConfig = typeof ConnectorConfig.Type
 

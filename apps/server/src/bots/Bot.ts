@@ -534,6 +534,8 @@ export const BotEntityLayer = Bot.toLayer(
           text: inertImports(begun.text),
           runtimeMode: "approval-required",
           model: bot.model,
+          // Nobody reads a summary's thread in T3: it holds other people's words, and goes soon.
+          hideInT3: true,
         },
         Effect.void,
       )
@@ -1445,6 +1447,8 @@ export const BotEntityLayer = Bot.toLayer(
                 runtimeMode: mode,
                 ...(maxRuntimeMode ? { maxRuntimeMode } : {}),
                 model: p.bot.model,
+                // An older connector leaves it out of the command it reads.
+                hideInT3: p.bot.hideInT3,
               },
               sql`UPDATE bot_turns SET place_instructions = ${digest} WHERE id = ${run.turnId}`,
             )
