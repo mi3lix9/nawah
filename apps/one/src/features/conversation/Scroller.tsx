@@ -316,10 +316,25 @@ export const Scroller = ({
     letGo.current = setTimeout(() => held.set(1), HELD)
   }, [wide])
   useEffect(() => () => clearTimeout(letGo.current), [])
+  /** At its end a list on a phone follows it, but not while it lies under a Thread or Details, where a fold leaves it a few
+   *  messages up: it is taken there until it stands. */
+  const stayAtEnd = () => {
+    const began = performance.now()
+    let still = 0
+    cancelAnimationFrame(fitting.current)
+    const step = () => {
+      still = atEnd() ? still + 1 : 0
+      const time = performance.now() - began
+      if ((still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
+      if (still === 0) list.current?.scrollToEnd({ animated: false })
+      fitting.current = requestAnimationFrame(step)
+    }
+    fitting.current = requestAnimationFrame(step)
+  }
   const fit = () => {
     if (!web) requestAnimationFrame(() => held.set(1))
     const place = reading.current
-    if (!place) return
+    if (!place) return web || !following.current ? undefined : stayAtEnd()
     const began = performance.now()
     let still = 0
     cancelAnimationFrame(fitting.current)
@@ -558,7 +573,9 @@ export const Scroller = ({
                     fitting.current = 0
                     showDay.current(topDay())
                   }
-                  following.current = e.followingEnd
+                  // Under another pane, or while the width changes, it is not somebody who left the end.
+                  if (web || e.followingEnd || e.userInitiated || (latest.current.shown && fitting.current === 0))
+                    following.current = e.followingEnd
                   setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
                 }}
                 {...(onTop ? { onStartReached: onTop } : {})}
