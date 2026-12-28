@@ -9,9 +9,13 @@ import { BackPill, TopBar } from "./topbar.tsx"
 /** Bubbles where the messages will be. */
 const SHAPES = ["h-11 w-3/5", "h-11 w-2/5", "h-17 w-1/2 ms-auto", "h-22 w-2/3", "h-11 w-1/3 ms-auto"]
 
-export const TalkSkeleton = ({ insets }: { insets: Insets }) => (
+/** `quiet`: for the moment a page takes to be drawn. It isn't loading, and a screen reader would say so at every chat. */
+export const TalkSkeleton = ({ insets, quiet = false }: { insets: Insets; quiet?: boolean }) => (
   <TalkSpace insets={insets}>
-    <div role="status" aria-label={t("talk.loadingMessages")} className="mt-auto flex flex-col gap-2">
+    <div
+      {...(quiet ? { "aria-hidden": true } : { role: "status", "aria-label": t("talk.loadingMessages") })}
+      className="mt-auto flex flex-col gap-2"
+    >
       {SHAPES.map((shape) => (
         <div
           key={shape}
