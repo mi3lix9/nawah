@@ -685,16 +685,17 @@ const middleOf = (app: App, name: string) =>
       `const e = named(${JSON.stringify(name)}); if (!e) return null; const r = box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }`,
     ),
   )
-/** A finger that rests half a second first is a long press: where a busy machine makes it one, it swipes again. */
-const swipe = async (app: App, name: string, by: number) => {
+/** A finger that rests half a second first is a long press: where a busy machine makes it one, or takes no notice of it,
+ *  it swipes again, until `done`. */
+const swipe = async (app: App, name: string, by: number, done: () => Promise<boolean>) => {
   for (let turn = 0; turn < 4; turn++) {
     const at = await middleOf(app, name)
     await touch(app, "touchStart", at.x, at.y)
     for (let i = 1; i <= 8; i++) await touch(app, "touchMove", at.x + (by * i) / 8, at.y)
     await touch(app, "touchEnd")
     await sleep(500)
-    if (!(await app.read<boolean>('return document.querySelector("[data-surface]") !== null'))) return
-    await app.key("Escape")
+    if (await done()) return
+    if (await app.read<boolean>('return document.querySelector("[data-surface]") !== null')) await app.key("Escape")
     await sleep(SLIDE)
   }
 }
@@ -703,17 +704,9 @@ test(
   "a swipe on a chat acts on it and opens nothing: toward the end reads it, toward the start uncovers Pin and Mute",
   async () => {
     const app = await open("/", 390, 844)
-    // A finger before the row listens to it is lost: then it comes again.
-    await until("it to be read", async () => {
-      await swipe(app, "Hussein Al-Hakim, Unread", 130)
-      await sleep(SLIDE)
-      return !(await app.has("Hussein Al-Hakim, Unread"))
-    })
-    await until("Pin", async () => {
-      await swipe(app, "Hussein Al-Hakim", -150)
-      await sleep(SLIDE)
-      return app.has("Pin")
-    })
+    await swipe(app, "Hussein Al-Hakim, Unread", 130, async () => !(await app.has("Hussein Al-Hakim, Unread")))
+    await comes(() => app.has("Hussein Al-Hakim, Unread"), false)
+    await swipe(app, "Hussein Al-Hakim", -150, () => app.has("Pin"))
     await app.tap("Pin")
     await comes(() => app.has("Hussein Al-Hakim, Pinned"), true)
     await comes(() => app.path(), "/?fake=1")
@@ -968,9 +961,9 @@ test(
     const on = () => app.read<string>('return said([...document.querySelectorAll("[aria-pressed=true]")].find(seen))')
     await until("the tabs", async () => (await on()) !== "")
     const first = await on()
-    await swipe(app, "Unread", -90)
+    await swipe(app, "Unread", -90, async () => (await on()).startsWith("Unread"))
     await until("Unread", async () => (await on()).startsWith("Unread"))
-    await swipe(app, "Unread", 90)
+    await swipe(app, "Unread", 90, async () => (await on()) === first)
     await comes(on, first)
   },
   LONG,
@@ -1340,3 +1333,21 @@ test("with one chat, and so no Folder tabs, the list still says what needs me, i
     await until("what needs me", () => app.has("2 things need you"))
   }
 }, 150_000)
+
+test(
+  "the line under a Group's name is whole in a narrow window with two panes",
+  async () => {
+    const app = await open("/g/g_team", 700, 900)
+    const line =
+      'const e = [...document.querySelectorAll("header a span")].find((x) => /^4 members/.test(x.textContent));'
+    await until("the line", () => app.read<boolean>(`${line} return e !== undefined`))
+    await until("its font", () => app.read<boolean>('return document.fonts.status === "loaded"'))
+    await sleep(SLIDE)
+    expect(
+      await app.read<number>(
+        `${line} const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width - e.getBoundingClientRect().width`,
+      ),
+    ).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)

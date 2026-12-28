@@ -657,7 +657,7 @@ const Playing = ({
         title={t("moreReactions")}
         className="md:max-w-110"
       >
-        <div className="flex h-96 flex-col">
+        <div className="flex h-96 min-h-0 flex-col">
           <EmojiPicker
             recent={getUi().recentEmoji}
             onPick={(emoji) => {

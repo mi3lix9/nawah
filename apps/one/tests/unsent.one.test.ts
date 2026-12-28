@@ -299,6 +299,6 @@ test("files nobody's messages name are cleared away at the start", async () => {
   d.files.set("x/a", "blob:1")
   d.disk.set("unsent.p_old", writeUnsent({ ...NONE, pending: { x: failed("x", { files: [file] }) } })!)
   d.tab()
-  await wait(20)
+  await until(() => !d.files.has("lost/a"))
   expect([...d.files.keys()]).toEqual(["x/a"])
 })

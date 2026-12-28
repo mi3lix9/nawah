@@ -135,7 +135,8 @@ export const SubscribersPage = ({ channel, owner }: { channel: Channel; owner: b
           </Button>
         </div>
       ) : null}
-      {owner && list && bots.length ? (
+      {/* Not among what a search found. */}
+      {owner && list && bots.length && query.trim() === "" ? (
         <RowGroup>
           {bots.map(({ bot }) => {
             const here = list.find((x) => (x.memberId as string) === bot.id)

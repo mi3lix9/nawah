@@ -96,7 +96,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
         title={t("channel.topicEmoji")}
         className="md:max-w-110"
       >
-        <div className="flex h-96 flex-col">
+        <div className="flex h-96 min-h-0 flex-col">
           <EmojiPicker
             recent={recent}
             onPick={(emoji) => {

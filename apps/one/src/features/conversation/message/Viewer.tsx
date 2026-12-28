@@ -360,7 +360,7 @@ export const Viewer = ({
             e.preventDefault()
           }}
         >
-          <div className="z-10 flex min-h-13 shrink-0 items-center gap-1 px-2" motion={{ opacity: dark }}>
+          <div className="z-10 flex min-h-13 shrink-0 items-center gap-1 px-2 py-1" motion={{ opacity: dark }}>
             <IconButton
               label={t("attach.close")}
               icon="close"
@@ -372,7 +372,8 @@ export const Viewer = ({
                 {by.name}
               </b>
               <span className="text-meta opacity-75">
-                {dayLabel(m.createdAt, Date.now())} · {timeLabel(m.createdAt)}
+                {dayLabel(m.createdAt, Date.now())} ·{" "}
+                <span className="whitespace-nowrap">{timeLabel(m.createdAt)}</span>
               </span>
             </span>
             {several ? (

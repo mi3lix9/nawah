@@ -3,7 +3,7 @@
 import { can, isCapped, isWorkspace } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { goHome, groupSettingsHref, leaveGroupSettings, useAppRoute } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -22,6 +22,7 @@ import {
   SearchPill,
   Section,
   useToast,
+  useRowInSight,
 } from "../../../ui/index.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
 import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
@@ -78,9 +79,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const ready = view !== undefined
   const named = route._tag === "GroupSettings" && route.page !== null
   // The open page's row is in sight, also when a link opened it. Without a page the list starts at its top.
-  useEffect(() => {
-    if (open && named && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
-  }, [open, named, ready])
+  useRowInSight(list, named && ready ? open : null)
   const top: ReactNode = (
     <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} end={<MyPhotoButton />} />
   )

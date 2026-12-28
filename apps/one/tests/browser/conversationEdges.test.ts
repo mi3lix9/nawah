@@ -503,3 +503,45 @@ test(
   },
   LONG,
 )
+
+test(
+  "what a chat shares stands inside its pane in a low window, and a file's name isn't broken inside a word",
+  async () => {
+    const app = await open("/contacts/p_hussein?shared=12", 844, 390)
+    await app.tap("Photos, files")
+    await sleep(SLIDE)
+    for (const [tab, rows] of [
+      ["Voice", "[role=group][aria-label^=Voice]"],
+      ["Files", "[data-shared] > div > div"],
+    ] as const) {
+      await app.tap(tab)
+      await comes(
+        () =>
+          app.read<boolean>(
+            `const area = document.querySelector("[data-shared-media]").getBoundingClientRect(); const all = [...document.querySelectorAll("[data-shared-media] ${rows}")]; return all.length > 0 && all.every((e) => { const r = e.getBoundingClientRect(); return r.right <= area.right - 10 && r.left >= area.left + 10 })`,
+          ),
+        true,
+      )
+    }
+  },
+  LONG,
+)
+
+test(
+  "in a low window the emoji for a Story keep the bar with their kinds in sight",
+  async () => {
+    const app = await open("/", 844, 390)
+    await app.tap("3 people with stories")
+    await app.tap("More reactions")
+    const flags =
+      '[...document.querySelectorAll("[data-surface] button")].find((b) => b.getAttribute("aria-label") === "Flags")'
+    await until("the kinds", () => app.read<boolean>(`return ${flags} !== undefined`))
+    // The panel is drawn in parts: once it stands.
+    await sleep(SLIDE)
+    const under = await app.read<number>(
+      `const b = ${flags}; return b.getBoundingClientRect().bottom - b.closest("[data-surface]").getBoundingClientRect().bottom`,
+    )
+    expect(under).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)

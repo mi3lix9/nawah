@@ -381,7 +381,9 @@ export const ShowIn = ({ open, onClose, s }: Open & { s: Of<"ShowIn"> }) => {
                 <TopicPicks channel={shown} value={topics} onChange={setTopics} every />
               </Section>
             ) : null}
-            {s.join ? <p className="m-0 px-4 text-center text-meta text-muted">{t("ch.joinPrivacy")}</p> : null}
+            {s.join ? (
+              <p className="m-0 px-4 text-center text-meta text-balance text-muted">{t("ch.joinPrivacy")}</p>
+            ) : null}
           </>
         )}
       </Pad>
@@ -843,7 +845,7 @@ export const PostEmoji = ({ open, onClose, messageId }: Open & { messageId: stri
   const act = useMessageActions()
   return (
     <Sheet open={open} onCancel={onClose} label={t("post.react")} title={t("post.react")} className={WIDE}>
-      <div className="flex h-96 flex-col">
+      <div className="flex h-96 min-h-0 flex-col">
         <EmojiPanel
           onEmoji={(emoji) => {
             onClose()

@@ -1,5 +1,5 @@
 import { afterAll, expect } from "bun:test"
-import { comes, open, sleep, stop, test, until } from "./app.ts"
+import { comes, open, sleep, SLIDE, stop, test, until } from "./app.ts"
 
 afterAll(stop)
 const LONG = 150_000
@@ -80,6 +80,42 @@ test(
     await app.tap("2 new posts")
     await until("the top", async () => !(await app.has("2 new posts")))
     expect(await top("[data-post]")).toBeGreaterThan(0)
+  },
+  LONG,
+)
+
+test(
+  "of two things wrong in a new Channel the first is in sight, whole, in a small window",
+  async () => {
+    const app = await open("/feed", 320, 640)
+    await app.tap("New Channel")
+    await sleep(SLIDE)
+    // The one on the sheet's foot; the form has a hidden one for Enter.
+    await app.read(
+      '[...document.querySelectorAll("[data-surface] button")].filter((b) => b.textContent === "Make Channel").at(-1).click()',
+    )
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.querySelector("[data-surface] [role=alert]"); if (!e) return false; const r = e.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint(r.x + 30, y)))',
+        ),
+      true,
+    )
+  },
+  LONG,
+)
+
+test(
+  "the chosen Feed stands clear of its row's arrow",
+  async () => {
+    const app = await open("/feed", 320, 640, undefined, { "nawah.locale": "ar" })
+    await app.read("document.querySelector('[data-feed-item=saved]').click()")
+    await sleep(SLIDE)
+    // At the row's end there is no arrow: only the edge must be clear.
+    const room = await app.read<number>(
+      'const e = document.querySelector("[data-feed-item=saved]"); return e.getBoundingClientRect().left - e.closest("[role=group]").getBoundingClientRect().left',
+    )
+    expect(room).toBeGreaterThanOrEqual(8)
   },
   LONG,
 )
