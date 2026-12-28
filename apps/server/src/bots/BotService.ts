@@ -61,6 +61,7 @@ export interface BotRow {
   readonly chatAccess: ChatAccess
   readonly levelCaps: LevelCaps
   readonly paused: boolean
+  readonly hideInT3: boolean
   readonly soul: string
   readonly instructions: string
   readonly recipeVersion: number
@@ -109,6 +110,7 @@ export type BotChange = {
       | "chatAccess"
       | "levelCaps"
       | "paused"
+      | "hideInT3"
       | "soul"
       | "instructions"
       | "runtimeMode"
@@ -205,7 +207,7 @@ export class BotService extends Context.Service<
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
-                 chat_mode, guest_access, use_access, chat_access, level_caps, paused, soul, instructions,
+                 chat_mode, guest_access, use_access, chat_access, level_caps, paused, hide_in_t3, soul, instructions,
                  recipe_version, runtime_mode, model, gates_follow_mode, bots.kind, home_group_id
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
@@ -305,6 +307,9 @@ export class BotService extends Context.Service<
                                 chat_access = COALESCE(${change.chatAccess ?? null}, chat_access),
                                 level_caps = COALESCE(${levelCaps}::jsonb, level_caps),
                                 paused = COALESCE(${change.paused ?? null}, paused),
+                                -- A change asks its computer to tag or untag the threads from before (T3Hiding).
+                                t3_hidden_synced = t3_hidden_synced AND COALESCE(${change.hideInT3 ?? null} = hide_in_t3, true),
+                                hide_in_t3 = COALESCE(${change.hideInT3 ?? null}, hide_in_t3),
                                 recipe_version = recipe_version + CASE
                                   WHEN ${soul}::text <> soul OR ${instructions}::text <> instructions THEN 1 ELSE 0 END,
                                 soul = COALESCE(${soul}, soul),

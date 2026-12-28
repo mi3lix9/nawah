@@ -1,6 +1,12 @@
 import { join } from "node:path"
 import { Duration, Effect, Fiber, Semaphore, Stream } from "effect"
-import type { CommandResult, ConnectorCommand, T3RequestId, TurnEvent } from "@nawah/contracts"
+import {
+  T3_HIDDEN_TAG,
+  type CommandResult,
+  type ConnectorCommand,
+  type T3RequestId,
+  type TurnEvent,
+} from "@nawah/contracts"
 import {
   botFolder,
   claudeProjects,
@@ -34,6 +40,9 @@ export interface TurnRecord {
   mapper: TurnMapper | null
 }
 export type Turns = Map<string, TurnRecord>
+
+/** What T3 says when asked about a thread it deleted or never had. */
+const GONE = /is deleted|No orchestration projection exists/
 
 /** T3 names a thread in parallel with the run (up to ~45 s, its INITIAL_TITLE_TIMEOUT): listen this long after the turn. */
 const TITLE_WATCH = Duration.seconds(60)
@@ -138,6 +147,13 @@ export const makeRunner = (
           const runtime = { mode: cmd.runtimeMode, limit: cmd.maxRuntimeMode }
           if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, runtime, cmd.model)
           else yield* t3.setRuntimeMode(threadId, runtime, cmd.model)
+          // Every turn tags again, so a tag lost once lands on the next. Before the message: T3 lists the thread less long.
+          if (cmd.hideInT3 === true) {
+            const id = threadId
+            yield* t3
+              .tag(id, T3_HIDDEN_TAG, true)
+              .pipe(Effect.catch((e) => Effect.logWarning(`Could not hide T3 thread ${id}: ${message(e)}`)))
+          }
           const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)
           const mapper = mapperOf(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
@@ -269,6 +285,18 @@ export const makeRunner = (
               Effect.as<CommandResult>(ok),
               Effect.catch((e) => Effect.succeed(failed(e))),
             )
+        case "HideThreads":
+          return Effect.forEach(
+            cmd.t3ThreadIds,
+            (id) =>
+              t3
+                .tag(id, T3_HIDDEN_TAG, cmd.hidden)
+                .pipe(Effect.catch((e) => (GONE.test(e.message) ? Effect.void : Effect.fail(e)))),
+            { concurrency: 4, discard: true },
+          ).pipe(
+            Effect.as<CommandResult>(ok),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
         case "Stop":
           return t3.stop(cmd.t3ThreadId).pipe(
             Effect.as<CommandResult>(ok),

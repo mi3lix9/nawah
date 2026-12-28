@@ -148,6 +148,7 @@ const BOT_ACCESS_DEFAULTS = {
   chatAccess: "owner",
   levelCaps: DEFAULT_LEVEL_CAPS,
   paused: false,
+  hideInT3: true,
   soul: "",
   instructions: "",
   recipeVersion: 0,

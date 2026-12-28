@@ -6,7 +6,8 @@
  * Sources, all in `packages/contracts/src/` at tag v0.1.16:
  * - `project.ts`: `ProjectCreatePayload` (`workspaceRoot`, `createWorkspaceRootIfMissing`)
  * - `orchestrationV2.ts`: `ORCHESTRATION_V2_WS_METHODS`, `OrchestrationV2Command` (thread.create,
- *   message.dispatch, runtime-request.respond, thread.metadata.update, thread.stop, thread.archive, thread.delete),
+ *   message.dispatch, runtime-request.respond, thread.metadata.update, thread.stop, thread.archive, thread.delete,
+ *   thread.tag.set from v0.1.18),
  *   `OrchestrationV2DispatchCommandResult`, `OrchestrationV2ShellStreamItem`,
  *   `OrchestrationV2ThreadStreamItem`, `OrchestrationV2Run`, `OrchestrationV2TurnItem`,
  *   `OrchestrationV2ConversationMessage`
@@ -129,6 +130,14 @@ export const T3Command = Schema.Union([
     type: Schema.Literal("thread.delete"),
     commandId: Schema.String,
     threadId: Schema.String,
+  }),
+  /** T3 0.1.18: one line, at most 64 characters. A thread with a tag in `hiddenThreadTags` leaves T3's lists. */
+  Schema.Struct({
+    type: Schema.Literal("thread.tag.set"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+    tag: Schema.String,
+    tagged: Schema.Boolean,
   }),
 ])
 export type T3Command = typeof T3Command.Type
@@ -328,6 +337,9 @@ export type T3McpServer = typeof T3McpServer.Type
 /** The part of `server.getSettings` the connector reads. */
 export const T3McpSettings = Schema.Struct({
   mcpServers: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  /** T3 0.1.18: hides threads with one of `hiddenThreadTags` from its lists, archived ones too. */
+  hideTaggedThreads: Schema.optional(Schema.Boolean),
+  hiddenThreadTags: Schema.optional(Schema.Array(Schema.String)),
 })
 
 /** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
@@ -350,7 +362,12 @@ export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.updateSettings, {
     payload: Schema.Struct({
       /** null removes the server. */
-      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, Schema.NullOr(T3McpServer)) }),
+      patch: Schema.Struct({
+        mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(T3McpServer))),
+        hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
+        /** Replaces the whole list. */
+        hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
       sparseResult: Schema.Boolean,
     }),
     success: Schema.Unknown,

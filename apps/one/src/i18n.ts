@@ -985,6 +985,9 @@ export const webEn = {
   "bs.replies": "Replies and running",
   "bs.working": "Working",
   "bs.workingHint": "Off: only you can use it, and its automatic tasks don't run.",
+  "bs.hideInT3": "Hide its threads in T3 Code",
+  "bs.hideInT3Hint":
+    "Its work stays out of your thread lists in T3 Code on its computer. Off: its threads show there, old ones too.",
   "bs.runsOn": "Runs on",
   "bs.myComputer": "My computer",
   "bs.deleteAsk": "Delete {name}?",
@@ -2566,6 +2569,9 @@ export const webAr: Translation<typeof webEn> = {
   "bs.replies": "الرد والتشغيل",
   "bs.working": "يعمل",
   "bs.workingHint": "عند إيقافه تستخدمه أنت فقط، ولا تعمل مهامه التلقائية.",
+  "bs.hideInT3": "إخفاء محادثاته في T3 Code",
+  "bs.hideInT3Hint":
+    "لا يظهر عمله في قوائم المحادثات في T3 Code على جهازه. عند إيقافه تظهر محادثاته هناك، والقديمة أيضًا.",
   "bs.runsOn": "يعمل على",
   "bs.myComputer": "حاسوبي",
   "bs.deleteAsk": "حذف {name}؟",
