@@ -116,7 +116,7 @@ export const Pane = ({
       }}
       motion={moving ? { translateX: motion.offset[id], opacity: fadeOf(x) } : undefined}
     >
-      {!single ? null : ground === "page" ? (
+      {!single || (!web && !visible) ? null : ground === "page" ? (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-bg" />
       ) : (
         <Wallpaper />

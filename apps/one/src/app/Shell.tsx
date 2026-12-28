@@ -343,7 +343,8 @@ export const Shell = () => {
         className="relative flex h-full min-h-0 flex-1 flex-col overflow-clip"
         style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
       >
-        <Wallpaper />
+        {/* With one pane the list's own covers it; natively its pictures would still cost what they cost. */}
+        {!web && single ? null : <Wallpaper />}
         {groupId !== null ? (
           <GroupLoad groupId={groupId} roomId={route._tag === "Room" ? route.roomId : undefined} />
         ) : null}
@@ -383,7 +384,7 @@ export const Shell = () => {
                   title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{pageKept.title}</h1>}
                   actions={null}
                 />
-                {!web && pageKept.key.startsWith("c:") ? <TalkSkeleton insets={COMING} /> : null}
+                {!web && pageKept.key.startsWith("c:") ? <TalkSkeleton insets={COMING} quiet /> : null}
               </>
             ) : null}
           </Pane>
@@ -403,7 +404,7 @@ export const Shell = () => {
             ) : !web && sideKept?._tag === "thread" && !sideKept.pins ? (
               <>
                 <TopBar back={<BackPill />} title={null} actions={null} />
-                <TalkSkeleton insets={COMING} />
+                <TalkSkeleton insets={COMING} quiet />
               </>
             ) : null}
           </Pane>

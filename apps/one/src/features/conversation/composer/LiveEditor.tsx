@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react"
 import { cn } from "../../../ui/index.ts"
 import { useHeight } from "../useHeight.ts"
 import { type EditorProps, formatForKey } from "./editing.ts"
+import { emptied } from "./emptied" // no extension: the platform file wins
 import { empty, type History, paste, record, redo, type Snap, undo } from "./history.ts"
 
 type Field = { value: string; selectionStart: number | null; selectionEnd: number | null } & {
@@ -55,6 +56,13 @@ export function LiveEditor(p: EditorProps) {
     }
     c.mine = p.text
   }, [p.draftKey, p.text, p.sel])
+
+  const before = useRef(p.text)
+  useEffect(() => {
+    const was = before.current
+    before.current = p.text
+    return p.text === "" && was !== "" ? emptied(was) : undefined
+  }, [p.text])
 
   useEffect(() => {
     if (!p.focus) return

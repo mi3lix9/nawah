@@ -107,6 +107,17 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   line of its own unless the message is short (`Text`).
 - **A list goes to a row by the heights it has guessed** (Android) and measures them after: standing still is not arriving
   (`Scroller.tsx` checks where the row is).
+- **`overscan` counts screens** (Android), and every row it keeps is laid out again when the window folds or turns, and moved in
+  every frame of a scroll. `PageList` keeps one screen there, whatever a page asks for.
+- **A window that folds gives the rows their new width a frame before the list holds its place** (Android), and nothing can be
+  measured in between: `Scroller.tsx` draws that frame without its messages.
+- **A row added at the end of a list that stands there is drawn below its edge for one frame** (Android), then the list jumps up to
+  it. `scrollToEnd` in a layout effect, a microtask or the next frame doesn't help. To see it: `UI.VirtualList` with `followEnd`
+  and enough rows to scroll, add one from a timer, and film it at 60 frames a second.
+- **A text field may keep its text when its `value` becomes empty** (Android with TalkBack on): `value` says it is empty, the phone's
+  own field doesn't. `composer/emptied.android.ts` looks at that one.
+- **A touch beside a small control does nothing** (Android), and a child reaches no further than its parent's box: what looks
+  smaller than 44 needs a box of 44 around it, and a parent as high.
 - **Inline SVG is drawn into a new bitmap in every frame of anything that moves** (Android). An icon is nothing; the
   wallpaper's tiles were 250 MB a frame. What is large or repeated is an `<img>` with the SVG as a data URL (hex colors: `hsl()`
   is black there). Look with `atrace gfx view`: "Texture upload" in every frame.

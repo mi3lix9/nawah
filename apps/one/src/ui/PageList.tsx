@@ -5,6 +5,11 @@ import { useCovered } from "./behind" // no extension: the platform file wins
 
 const ANDROID = process.env.ONE_PLATFORM === "android"
 
+/** Screens of rows Android keeps drawn above and below what is seen, at most. Each is laid out again when the window folds
+ *  or turns, and moved in every frame of a scroll: with six, unfolding stood still for 600 ms. One leaves no gap in a fast
+ *  fling; in the very fastest there are some with six as well. */
+const SCREENS = 1
+
 class End {
   constructor(readonly node: ReactNode) {}
 }
@@ -21,7 +26,7 @@ type PageListProps<T> = Omit<VirtualListProps<T>, Left> & {
  * meant for the sheet, so it is still while one is open: not for a list inside a sheet. And TalkBack reads a footer
  * before the rows, so `end` is the last row there.
  */
-export function PageList<T>({ style, items, itemKey, renderItem, end, footer, ...list }: PageListProps<T>) {
+export function PageList<T>({ style, items, itemKey, renderItem, end, footer, overscan, ...list }: PageListProps<T>) {
   const covered = useCovered()
   const keyOf = useCallback((x: T | End, i: number) => (x instanceof End ? "end" : itemKey(x, i)), [itemKey])
   const draw = useCallback((x: T | End, i: number) => (x instanceof End ? x.node : renderItem(x, i)), [renderItem])
@@ -29,10 +34,12 @@ export function PageList<T>({ style, items, itemKey, renderItem, end, footer, ..
   const row = ANDROID && end != null && items.length > 0
   // `UI.Scroll`'s own prop: the list hands it on, but its types leave it out.
   const still: object = ANDROID ? { enabled: !covered } : {}
+  const near = ANDROID ? Math.min(overscan ?? SCREENS, SCREENS) : overscan
   return (
     <UI.VirtualList<T | End>
       {...list}
       {...still}
+      {...(near === undefined ? {} : { overscan: near })}
       items={row ? [...items, new End(end)] : items}
       itemKey={keyOf}
       renderItem={draw}

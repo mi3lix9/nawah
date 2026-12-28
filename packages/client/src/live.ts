@@ -425,7 +425,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
   switch (event._tag) {
     case "MessageUpserted":
       if (event.message.hidden) return forgetMessage(store, event.message)
-      return applyFeedPost(applyMessage(store, event.message, ctx), event.message)
+      return applyFeedPost(applyMessage(endTyping(store, event.message), event.message, ctx), event.message)
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
     case "ThreadSubscribed":
@@ -645,6 +645,16 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
 /** Where a Typing event shows: its thread when it has one, else the conversation's main flow. */
 export const typingWhere = (event: { readonly conversationId: string; readonly threadRootId: string | null }) =>
   event.threadRootId ?? event.conversationId
+
+/** Who said something no longer types it. A change to an older message (a reaction, an edit) says nothing new. */
+const endTyping = (store: Store, m: Message): Store => {
+  const where = typingWhere(m)
+  const token = store.typing[where]?.[m.authorId]
+  const list = m.threadRootId === null ? store.messages[m.conversationId] : store.threads[m.threadRootId]
+  return token === undefined || (list ?? []).some((x) => x.id === m.id || x.seq > m.seq)
+    ? store
+    : expireTyping(store, where, m.authorId, token)
+}
 
 /** Drops a typing entry (`where`: a conversationId or a thread root id) unless a newer Typing event replaced it. */
 export const expireTyping = (store: Store, where: string, memberId: string, token: number): Store => {

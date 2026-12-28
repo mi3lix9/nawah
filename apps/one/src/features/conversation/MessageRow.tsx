@@ -179,22 +179,29 @@ const TurnWords = ({ m, store, act, meta }: { m: Message; store: Store; act: Mes
 
 // ---- the visible buttons -------------------------------------------------------------------------------------------
 
-const Beside = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: (from: unknown) => void }) => (
-  <button
-    type="button"
-    aria-label={label}
-    aria-haspopup="menu"
-    {...(web ? { title: label } : {})}
-    className={cn(
-      "talk-pill relative mx-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-pill text-ink-2",
-      reach,
-      press,
-    )}
-    onClick={(e) => onClick(e.currentTarget)}
-  >
-    <Icon name={icon} size={19} />
-  </button>
-)
+const PILL = "talk-pill inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-pill text-ink-2"
+
+const Beside = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: (from: unknown) => void }) => {
+  const drawn = <Icon name={icon} size={19} />
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-haspopup="menu"
+      {...(web ? { title: label } : {})}
+      // 44 to press in the place of 36 and its margins: the web lays `reach` over what is around it, Android the box itself.
+      className={cn(
+        web
+          ? cn(PILL, "relative mx-1", reach)
+          : "relative inline-flex h-hit w-hit shrink-0 items-center justify-center",
+        press,
+      )}
+      onClick={(e) => onClick(e.currentTarget)}
+    >
+      {web ? drawn : <span className={PILL}>{drawn}</span>}
+    </button>
+  )
+}
 
 // ---- the row -------------------------------------------------------------------------------------------------------
 
@@ -521,7 +528,12 @@ const Talking = (p: MessageRowProps) => {
               <span
                 data-beside=""
                 // Beside a wide one of mine they stand at the window's edge: clear of the strip that takes a swipe back.
-                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse ps-1.5", !stay && "talk-beside")}
+                className={cn(
+                  "flex shrink-0 self-center",
+                  !web && "-my-1",
+                  mine && "flex-row-reverse ps-1.5",
+                  !stay && "talk-beside",
+                )}
               >
                 {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
                 {(narrow || inThread) && !asked ? null : (
