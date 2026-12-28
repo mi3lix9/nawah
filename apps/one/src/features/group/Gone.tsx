@@ -11,7 +11,7 @@ const Closed = (o: { title: string; text: string; icon: "users" | "lock"; action
   <>
     <TopBar
       back={<BackPill />}
-      title={<h1 className="m-0 min-w-0 truncate px-1 text-name font-semibold">{o.title}</h1>}
+      title={<h1 className="m-0 min-w-0 flex-1 truncate px-1 text-name font-semibold">{o.title}</h1>}
       actions={null}
     />
     <div className="glass m-auto max-w-[calc(100%-24px)] rounded-sheet">
