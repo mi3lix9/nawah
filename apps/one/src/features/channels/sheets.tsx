@@ -849,7 +849,7 @@ export const PostEmoji = ({ open, onClose, messageId }: Open & { messageId: stri
   const act = useMessageActions()
   return (
     <Sheet open={open} onCancel={onClose} label={t("post.react")} title={t("post.react")} className={WIDE}>
-      <div className="flex h-96 flex-col">
+      <div className="flex h-96 min-h-0 flex-col">
         <EmojiPanel
           onEmoji={(emoji) => {
             onClose()

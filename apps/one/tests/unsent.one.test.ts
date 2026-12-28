@@ -65,6 +65,10 @@ test("nothing to keep is nothing kept, and what can't be read is nothing", () =>
 })
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
+/** Waits for what must come, however busy the machine is; what never comes, the expectation after it names. */
+const comes = async (f: () => boolean) => {
+  for (const end = Date.now() + 5000; !f() && Date.now() < end;) await wait(5)
+}
 
 /** A device, and the tabs of the app open on it. They share the account module, so all of them follow a sign-in. */
 const device = (o: { size?: number; room?: number; slow?: number } = {}) => {
@@ -254,16 +258,16 @@ test("a file is only copied when its message doesn't go at once, and never past 
   await wait(40)
   expect(d.files.size).toBe(0)
   t.change(() => ({ pending: { y: message("y", { files: [file] }) } }))
-  await wait(40)
+  await comes(() => d.files.has("y/a"))
   expect([...d.files.keys()]).toEqual(["y/a"])
   t.change((u) => ({ pending: { ...u.pending, z: failed("z", { files: [{ ...file, key: "b" }] }) } }))
-  await wait(40)
+  await comes(() => d.said.length > 0)
   expect([...d.files.keys()]).toEqual(["y/a"])
   expect(d.said.length).toBe(1)
   // Room again: the message in memory is kept after all.
   t.change((u) => ({ pending: { z: u.pending.z! } }))
   t.change((u) => ({ drafts: { ...u.drafts, c_9: "." } }))
-  await wait(40)
+  await comes(() => d.files.has("z/b") && !d.files.has("y/a"))
   expect([...d.files.keys()]).toEqual(["z/b"])
 })
 
@@ -274,6 +278,6 @@ test("files nobody's messages name are cleared away at the start", async () => {
   d.files.set("x/a", "blob:1")
   d.disk.set("unsent.p_old", writeUnsent({ ...NONE, pending: { x: failed("x", { files: [file] }) } })!)
   d.tab()
-  await wait(20)
+  await comes(() => !d.files.has("lost/a"))
   expect([...d.files.keys()]).toEqual(["x/a"])
 })

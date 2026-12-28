@@ -155,9 +155,14 @@ export const StickersTab = ({
     <div data-stickers-tab="" className="flex min-h-0 flex-1 flex-col bg-bg">
       {/* One row in a low window: in two, the stickers under them had 40 px. */}
       <div className="flex shrink-0 flex-col short:flex-row short:items-center short:overflow-x-auto short:[scrollbar-width:none]">
-        <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1 short:pe-0 short:pt-1 short:pb-0">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1 px-2 pt-2 pb-1 short:pt-1 short:pb-0",
+            onInText ? "short:pe-0" : "short:flex-1",
+          )}
+        >
           <SearchPill
-            className="flex-1 short:w-36 short:flex-none"
+            className={cn("flex-1", onInText && "short:w-36 short:flex-none")}
             label={t("stickers.search")}
             value={query}
             onChange={setQuery}

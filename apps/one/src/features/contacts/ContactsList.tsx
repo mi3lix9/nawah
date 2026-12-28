@@ -181,7 +181,7 @@ export const ContactsList = () => {
       {searching ? (
         <>
           {rows.length === 0 ? (
-            <p role="status" className="m-0 px-4 py-8 text-center text-sub text-muted">
+            <p role="status" className="m-0 px-4 py-8 text-center text-sub text-balance text-muted">
               {t("con.nobody")}
             </p>
           ) : null}

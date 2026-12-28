@@ -5,7 +5,7 @@ import { MAX_ALBUM, MAX_BODY } from "@nawah/contracts"
 import { useState } from "react"
 import { formatNumber } from "@nawah/ui/i18n"
 import { useLayout } from "../../../app/layout.ts"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, cn, Icon, IconButton, KeepLive, press, Row } from "../../../ui/index.ts"
 import { inputBox } from "../../../ui/Field.tsx"
@@ -74,10 +74,10 @@ export const useReady = (o: {
                 <>
                   {tooBig.map((f) => (
                     <bdi key={f.key} className="block">
-                      {f.name} · {formatBytes(f.size)}
+                      {f.name} · {iso(formatBytes(f.size))}
                     </bdi>
                   ))}
-                  {t("add.mostSize", { size: formatBytes(store.server.rules.maxFileMb * 1024 * 1024) })}
+                  {t("add.mostSize", { size: iso(formatBytes(store.server.rules.maxFileMb * 1024 * 1024)) })}
                 </>
               }
             />
