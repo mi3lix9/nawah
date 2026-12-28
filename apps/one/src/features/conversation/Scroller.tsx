@@ -81,6 +81,9 @@ const LOOK = 150
 const ARRIVE = 700
 /** From when the first unread message is drawn: long enough for the rows around it to be measured. */
 const SETTLE = 500
+/** The same for the first show. A phone draws the rows over it one by one, each of another height than guessed: in a chat of
+ *  10,000 messages it stands right after a second, and shown before that it would go up and down under the reader. */
+const FIRST = web ? SETTLE : 1500
 /** As near as a list can be put to a place: the browser scrolls by whole pixels. */
 const NEAR = 0.6
 /** While its rows are measured for the first time nothing moves: a list that doesn't fill its window yet takes one that
@@ -189,10 +192,12 @@ export const Scroller = ({
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
 
+  /** The top of the list: how far it is scrolled, measured. */
+  const start = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (settled) return
     let frame = 0
-    const start = performance.now()
+    const began = performance.now()
     /** When the row it opens at was first drawn; until then there is nothing to stand still. */
     let since = 0
     let still = 0
@@ -210,10 +215,17 @@ export const Scroller = ({
         still = there && Math.abs(now - was) < 1 ? still + 1 : 0
         was = now
       }
-      if (still >= 2 || (since > 0 && time - since > SETTLE) || time - start > GIVE_UP) return setSettled(true)
+      if (still >= (web ? 2 : 3) || (since > 0 && time - since > FIRST) || time - began > GIVE_UP)
+        return setSettled(true)
       // To its end it goes by itself.
-      if (still === 0 && index >= 0)
-        list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
+      if (still === 0 && index >= 0) {
+        const viewOffset = latest.current.insets.top + GAP
+        const from = start.current && -placeOf(start.current).y
+        // By its number it is a guess, and on a phone another one in every frame. Once it is drawn the way there is measured.
+        if (web || now === undefined || from === null)
+          list.current?.scrollToIndex({ index, viewOffset, animated: false })
+        else list.current?.scrollTo({ y: Math.max(0, from + now - viewOffset), animated: false })
+      }
       frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
@@ -251,7 +263,6 @@ export const Scroller = ({
 
   // Another width wraps every message again, and the list holds its topmost row, which is under the bar: what is being
   // read is the first one below it. Known once the list rests, it goes back to where it was; at the end the list stays there.
-  const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
   const opened = useRef({ at: 0, rows: 0 })
@@ -554,7 +565,7 @@ export const Scroller = ({
       </Fade>
       {settled ? null : (
         <div className="absolute inset-0 flex">
-          <TalkSkeleton insets={insets} />
+          <TalkSkeleton insets={insets} quiet={!web} />
         </div>
       )}
       <DayFloat show={showDay} top={insets.top} />
