@@ -31,7 +31,7 @@ import { CONNECTION_ICON } from "./ConnectionsPage.tsx"
 import { Lead, Page } from "./Page.tsx"
 
 const Emoji = ({ children }: { children: string }) => (
-  <span aria-hidden="true" className="flex w-6 shrink-0 justify-center text-title leading-none">
+  <span aria-hidden="true" className="flex w-6 shrink-0 justify-center text-heading leading-none">
     {children}
   </span>
 )

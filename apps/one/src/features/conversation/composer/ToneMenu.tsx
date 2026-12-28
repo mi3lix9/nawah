@@ -97,7 +97,7 @@ export function ToneMenu({
                   aria-checked={c === tone ? "true" : "false"}
                   aria-label={`${emoji.name}, ${toneLabel(c)}`}
                   className={cn(
-                    "flex shrink-0 items-center justify-center rounded-control text-page hover:bg-field focus-visible:-outline-offset-2",
+                    "flex shrink-0 items-center justify-center rounded-control text-emoji hover:bg-field focus-visible:-outline-offset-2",
                     c === tone && chosenRow,
                   )}
                   style={{ ...emojiFont, width: SIZE, height: SIZE }}

@@ -92,7 +92,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
       title={t("gs.members")}
       end={
         invites ? (
-          <Button variant="main" onClick={invite}>
+          <Button variant="main" className="text-choice max-[359px]:px-3" onClick={invite}>
             <Icon name="userPlus" size={18} />
             {addWord(store)}
           </Button>

@@ -149,7 +149,7 @@ const TopicLine = ({
         aria-label={`${t("channel.topicEmoji")}: ${topic.name}`}
         disabled={offline}
         className={cn(
-          "color-emoji flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-title",
+          "color-emoji flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-heading",
           press,
         )}
         onClick={onEmoji}

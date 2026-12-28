@@ -52,7 +52,7 @@ export const RolesPage = ({ view }: { view: GroupView }) => {
       title={t("gs.roles")}
       end={
         manage && roles.length > 0 ? (
-          <Button variant="main" onClick={() => setMaking(true)}>
+          <Button variant="main" className="text-choice max-[359px]:px-3" onClick={() => setMaking(true)}>
             <Icon name="plus" size={18} />
             {t("gs.newRole")}
           </Button>

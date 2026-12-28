@@ -16,6 +16,7 @@ import * as UI from "one/ui"
 import { useLayoutEffect, useRef, useState } from "react"
 import { later } from "../../app/later.tsx"
 import { useLayout } from "../../app/layout.ts"
+import { STRIP } from "../../app/panes.ts"
 import { navigate, openConversationId, settingsHref, useAppRoute } from "../../app/nav.ts"
 import { channelOfKind, LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { setUi, useUi } from "../../app/ui.ts"
@@ -201,8 +202,8 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
 
   const empty =
     chats === "failed" && rail ? (
-      // The strip has no room for words.
-      <div className="flex justify-center py-2">
+      // The strip has no room for words. It clips the list, which is laid out at its full width.
+      <div className="flex justify-center py-2" style={{ width: STRIP }}>
         <IconButton label={t("list.retry")} icon="offline" onClick={session.reload} />
       </div>
     ) : chats === "failed" ? (

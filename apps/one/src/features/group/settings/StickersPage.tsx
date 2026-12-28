@@ -12,7 +12,11 @@ export const StickersPage = ({ view }: { view: GroupView }) => {
   const groupId = view.group.id
   const packs = stickerLibrary(store).groupPacks.filter((p) => p.owner._tag === "Group" && p.owner.groupId === groupId)
   const make = (
-    <Button variant="main" onClick={() => openSheet({ _tag: "NewStickerPack", groupId })}>
+    <Button
+      variant="main"
+      className="text-choice max-[359px]:px-3"
+      onClick={() => openSheet({ _tag: "NewStickerPack", groupId })}
+    >
       <Icon name="plus" size={18} />
       {t("gs.newPack")}
     </Button>

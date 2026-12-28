@@ -55,7 +55,7 @@ export const Company = ({ view }: { view: GroupView }) => {
           className={cn(
             "flex max-w-full min-w-0 items-center rounded-control text-start text-ink",
             mobile
-              ? "min-h-hit gap-3 text-title font-bold"
+              ? "min-h-hit gap-3 text-heading font-bold"
               : "min-h-hit gap-2.5 px-1.5 text-name font-semibold hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
           )}
         >

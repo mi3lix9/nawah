@@ -50,7 +50,11 @@ export const RoomsPage = ({ view }: { view: GroupView }) => {
       title={t("gs.rooms")}
       end={
         manage ? (
-          <Button variant="main" onClick={() => openSheet({ _tag: "AddRoom", groupId: view.group.id })}>
+          <Button
+            variant="main"
+            className="text-choice max-[359px]:px-3"
+            onClick={() => openSheet({ _tag: "AddRoom", groupId: view.group.id })}
+          >
             <Icon name="plus" size={18} />
             {t("gs.add")}
           </Button>

@@ -105,6 +105,12 @@ test(
     const words =
       'return [...document.querySelectorAll("[role=alert] h2")].filter((e) => e.checkVisibility()).map((e) => e.textContent).join()'
     expect(await app.read<string>(words)).toBe("The Rooms didn't load")
+    // In sight: the strip clips what is wider than it.
+    expect(
+      await app.read<boolean>(
+        'const e = document.querySelector("[aria-label=\\"Load your chats again\\"]"), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))',
+      ),
+    ).toBe(true)
     await mended(app)
     await app.tap("Load your chats again")
     await until("a chat in the strip", () =>

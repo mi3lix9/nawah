@@ -271,7 +271,7 @@ export const EmojiButton = ({
           type="button"
           aria-label={t("chooseEmoji")}
           className={cn(
-            "flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-field text-page text-ink-2",
+            "flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-field text-emoji text-ink-2",
             press,
           )}
         >
@@ -426,7 +426,7 @@ export const ChipButton = ({
 
 /** An emoji in the place of a row's icon. */
 export const EmojiLead = ({ emoji }: { emoji: string }) => (
-  <span aria-hidden="true" className="flex w-7 shrink-0 justify-center text-title leading-none">
+  <span aria-hidden="true" className="flex w-7 shrink-0 justify-center text-heading leading-none">
     {emoji}
   </span>
 )

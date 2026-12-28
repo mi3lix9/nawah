@@ -96,7 +96,7 @@ const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; fl
   <button
     type="button"
     className={cn(
-      "flex items-center justify-center rounded-control text-tiny font-medium",
+      "flex items-center justify-center rounded-control text-label font-medium",
       flat ? "min-h-hit gap-2 px-3" : "min-h-13 max-w-23 min-w-0 flex-1 flex-col gap-1",
       soft,
       press,

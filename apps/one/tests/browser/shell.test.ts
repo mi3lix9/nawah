@@ -1242,6 +1242,8 @@ test("text at 200%: names of pages, tiles, choices and rows with a button keep t
     ["/g/g_team/settings/members", "h1"],
     ["/g/g_team/settings/bots", "h1, [role=group] > div:first-child"],
     ["/settings/notifications", "h1"],
+    ["/g/g_team/settings/stickers", "h1"],
+    ["/g/g_team/settings/roles", "h1"],
     ["/contacts/p_hussein", "[data-pane=main] button.text-center"],
   ] as const) {
     const app = await open(path, 320, 640)
@@ -1257,6 +1259,27 @@ test("text at 200%: names of pages, tiles, choices and rows with a button keep t
   expect(
     await theme.read<boolean>(
       'const g = [...document.querySelectorAll("[role=radiogroup]")].find((e) => e.textContent.includes("System")); return g.scrollWidth <= g.clientWidth + 1',
+    ),
+  ).toBe(true)
+  // An emoji to pick stays inside its button, and doesn't lie on the next one.
+  const panel = await open("/g/g_family", 390, 844)
+  await panel.tap("Emoji and stickers")
+  await panel.read("document.documentElement.style.fontSize = '32px'")
+  await until("the emoji", () =>
+    panel.read<boolean>('return document.querySelectorAll("[role=gridcell] button").length > 20'),
+  )
+  expect(
+    await panel.read<number>(
+      'return Math.max(...[...document.querySelectorAll("[role=gridcell] button")].filter((e) => e.checkVisibility()).map((e) => parseFloat(getComputedStyle(e).fontSize)))',
+    ),
+  ).toBeLessThanOrEqual(30)
+  const invite = await open("/g/g_team/settings/invite", 320, 640)
+  await invite.read("document.documentElement.style.fontSize = '32px'")
+  await until("Share", () => invite.has("Share"))
+  await sleep(SLIDE)
+  expect(
+    await invite.read<boolean>(
+      'const e = [...document.querySelectorAll("button")].find((x) => x.checkVisibility() && x.textContent.trim() === "Share"); return e.getBoundingClientRect().right <= innerWidth - 12',
     ),
   ).toBe(true)
   const inbox = await open("/inbox", 320, 640)

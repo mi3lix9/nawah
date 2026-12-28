@@ -30,7 +30,7 @@ export const DayChips = ({
           aria-pressed={on}
           onClick={() => onChange(on ? days.filter((x) => x !== d) : [...days, d].sort())}
           className={cn(
-            "flex min-h-12 items-center justify-center rounded-control text-tiny font-semibold whitespace-nowrap md:text-meta",
+            "flex min-h-12 items-center justify-center rounded-control text-label font-semibold whitespace-nowrap md:text-aside",
             on ? "bg-accent text-accent-ink" : "bg-field text-ink",
             press,
             ringInside,

@@ -35,7 +35,7 @@ export const StatusRow = () => {
   return custom ? (
     <Row
       lead={
-        <span aria-hidden="true" className="flex w-5.5 shrink-0 justify-center text-title leading-none">
+        <span aria-hidden="true" className="flex w-5.5 shrink-0 justify-center text-heading leading-none">
           {custom.emoji ?? "💬"}
         </span>
       }

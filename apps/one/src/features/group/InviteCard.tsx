@@ -103,7 +103,7 @@ export const InviteCard = ({ groupId, sheet = false }: { groupId: string; sheet?
               >
                 {invite && state === "ready" ? url : <span role="status">{t("gs.makingLink")}</span>}
               </p>
-              <div className="flex w-full gap-2">
+              <div className="flex w-full flex-wrap gap-2">
                 <Button variant="main" className="flex-1" disabled={state !== "ready"} onClick={copy}>
                   <Icon name="copy" size={18} />
                   {t("gs.copy")}
