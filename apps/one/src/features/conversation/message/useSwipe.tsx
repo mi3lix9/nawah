@@ -23,6 +23,10 @@ const MAX = 180
 /** How far the finger goes up for each of them. */
 const STEP = 46
 
+/** Natively a row at rest has no mark: it is built with the first swipe, not for every message that scrolls in. On the web it is
+ *  there and hidden (app.css). */
+const REST = process.env.ONE_PLATFORM === "web" ? null : undefined
+
 /** The reply arrow, or the column of actions with the picked one filled. Its state is its own: drawing the row again under
  *  the finger would end the drag. */
 const Mark = ({
@@ -32,10 +36,11 @@ const Mark = ({
 }: {
   actions: ReadonlyArray<SwipeAction>
   shown: Value<number>
-  show: { current: (column: number | null) => void }
+  show: { current: (column: number | null | undefined) => void }
 }) => {
-  const [column, setColumn] = useState<number | null>(null)
+  const [column, setColumn] = useState<number | null | undefined>(REST)
   show.current = setColumn
+  if (column === undefined) return null
   return column === null ? (
     <span
       aria-hidden="true"
@@ -73,7 +78,8 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
   const x = useValue(0)
   const stage = useRef<"none" | "reply" | "more">("none")
   const picked = useRef(0)
-  const show = useRef<(column: number | null) => void>(() => {})
+  const show = useRef<(column: number | null | undefined) => void>(() => {})
+  const marked = useRef(false)
   const row = useRef<HTMLElement | null>(null)
   /** By hand, for the same reason as the mark's state. */
   const move = (on: boolean) => {
@@ -94,6 +100,8 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
     onMove: (at, e) => {
       const by = pull(at)
       move(true)
+      if (!marked.current) show.current(null)
+      marked.current = true
       const next = by >= MORE && actions.length > 1 ? "more" : by >= REPLY ? "reply" : "none"
       const index = next === "more" ? Math.max(0, Math.min(actions.length - 1, Math.round(-e.translation.y / STEP))) : 0
       if (next === stage.current && index === picked.current) return
@@ -107,7 +115,12 @@ export const useSwipe = (enabled: boolean, actions: ReadonlyArray<SwipeAction>) 
       stage.current = "none"
       picked.current = 0
       show.current(null)
-      void spring(x, 0, snappy, velocity).then((rested) => rested && move(false))
+      void spring(x, 0, snappy, velocity).then((rested) => {
+        if (!rested) return
+        move(false)
+        marked.current = false
+        show.current(REST)
+      })
     },
   })
   const ref = useRefs(row, useGesture(drag))

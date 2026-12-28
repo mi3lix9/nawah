@@ -3,6 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react"
 import { reducedMotion, useRefs } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
+import { KeepLive } from "./KeepLive.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 const noRef = () => {}
@@ -89,6 +90,8 @@ export const ScrollRow = ({
         style={style}
         onScroll={read}
       >
+        {/* Without it One draws the row itself, on the UI thread, in every frame of whatever moves: also under another page. */}
+        <KeepLive />
         {children}
       </div>
       {arrow("left")}

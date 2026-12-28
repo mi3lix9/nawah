@@ -240,7 +240,19 @@ button:not(:disabled) {
 }
 /* Words and small buttons straight on the wallpaper. No blur: there may be thirty of them on a moving list. */
 .talk-pill {
+  --said: var(--ink-2);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+/* Fainter words and tints as a color, not with `opacity`: Android draws each see-through element on a layer of its own, and a
+   screen of messages has thirty. `--said` is the color of the words around it. */
+.talk-small {
+  color: color-mix(in srgb, var(--said, var(--bubble-ink)) 75%, transparent);
+}
+.talk-tint {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.talk-tint-me {
+  background: color-mix(in srgb, var(--bubble-me-ink) 10%, transparent);
 }
 .talk-chip {
   background: color-mix(in srgb, var(--ink) 9%, transparent);
@@ -278,7 +290,8 @@ button:not(:disabled) {
 /* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
 .bubble-me {
   background: var(--bubble-me-bg, var(--accent));
-  color: var(--bubble-me-ink, var(--accent-ink));
+  --said: var(--bubble-me-ink, var(--accent-ink));
+  color: var(--said);
 }
 
 /* A mention inside my own (accent) bubble. */

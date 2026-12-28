@@ -12,6 +12,7 @@ import { connectionIcon } from "./parts.tsx"
 export const internalStyle: CSSProperties = {
   background: "var(--warn-soft)",
   color: "var(--ink)",
+  ["--said" as string]: "var(--ink)",
   boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent)",
 }
 

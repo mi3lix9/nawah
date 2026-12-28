@@ -86,6 +86,7 @@ export interface MessageRowProps {
 }
 
 const web = process.env.ONE_PLATFORM === "web"
+const android = process.env.ONE_PLATFORM === "android"
 
 /** `b` continues `a`'s run: the same person, the same day, within 5 minutes, plain messages. */
 export const runs = (a: Message, b: Pick<Message, "authorId" | "createdAt" | "kind">) =>
@@ -524,23 +525,26 @@ const Talking = (p: MessageRowProps) => {
               wide,
             )}
             onDouble={(touch) => (touch ? mayReact && heart() : asked || reply())}
-            beside={(open) => (
-              <span
-                data-beside=""
-                // Beside a wide one of mine they stand at the window's edge: clear of the strip that takes a swipe back.
-                className={cn(
-                  "flex shrink-0 self-center",
-                  !web && "-my-1",
-                  mine && "flex-row-reverse ps-1.5",
-                  !stay && "talk-beside",
-                )}
-              >
-                {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
-                {(narrow || inThread) && !asked ? null : (
-                  <Beside icon="more" label={t("body.actions")} onClick={open} />
-                )}
-              </span>
-            )}
+            // Android never has a pointer to show them for (app.css), and would build them for every row that scrolls in.
+            beside={(open) =>
+              android && !stay ? null : (
+                <span
+                  data-beside=""
+                  // Beside a wide one of mine they stand at the window's edge: clear of the strip that takes a swipe back.
+                  className={cn(
+                    "flex shrink-0 self-center",
+                    !web && "-my-1",
+                    mine && "flex-row-reverse ps-1.5",
+                    !stay && "talk-beside",
+                  )}
+                >
+                  {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
+                  {(narrow || inThread) && !asked ? null : (
+                    <Beside icon="more" label={t("body.actions")} onClick={open} />
+                  )}
+                </span>
+              )
+            }
           >
             {(open) => (
               <div
