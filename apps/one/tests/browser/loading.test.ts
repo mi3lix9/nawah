@@ -88,6 +88,11 @@ test(
     const nope = await open("/stickers/nope", 390, 844)
     await shows(nope, "This pack was deleted")
     expect(await nope.has("Try again")).toBe(false)
+    for (const id of ["x", "tp_nothing"]) {
+      const template = await open(`/bots/t/${id}`, 390, 844)
+      await shows(template, "This template isn't there")
+      expect(await template.has("Try again")).toBe(false)
+    }
   },
   LONG,
 )
