@@ -4,6 +4,7 @@ import { type ReactNode, startTransition, useEffect, useState } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
+import { hiddenFromReader } from "../ui/hiddenFromReader.ts"
 import { cn } from "../ui/index.ts"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
@@ -91,6 +92,7 @@ export const Pane = ({
       aria-label={label}
       tabIndex={-1}
       inert={!box.shown || covered}
+      {...hiddenFromReader(!box.shown || covered)}
       className={cn(
         "absolute flex min-h-0 flex-col outline-none",
         !single && (card || ground === "inside") && "overflow-hidden",
