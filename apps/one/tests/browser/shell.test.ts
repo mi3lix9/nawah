@@ -1199,6 +1199,13 @@ test("text at 200% grows, and the names under the tabs stay whole", async () => 
         return e.checkVisibility() && e.textContent && r.getBoundingClientRect().width > e.clientWidth * 0.75
       }).map((e) => e.textContent).join()`),
   ).toBe("")
+  // Times and the word "Bot" stop growing, so the names beside them keep their room.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [role=listitem] span")].filter((e) =>
+        e.children.length === 0 && e.checkVisibility() && /^(\\d\\d:\\d\\d [AP]M|Bot)$/.test(e.textContent) && parseFloat(getComputedStyle(e).fontSize) > 17
+      ).map((e) => e.textContent).join()`),
+  ).toBe("")
   // A count fits its badge.
   expect(
     await app.read<string>(`

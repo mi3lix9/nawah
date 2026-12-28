@@ -61,7 +61,7 @@ export const ChannelListRow = ({
                   <Icon name="bellOff" size={16} />
                 </span>
               ) : null}
-              <span className="ms-auto shrink-0 ps-2 text-meta text-muted">
+              <span className="ms-auto shrink-0 ps-2 text-aside text-muted">
                 {rowTime(channelActivity(row), Date.now())}
               </span>
             </div>
