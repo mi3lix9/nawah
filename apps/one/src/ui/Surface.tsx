@@ -1,7 +1,7 @@
 // What every sheet, menu and dialog is made of: a scrim, and one box that is a bottom sheet with one pane, and with two
 // a popover beside its opener or a card in the middle. The same box in every mode, so turning the phone keeps its content.
 import { dirOf, locale } from "@nawah/ui/i18n"
-import { One, useKeyboardValues, useWindowSize } from "one"
+import { One, useKeyboardValues, useSafeAreaInsets, useWindowSize } from "one"
 import * as UI from "one/ui"
 import { useDerive, useValue, Values } from "one/values"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
@@ -217,7 +217,10 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
-  const lift = useDerive(() => (ANDROID ? 0 : keyboard.height.get()), [keyboard])
+  // A bottom sheet's own space for the home bar goes under the keyboard.
+  const bar = useSafeAreaInsets().bottom
+  const under = docked ? bar : 0
+  const lift = useDerive(() => (ANDROID ? 0 : Math.max(0, keyboard.height.get() - under)), [keyboard, under])
   const field = useRef<{ scrollIntoView?: (o: { block: "center" }) => unknown } | null>(null)
   useEffect(() => {
     const ends = [
