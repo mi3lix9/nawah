@@ -32,6 +32,8 @@ export interface Appearance {
     /** The type tokens are larger than usual (native.css). */
     readonly "data-text-scaled"?: ""
     readonly "data-panes": "1" | "2" | "3"
+    /** For what only Android draws wrong (native.css). */
+    readonly "data-android"?: ""
   }
   /** The chat theme's tokens (and the wallpaper photo) as CSS custom properties, for the root's style. */
   readonly vars: Readonly<Record<`--${string}`, string>>
@@ -82,6 +84,7 @@ export const useAppearance = (): Appearance => {
         "data-size": size,
         ...(text === 1 ? {} : { "data-text-scaled": "" as const }),
         "data-panes": `${panes}`,
+        ...(process.env.ONE_PLATFORM === "android" ? { "data-android": "" as const } : {}),
       },
     }
   }, [chatTheme, scheme, image, size, panes, text])
