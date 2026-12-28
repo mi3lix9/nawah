@@ -9,6 +9,8 @@ import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
 import { reachName } from "./reach.ts"
 
+const web = process.env.ONE_PLATFORM === "web"
+
 /** Opens their profile; resting a mouse on it shows their card. */
 export const SenderButton = ({
   who,
@@ -51,9 +53,17 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
   return (
     <div
       data-sender=""
-      className="relative z-1 mb-px flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold"
+      className={cn(
+        "relative z-1 flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold",
+        // On a phone the name is 44 to press, over the bubble's edge and the top of the first line: it takes 24.
+        web ? "mb-px" : "-mt-2.5 -mb-2.25",
+      )}
     >
-      <SenderButton who={who} act={act} className={cn("relative min-h-6 min-w-hit text-start", reachName)}>
+      <SenderButton
+        who={who}
+        act={act}
+        className={cn("relative min-w-hit text-start", web ? "min-h-6" : "flex min-h-hit items-center", reachName)}
+      >
         <span
           dir="auto"
           className={cn("block truncate hover:underline", who.bot && "text-bot")}
