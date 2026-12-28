@@ -4,6 +4,7 @@
 import * as UI from "one/ui"
 import { useValue, Values } from "one/values"
 import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayout } from "../../app/layout.ts"
 import { useVisible } from "../../app/visible.ts"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
 import { KeepLive, PageList } from "../../ui/index.ts"
@@ -92,6 +93,8 @@ const GIVE_UP = 4000
 /** A bubble cut by no more than a line counts as whole. One that is cut by more wraps again out of sight, and would move
  *  the first whole one if it were held. */
 const EDGE = 1
+/** The most a list is held back while a window folds, in ms. */
+const HELD = 300
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -283,7 +286,24 @@ export const Scroller = ({
     const y = saidAt(i)
     reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
   }
+  /** Natively the rows have the new width a frame before the list holds its place, and nothing can be measured until then:
+   *  that frame would show other messages, so it shows none. At its end the list has no place to hold. */
+  const { width: wide } = useLayout()
+  const wideWas = useRef(wide)
+  const held = useValue(1)
+  const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (web || wideWas.current === wide) return
+    wideWas.current = wide
+    if (!reading.current) return
+    held.set(0)
+    // The list may have kept its own width: then `fit` isn't asked.
+    clearTimeout(letGo.current)
+    letGo.current = setTimeout(() => held.set(1), HELD)
+  }, [wide])
+  useEffect(() => () => clearTimeout(letGo.current), [])
   const fit = () => {
+    if (!web) requestAnimationFrame(() => held.set(1))
     const place = reading.current
     if (!place) return
     const began = performance.now()
@@ -451,7 +471,7 @@ export const Scroller = ({
         <div
           ref={sinking}
           className="flex min-h-0 flex-1 flex-col at-rest"
-          {...(web ? { motion: { translateY: sink } } : {})}
+          motion={web ? { translateY: sink } : { opacity: held }}
         >
           <div
             ref={box}
