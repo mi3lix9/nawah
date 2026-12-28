@@ -190,3 +190,26 @@ test(
   },
   LONG,
 )
+
+test(
+  "on a phone a member's card opened low on the page comes into view whole",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await app.tap("general")
+    await sleep(SLIDE)
+    await app.read('document.querySelector("[data-pane=main] [data-chat-title]").click(); return 1')
+    await until("the Members", () =>
+      app.read<boolean>('return document.querySelector("[data-member=p_hussein]") !== null'),
+    )
+    await sleep(SLIDE)
+    await app.read('document.querySelector("[data-member=p_hussein]").click(); return 1')
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const c = [...document.querySelectorAll("[role=dialog]")].find((e) => e.textContent.includes("@hussein")); return !!c && c.getBoundingClientRect().bottom <= innerHeight',
+        ),
+      true,
+    )
+  },
+  LONG,
+)

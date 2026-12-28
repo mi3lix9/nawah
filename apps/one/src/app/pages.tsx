@@ -195,5 +195,5 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
     }
   }, [session, rootId, tries])
   if (problem === "failed") return <ChatFailed onRetry={() => setTries((n) => n + 1)} />
-  return problem === "gone" ? <NotFoundPane /> : <Loading />
+  return problem === "gone" ? note("missing", <NotFoundPane />).node : <Loading />
 }

@@ -12,7 +12,7 @@ export const SideHead = ({ title, deep = false }: { title: string; deep?: boolea
   return (
     <header className="flex min-h-15 shrink-0 items-center gap-1 px-2">
       {single || deep ? <IconButton label={t("common.back")} icon="back" className="text-ink" onClick={back} /> : close}
-      <h1 className="m-0 min-w-0 flex-1 px-1 text-title leading-tight font-bold wrap-anywhere">{title}</h1>
+      <h1 className="m-0 min-w-0 flex-1 px-1 text-heading leading-tight font-bold wrap-anywhere">{title}</h1>
       {!single && deep ? close : null}
     </header>
   )

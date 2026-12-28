@@ -1201,6 +1201,61 @@ test("text at 200% grows, and the names under the tabs stay whole", async () => 
   ).toBe("16px")
 }, 90_000)
 
+/** Words that break inside, among what is on screen in `selector`: the word, and how many lines it stands on. */
+const broken = (selector: string) => `
+  const out = []
+  for (const e of document.querySelectorAll('${selector}')) {
+    if (!e.checkVisibility()) continue
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of n.data.matchAll(/[\\p{L}]+/gu)) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0])
+      }
+  }
+  return out.join()`
+
+test("text at 200%: names of pages, tiles, choices and rows with a button keep their words whole on the smallest phone", async () => {
+  for (const [path, selector] of [
+    ["/g/g_team/settings/members", "h1"],
+    ["/g/g_team/settings/bots", "h1, [role=group] > div:first-child"],
+    ["/settings/notifications", "h1"],
+    ["/contacts/p_hussein", "[data-pane=main] button.text-center"],
+  ] as const) {
+    const app = await open(path, 320, 640)
+    await app.read("document.documentElement.style.fontSize = '32px'")
+    await until(path, () => app.read<boolean>(`return document.querySelector("${selector}") !== null`))
+    await sleep(SLIDE)
+    expect(`${path}: ${await app.read<string>(broken(selector))}`).toBe(`${path}: `)
+  }
+  const theme = await open("/settings/theme", 320, 640)
+  await theme.read("document.documentElement.style.fontSize = '32px'")
+  await until("the choices", () => theme.has("System"))
+  await sleep(SLIDE)
+  expect(
+    await theme.read<boolean>(
+      'const g = [...document.querySelectorAll("[role=radiogroup]")].find((e) => e.textContent.includes("System")); return g.scrollWidth <= g.clientWidth + 1',
+    ),
+  ).toBe(true)
+  const inbox = await open("/inbox", 320, 640)
+  await inbox.read("document.documentElement.style.fontSize = '32px'")
+  await until("the Inbox", () => inbox.has("Hussein Al-Hakim"))
+  await sleep(SLIDE)
+  // The time stands beside the name or under it, never on it.
+  expect(
+    await inbox.read<number>(`
+      let over = 0
+      for (const li of document.querySelectorAll("[data-pane=main] li")) {
+        const name = li.querySelector(".font-bold"), time = [...li.querySelectorAll("span.text-muted")].find((e) => /\\d:\\d/.test(e.textContent))
+        if (!name || !time) continue
+        const t = time.getBoundingClientRect()
+        const r = document.createRange(); r.selectNodeContents(name)
+        for (const n of r.getClientRects()) if (n.right > t.left + 1 && n.left < t.right && n.bottom > t.top + 2 && n.top < t.bottom - 2) over++
+      }
+      return over`),
+  ).toBe(0)
+}, 150_000)
+
 test("with one chat, and so no Folder tabs, the list still says what needs me, in a low window too", async () => {
   for (const [w, h] of [
     [844, 390],

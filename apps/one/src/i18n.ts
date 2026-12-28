@@ -1379,6 +1379,7 @@ export const webEn = {
   "list.another": "Start another chat",
   "list.loading": "Loading your chats",
   "list.failed": "Your chats didn't load",
+  "list.retry": "Load your chats again",
   "list.failedText": "The server didn't answer. Your messages are safe. Try again in a moment.",
   "list.offline": "You're offline. Trying again…",
   "list.muted": { one: "Chat muted", other: "{count} chats muted" },
@@ -3011,6 +3012,7 @@ export const webAr: Translation<typeof webEn> = {
   "list.another": "ابدأ محادثة أخرى",
   "list.loading": "جارٍ تحميل محادثاتك",
   "list.failed": "لم تُحمّل محادثاتك",
+  "list.retry": "حمّل محادثاتك مجددًا",
   "list.failedText": "لم يرد الخادم. رسائلك بأمان. حاول مجددًا بعد قليل.",
   "list.offline": "أنت غير متصل. نحاول مجددًا…",
   "list.muted": {

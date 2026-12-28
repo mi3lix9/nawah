@@ -200,7 +200,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   ) : null
 
   const empty =
-    chats === "failed" ? (
+    chats === "failed" && rail ? (
+      // The strip has no room for words.
+      <div className="flex justify-center py-2">
+        <IconButton label={t("list.retry")} icon="offline" onClick={session.reload} />
+      </div>
+    ) : chats === "failed" ? (
       <Failed title={t("list.failed")} text={t("list.failedText")} onRetry={session.reload} />
     ) : shut ? null : company && mine.length === 0 ? (
       <p className="rail-fade m-0 px-4 py-2 text-sub text-muted">{t("ws.noChats")}</p>

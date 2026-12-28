@@ -2,7 +2,8 @@
 // what can be done with it. Of someone else's private pack only the tapped sticker shows, to save or copy. Also the pack
 // link's card in a chat, and the link's own route.
 import { isAddedPack, isSavedSticker, packOf, sameId, stickerLibrary } from "@nawah/client"
-import type { Sticker, StickerPack } from "@nawah/contracts"
+import { type Sticker, type StickerPack, StickerPackId } from "@nawah/contracts"
+import { Schema } from "effect"
 import { One } from "one"
 import { type ReactNode, useEffect, useState } from "react"
 import { goHome } from "../../app/nav.ts"
@@ -21,6 +22,8 @@ import { close, type Of } from "./StickerSheets.tsx"
 /** null: on its way; "private" and "gone" when I can't have it. */
 type Pack = StickerPack | "private" | "gone" | "failed" | null
 
+const isPackId = Schema.is(StickerPackId)
+
 /** The pack: from my library at once, else asked for. */
 const usePack = (packId: string): { readonly pack: Pack; readonly retry: () => void } => {
   const session = useSession()
@@ -29,6 +32,8 @@ const usePack = (packId: string): { readonly pack: Pack; readonly retry: () => v
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (known) return
+    // Not an address of a pack: the server wouldn't take it, however often it is asked.
+    if (!isPackId(packId)) return setGot("gone")
     let live = true
     setGot(null)
     session.call("stickers.pack", { id: packId as never }).then(

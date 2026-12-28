@@ -44,6 +44,12 @@
   --text-head--line-height: 1.25;
   --text-headsub: var(--type-headsub);
   --text-headsub--line-height: 1.25;
+  --text-heading: var(--type-heading);
+  --text-heading--line-height: 1.25;
+  --text-choice: var(--type-choice);
+  --text-choice--line-height: 1.4;
+  --text-emoji: var(--type-emoji);
+  --text-emoji--line-height: 1.25;
 
   --radius-pill: var(--round-pill);
   --radius-card: var(--round-card);

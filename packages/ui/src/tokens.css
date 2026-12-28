@@ -98,6 +98,9 @@
   --type-label: var(--type-tiny);
   --type-head: var(--type-name);
   --type-headsub: var(--type-meta);
+  --type-heading: var(--type-title);
+  --type-choice: var(--type-sub);
+  --type-emoji: var(--type-page);
   --hit: 44px;
   --row: 72px;
   --photo: 52px;

@@ -105,8 +105,8 @@ const Item = ({ item }: { item: InboxItem }) => {
       <button type="button" className={`${card} flex-row! gap-3!`} onClick={open}>
         <WhoAvatar who={who} size={40} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-start gap-2">
-            <span className="min-w-0 flex-1 text-body">
+          <span className="flex flex-wrap items-start gap-x-2">
+            <span className="min-w-0 flex-[1_1_9rem] text-body">
               <span dir="auto" className="font-bold">
                 {who.name}
               </span>{" "}
@@ -115,8 +115,10 @@ const Item = ({ item }: { item: InboxItem }) => {
                 {place ? ` · ${t("need.in", { place })}` : ""}
               </span>
             </span>
-            <span className="shrink-0 pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
-            <Badge shown={fresh} dot label={t("common.unread")} place="mt-2" />
+            <span className="flex shrink-0 items-start gap-2">
+              <span className="pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
+              <Badge shown={fresh} dot label={t("common.unread")} place="mt-2" />
+            </span>
           </span>
           <span dir="auto" className="line-clamp-3 text-body wrap-anywhere">
             {item.preview}

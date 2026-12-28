@@ -17,6 +17,7 @@ import { closeSide, conversationHref, navigate } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
+import { reducedMotion } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   BotTag,
@@ -155,8 +156,11 @@ const Card = ({
   useEscape(closeCard)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!hover) box.current?.focus?.({ preventScroll: true })
-  }, [hover, row.id])
+    if (hover) return
+    box.current?.focus?.({ preventScroll: true })
+    // Opened under a row low on the page, it would end below the window.
+    if (over) box.current?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" })
+  }, [hover, over, row.id])
   return (
     <div
       ref={box}
@@ -165,7 +169,7 @@ const Card = ({
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 overflow-hidden outline-none rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
+        "enter-rise z-40 w-72 scroll-mb-3 overflow-hidden outline-none rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
         over ? "mt-1" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).

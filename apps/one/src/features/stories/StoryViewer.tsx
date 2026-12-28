@@ -487,7 +487,7 @@ const Playing = ({
                       aria-label={t("body.react", { emoji: e })}
                       aria-pressed={on}
                       className={cn(
-                        "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                        "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-emoji",
                         press,
                         on && "bg-stage-ctl",
                       )}
@@ -503,7 +503,7 @@ const Playing = ({
                     aria-label={`${t("story.unreact")}: ${story.myReaction}`}
                     aria-pressed
                     className={cn(
-                      "color-emoji flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page",
+                      "color-emoji flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-emoji",
                       press,
                     )}
                     onClick={() => react(null)}

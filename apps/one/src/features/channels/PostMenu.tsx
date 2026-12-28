@@ -42,7 +42,7 @@ const Quick = ({ m, store, close }: { m: Message; store: Store; close: () => voi
             aria-label={t("body.react", { emoji: e })}
             aria-pressed={on}
             className={cn(
-              "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-page",
+              "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-emoji",
               on ? "bg-accent-soft" : "bg-field",
               press,
             )}

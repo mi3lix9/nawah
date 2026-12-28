@@ -78,8 +78,33 @@ test(
       await shows(app, title!)
       expect(await app.has("Try again")).toBe(true)
     }
-    const pack = await open("/stickers/nope?fail=stickers.pack", 390, 844)
+    const pack = await open(
+      `/stickers/sp_${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}?fail=stickers.pack`,
+      390,
+      844,
+    )
     await shows(pack, "Try again")
+    // Not a pack's address at all: asking again wouldn't help.
+    const nope = await open("/stickers/nope", 390, 844)
+    await shows(nope, "This pack was deleted")
+    expect(await nope.has("Try again")).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "in the strip beside a Group's Rooms, chats that didn't load are a button, not words cut off",
+  async () => {
+    const app = await open("/g/g_team?net=error", 1440, 900)
+    await shows(app, "The Rooms didn't load")
+    const words =
+      'return [...document.querySelectorAll("[role=alert] h2")].filter((e) => e.checkVisibility()).map((e) => e.textContent).join()'
+    expect(await app.read<string>(words)).toBe("The Rooms didn't load")
+    await mended(app)
+    await app.tap("Load your chats again")
+    await until("a chat in the strip", () =>
+      app.read<boolean>('return document.querySelectorAll("[data-rail] [role=listitem] a").length > 3'),
+    )
   },
   LONG,
 )

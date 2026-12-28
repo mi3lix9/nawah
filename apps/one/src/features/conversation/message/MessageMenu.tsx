@@ -261,7 +261,7 @@ export const MessageMenu = ({
             aria-pressed={on}
             aria-label={t("body.react", { emoji: e })}
             className={cn(
-              "flex h-12 w-12 min-w-0 items-center justify-center rounded-pill text-page",
+              "flex h-12 w-12 min-w-0 items-center justify-center rounded-pill text-emoji",
               on ? "bg-accent" : "bg-field",
               press,
             )}

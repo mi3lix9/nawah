@@ -24,7 +24,7 @@ export const Tiles = ({ tiles }: { tiles: ReadonlyArray<Tile> }) =>
             type="button"
             {...(x.menu ? {} : { onClick: x.onClick })}
             className={cn(
-              "flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control px-1 text-center text-tiny font-semibold",
+              "flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control px-1 text-center text-label font-semibold",
               press,
               x.main ? "bg-accent text-accent-ink" : "bg-bubble text-accent-text",
             )}

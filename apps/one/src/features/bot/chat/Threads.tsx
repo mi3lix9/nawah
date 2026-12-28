@@ -50,7 +50,7 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
           icon={single ? "back" : "close"}
           onClick={closeSide}
         />
-        <h2 className="m-0 min-w-0 flex-1 truncate text-title font-bold">
+        <h2 className="m-0 min-w-0 flex-1 truncate text-heading font-bold">
           {t("botChat.threadsOf", { name: iso(b.bot.displayName) })}
         </h2>
       </header>
@@ -100,7 +100,10 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
                     </span>
                     {unread ? <span className="sr-only">{t("common.unread")}</span> : null}
                     <time
-                      className={cn("shrink-0 text-meta", unread ? "font-semibold text-accent-text" : "text-muted")}
+                      className={cn(
+                        "shrink-0 text-meta",
+                        unread ? "font-semibold text-accent-text" : on ? "text-ink-2" : "text-muted",
+                      )}
                     >
                       {rowTime(root.lastReplyAt ?? root.createdAt, now)}
                     </time>
@@ -108,7 +111,7 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
                   <span
                     className={cn(
                       "flex w-full items-center gap-1.5 text-sub",
-                      state === "needs-you" ? "font-medium text-warn" : "text-muted",
+                      state === "needs-you" ? "font-medium text-warn" : on ? "text-ink-2" : "text-muted",
                     )}
                   >
                     {state === "working" ? (

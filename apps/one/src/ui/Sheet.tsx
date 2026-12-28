@@ -28,7 +28,7 @@ export function Sheet({
         title == null ? null : (
           <div className="flex shrink-0 items-center gap-1 p-2">
             {onBack ? <IconButton label={word("back")} icon="back" onClick={onBack} /> : null}
-            <h2 className="m-0 min-w-0 flex-1 ps-2 text-title leading-tight font-bold wrap-anywhere">{title}</h2>
+            <h2 className="m-0 min-w-0 flex-1 ps-2 text-heading leading-tight font-bold wrap-anywhere">{title}</h2>
             <IconButton label={word("close")} icon="close" onClick={onCancel} />
           </div>
         )
