@@ -18,6 +18,7 @@ import { useNoticePlace } from "./noticePlace.ts"
 import { NOTICE, Notices, useNotices } from "./Notices.tsx"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
+import { useKeyScroll } from "./useKeyScroll.ts"
 import { word } from "./words.ts"
 
 export interface SurfaceProps {
@@ -211,6 +212,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   })
 
   const bodyRef = useRefs(body, drag.body)
+  useKeyScroll(body, p.open)
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
@@ -317,7 +319,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
               ref={bodyRef}
               // `flex-auto`, not `flex-1`: its basis is 0, and Android gives a sheet as tall as its content none.
               className={cn(
-                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
+                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain focus-visible:-outline-offset-2",
                 docked && p.foot == null && !typing && "pb-[env(safe-area-inset-bottom)]",
               )}
             >

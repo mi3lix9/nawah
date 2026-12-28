@@ -235,7 +235,7 @@ const SoundField = ({
   return (
     <Part label={t("stick.soundTitle")} hint={t("stick.soundText")}>
       {sound._tag === "none" ? (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button className="flex-1" onClick={() => (since === null ? record() : stop(true))}>
             {since === null ? (
               <Icon name="mic" size={20} />

@@ -1273,6 +1273,17 @@ test("text at 200%: names of pages, tiles, choices and rows with a button keep t
       'return Math.max(...[...document.querySelectorAll("[role=gridcell] button")].filter((e) => e.checkVisibility()).map((e) => parseFloat(getComputedStyle(e).fontSize)))',
     ),
   ).toBeLessThanOrEqual(30)
+  // A window of words alone that scrolls is reached with Tab, and the keys scroll it.
+  const words = await open("/?fresh", 320, 640)
+  await words.read("document.documentElement.style.fontSize = '32px'")
+  await words.tap("Meet a Bot")
+  await comes(
+    () =>
+      words.read<boolean>(
+        'const e = [...document.querySelectorAll("[role=dialog] .overflow-y-auto")].find((x) => x.checkVisibility()); return !!e && e.scrollHeight > e.clientHeight && e.tabIndex === 0',
+      ),
+    true,
+  )
   const invite = await open("/g/g_team/settings/invite", 320, 640)
   await invite.read("document.documentElement.style.fontSize = '32px'")
   await until("Share", () => invite.has("Share"))
