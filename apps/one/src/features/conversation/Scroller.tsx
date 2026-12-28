@@ -85,6 +85,8 @@ const NEAR = 0.6
 /** While its rows are measured for the first time nothing moves: a list that doesn't fill its window yet takes one that
  *  grows for a scroll, and would send the others the wrong way. */
 const OPENING = 150
+/** So few rows have nothing to scroll past: a Thread that began with what I just sent shows it at once. */
+const FEW = 4
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
 /** The space inside a bubble, over its words: that much of it may be under the bar. */
@@ -125,7 +127,7 @@ export const Scroller = ({
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest. A phone draws the first rows before it goes to its end, so there a list
   // that opens at its end waits as well.
-  const [settled, setSettled] = useState(() => wrote || rows.length === 0 || (web && !rows.some((r) => r.unread)))
+  const [settled, setSettled] = useState(() => wrote || (!rows.some((r) => r.unread) && (web || rows.length <= FEW)))
   /** The first rows it draws are the ones it opens at, not its last: those would be drawn for nothing. */
   const [begin] = useState(() => {
     const unread = rows.findIndex((r) => r.unread)
