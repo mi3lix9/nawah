@@ -41,6 +41,7 @@ interface BotRow {
   readonly chatAccess: string
   readonly levelCaps: LevelCaps
   readonly paused: boolean
+  readonly hideInT3: boolean
   readonly soul: string
   readonly instructions: string
   readonly recipeVersion: number
@@ -74,7 +75,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
     const rows = yield* sql<BotRow>`
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id,
              CASE WHEN b.owner_id = ${viewer} THEN b.t3_project_name END AS t3_project_name,
-             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused,
+             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.hide_in_t3,
              CASE WHEN b.owner_id = ${viewer} THEN b.soul ELSE '' END AS soul,
              CASE WHEN b.owner_id = ${viewer} THEN b.instructions ELSE '' END AS instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.avatar, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
@@ -118,6 +119,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
         chatAccess: r.chatAccess as ChatAccess,
         levelCaps: r.levelCaps,
         paused: r.paused,
+        hideInT3: r.hideInT3,
         soul: r.soul,
         instructions: r.instructions,
         recipeVersion: r.recipeVersion,

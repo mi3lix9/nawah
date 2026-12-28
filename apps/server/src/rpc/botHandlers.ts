@@ -44,6 +44,7 @@ import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
 import { TemplateBots } from "../templates/TemplateBots.ts"
+import { T3Hiding } from "../bots/T3Hiding.ts"
 
 /** Connector, Bot and approval RPCs of one socket: they run as the `CurrentPerson`. */
 export const botHandlers = Effect.gen(function* () {
@@ -59,6 +60,7 @@ export const botHandlers = Effect.gen(function* () {
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
   const made = yield* TemplateBots
+  const hiding = yield* T3Hiding
   const workspace = yield* Workspace
 
   return {
@@ -92,7 +94,14 @@ export const botHandlers = Effect.gen(function* () {
         const { template, ...own } = p
         return template ? made.create(me, { ...own, template }) : bots.create(me, own)
       }).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
-    "bots.update": (p: { botId: BotId } & BotChange) => bots.update(me, p.botId, p),
+    "bots.update": (p: { botId: BotId } & BotChange) =>
+      bots
+        .update(me, p.botId, p)
+        .pipe(
+          Effect.tap((bot) =>
+            p.hideInT3 === undefined ? Effect.void : Effect.forkDetach(hiding.sync(bot.connectorId)),
+          ),
+        ),
     "bots.guests": (p: { conversationId: ConversationId; query: string; limit: number }) =>
       Effect.gen(function* () {
         const { conversation } = yield* conversations.require(p.conversationId, me)

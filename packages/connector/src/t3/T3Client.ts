@@ -179,6 +179,13 @@ export class T3Client extends Context.Service<
     ) => Effect.Effect<string | null, T3Error>
     /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
     readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
+    /** Puts the tag on a thread or takes it off (T3 0.1.18 `thread.tag.set`); doing it twice changes nothing. */
+    readonly tag: (threadId: string, tag: string, tagged: boolean) => Effect.Effect<void, T3Error>
+    /**
+     * Turns on T3's `hideTaggedThreads` and adds `tag` to `hiddenThreadTags`, keeping the tags there. Answers whether it
+     * changed anything.
+     */
+    readonly hideTagged: (tag: string) => Effect.Effect<boolean, T3Error>
   }
 >()("@nawah/connector/t3/T3Client") {
   static readonly layer = (config: T3Config) => Layer.succeed(T3Client, make(config))
@@ -503,5 +510,19 @@ const make = (config: T3Config): T3Client["Service"] => {
       return threads.some((t) => t.id !== threadId && t.projectId === thread.projectId) ? null : folder
     }),
     archive: (threadId) => dispatch({ type: "thread.archive", commandId: newId("nawah-cmd"), threadId }),
+    tag: (threadId, tag, tagged) =>
+      dispatch({ type: "thread.tag.set", commandId: newId("nawah-cmd"), threadId, tag, tagged }),
+    hideTagged: Effect.fnUntraced(function* (tag) {
+      const settings = yield* withClient((c) => c[T3_METHODS.getSettings]({}))
+      const tags = settings.hiddenThreadTags ?? []
+      if (settings.hideTaggedThreads === true && tags.includes(tag)) return false
+      yield* withClient((c) =>
+        c[T3_METHODS.updateSettings]({
+          patch: { hideTaggedThreads: true, hiddenThreadTags: tags.includes(tag) ? tags : [...tags, tag] },
+          sparseResult: true,
+        }),
+      )
+      return true
+    }),
   }
 }

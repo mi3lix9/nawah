@@ -2,6 +2,7 @@ import type { ConnectorId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
+import { T3Hiding } from "../bots/T3Hiding.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 
@@ -42,6 +43,8 @@ export const goOnline = (connectorId: ConnectorId) =>
     if (yield* registry.isOnline(connectorId)) yield* tellBots(connectorId, false)
     const session = yield* registry.register(connectorId)
     yield* tellBots(connectorId, true)
+    // Behind the hello: it may send many commands, which wait for this session's command stream.
+    yield* Effect.forkDetach((yield* T3Hiding).sync(connectorId))
     return session
   })
 

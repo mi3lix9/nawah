@@ -116,6 +116,13 @@ export class FakeT3State {
   /** More threads of the shell. */
   readonly extraThreads: Array<{ id: string; projectId: string }> = []
   failSettings = false
+  /** T3 0.1.18's tag hiding: `hideTaggedThreads` and `hiddenThreadTags`. */
+  hideTaggedThreads = false
+  hiddenThreadTags: Array<string> = []
+  /** Thread ids `thread.tag.set` refuses, as T3 does for a thread it doesn't have. */
+  readonly missingThreads = new Set<string>()
+  /** Every `thread.tag.set` fails with this, as an older T3 or a busy one would. */
+  failTag: string | null = null
   version = "0.1.16"
   protocol = 2
 
@@ -167,12 +174,17 @@ export class FakeT3State {
 export const t3Server = (state: FakeT3State, port: number) => {
   const handlers = T3Rpcs.toLayer({
     "orchestration.dispatchCommand": (command) =>
-      state.failDispatch === null
-        ? Effect.sync(() => {
-            state.commands.push(command)
-            return { sequence: state.commands.length }
+      command.type === "thread.tag.set" && (state.failTag !== null || state.missingThreads.has(command.threadId))
+        ? Effect.fail({
+            _tag: "OrchestrationV2DispatchCommandError",
+            message: state.failTag ?? `Thread ${command.threadId} is deleted.`,
           })
-        : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
+        : state.failDispatch === null
+          ? Effect.sync(() => {
+              state.commands.push(command)
+              return { sequence: state.commands.length }
+            })
+          : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
     "projects.mutate": ({ projectId, title, workspaceRoot, ...command }) =>
       Effect.sync(() => {
         state.projectsMade.push({ ...command, projectId, title, workspaceRoot })
@@ -198,12 +210,20 @@ export const t3Server = (state: FakeT3State, port: number) => {
             message: "The authenticated token is missing required scope: providers:manage.",
           })
         : Effect.sync(() => {
-            for (const [name, server] of Object.entries(patch.mcpServers))
+            for (const [name, server] of Object.entries(patch.mcpServers ?? {}))
               if (server === null) delete state.mcpServers[name]
               else state.mcpServers[name] = server
+            if (patch.hideTaggedThreads !== undefined) state.hideTaggedThreads = patch.hideTaggedThreads
+            if (patch.hiddenThreadTags !== undefined) state.hiddenThreadTags = [...patch.hiddenThreadTags]
             return {}
           }),
-    "server.getSettings": () => Effect.succeed({ mcpServers: state.mcpServers, other: "kept out" }),
+    "server.getSettings": () =>
+      Effect.succeed({
+        mcpServers: state.mcpServers,
+        hideTaggedThreads: state.hideTaggedThreads,
+        hiddenThreadTags: state.hiddenThreadTags,
+        other: "kept out",
+      }),
     "orchestration.subscribeShell": () =>
       Stream.fromIterable([
         {
