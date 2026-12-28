@@ -22,7 +22,7 @@ const subscribe = (changed: () => void) =>
 
 export const useTextScale = () => useSyncExternalStore(subscribe, () => Math.min(MOST_TEXT, scale))
 
-export const useWindowColor = (color: string) =>
+export const useWindowColor = (color: string, _scheme: "light" | "dark", _picked: boolean) =>
   useEffect(() => {
     activity()
       .getWindow()
@@ -37,3 +37,6 @@ export const useWindowDirection = (dir: "ltr" | "rtl") =>
       .getDecorView()
       .setLayoutDirection(dir === "rtl" ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR)
   }, [dir])
+
+/** Only iOS starts an empty field at the side of the keyboard's language. */
+export const useFieldDirection = (_dir: "ltr" | "rtl"): { onFocus?: (e: { target: unknown }) => void } => ({})

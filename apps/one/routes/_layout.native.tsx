@@ -5,9 +5,10 @@ import "../src/styles/app.css"
 import { palette } from "@nawah/ui/tokens"
 import { Slot, usePathname } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
-import { useWindowColor, useWindowDirection } from "../src/app/device"
+import { useFieldDirection, useWindowColor, useWindowDirection } from "../src/app/device"
 import { averageOf, overWallpaper } from "../src/app/ground.ts"
 import { Gate } from "../src/app/Gate.tsx"
+import { useUi } from "../src/app/ui.ts"
 import { Shell } from "../src/app/Shell.tsx"
 import { useReducedMotion } from "../src/motion/index.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
@@ -21,11 +22,17 @@ export default function RootLayout() {
   const pathname = usePathname()
   useReducedMotion()
   useWindowDirection(attrs.dir)
+  const field = useFieldDirection(attrs.dir)
   const { bg } = palette[scheme]
-  useWindowColor(overWallpaper(pathname) ? averageOf(vars["--wallpaper"], bg) : bg)
+  useWindowColor(
+    overWallpaper(pathname) ? averageOf(vars["--wallpaper"], bg) : bg,
+    scheme,
+    useUi((u) => u.theme !== "system"),
+  )
   return (
     <div
       {...attrs}
+      {...field}
       className="flex h-full flex-1 flex-col bg-[var(--bg)] text-[var(--ink)]"
       style={{ ...vars, colorScheme: scheme }}
     >

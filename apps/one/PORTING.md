@@ -100,7 +100,9 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **A line is cut as deep as the first font goes** (iOS): the Arabic font is first there, and its files hold Arabic alone.
 - **The keyboard lies over the window** (iOS): `KeyboardRoom` at the end of a column makes the room.
 - A `radiogroup` is one thing to VoiceOver (`RADIOS`), and `position: fixed` leaves its layer (`SCREEN`).
-- Typed text and the caret stand where the keyboard's language puts them (iOS): `dir` and `text-align` on a field do nothing.
+- Typed text and the caret stand where the keyboard's language puts them (iOS): `dir` and `text-align` on a field do nothing, so
+  `useFieldDirection` (`device.ios.ts`) tells the system's own field as it gets the focus.
+- The status bar's color follows the look by itself, except from dark to light while the app is open: `useWindowColor` there.
 
 ## Limits of One 3.11.1, and what the kit does about them
 
