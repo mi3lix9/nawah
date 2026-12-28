@@ -11,7 +11,7 @@
 //   key Escape       a key
 //   css .a [b]       press what a selector finds, for what has no name of its own ("css right .a": its context menu;
 //                    "css .a :last": the last one)
-//   scroll 600       the page, or the open sheet, down by that much
+//   scroll 600       the page, or the open sheet (its widest part), down by that much
 //   seed name        make data that the fake doesn't start with (seeds.ts)
 //   init name        what the browser answers, set before the app starts (seeds.ts)
 //   wait 500         ms
@@ -149,7 +149,7 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       await tab.run(`(async () => { const db = window.nawahFake; ${SEEDS[rest]} })()`)
     } else if (verb === "scroll")
       await tab.run(
-        `[...(qa.top() ?? document.querySelector("[data-pane=main]") ?? document).querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && qa.seen(e))?.scrollTo(0, ${Number(rest)})`,
+        `[...(qa.top() ?? document.querySelector("[data-pane=main]") ?? document).querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && qa.seen(e)).sort((a, b) => b.clientWidth - a.clientWidth)[0]?.scrollTo(0, ${Number(rest)})`,
       )
     else if (verb === "type") {
       const [label, words] = rest.split(/ ?= ?/, 2)
