@@ -123,10 +123,14 @@ export const Scroller = ({
   const list = useRef<UI.VirtualListHandle>(null)
   const visible = useVisible()
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
-  // they are drawn, and each one moves the rest.
-  const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
+  // they are drawn, and each one moves the rest. A phone draws the first rows before it goes to its end, so there a list
+  // that opens at its end waits as well.
+  const [settled, setSettled] = useState(() => wrote || rows.length === 0 || (web && !rows.some((r) => r.unread)))
   /** The first rows it draws are the ones it opens at, not its last: those would be drawn for nothing. */
-  const [begin] = useState(() => (settled ? null : Math.max(0, rows.findIndex((r) => r.unread) - 2)))
+  const [begin] = useState(() => {
+    const unread = rows.findIndex((r) => r.unread)
+    return settled || unread < 0 ? null : Math.max(0, unread - 2)
+  })
   const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
   latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
@@ -183,24 +187,26 @@ export const Scroller = ({
     if (settled) return
     let frame = 0
     const start = performance.now()
-    /** When the first unread message was first drawn; until then there is nothing to stand still. */
+    /** When the row it opens at was first drawn; until then there is nothing to stand still. */
     let since = 0
     let still = 0
     let was = Number.NaN
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.unread)
-      if (index < 0) return setSettled(true)
+      const { rows } = latest.current
+      if (rows.length === 0 || (web && index < 0)) return setSettled(true)
       const time = performance.now()
-      const now = topOf(index)
+      const now = topOf(index < 0 ? rows.length - 1 : index)
       if (now !== undefined) {
         since ||= time
         // Standing still elsewhere is no arrival: a phone scrolls by rows it has only guessed, and measures them after.
-        const there = Math.abs(now - latest.current.insets.top - GAP) < 2 || atEnd()
+        const there = (index >= 0 && Math.abs(now - latest.current.insets.top - GAP) < 2) || atEnd()
         still = there && Math.abs(now - was) < 1 ? still + 1 : 0
         was = now
       }
       if (still >= 2 || (since > 0 && time - since > SETTLE) || time - start > GIVE_UP) return setSettled(true)
-      if (still === 0)
+      // To its end it goes by itself.
+      if (still === 0 && index >= 0)
         list.current?.scrollToIndex({ index, viewOffset: latest.current.insets.top + GAP, animated: false })
       frame = requestAnimationFrame(step)
     }

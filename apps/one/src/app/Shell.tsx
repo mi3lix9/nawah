@@ -21,6 +21,7 @@ import { Outbox } from "../features/conversation/composer/Outbox.tsx"
 import { Details } from "../features/conversation/Details.tsx"
 import { MemberCard } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
+import { TalkSkeleton } from "../features/conversation/TalkSkeleton.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
 import { chatWith } from "../features/profile/chat.ts"
 import { PushAgent } from "../features/settings/push.ts"
@@ -81,9 +82,12 @@ const SheetHost = () => {
 const QUIET = 2500
 
 /** With one pane, a page that opens with a slide. On the web the browser plays the slide by itself (./glide.web.ts), so the page
- *  is drawn as soon as that has begun; when it only fades, once it is there. Natively both run on the one thread: it is
- *  drawn when the slide is nearly there (`smooth` is 90% there after 247 ms), or a long task would freeze the movement. */
-const SETTLING = 220
+ *  is drawn as soon as that has begun; when it only fades, once it is there. Natively both run on the one thread, and drawing
+ *  a chat takes it for 200 ms and more: it is drawn when the slide is there to the eye (`smooth` is 98% there after 370 ms),
+ *  or the slide would stand still on its way. Until then a chat shows bubbles in its messages' place. */
+const SETTLING = 420
+/** The bubbles stand under a bar that takes its own place, and over where the message box will be (Talk.tsx). */
+const COMING = { top: 0, bottom: 68 }
 /** Calls `ready` when the page may be drawn; returns how to call that off. */
 const whenSettled = (ready: () => void) => {
   if (!web || reducedMotion()) {
@@ -373,11 +377,14 @@ export const Shell = () => {
               </PageFrame>
             ) : pageKept?.kind === "chat" ? (
               // The slide carries the chat's name; its messages come as it lands.
-              <TopBar
-                back={<BackPill />}
-                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{pageKept.title}</h1>}
-                actions={null}
-              />
+              <>
+                <TopBar
+                  back={<BackPill />}
+                  title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{pageKept.title}</h1>}
+                  actions={null}
+                />
+                {!web && pageKept.key.startsWith("c:") ? <TalkSkeleton insets={COMING} /> : null}
+              </>
             ) : null}
           </Pane>
           <Pane
@@ -393,6 +400,11 @@ export const Shell = () => {
                 conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}
                 channelId={"channelId" in route ? route.channelId : null}
               />
+            ) : !web && sideKept?._tag === "thread" && !sideKept.pins ? (
+              <>
+                <TopBar back={<BackPill />} title={null} actions={null} />
+                <TalkSkeleton insets={COMING} />
+              </>
             ) : null}
           </Pane>
           {/* After the panes, or the conversation would lie over them; there while the panes move, or they would lose
