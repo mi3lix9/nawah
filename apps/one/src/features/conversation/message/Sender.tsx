@@ -56,7 +56,7 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
       className={cn(
         "relative z-1 flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold",
         // On a phone the name is 44 to press, over the bubble's edge and the top of the first line: it takes 24.
-        web ? "mb-px" : "-mt-2.5 -mb-2.25",
+        web ? "mb-px" : "-mt-2.5 -mb-2.5",
       )}
     >
       <SenderButton
