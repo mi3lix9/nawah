@@ -2,6 +2,7 @@
 // Feed), Contacts, Settings; a company server: Home, People, Settings.
 import { feedTabShown, feedUnread, type Store } from "@nawah/client"
 import { Link } from "one"
+import type { IconName } from "@nawah/ui/iconPaths"
 import type { ReactNode } from "react"
 import {
   type AppRoute,
@@ -44,7 +45,7 @@ export const tabLabel = (tab: Tab, store: Store) =>
         ? t("feed.title")
         : homeTab(store).label
 
-const ROOTS: Readonly<Record<Tab, string>> = {
+export const ROOTS: Readonly<Record<Tab, string>> = {
   chats: homeHref,
   feed: feedHref,
   contacts: contactsHref,
@@ -99,30 +100,41 @@ const TabLink = (o: {
   </Link>
 )
 
-/** `stacked`: icons over each other, in the strip of a closed list. */
-export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }) => {
+/** The tabs of this server, and what a press on one does. One place for every platform's bar. */
+export const useTabs = (tab: Tab) => {
   const { path, side } = useAddress()
-  /** The open tab again: its list goes to the top, and what is open over it closes. */
-  const shared = {
-    stacked,
-    onAgain: (e: { preventDefault: () => void }) => {
-      if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
-      else listToTop(tab)
-      if (side === null && path === ROOTS[tab]) e.preventDefault()
-      closeFind()
-    },
-  }
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
-  const settings = (
-    <TabLink
-      {...shared}
-      href={settingsHref()}
-      label={t("tabs.settings")}
-      active={tab === "settings"}
-      icon={<Icon name="gear" size={22} />}
-    />
-  )
+  const home = homeTab(store)
+  const people = peopleTab(store)
+  const tabs: ReadonlyArray<{ id: Tab; label: string; icon: IconName; badge?: number; dot?: boolean }> = [
+    { id: "chats", ...home, badge: chatsBadge(store, now) },
+    ...(feedTabShown(store)
+      ? [
+          {
+            id: "feed" as const,
+            label: t("feed.title"),
+            icon: "megaphone" as const,
+            dot: feedUnread(store, null, now) > 0,
+          },
+        ]
+      : []),
+    { id: "contacts", ...people },
+    { id: "settings", label: t("tabs.settings"), icon: "gear" },
+  ]
+  /** The open tab again: its list goes to the top, and what is open over it closes. True: it was at its root already. */
+  const again = () => {
+    if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
+    else listToTop(tab)
+    closeFind()
+    return side === null && path === ROOTS[tab]
+  }
+  return { tabs, again }
+}
+
+/** `stacked`: icons over each other, in the strip of a closed list. */
+export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }) => {
+  const { tabs, again } = useTabs(tab)
   return (
     <nav
       aria-label={t("main")}
@@ -132,32 +144,19 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       )}
     >
       <div className={cn("flex min-w-0 flex-1", stacked ? "flex-col" : "h-bar")}>
-        <TabLink
-          {...shared}
-          href={homeHref}
-          label={homeTab(store).label}
-          active={tab === "chats"}
-          icon={<Icon name={homeTab(store).icon} size={22} />}
-          badge={chatsBadge(store, now)}
-        />
-        {feedTabShown(store) ? (
+        {tabs.map(({ id, icon, badge, dot, label }) => (
           <TabLink
-            {...shared}
-            href={feedHref}
-            label={t("feed.title")}
-            active={tab === "feed"}
-            icon={<Icon name="megaphone" size={22} />}
-            dot={feedUnread(store, null, now) > 0}
+            key={id}
+            stacked={stacked}
+            href={ROOTS[id]}
+            label={label}
+            active={tab === id}
+            icon={<Icon name={icon} size={22} />}
+            {...(badge === undefined ? {} : { badge })}
+            {...(dot === undefined ? {} : { dot })}
+            onAgain={(e) => void (again() && e.preventDefault())}
           />
-        ) : null}
-        <TabLink
-          {...shared}
-          href={contactsHref}
-          label={peopleTab(store).label}
-          active={tab === "contacts"}
-          icon={<Icon name={peopleTab(store).icon} size={22} />}
-        />
-        {settings}
+        ))}
       </div>
     </nav>
   )

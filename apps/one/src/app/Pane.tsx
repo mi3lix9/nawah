@@ -16,6 +16,9 @@ import { OnScreen } from "./visible.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 const android = process.env.ONE_PLATFORM === "android"
+/** An iPhone on its side: with one pane its ground reaches the edges, and what is on it stays clear of the camera. */
+export const OWN_SIDES = process.env.ONE_PLATFORM === "ios"
+export const SIDES = { paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }
 const TOP = "env(safe-area-inset-top)"
 const BOTTOM = "env(safe-area-inset-bottom)"
 /** Wide enough to find with a thumb, narrow enough to leave the first letters of a row alone. */
@@ -110,6 +113,7 @@ export const Pane = ({
         ...(card || ground === "inside"
           ? {}
           : { paddingTop: TOP, ...(id === "list" ? {} : { paddingBottom: typing ? 0 : BOTTOM }) }),
+        ...(OWN_SIDES && single ? SIDES : {}),
         visibility: visible ? "visible" : "hidden",
         // Android still draws the inline SVG of what is only `visibility: hidden` (One 3.11.1).
         opacity: visible ? 1 : 0,

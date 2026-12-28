@@ -20,6 +20,7 @@ export default {
       ios: {
         bundleId: "app.nawah.one",
         tablet: true,
+        assetCatalog: "./native/ios/Tabs.xcassets",
         // An iPhone turns too (Android's window does by itself, so not `orientation`, which is for both).
         infoPlist: {
           UISupportedInterfaceOrientations: [

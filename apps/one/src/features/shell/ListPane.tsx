@@ -1,7 +1,8 @@
 // The list pane: the open tab's list over the tabs. The chat list stays mounted under the other tabs, so its search,
 // filter, Folder and place are there when I come back.
 import { isWorkspace } from "@nawah/client"
-import { useLayout } from "../../app/layout.ts"
+import { useSafeAreaInsets } from "one"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import { STRIP } from "../../app/panes.ts"
 import { useUi } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -10,7 +11,7 @@ import { ContactsList } from "../contacts/ContactsList.tsx"
 import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
 import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
-import { TabBar } from "./TabBar.tsx"
+import { TabBar } from "./TabBar" // no extension: the platform file wins
 import type { Tab } from "./tabs.ts"
 import { later } from "../../app/later.tsx"
 
@@ -39,6 +40,9 @@ export const ListPane = ({
   const workspace = isWorkspace(useSessionState().store)
   const rail = strip ? (closed ? "closed" : "rooms") : null
   const picking = useUi((u) => u.picking !== null)
+  // The system's bar on an iPhone lies over the list; its last row comes clear of it.
+  const { bottom } = useSafeAreaInsets()
+  const under = process.env.ONE_PLATFORM === "ios" && useMobile() && !(picking && tab === "chats") ? 49 + bottom : 0
   return (
     <>
       <div
@@ -46,7 +50,7 @@ export const ListPane = ({
           "relative flex min-h-0 flex-1 flex-col overflow-hidden",
           strip && !closed && "border-e border-glass-border",
         )}
-        style={strip ? { width: STRIP } : {}}
+        style={{ ...(strip ? { width: STRIP } : {}), ...(under ? { ["--under-tabs" as string]: `${under}px` } : {}) }}
       >
         {/* Under another tab it is clear too: Android draws the fields and icons of what is only invisible. */}
         {/* The strip clips the list, laid out at its full width: nothing reflows, so its scroll stays. */}

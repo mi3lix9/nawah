@@ -58,7 +58,7 @@ import {
   useAddress,
 } from "./nav.ts"
 import { type Page, pageOf } from "./pages.tsx"
-import { Pane, Wallpaper } from "./Pane.tsx"
+import { OWN_SIDES, Pane, SIDES, Wallpaper } from "./Pane.tsx"
 import { type PaneId, placePanes, wantOf } from "./panes.ts"
 import { usePaneFocus } from "./paneFocus"
 import { ShellContext } from "./shellContext.ts"
@@ -341,7 +341,7 @@ export const Shell = () => {
     <ShellContext value={context}>
       <div
         className="relative flex h-full min-h-0 flex-1 flex-col overflow-clip"
-        style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
+        style={OWN_SIDES && single ? {} : SIDES}
       >
         {/* With one pane the list's own covers it; natively its pictures would still cost what they cost. */}
         {!web && single ? null : <Wallpaper />}
