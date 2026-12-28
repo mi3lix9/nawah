@@ -17,7 +17,18 @@ export default {
         width: 200,
         dark: { backgroundColor: "#0a0a0a" },
       },
-      ios: { bundleId: "app.nawah.one" },
+      ios: {
+        bundleId: "app.nawah.one",
+        tablet: true,
+        // An iPhone turns too (Android's window does by itself, so not `orientation`, which is for both).
+        infoPlist: {
+          UISupportedInterfaceOrientations: [
+            "UIInterfaceOrientationPortrait",
+            "UIInterfaceOrientationLandscapeLeft",
+            "UIInterfaceOrientationLandscapeRight",
+          ],
+        },
+      },
       android: {
         applicationId: "app.nawah.one",
         // Padded for the shape each phone cuts; the plain mark is for themed icons.
