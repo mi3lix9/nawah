@@ -37,10 +37,7 @@ export const QuoteFrame = ({
     style={{ alignSelf: "stretch" }}
     {...(data ? { [data]: "" } : {})}
   >
-    <span
-      aria-hidden="true"
-      className={cn("absolute inset-0", mine ? "bg-bubble-me-ink opacity-10" : "bg-accent opacity-10")}
-    />
+    <span aria-hidden="true" className={cn("absolute inset-0", mine ? "talk-tint-me" : "talk-tint")} />
     <span aria-hidden="true" className={cn("relative w-0.75 shrink-0", mine ? "bg-bubble-me-ink" : "bg-accent")} />
     <div className="relative flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1">
       {lead}

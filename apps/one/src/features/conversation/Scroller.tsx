@@ -209,6 +209,7 @@ export const Scroller = ({
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
+  const seenTo = useRef(0)
 
   /** The top of the list: how far it is scrolled, measured. */
   const start = useRef<HTMLDivElement>(null)
@@ -575,7 +576,10 @@ export const Scroller = ({
                   // On its way to the first unread message it passes the last ones: nobody saw those.
                   if (!settled) return
                   const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
-                  setSeen((n) => Math.max(n, newest))
+                  // Asked first: a row comes into view many times a second, and a state set to what it was draws the list all the same.
+                  if (newest <= seenTo.current) return
+                  seenTo.current = newest
+                  setSeen(newest)
                 }}
                 onScrollOffsetChange={(y) => {
                   offset.current = y

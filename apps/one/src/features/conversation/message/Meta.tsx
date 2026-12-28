@@ -55,18 +55,18 @@ export const Meta = ({
     className={cn("inline-flex h-4.5 shrink-0 items-center gap-0.75 text-tiny whitespace-nowrap", className)}
   >
     {pinned ? (
-      <span role="img" aria-label={t("pins.pinned")} className="inline-flex opacity-75">
+      <span role="img" aria-label={t("pins.pinned")} className="talk-small inline-flex">
         <Icon name="pin" size={12} />
       </span>
     ) : null}
-    {edited ? <span className="opacity-75">{t("message.edited")}</span> : null}
-    {time ? <time className="opacity-75">{time}</time> : null}
+    {edited ? <span className="talk-small">{t("message.edited")}</span> : null}
+    {time ? <time className="talk-small">{time}</time> : null}
     {state ? (
       <span
         role="img"
         data-receipt={state}
         aria-label={t(WORDS[state])}
-        className={cn("inline-flex", state === "read" ? "text-bubble-me-read" : "opacity-75")}
+        className={cn("inline-flex", state === "read" ? "text-bubble-me-read" : "talk-small")}
       >
         <Glyph state={state} />
       </span>
