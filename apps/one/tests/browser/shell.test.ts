@@ -1199,6 +1199,13 @@ test("text at 200% grows, and the names under the tabs stay whole", async () => 
         return e.checkVisibility() && e.textContent && r.getBoundingClientRect().width > e.clientWidth * 0.75
       }).map((e) => e.textContent).join()`),
   ).toBe("")
+  // A count fits its badge.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [data-badge]")].filter((e) =>
+        e.checkVisibility() && e.textContent && parseFloat(getComputedStyle(e).fontSize) > e.clientHeight
+      ).map((e) => e.textContent).join()`),
+  ).toBe("")
   // A line of the composer grows with its text.
   expect(
     await app.read<string>('return getComputedStyle(document.documentElement).getPropertyValue("--write-line")'),
@@ -1249,6 +1256,12 @@ test("text at 200%: names of pages, tiles, choices and rows with a button keep t
   await inbox.read("document.documentElement.style.fontSize = '32px'")
   await until("the Inbox", () => inbox.has("Hussein Al-Hakim"))
   await sleep(SLIDE)
+  // Its name is whole, beside "Mark all read".
+  expect(
+    await inbox.read<boolean>(
+      'const h = [...document.querySelectorAll("[data-pane=main] h1")].find((e) => e.textContent === "Inbox"); return h.clientWidth > 0 && h.scrollWidth <= h.clientWidth',
+    ),
+  ).toBe(true)
   // The time stands beside the name or under it, never on it.
   expect(
     await inbox.read<number>(`

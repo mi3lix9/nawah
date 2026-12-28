@@ -101,7 +101,7 @@ export const BotThreadsPanel = ({ conversationId }: { conversationId: string }) 
                     {unread ? <span className="sr-only">{t("common.unread")}</span> : null}
                     <time
                       className={cn(
-                        "shrink-0 text-meta",
+                        "shrink-0 text-aside",
                         unread ? "font-semibold text-accent-text" : on ? "text-ink-2" : "text-muted",
                       )}
                     >

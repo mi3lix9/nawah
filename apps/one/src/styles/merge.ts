@@ -16,6 +16,7 @@ export const merge = extendTailwindMerge({
         "label",
         "head",
         "headsub",
+        "aside",
         "heading",
         "choice",
         "emoji",

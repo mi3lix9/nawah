@@ -28,6 +28,7 @@ export const type = { page: 26, title: 20, name: 16, sub: 15, meta: 13, tiny: 12
  * Text in a place that can't hold 200% (WCAG 1.4.4): which type it is, and the most it grows to, in px.
  * `label`: the names under the tabs and the stories, and the tab badge, a fifth of a phone wide each.
  * `head`, `headsub`: a chat header's two lines and the tiles of Group settings, between buttons that keep their size.
+ * `aside`: a time or a count beside a name: grown along, it leaves the name no room.
  * `heading`: the name of a page or a window, between Back and its buttons: a long word would break.
  * `choice`: two to four words side by side in one pill, and what a row is set to, beside its name.
  * `emoji`: one to press, in a round button of 44.
@@ -36,8 +37,9 @@ export const capped = {
   label: { of: "tiny", most: 16 },
   head: { of: "name", most: 21 },
   headsub: { of: "meta", most: 17 },
+  aside: { of: "meta", most: 17 },
   heading: { of: "title", most: 22 },
-  choice: { of: "sub", most: 20 },
+  choice: { of: "sub", most: 18 },
   emoji: { of: "page", most: 30 },
 } as const
 

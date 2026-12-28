@@ -118,7 +118,9 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
         <span className="ms-auto flex shrink-0 items-center gap-1 ps-1 text-muted">
           {muted ? <Icon name="bellOff" size={16} /> : null}
           {pinned ? <Icon name="pin" size={16} /> : null}
-          <span className={cn("text-meta", loud && "font-semibold text-accent-text")}>{rowTime(time, Date.now())}</span>
+          <span className={cn("text-aside", loud && "font-semibold text-accent-text")}>
+            {rowTime(time, Date.now())}
+          </span>
         </span>
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-sub">
@@ -161,7 +163,7 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
         {line?.needsMe ? (
           <span
             aria-hidden="true"
-            className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny leading-normal font-semibold text-warn"
+            className="shrink-0 rounded-pill bg-warn-soft px-2 text-label leading-normal font-semibold text-warn"
           >
             {t("home.you")}
           </span>
@@ -192,7 +194,7 @@ const Face = ({ row, now }: { row: HomeRow; now: number }) => {
           count={row.mentioned ? undefined : countOf(store, row, now)}
           tone={rowCounts(store, row, now) ? "accent" : "muted"}
           label=""
-          className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
+          className="h-4.5 min-w-4.5 px-1 text-label ring-2 ring-bg"
         />
       </span>
     </span>

@@ -64,7 +64,7 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
       </SenderButton>
       {who.bot ? <BotTag /> : null}
       {!who.bot && role && role !== "member" ? (
-        <span className="ms-auto shrink-0 ps-2 text-tiny font-normal text-muted">{t(`role.${role}`)}</span>
+        <span className="ms-auto shrink-0 ps-2 text-label font-normal text-muted">{t(`role.${role}`)}</span>
       ) : null}
     </div>
   )

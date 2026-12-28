@@ -139,12 +139,12 @@ export const InboxPage = () => {
     <>
       <TopBar
         back={<BackPill />}
-        title={<h1 className="m-0 min-w-0 flex-1 truncate ps-4 text-name font-semibold">{t("tabs.inbox")}</h1>}
+        title={<h1 className="m-0 min-w-0 flex-1 truncate ps-4 text-head font-semibold">{t("tabs.inbox")}</h1>}
         actions={
           <>
             <SearchButton />
             {unread.length === 0 ? null : (
-              <Button variant="ghost" className="px-2 text-accent-text" onClick={() => read(unread)}>
+              <Button variant="ghost" className="px-2 text-choice text-accent-text" onClick={() => read(unread)}>
                 {t("inbox.markAllRead")}
               </Button>
             )}

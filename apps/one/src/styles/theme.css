@@ -44,6 +44,8 @@
   --text-head--line-height: 1.25;
   --text-headsub: var(--type-headsub);
   --text-headsub--line-height: 1.25;
+  --text-aside: var(--type-aside);
+  --text-aside--line-height: 1.4;
   --text-heading: var(--type-heading);
   --text-heading--line-height: 1.25;
   --text-choice: var(--type-choice);
