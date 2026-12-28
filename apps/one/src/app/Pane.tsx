@@ -6,7 +6,7 @@ import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
 import { outOfReach, OWN_VIEW } from "../ui/outOfReach.ts"
 import { cn } from "../ui/index.ts"
-import { KeyboardRoom } from "../ui/KeyboardRoom.tsx"
+import { KeyboardRoom, useFieldInSight } from "../ui/KeyboardRoom.tsx"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
 import { capture } from "./capture.ts"
@@ -74,6 +74,7 @@ export const Pane = ({
   }, [late, held])
   const x = motion.value[id]
   const typing = useKeyboardUp()
+  const inSight = useFieldInSight()
   const drag = useDrag({
     value: x,
     axis: "x",
@@ -131,7 +132,7 @@ export const Pane = ({
       {ground === "glass" ? (
         <div aria-hidden="true" className="pane-ground pointer-events-none absolute inset-0" />
       ) : null}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...inSight}>
         <OnScreen value={box.shown && !covered}>
           <Latch closed={covered}>{held ? null : children}</Latch>
         </OnScreen>
