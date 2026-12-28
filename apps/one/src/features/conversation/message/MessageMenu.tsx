@@ -323,25 +323,28 @@ export const MessageMenu = ({
         {content}
       </div>
       {beside?.(open)}
-      <MenuSurface
-        label={t("body.actions")}
-        items={picking ? [] : itemsOf(store, m, pane, mine)}
-        onPick={pick}
-        open={shown}
-        still={() => held.current}
-        // The button that opened it has the focus back, and so does what was opened from the menu; else the message.
-        opener={isPlace(at?.anchor) ? box : (at?.anchor ?? box)}
-        lift={lifts ? content : undefined}
-        onLanded={() => setAway(false)}
-        onGone={() => setAway(false)}
-        onClose={() => {
-          if (!held.current) close()
-        }}
-        anchor={at?.anchor ?? box}
-        align={mine ? "end" : "start"}
-        byKey={at?.byKey ?? false}
-        above={above}
-      />
+      {/* Built when it is first asked for: a chat has hundreds of messages, and a menu opens on few. */}
+      {at === null ? null : (
+        <MenuSurface
+          label={t("body.actions")}
+          items={picking ? [] : itemsOf(store, m, pane, mine)}
+          onPick={pick}
+          open={shown}
+          still={() => held.current}
+          // The button that opened it has the focus back, and so does what was opened from the menu; else the message.
+          opener={isPlace(at.anchor) ? box : (at.anchor ?? box)}
+          lift={lifts ? content : undefined}
+          onLanded={() => setAway(false)}
+          onGone={() => setAway(false)}
+          onClose={() => {
+            if (!held.current) close()
+          }}
+          anchor={at.anchor ?? box}
+          align={mine ? "end" : "start"}
+          byKey={at.byKey}
+          above={above}
+        />
+      )}
     </>
   )
 }
