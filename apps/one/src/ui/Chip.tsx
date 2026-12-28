@@ -45,7 +45,8 @@ export function Chip({
         )}
       >
         {icon ? <Icon name={icon} size={18} /> : null}
-        {own(label)}
+        {/* With a name in it, of any length: what takes it away stays in sight. */}
+        {end ? <span className="max-w-60 min-w-0 truncate">{own(label)}</span> : own(label)}
         {end ? <Icon name={end} size={16} /> : null}
         <Badge shown={!!count} count={count} label={countLabel ?? String(count ?? "")} tone={on ? "accent" : "muted"} />
       </span>

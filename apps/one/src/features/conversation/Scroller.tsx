@@ -15,6 +15,7 @@ import type { Row } from "./MessageList.tsx"
 import { setTabStop } from "./message/tabStop.ts"
 import { ShapeCtx, useGlide } from "./glide.ts"
 import { newestOnScreen } from "./onScreen.ts"
+import { Preview } from "./Preview.tsx"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
@@ -112,6 +113,7 @@ export const Scroller = ({
   onSeen,
   sent = 0,
   wrote = false,
+  early = false,
 }: {
   rows: ReadonlyArray<Row>
   pane: Where
@@ -128,6 +130,9 @@ export const Scroller = ({
   sent?: number
   /** I wrote here before the list was there: it opens at its end, not at the first unread message. */
   wrote?: boolean
+  /** Nothing comes over the messages after them (a Room's pinned line, a Bot's summary): the first unread ones may show while
+   *  the list looks for them. */
+  early?: boolean
 }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   const visible = useVisible()
@@ -140,6 +145,8 @@ export const Scroller = ({
     const unread = rows.findIndex((r) => r.unread)
     return settled || unread < 0 ? null : Math.max(0, unread - 2)
   })
+  /** The first unread row, shown on a phone where it will stand while the list looks for its place. */
+  const preview = web || settled || !early ? -1 : rows.findIndex((r) => r.unread)
   /** Somebody has scrolled. A phone that opens at the first unread message draws no row over the screen before that: each
    *  one it draws there is of another height than guessed, and moves what is being read. */
   const [moved, setMoved] = useState(false)
@@ -583,8 +590,9 @@ export const Scroller = ({
             </ShapeCtx>
           </div>
         </div>
+        {settled || preview < 0 ? null : <Preview rows={rows} from={preview} insets={insets} gap={GAP} />}
       </Fade>
-      {settled ? null : (
+      {settled || preview >= 0 ? null : (
         <div className="absolute inset-0 flex">
           <TalkSkeleton insets={insets} quiet={!web} />
         </div>
@@ -621,6 +629,6 @@ const Fade = ({ children }: { children: ReactNode }) =>
     <div className="talk-fade flex min-h-0 flex-1 flex-col">{children}</div>
   ) : (
     <UI.EdgeFade top={{ size: 72 }} curve="smooth" style={{ flex: 1 }}>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="relative flex min-h-0 flex-1 flex-col">{children}</div>
     </UI.EdgeFade>
   )

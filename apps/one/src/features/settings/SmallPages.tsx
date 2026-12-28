@@ -8,7 +8,7 @@ import { settingsHref } from "../../app/nav.ts"
 import { type AllKey, t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { readPref, writePref } from "../../session/storage.ts"
-import { Choice, Icon, Row, RowGroup, Section } from "../../ui/index.ts"
+import { Choice, Row, RowGroup, Section } from "../../ui/index.ts"
 import { Page } from "./pieces.tsx"
 
 /** The language picked, else the one the server starts people in. */
@@ -54,12 +54,7 @@ const SOURCE = "https://github.com/mi3lix9/nawah"
 export const AboutPage = () => (
   <Page title={t("set.about")} root local>
     <div className="flex flex-col items-center gap-2 py-6">
-      <span
-        aria-hidden="true"
-        className="flex h-18 w-18 items-center justify-center rounded-bubble bg-accent text-accent-ink"
-      >
-        <Icon name="chat" size={36} />
-      </span>
+      <img src="/favicon.svg" alt="" width={72} height={72} className="h-18 w-18" />
       <b className="text-title font-bold">Nawah</b>
     </div>
     <RowGroup>
