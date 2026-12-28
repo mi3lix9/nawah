@@ -60,6 +60,10 @@ Taken while the shipped screens were compared with their mockups (2026-12-28).
 | A Thread on a phone | the Search of its chat in the bar, and My account in "Thread actions"; the mockup has neither | another chat in two taps, my status, notifications and theme in three (F2, F6) |
 | Pages of Group settings on a phone | my photo where the mockup has Search | the same three taps; Search is on the list of the pages, one Back away |
 | Server settings | no "Stay signed in for" | the server doesn't tell it |
+| A chat that loads | its photo and name; no buttons and no message box yet | what I may do there comes with the chat |
+| A rule between two places | "Stop after" is a list in a box | as every other choice of a time |
+| Notifications | no "Sounds in the app" | the app has none of its own |
+| The search of Settings, of Group settings and of the Feed | under what the field is for, chats and Rooms with those words | another chat or Room in two taps from there (F2); before typing nothing is added, those pages are full |
 | Places | "Saved on this phone" in the phone app only | a browser can't watch for places |
 | A task that runs once | day and time are the same control as in the other kinds of start | one way to say when |
 | A Channel just joined | a notice says it, not a line among the Posts | the Posts are the same for everybody |
