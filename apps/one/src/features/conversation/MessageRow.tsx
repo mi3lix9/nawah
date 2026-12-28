@@ -6,6 +6,7 @@ import {
   canIn,
   channelOfConversation,
   directory,
+  growingMarkdown,
   groupMentionHandles,
   groupMentionNames,
   isFromBlocked,
@@ -14,7 +15,6 @@ import {
   messageReceipt,
   messageText,
   packLinkIn,
-  parseMarkdown,
   QUICK_REACTIONS,
   reactedWith,
   rolesOf,
@@ -27,7 +27,7 @@ import {
   whoOf,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { memo, type ReactNode, useEffect, useRef, useState } from "react"
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
@@ -49,7 +49,7 @@ import { openFindIn } from "../shell/findState.ts"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
-import { type MessageActions, type Pane, useMessageActions } from "./message/actions.ts"
+import { type MessageActions, openPack, type Pane, useMessageActions } from "./message/actions.ts"
 import { bubbleClass } from "./message/bubble.ts"
 import { BubbleWords, isLong } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
@@ -135,16 +135,23 @@ const drawing = (m: Message, store: Store, act: MessageActions) => ({
 })
 
 /** The words; a long message starts folded. */
-const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
+const Text = ({ m, store, meta }: { m: Message; store: Store; meta: ReactNode }) => {
   const [folded, setFolded] = useState(() => m.kind === "text" && isLong(m.body) && !unfolded.has(m.id))
+  // The words of a Bot come a few at a time: what stands already is neither read nor drawn again.
+  const [parse] = useState(growingMarkdown)
+  const { conversationId } = m
+  const onHashtag = useCallback((tag: string) => searchTag(conversationId)(tag), [conversationId])
   return (
     <BubbleWords
       body={m.body}
-      blocks={parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)}
+      blocks={parse(bodyWords(m), bodyNames(store, m), m.stickers)}
       meta={meta}
       folded={folded}
       writing={m.streaming}
-      {...drawing(m, store, act)}
+      stickers={m.stickers}
+      onSticker={openPack}
+      mentioned={bodyMentions(store, m)}
+      onHashtag={onHashtag}
       onUnfold={() => {
         unfolded.add(m.id)
         setFolded(false)
@@ -414,7 +421,7 @@ const Talking = (p: MessageRowProps) => {
         ) : m.body === "" ? (
           <span className="flex justify-end">{meta}</span>
         ) : (
-          <Text m={m} store={store} act={act} meta={meta} />
+          <Text m={m} store={store} meta={meta} />
         )}
         {linked ? <div className="mt-1.5 flex min-w-0 flex-col">{linked}</div> : null}
         {reactions}

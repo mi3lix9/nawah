@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { MAX_BODY } from "@nawah/contracts"
 import {
   applyFormat,
+  growingMarkdown,
   highlightMarkdown,
   parseMarkdown,
   type Block,
@@ -404,5 +405,87 @@ describe("applyFormat", () => {
   it("handles CRLF-free multi-line and out-of-range selections without throwing", () => {
     expect(() => applyFormat("abc", { start: 5, end: 9 }, "bold")).not.toThrow()
     expect(() => applyFormat("", { start: 0, end: 0 }, "numbered")).not.toThrow()
+  })
+})
+
+describe("growingMarkdown", () => {
+  const LONG = [
+    "# A title",
+    "Some **bold** words\nand a second line with @everyone and #tag",
+    "- one\n- two\n\n  still two\n- [ ] three",
+    "1. first\n\n2. second",
+    "```ts\nconst a = 1\n\n# not a title\n```",
+    "> a quote\n> goes on",
+    "| a | b |\n|---|---|\n| 1 | 2 |",
+    "A title under a line\n---",
+    "text\n#tag\n1) x\n***\nthe [end](https://example.com)",
+  ].join("\n\n")
+
+  it("gives what parseMarkdown gives, letter by letter", () => {
+    const grow = growingMarkdown()
+    for (let n = 0; n <= LONG.length; n++) {
+      const body = LONG.slice(0, n)
+      expect(grow(body, ["everyone"]), JSON.stringify(body.slice(-20))).toEqual(parseMarkdown(body, ["everyone"]))
+    }
+  })
+
+  it("doesn't take the last block for done when only spaces follow it", () => {
+    const body = "* b c\n\t1. # 2.2.    ==**~~~\n    |-|-|b c~~~\n=  \t"
+    const grow = growingMarkdown()
+    for (let n = 0; n <= body.length; n++) expect(grow(body.slice(0, n))).toEqual(parseMarkdown(body.slice(0, n)))
+  })
+
+  it("does so for any pieces, however they fit together", () => {
+    const pieces = [
+      "#",
+      "# ",
+      "- ",
+      "1. ",
+      "2.",
+      "\n",
+      "\n\n",
+      "  ",
+      "    ",
+      "```",
+      "~~~\n",
+      "> ",
+      "|a|b|\n",
+      "|-|-|",
+      "a",
+      "b c",
+      "**",
+      "---",
+      "=",
+      "<b>",
+      "`",
+      "\t",
+      "[x]",
+      "* ",
+    ]
+    let seed = 7
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    for (let i = 0; i < 300; i++) {
+      const grow = growingMarkdown()
+      let body = ""
+      for (let k = 0; k < 30; k++) {
+        body += pieces[next(pieces.length)]!
+        // As text: comparing the trees this often takes seconds.
+        const [now, whole] = [JSON.stringify(grow(body)), JSON.stringify(parseMarkdown(body))]
+        if (now !== whole) expect(now, JSON.stringify(body)).toBe(whole)
+      }
+    }
+  })
+
+  it("keeps the blocks that are done, and reads again when the words are others", () => {
+    const grow = growingMarkdown()
+    const before = grow(LONG)
+    const after = grow(`${LONG} and on`)
+    expect(after.length).toBe(before.length)
+    expect(after.filter((b, i) => b !== before[i]).length).toBe(1)
+    expect(grow("Something else")).toEqual(parseMarkdown("Something else"))
+    // An address given last reaches the words above it.
+    expect(grow("[a]\n\nb\n\nc\n\nd\n\n[a]: https://example.com")).toEqual(
+      parseMarkdown("[a]\n\nb\n\nc\n\nd\n\n[a]: https://example.com"),
+    )
   })
 })
