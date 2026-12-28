@@ -7,12 +7,25 @@ import { backoff } from "../src/backoff.ts"
 import { forgetLink, saveLinked } from "../src/cli.ts"
 import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
 import { DiscoverError, findT3 } from "../src/discover.ts"
-import { keepLinked } from "../src/nawah.ts"
+import { keepLinked, tagsThreads } from "../src/nawah.ts"
 import { launchdPlist, systemdUnit } from "../src/service.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
 import { CONNECTOR_TOKEN, FakeT3State, freePort, launch, t3Server } from "./fakes.ts"
 
 const tmp = () => Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
+
+describe("tagsThreads", () => {
+  it("says T3 0.1.18 and later tag threads, and gives an unknown version the benefit", () => {
+    expect(["0.1.16", "0.1.17", "0.0.99"].map(tagsThreads)).toEqual([false, false, false])
+    expect(["0.1.18", "0.1.20-beta", "0.2.0", "1.0.0", "unknown"].map(tagsThreads)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ])
+  })
+})
 
 describe("backoff", () => {
   it("doubles from 1 s and stops at 30 s", () => {

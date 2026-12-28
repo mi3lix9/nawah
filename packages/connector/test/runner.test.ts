@@ -171,6 +171,63 @@ describe("runner", () => {
     ),
   )
 
+  it.live("StartTurn with hideInT3 tags the thread before its message, every turn; without it, never", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        const s = session()
+        const hidden = { ...(start("c1") as object), hideInT3: true } as unknown as ConnectorCommand
+        yield* runner.handle(hidden, s.sink)
+        const threadId = s.results[0]?.t3ThreadId as string
+        const kinds = t3.commands.filter((c) => "threadId" in c && c.threadId === threadId).map((c) => c.type)
+        expect(kinds).toEqual(["thread.create", "thread.tag.set", "message.dispatch"])
+        expect(t3.of("thread.tag.set", threadId)[0]).toMatchObject({ tag: "bot", tagged: true })
+        const again = { ...(hidden as object), commandId: "c2", turnId: "t_2", t3ThreadId: threadId }
+        yield* runner.handle(again as unknown as ConnectorCommand, s.sink)
+        expect(t3.of("thread.tag.set", threadId)).toHaveLength(2)
+
+        yield* runner.handle({ ...(start("c3") as object), turnId: "t_3" } as unknown as ConnectorCommand, s.sink)
+        const shown = s.results[2]?.t3ThreadId as string
+        expect(t3.of("thread.tag.set", shown)).toEqual([])
+      }),
+    ),
+  )
+
+  it.live("a tag T3 refuses never fails the turn, and is not tried twice in it", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        t3.failTag = "busy"
+        const s = session()
+        yield* runner.handle({ ...(start("c1") as object), hideInT3: true } as unknown as ConnectorCommand, s.sink)
+        expect(s.results[0]).toMatchObject({ ok: true, error: null })
+        const threadId = s.results[0]?.t3ThreadId as string
+        expect(t3.of("thread.create", threadId)).toHaveLength(1)
+        expect(t3.of("message.dispatch", threadId)).toHaveLength(1)
+      }),
+    ),
+  )
+
+  it.live("HideThreads tags or untags each thread, skips the ones T3 no longer has, and runs twice the same", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        t3.missingThreads.add("gone")
+        const hide = (commandId: string, hidden: boolean) =>
+          Effect.gen(function* () {
+            const s = session()
+            const cmd = { _tag: "HideThreads", commandId, t3ThreadIds: ["a", "gone", "b"], hidden }
+            yield* runner.handle(cmd as unknown as ConnectorCommand, s.sink)
+            return s.results[0]
+          })
+        expect(yield* hide("c1", true)).toMatchObject({ ok: true })
+        expect(yield* hide("c2", true)).toMatchObject({ ok: true })
+        expect(t3.of("thread.tag.set", "a")).toMatchObject([{ tagged: true }, { tagged: true }])
+        expect(yield* hide("c3", false)).toMatchObject({ ok: true })
+        expect(t3.of("thread.tag.set", "b").at(-1)).toMatchObject({ tag: "bot", tagged: false })
+        t3.failTag = "busy"
+        expect(yield* hide("c4", true)).toMatchObject({ ok: false, error: "busy" })
+      }),
+    ),
+  )
+
   it.live("Answer dispatches runtime-request.respond with the answers and no decision", () =>
     withRunner((t3, runner) =>
       Effect.gen(function* () {

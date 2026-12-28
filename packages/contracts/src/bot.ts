@@ -220,6 +220,8 @@ export const Bot = Schema.Struct({
   levelCaps: LevelCaps.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_LEVEL_CAPS))),
   /** While on, only the owner's turns run. */
   paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Its threads stay out of its owner's T3 lists (on by default). A server from before sends no key: on. */
+  hideInT3: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   /** Who it is: tone and character, Markdown. Empty for a Bot made before recipes. */
   soul: Soul.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   /** What it does and how, Markdown. Empty for a Bot made before recipes. */

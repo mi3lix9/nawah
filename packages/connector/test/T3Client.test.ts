@@ -39,6 +39,22 @@ const run = (threadId: string, status: string, extra: Record<string, unknown> = 
 })
 
 describe("T3Client against a fake T3 server", () => {
+  it.live("hideTagged turns T3's hiding on and adds the tag, keeping the others; twice changes nothing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.hiddenThreadTags = ["mine"]
+        expect(yield* t3.hideTagged("bot")).toBe(true)
+        expect([state.hideTaggedThreads, state.hiddenThreadTags]).toEqual([true, ["mine", "bot"]])
+        expect(yield* t3.hideTagged("bot")).toBe(false)
+        expect(state.hiddenThreadTags).toEqual(["mine", "bot"])
+        state.failSettings = true
+        state.hideTaggedThreads = false
+        expect((yield* Effect.flip(t3.hideTagged("bot"))).message).toContain("providers:manage")
+      }),
+    ),
+  )
+
   it.live("lists projects from the shell snapshot", () =>
     Effect.scoped(
       Effect.gen(function* () {

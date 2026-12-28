@@ -45,6 +45,10 @@ export const CAPABILITY_RESUME = "resume-turn"
 export const CAPABILITY_ALL_STEPS = "all-steps"
 /** A connector that answers `DeleteThread`. */
 export const CAPABILITY_DELETE_THREAD = "delete-thread"
+/** A connector that tags the T3 threads of `StartTurn.hideInT3` turns and answers `HideThreads` (T3 0.1.18 and later). */
+export const CAPABILITY_HIDE_THREADS = "hide-threads"
+/** The T3 tag that hides a Bot's threads from T3's lists (T3's `hiddenThreadTags`). */
+export const T3_HIDDEN_TAG = "bot"
 
 /** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
 export const Recipe = Schema.Struct({
@@ -132,6 +136,11 @@ export const ConnectorCommand = Schema.Union([
     maxRuntimeMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
+    /**
+     * Keeps the T3 thread out of T3's lists (`T3_HIDDEN_TAG`). A failed tag never fails the turn. Left out: as it is.
+     * Needs `CAPABILITY_HIDE_THREADS`.
+     */
+    hideInT3: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct("Respond", {
     commandId: CommandId,
@@ -165,6 +174,15 @@ export const ConnectorCommand = Schema.Union([
    * refuses any other, whatever the server says. One that is gone already is fine. Needs `CAPABILITY_DELETE_THREAD`.
    */
   Schema.TaggedStruct("DeleteThread", { commandId: CommandId, t3ThreadId: T3ThreadId }),
+  /**
+   * Hides these T3 threads from T3's lists, or shows them again. Doing it twice changes nothing; one T3 deleted or never
+   * had is fine. Needs `CAPABILITY_HIDE_THREADS`.
+   */
+  Schema.TaggedStruct("HideThreads", {
+    commandId: CommandId,
+    t3ThreadIds: Schema.Array(T3ThreadId),
+    hidden: Schema.Boolean,
+  }),
 ])
 export type ConnectorCommand = typeof ConnectorCommand.Type
 
