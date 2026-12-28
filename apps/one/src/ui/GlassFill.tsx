@@ -8,7 +8,8 @@ import { useThemeScope } from "./theme.ts"
 interface Fill {
   radius?: number
   strong?: boolean
-  /** A small line among the messages, with only the wallpaper behind it: a denser veil and no blur. Android goes through all
+  /** A small line among the messages, with only the wallpaper behind it: a veil that keeps its words at 4.5:1 over
+   *  any photo, and no blur. Android goes through all
    *  that lies behind a blur, and through the blurs in that too: with one in every day and notice a frame took 130 ms and
    *  not 50, and with a Thread beside the Room a second. */
   line?: boolean
@@ -42,7 +43,7 @@ export const GlassFill = ({ radius = 9999, strong = false, line = false }: Fill)
         className="pointer-events-none absolute inset-0"
         style={{
           borderRadius: radius,
-          backgroundColor: `color-mix(in srgb, var(--surface) ${line ? 80 : strong ? 60 : 50}%, transparent)`,
+          backgroundColor: `color-mix(in srgb, var(--surface) ${line ? 90 : strong ? 60 : 50}%, transparent)`,
           borderWidth: 1,
           borderColor: "var(--glass-border)",
         }}
