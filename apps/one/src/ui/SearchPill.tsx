@@ -45,7 +45,7 @@ export function SearchPill({
         placeholder={placeholder}
         // Empty, dir=auto is LTR: follow the page until something is typed.
         dir={value === "" ? undefined : "auto"}
-        className="h-full w-full min-w-0 flex-1 appearance-none bg-transparent text-name text-ink outline-none placeholder:text-muted placeholder:opacity-100"
+        className="h-full w-full min-w-0 flex-1 appearance-none overflow-hidden bg-transparent text-name text-ink outline-none placeholder:text-muted placeholder:opacity-100"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         {...input}
