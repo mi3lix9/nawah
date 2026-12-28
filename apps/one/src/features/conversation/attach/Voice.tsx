@@ -23,12 +23,16 @@ import { release } from "./release" // no extension: the platform file wins
 const web = process.env.ONE_PLATFORM === "web"
 /** Native's hold starts only then, so what was held is this much longer. */
 const HOLD_MS = 200
+/** A microphone that is allowed has started by then. */
+const ASKS_MS = 600
 
 export interface Recording {
   readonly mode: "hold" | "on" | "paused"
   readonly ms: number
   /** How far it slid toward the start. */
   readonly slide: number
+  /** The system still asks whether it may: nothing is recorded yet. */
+  readonly asking: boolean
 }
 
 export interface Voice {
@@ -62,6 +66,7 @@ interface At {
   since: number
   before: number
   slide: number
+  asking: boolean
   pressed: number
   /** Where it was started, by whom: that is where it goes, whatever is open by the time it is ready. */
   readonly place: string
@@ -74,6 +79,7 @@ const IDLE: At = {
   since: 0,
   before: 0,
   slide: 0,
+  asking: false,
   pressed: 0,
   place: "",
   who: null,
@@ -95,7 +101,10 @@ export const useVoice = (on: {
   latest.current = on
   const at = useRef<At>(IDLE)
   const length = () => at.current.before + (at.current.mode === "paused" ? 0 : Date.now() - at.current.since)
-  const show = () => setRec({ mode: at.current.mode, ms: length(), slide: at.current.slide })
+  const show = () => {
+    const { mode, slide, asking } = at.current
+    setRec({ mode, ms: asking ? 0 : length(), slide, asking })
+  }
 
   const running = rec !== null && rec.mode !== "paused"
   useEffect(() => {
@@ -140,10 +149,18 @@ export const useVoice = (on: {
       })
       show()
       haptic("select")
+      // Allowed already, it starts within this; else the system is asking, and nothing is recorded yet.
+      const asks = setTimeout(() => {
+        if (at.current !== mine || !mine.live) return
+        mine.asking = true
+        show()
+      }, ASKS_MS)
       void take.started.then(async (ok) => {
+        clearTimeout(asks)
+        mine.asking = false
         if (ok) {
           // The permission question took its time; the recording starts now.
-          if (at.current === mine && mine.live && Date.now() - now > 1000) mine.since = Date.now()
+          if (at.current === mine && mine.live && Date.now() - now > ASKS_MS) mine.since = Date.now()
           return
         }
         if (at.current === mine) {
@@ -289,7 +306,11 @@ export const RecordingPill = ({ voice, rec }: { voice: Voice; rec: Recording }) 
   )
   if (rec.mode === "hold")
     return (
-      <div role="status" aria-label={t("rec.on")} className="relative flex min-h-13 items-center gap-1 px-2">
+      <div
+        role="status"
+        aria-label={t(rec.asking ? "rec.asking" : "rec.on")}
+        className="relative flex min-h-13 items-center gap-1 px-2"
+      >
         {dot}
         {clock}
         <span
@@ -306,14 +327,14 @@ export const RecordingPill = ({ voice, rec }: { voice: Voice; rec: Recording }) 
     <>
       <PillRow
         icon={paused ? "pause" : "mic"}
-        title={t(paused ? "rec.paused" : "rec.on")}
-        sub={t(paused ? "rec.pausedText" : "rec.onText")}
+        title={t(paused ? "rec.paused" : rec.asking ? "rec.asking" : "rec.on")}
+        sub={t(paused ? "rec.pausedText" : rec.asking ? "rec.askingText" : "rec.onText")}
       />
       <div className="relative flex items-center p-1">
         <IconButton label={t("rec.discard")} icon="trash" onClick={voice.discard} />
-        {paused ? null : dot}
+        {paused || rec.asking ? null : dot}
         {clock}
-        <Bars ms={rec.ms} still={paused} />
+        <Bars ms={rec.ms} still={paused || rec.asking} />
         {paused ? (
           <IconButton label={t("rec.more")} icon="mic" onClick={voice.resume} />
         ) : (
