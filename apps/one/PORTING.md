@@ -118,6 +118,16 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   every frame of a scroll. `PageList` keeps one screen there, whatever a page asks for.
 - **A window that folds gives the rows their new width a frame before the list holds its place** (Android), and nothing can be
   measured in between: `Scroller.tsx` draws that frame without its messages.
+- **A scroller that One draws itself is drawn in every frame of whatever moves** (Android), on the UI thread, also under another
+  page. The stories and folders of the chat list took more than half of that thread's median frame while a chat over them was scrolled.
+  `<KeepLive />` ends that too; `ScrollRow` has it. To find one: `adb shell dumpsys activity <app>` lists a `PeachDrawnSurface`.
+- **`opacity` on words is a layer each** (Android): a screen of messages had thirty. Fainter words are a color (`.talk-small`).
+- **What a row holds and hides is built with it** (Android), and building rows is most of a scroll: a closed menu, the swipe mark
+  and the buttons for a pointer were 22% of the UI thread's time. They are built when they are asked for.
+- **A page of older messages comes only at the list's very start** (Android), where One asks for it. Sooner, or held back so that one
+  page comes at a time, a fling throws the reader 200 to 800 messages up: the fling goes on from the place it had. As it is, up to
+  five pages come at once and a few frames take 30 ms.
+- **`userInitiated` was false in every scroll event of a swipe** (Android emulator): don't build on it.
 - **A row added at the end of a list that stands there is drawn below its edge for one frame** (Android), then the list jumps up to
   it. `scrollToEnd` in a layout effect, a microtask or the next frame doesn't help. To see it: `UI.VirtualList` with `followEnd`
   and enough rows to scroll, add one from a timer, and film it at 60 frames a second.

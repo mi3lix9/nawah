@@ -99,9 +99,6 @@ const GIVE_UP = 4000
 const EDGE = 1
 /** The most a list is held back while a window folds, in ms. */
 const HELD = 300
-/** Android: with fewer rows than this above the screen the next page comes, some three screens before its end. One asks for it
- *  half a screen before, when the rows it keeps above the screen have run out already, and then draws them all in one frame. */
-const AHEAD = process.env.ONE_PLATFORM === "android" ? 40 : 0
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -558,7 +555,6 @@ export const Scroller = ({
                 }}
                 onRange={({ first, end }) => {
                   range.current = { first, end }
-                  if (moved && first < AHEAD) latest.current.onTop?.()
                   // On its way to the first unread message it passes the last ones: nobody saw those.
                   if (!settled) return
                   const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
