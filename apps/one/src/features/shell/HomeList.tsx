@@ -48,6 +48,7 @@ import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
 import { homeTab } from "./tabs.ts"
+import { UnderTabs } from "./UnderTabs.tsx"
 
 const FindPage = later(() => import("./FindPage.tsx").then((m) => m.FindPage))
 
@@ -284,23 +285,26 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               }
               empty={empty}
               end={
-                plain &&
-                !company &&
-                kind === "all" &&
-                folderId === null &&
-                firstRun !== null &&
-                firstRun === me?.person.id ? (
-                  <MoreChats />
-                ) : few && store.home.length === 1 ? (
-                  <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
-                    {t("list.oneHint")}
-                    <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>
-                      {t("list.another")}
-                    </Button>
-                  </div>
-                ) : (
-                  <div style={{ height: "calc(12px + var(--under-tabs, 0px))" }} />
-                )
+                <>
+                  {plain &&
+                  !company &&
+                  kind === "all" &&
+                  folderId === null &&
+                  firstRun !== null &&
+                  firstRun === me?.person.id ? (
+                    <MoreChats />
+                  ) : few && store.home.length === 1 ? (
+                    <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
+                      {t("list.oneHint")}
+                      <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>
+                        {t("list.another")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="h-3" />
+                  )}
+                  <UnderTabs />
+                </>
               }
               style={{ scrollbarWidth: single ? "none" : "thin" }}
               onScrollOffsetChange={(y) => {

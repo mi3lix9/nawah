@@ -35,6 +35,7 @@ import { type FeedItem, useFeeds, usePickFeed } from "./feeds.ts"
 import { ListButton } from "./ListButton.tsx"
 import { OpenFeed } from "./Stream.tsx"
 import { Unread } from "./Unread.tsx"
+import { UnderTabs } from "../shell/UnderTabs.tsx"
 
 const isFolder = (f: FeedItem) => f.id !== null && f.id !== SAVED_FEED
 const newFolder = () => openSheet({ _tag: "EditFolder", folderId: null, preset: emptyDraft(), pick: "include" })
@@ -152,6 +153,7 @@ const Found = ({ query, onGo }: { query: string; onGo: () => void }) => {
           onClick={() => openSheet({ _tag: "FindChannel" })}
         />
       </RowGroup>
+      <UnderTabs />
     </div>
   )
 }

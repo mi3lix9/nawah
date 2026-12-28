@@ -100,14 +100,14 @@ const TabLink = (o: {
   </Link>
 )
 
-/** The tabs of this server, and what a press on one does. One place for every platform's bar. */
+/** The tabs of this server, what is new in them (`badge`: a count to show, `news`: a dot), and what a press on one does. One place for every platform's bar. */
 export const useTabs = (tab: Tab) => {
   const { path, side } = useAddress()
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
   const home = homeTab(store)
   const people = peopleTab(store)
-  const tabs: ReadonlyArray<{ id: Tab; label: string; icon: IconName; badge?: number; dot?: boolean }> = [
+  const tabs: ReadonlyArray<{ id: Tab; label: string; icon: IconName; badge?: number; news?: number }> = [
     { id: "chats", ...home, badge: chatsBadge(store, now) },
     ...(feedTabShown(store)
       ? [
@@ -115,7 +115,7 @@ export const useTabs = (tab: Tab) => {
             id: "feed" as const,
             label: t("feed.title"),
             icon: "megaphone" as const,
-            dot: feedUnread(store, null, now) > 0,
+            news: feedUnread(store, null, now),
           },
         ]
       : []),
@@ -132,6 +132,9 @@ export const useTabs = (tab: Tab) => {
   return { tabs, again }
 }
 
+/** How much of the list the bar covers: ours stands under it. (An iPhone's lies over it: TabBar.ios.tsx.) */
+export const useTabsOver = (_shown: boolean): number => 0
+
 /** `stacked`: icons over each other, in the strip of a closed list. */
 export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }) => {
   const { tabs, again } = useTabs(tab)
@@ -144,7 +147,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       )}
     >
       <div className={cn("flex min-w-0 flex-1", stacked ? "flex-col" : "h-bar")}>
-        {tabs.map(({ id, icon, badge, dot, label }) => (
+        {tabs.map(({ id, icon, badge, news, label }) => (
           <TabLink
             key={id}
             stacked={stacked}
@@ -153,7 +156,7 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
             active={tab === id}
             icon={<Icon name={icon} size={22} />}
             {...(badge === undefined ? {} : { badge })}
-            {...(dot === undefined ? {} : { dot })}
+            dot={(news ?? 0) > 0}
             onAgain={(e) => void (again() && e.preventDefault())}
           />
         ))}
