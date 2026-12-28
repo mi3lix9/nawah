@@ -39,6 +39,7 @@ import { FLAG_GROUPS, flagWords } from "./flags.ts"
 import { Lead, LookOnly, Page, Waiting } from "./Page.tsx"
 import { PeoplePick, useMembersById } from "./PeoplePick.tsx"
 import { SavedField } from "./SavedField.tsx"
+import { RADIOS } from "../../../ui/radio.ts"
 
 export const RolePage = ({ view, roleId }: { view: GroupView; roleId: string }) => {
   const { roles, failed, retry } = useRoleList(view.group.id)
@@ -233,7 +234,7 @@ const Colors = ({ value, onPick }: { value: string | null; onPick: (key: string 
     onPick(k === "none" ? null : k)
   })
   return (
-    <div role="radiogroup" aria-label={t("gs.color")} className="flex flex-wrap px-1">
+    <div role={RADIOS} aria-label={t("gs.color")} className="flex flex-wrap px-1">
       {keys.map((k, i) => (
         <button
           key={k}

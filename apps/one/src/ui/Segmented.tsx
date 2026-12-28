@@ -3,7 +3,7 @@ import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { press } from "./press.ts"
 import { own } from "./own.tsx"
-import { useRadios } from "./radio.ts"
+import { RADIOS, useRadios } from "./radio.ts"
 
 export interface Segment<V extends string> {
   readonly value: V
@@ -39,7 +39,7 @@ export function Segmented<V extends string>({
   )
   return (
     <div
-      role={tabs ? "tablist" : "radiogroup"}
+      role={tabs ? "tablist" : RADIOS}
       aria-label={label}
       className={cn("flex min-w-0 overflow-x-auto rounded-pill bg-field p-1", className)}
     >

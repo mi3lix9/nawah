@@ -51,6 +51,7 @@ import {
 } from "./edit.ts"
 import { ModeChoice, ThemeGrid, Tile, useScheme } from "./parts.tsx"
 import { RangeInput } from "./RangeInput"
+import { RADIOS } from "../../../ui/radio.ts"
 
 /** A chat as it looks now. */
 const Live = () => {
@@ -112,7 +113,7 @@ const Swatches = ({
     <div className="flex flex-col gap-1 p-3">
       <h3 className="m-0 text-sub font-semibold">{label}</h3>
       <div className="flex flex-wrap gap-1">
-        <div role="radiogroup" aria-label={label} className="contents">
+        <div role={RADIOS} aria-label={label} className="contents">
           {list.map((s, i) => (
             <button
               key={s.value}
@@ -315,7 +316,7 @@ const WallpaperPart = () => {
   return (
     <Section title={t("wallpaper")}>
       <div
-        role="radiogroup"
+        role={RADIOS}
         aria-label={t("wallpaper")}
         className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2 px-1"
       >

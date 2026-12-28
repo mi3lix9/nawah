@@ -42,6 +42,7 @@ import { BOT_COLOR, useLook } from "../shell/avatars.tsx"
 import { ModelsNote, runSetting } from "./BotFields.tsx"
 import { useAllGroups } from "./parts.tsx"
 import { Shown } from "./TemplateText.tsx"
+import { RADIOS } from "../../ui/radio.ts"
 
 interface StepProps {
   readonly form: NewBotForm
@@ -89,7 +90,7 @@ export const JobStep = ({ form, set, next, titleRef, gallery }: StepProps & { ga
         error={asked && empty ? t("newBot.need.job") : null}
       />
       <Heading>{t("newBot.ideas")}</Heading>
-      <div role="radiogroup" aria-label={t("newBot.ideas")} className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+      <div role={RADIOS} aria-label={t("newBot.ideas")} className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
         {IDEAS.map(([key, icon], i) => (
           <button
             key={key}

@@ -1,9 +1,12 @@
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { useRef } from "react"
 
+/** The role around radios. On iOS a `radiogroup` is one thing to VoiceOver, and the radios in it can't be reached (One 3.11.1). */
+export const RADIOS: "radiogroup" | "group" = process.env.ONE_PLATFORM === "ios" ? "group" : "radiogroup"
+
 /**
  * The keyboard of a radio group drawn as buttons: one Tab stop, and the arrow keys move and pick (sideways ones in
- * the reading direction). Spread `radio(i)` on each option's button, inside `role="radiogroup"`.
+ * the reading direction). Spread `radio(i)` on each option's button, inside `role={RADIOS}`.
  */
 export const useRadios = <V extends string>(values: ReadonlyArray<V>, value: V | null, pick: (value: V) => void) => {
   const refs = useRef<Array<HTMLButtonElement | null>>([])

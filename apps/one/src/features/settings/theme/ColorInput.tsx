@@ -3,6 +3,7 @@ import { themeName } from "@nawah/client"
 import { PRESETS } from "@nawah/ui/theme"
 import { useState } from "react"
 import { cn, Icon, press, Sheet, useRadios } from "../../../ui/index.ts"
+import { RADIOS } from "../../../ui/radio.ts"
 
 /** The ready themes' buttons and wallpapers: every one already goes with the rest of the app. */
 const COLORS: ReadonlyArray<readonly [value: string, name: string]> = PRESETS.flatMap((p) => [
@@ -39,7 +40,7 @@ export const ColorInput = ({
         <span className="block h-full w-full rounded-tight" style={{ background: value }} />
       </button>
       <Sheet open={open} onCancel={() => setOpen(false)} label={label} title={label}>
-        <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2 p-3">
+        <div role={RADIOS} aria-label={label} className="flex flex-wrap gap-2 p-3">
           {COLORS.map(([c, name], i) => (
             <button
               key={c}

@@ -23,6 +23,7 @@ import { Tick } from "../../../ui/Check.tsx"
 import { press, pressRow, ringInside } from "../../../ui/press.ts"
 import { SwitchMark } from "../../../ui/Switch.tsx"
 import { ownerOf } from "../turn/steps.ts"
+import { RADIOS } from "../../../ui/radio.ts"
 
 /** The bar of a Bot window: Back when there is a page before, its title, and Close. */
 export const WindowBar = ({ title, back, end }: { title: string; back: (() => void) | null; end?: ReactNode }) => (
@@ -307,7 +308,7 @@ export const RadioRows = <V extends string>({
     },
   )
   return (
-    <div role="radiogroup" aria-label={label} className={box}>
+    <div role={RADIOS} aria-label={label} className={box}>
       {options.map((o, i) => (
         <button key={o.value} {...radio(i)} className={rowPress}>
           <Words title={o.title} sub={o.sub} />
@@ -341,7 +342,7 @@ export const PictureCards = <V extends string>({
   const three = options.length > 2
   return (
     <div
-      role="radiogroup"
+      role={RADIOS}
       aria-label={label}
       className={cn("grid gap-3", three ? "grid-cols-3 max-md:grid-cols-1" : "grid-cols-2")}
     >
@@ -398,7 +399,7 @@ export const Chips = <V extends string>({
     pick,
   )
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
+    <div role={RADIOS} aria-label={label} className="flex flex-wrap gap-2">
       {options.map(([v, words], i) => (
         <button
           key={v}

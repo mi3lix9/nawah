@@ -22,6 +22,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, useRadios, useToast } from "../../ui/index.ts"
 
 import { PersonAvatar } from "../shell/avatars.tsx"
+import { RADIOS } from "../../ui/radio.ts"
 
 // ---- Data: each call applies its answer with @nawah/client's appliers --------------------------------
 
@@ -61,7 +62,7 @@ export const Segmented = ({
   return (
     <div className="flex flex-col gap-1.5 text-sub font-medium">
       <span>{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-control bg-surface-2 p-1">
+      <div role={RADIOS} aria-label={label} className="flex gap-1 rounded-control bg-surface-2 p-1">
         {options.map((x, i) => (
           <button
             key={x.value}
