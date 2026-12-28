@@ -91,7 +91,7 @@ const COMING = { top: 0, bottom: 68 }
 /** Calls `ready` when the page may be drawn; returns how to call that off. */
 const whenSettled = (ready: () => void) => {
   if (!web || reducedMotion()) {
-    const timer = setTimeout(ready, web ? fadeMs : SETTLING)
+    const timer = setTimeout(ready, reducedMotion() ? fadeMs : SETTLING)
     return () => clearTimeout(timer)
   }
   // The first frame hands the slide over; from the second on the page can take its time.
