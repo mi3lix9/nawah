@@ -105,7 +105,6 @@ export const AddPerson = ({
                     </button>
                     {isContact(store, p.person.id) ? null : (
                       <Button
-                        aria-label={t("con.addName", { name: iso(name) })}
                         busy={adding === p.person.id}
                         onClick={() => {
                           setAdding(p.person.id)
@@ -113,6 +112,7 @@ export const AddPerson = ({
                         }}
                       >
                         {t("prof.add")}
+                        <span className="sr-only">{` ${iso(name)}`}</span>
                       </Button>
                     )}
                   </li>

@@ -80,6 +80,8 @@ test(
         app,
         `const bar = main.querySelector("[data-topbar]").getBoundingClientRect().bottom; const e = ${id ? `all.find((x) => x.dataset.messageId === "${id}")` : "all.find((x) => x.getBoundingClientRect().top > bar)"}; return e ? { id: e.dataset.messageId, y: e.getBoundingClientRect().top - bar } : null`,
       )
+    // Once it stands still: the chat is still coming in, and moves by some pixels.
+    await sleep(SLIDE)
     const was = (await top())!
     for (const [w, h] of [
       [1024, 768],

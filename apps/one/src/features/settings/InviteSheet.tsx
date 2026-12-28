@@ -98,7 +98,8 @@ export const InviteSheet = ({ open, onClose }: { open: boolean; onClose: () => v
         {failed ? (
           <Failed onRetry={() => void load()} />
         ) : (
-          <div className="flex flex-col gap-2 px-2 pb-2">
+          // While the link loads nothing here can be pressed: then the text itself takes the focus, so the keys can scroll it.
+          <div tabIndex={link === null ? 0 : -1} className="flex flex-col gap-2 px-2 pb-2 outline-none">
             <Lead className="px-2">{t("invite.lead")}</Lead>
             <div className="mx-1 flex flex-col items-center gap-3 rounded-control bg-field p-3">
               {link === null ? <Skeleton className="h-44 w-44" /> : <QrCode text={link} label={t("ch.qr")} />}

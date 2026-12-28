@@ -7,7 +7,7 @@ import { t } from "../../../i18n.ts"
 import { BotTag, cn } from "../../../ui/index.ts"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
-import { reach } from "./reach.ts"
+import { reachName } from "./reach.ts"
 
 /** Opens their profile; resting a mouse on it shows their card. */
 export const SenderButton = ({
@@ -48,8 +48,11 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
   const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
   return (
-    <div data-sender="" className="mb-px flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold">
-      <SenderButton who={who} act={act} className={cn("relative min-h-6 min-w-0", reach)}>
+    <div
+      data-sender=""
+      className="relative z-1 mb-px flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold"
+    >
+      <SenderButton who={who} act={act} className={cn("relative min-h-6 min-w-hit text-start", reachName)}>
         <span
           dir="auto"
           className={cn("block truncate hover:underline", who.bot && "text-bot")}

@@ -66,7 +66,7 @@ export const List = ({ label, children }: { label?: string; children: ReactNode 
   </ul>
 )
 
-export const rowClass = "flex w-full items-center gap-3 px-3.5 py-2.5 text-start text-sm max-md:min-h-12"
+export const rowClass = "flex w-full items-center gap-3 px-3.5 py-2.5 text-start text-sm min-h-hit max-md:min-h-12"
 
 /** An icon in a small tile, at a row's start. */
 export const Tile = ({ icon }: { icon: IconName }) => (

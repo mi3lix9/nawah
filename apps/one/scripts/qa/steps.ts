@@ -1,6 +1,6 @@
 // Opens a line of the inventory the way a person does. `how` is an address, then steps, split by " > ":
 //   Label            press the control with that name (its start is enough); in Arabic its Arabic name
-//   Label ?          only when the next step's control isn't there yet (a menu that a wider window has open)
+//   Label ?          only when what the next steps press isn't there yet (a menu that a wider window has open)
 //   right Label      its context menu, by the right button
 //   message words    the menu of the message with these words
 //   hover Label      the pointer on it, for what shows only then
@@ -84,12 +84,20 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     await tab.run("qa.pressed.push(qa.next)")
     await tab.click(at.x, at.y, button)
   }
+  const selector = (css: string) => `qa.first(${JSON.stringify(css)})`
   for (const [i, wanted] of steps.entries()) {
     if (wanted.startsWith("init ")) continue
     const step = wanted.replace(/ \?$/, "")
-    if (step !== wanted && (await tab.run(`${named(steps[i + 1]!)} !== null`))) continue
+    if (step !== wanted) {
+      // Up to the first step that isn't optional: is one of their controls there already?
+      const rest = steps.slice(i + 1)
+      const next = rest.slice(0, rest.findIndex((x) => !x.endsWith(" ?")) + 1).map((x) => x.replace(/ \?$/, ""))
+      const there = next.map((x) =>
+        x.startsWith("css ") ? selector(x.replace(/^css (right )?/, "")) : named(x.replace(/^right /, "")),
+      )
+      if (await tab.run(`[${there.join(", ")}].some(Boolean)`)) continue
+    }
     const { verb, rest } = parse(step)
-    const selector = (css: string) => `qa.first(${JSON.stringify(css)})`
     if (verb === "press") await press(named(rest))
     else if (verb === "message") await press(`qa.message(${JSON.stringify(rest)})`, "right")
     else if (verb === "right") await press(named(rest), "right")
