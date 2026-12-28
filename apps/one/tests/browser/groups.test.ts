@@ -404,3 +404,22 @@ test(
   },
   LONG,
 )
+
+test(
+  "with reduced motion a page of Group settings leaves the list at its top when its row is in sight",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await app.view.navigate(await app.read<string>("return location.origin + '/g/g_team/settings/roles?fake=1'"))
+    await until("the list", () => app.has("Banned people"))
+    await sleep(SLIDE)
+    expect(
+      await app.read<number>(
+        'return [...document.querySelectorAll("[aria-current]")].map((e) => e.closest(".overflow-y-auto")?.scrollTop ?? 0).reduce((a, b) => Math.max(a, b), 0)',
+      ),
+    ).toBe(0)
+  },
+  LONG,
+)

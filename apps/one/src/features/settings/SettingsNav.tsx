@@ -4,12 +4,23 @@ import { type AllKey, iso, t } from "../../i18n.ts"
 import type { ServerInfo } from "@nawah/contracts"
 import { isWorkspace, stickerLibrary, type Store } from "@nawah/client"
 import { Link } from "one"
-import { type ReactNode, type Ref, useEffect, useState } from "react"
+import { type ReactNode, type Ref, useState } from "react"
 import { navigate, settingsHref, type SettingsPage, settingsRoute, settingsRow, useAppRoute } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Empty, type IconName, KeepLive, press, Row, RowGroup, SearchPill, Section } from "../../ui/index.ts"
+import {
+  cn,
+  Empty,
+  type IconName,
+  KeepLive,
+  press,
+  Row,
+  RowGroup,
+  SearchPill,
+  Section,
+  useRowInSight,
+} from "../../ui/index.ts"
 import { feedTabShown } from "@nawah/client"
 import { formatNumber, locale } from "@nawah/ui/i18n"
 import { serverLabel } from "../auth/ServerSheet.tsx"
@@ -265,10 +276,7 @@ export const SettingsNav = () => {
   // Beside the list, plain /settings shows Profile.
   const current = route && !single ? settingsRow(shownOf(route.page)) : null
   // A page opened from a link or from My account: its row comes into view.
-  useEffect(() => {
-    const row = top.current?.querySelector?.('[aria-current="page"]')
-    row?.scrollIntoView?.({ block: "nearest" })
-  }, [top, current])
+  useRowInSight(top, current)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* No photo of mine beside the search: my card is right under it. */}
