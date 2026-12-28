@@ -98,8 +98,8 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
           {/* On a phone always a line of its own: beside the replies it would stand there in one Post and not in the next. */}
           <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5 @md:basis-auto">
             <span>
-              <bdi>{who.name}</bdi>
-              {` · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
+              {/* `<bdi>` does nothing on Android. */}
+              {`${iso(who.name)} · ${rowTime(post.lastReplyAt ?? post.createdAt, Date.now())}`}
             </span>
             {fresh ? (
               <span className="rounded-pill bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-text">

@@ -26,7 +26,7 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { haptic } from "../../../motion/index.ts"
 import { useSession } from "../../../session/provider.tsx"
-import { Button, Choice, cn, Icon, type IconName, press, Sheet } from "../../../ui/index.ts"
+import { apart, Button, Choice, cn, Icon, type IconName, press, Sheet } from "../../../ui/index.ts"
 import { ShapeCtx } from "../../conversation/glide.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadBotPlaces } from "../settings/Groups.tsx"
@@ -223,7 +223,7 @@ const Answered = ({
         {about ? (
           <>
             {" · "}
-            <bdi>{about}</bdi>
+            <bdi>{apart(about)}</bdi>
           </>
         ) : null}
         {a?.decidedAt ? ` · ${timeLabel(a.decidedAt)}` : null}
