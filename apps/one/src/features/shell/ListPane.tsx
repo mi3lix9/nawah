@@ -9,6 +9,7 @@ import { cn } from "../../ui/index.ts"
 import { ContactsList } from "../contacts/ContactsList.tsx"
 import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
+import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { TabBar } from "./TabBar.tsx"
 import type { Tab } from "./tabs.ts"
 import { later } from "../../app/later.tsx"
@@ -50,8 +51,8 @@ export const ListPane = ({
         {/* Under another tab it is clear too: Android draws the fields and icons of what is only invisible. */}
         {/* The strip clips the list, laid out at its full width: nothing reflows, so its scroll stays. */}
         <div
-          className={cn("flex min-h-0 flex-1 flex-col", !chats && "invisible absolute inset-0 opacity-0")}
-          inert={!chats}
+          className={cn("flex min-h-0 flex-1 flex-col", OWN_VIEW, !chats && "invisible absolute inset-0 opacity-0")}
+          {...outOfReach(!chats)}
           data-rail={strip ? "" : undefined}
           style={strip ? { width } : {}}
         >

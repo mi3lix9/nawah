@@ -4,7 +4,7 @@ import { type ReactNode, startTransition, useEffect, useState } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
-import { hiddenFromReader } from "../ui/hiddenFromReader.ts"
+import { outOfReach, OWN_VIEW } from "../ui/outOfReach.ts"
 import { cn } from "../ui/index.ts"
 import { KeyboardRoom } from "../ui/KeyboardRoom.tsx"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
@@ -92,10 +92,10 @@ export const Pane = ({
       data-pane={id}
       aria-label={label}
       tabIndex={-1}
-      inert={!box.shown || covered}
-      {...hiddenFromReader(!box.shown || covered)}
+      {...outOfReach(!box.shown || covered)}
       className={cn(
         "absolute flex min-h-0 flex-col outline-none",
+        OWN_VIEW,
         !single && (card || ground === "inside") && "overflow-hidden",
         card && "pane-card",
         single && moving && id !== "list" && "pane-lifted",

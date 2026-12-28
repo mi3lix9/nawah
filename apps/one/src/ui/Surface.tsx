@@ -16,6 +16,7 @@ import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
 import { useNoticePlace } from "./noticePlace.ts"
 import { NOTICE, Notices, useNotices } from "./Notices.tsx"
+import { outOfReach, OWN_VIEW } from "./outOfReach.ts"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
 import { useKeyScroll } from "./useKeyScroll.ts"
@@ -281,7 +282,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             role={p.role ?? "dialog"}
             aria-modal
             {...(holds ? { "aria-owns": noticesId } : {})}
-            inert={covered}
+            {...outOfReach(covered)}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
@@ -300,6 +301,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
                 : beside
                   ? "w-95 max-w-[calc(100%-24px)] rounded-card"
                   : "max-h-full max-w-140 rounded-card",
+              OWN_VIEW,
               p.className,
             )}
           >

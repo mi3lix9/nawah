@@ -25,7 +25,8 @@ import { reducedMotion } from "../../motion/index.ts"
 import { StoreGate } from "../../session/gate.tsx"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { sameForChat } from "../../session/rowParts.ts"
-import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
+import { cn, Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
+import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
@@ -256,8 +257,8 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       {finding ? <FindPage now={now} /> : null}
       {/* Under the search the list stays, with its place. */}
       <div
-        className={finding ? "invisible absolute inset-0 opacity-0" : "flex min-h-0 flex-1 flex-col"}
-        inert={finding}
+        className={cn(OWN_VIEW, finding ? "invisible absolute inset-0 opacity-0" : "flex min-h-0 flex-1 flex-col")}
+        {...outOfReach(finding)}
       >
         {rail ? null : <DndBar />}
         {rail ? null : <ConnectionBar />}
