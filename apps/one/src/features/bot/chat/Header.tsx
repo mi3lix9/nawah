@@ -154,13 +154,23 @@ export const BotHeader = ({
         }
         photo={<BotAvatar bot={b.bot} size={40} live dot={status.state} />}
         title={b.bot.displayName}
-        tag={<BotTag />}
-        sub={
-          <span role="status" aria-live="polite">
-            {thread === null
-              ? botStateWords(status.state, status.detail)
-              : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}
+        // On the narrowest phones it stands before the status, or beside Stop it leaves the name one letter.
+        tag={
+          <span className="flex shrink-0 max-[359px]:hidden">
+            <BotTag />
           </span>
+        }
+        sub={
+          <>
+            <span className="me-1.5 hidden max-[359px]:inline">
+              <BotTag />
+            </span>
+            <span role="status" aria-live="polite">
+              {thread === null
+                ? botStateWords(status.state, status.detail)
+                : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}
+            </span>
+          </>
         }
         onOpen={openBot}
         openLabel={settingsLabel}

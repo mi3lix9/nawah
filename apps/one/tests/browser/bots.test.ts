@@ -541,3 +541,22 @@ test("a turn that waits for an Approval shows no writing cursor", async () => {
   await until("the Approval", () => app.has("Allow once"))
   expect(await app.read<number>('return document.querySelectorAll(".turn-caret").length')).toBe(0)
 }, 90_000)
+
+test("on the narrowest phone a Bot that waits for me still has its whole name, and the word Bot", async () => {
+  const app = await open("/", 320, 640)
+  await app.tap("Atlas")
+  await sleep(SLIDE)
+  await app.tap("New Thread")
+  await sleep(300)
+  await say(app, "check the site")
+  await shows(app, "Can I run this command on")
+  const bar = () =>
+    app.read<{ whole: boolean; tags: number; line: boolean }>(
+      `const bar = pane("main").querySelector("[data-topbar]"); const all = [...bar.querySelectorAll("*")]
+      const name = all.find((e) => e.children.length === 0 && e.textContent === "Atlas")
+      const tags = all.filter((e) => e.children.length === 0 && e.textContent === "Bot" && e.checkVisibility())
+      let cut = name; while (cut !== bar && getComputedStyle(cut).textOverflow !== "ellipsis") cut = cut.parentElement
+      return { whole: cut.scrollWidth <= cut.clientWidth, tags: tags.length, line: tags[0]?.getBoundingClientRect().top >= name.getBoundingClientRect().bottom - 4 }`,
+    )
+  await comes(async () => JSON.stringify(await bar()), JSON.stringify({ whole: true, tags: 1, line: true }))
+}, 90_000)
