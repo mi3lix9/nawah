@@ -23,7 +23,8 @@ export const Parts = ({
   const [first = "", ...rest] = text.split(DOT)
   if (web || rest.length === 0)
     return (
-      <span dir={dir} className={cn("truncate", className)}>
+      // As wide as its line, natively: a line that picks its own direction stands on the page's side then (native.css).
+      <span dir={dir} className={cn("truncate", !web && "block", className)}>
         {after && rest.length > 0 ? (
           <>
             {first}

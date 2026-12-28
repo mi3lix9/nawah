@@ -591,7 +591,7 @@ const Playing = ({
                 >
                   <OwnerAvatar owner={owner} size={36} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <b dir="auto" className="truncate text-sub leading-tight font-semibold">
+                    <b dir="auto" className="block truncate text-sub leading-tight font-semibold">
                       {name}
                     </b>
                     <span className="flex min-w-0 items-center gap-1 text-meta leading-tight">

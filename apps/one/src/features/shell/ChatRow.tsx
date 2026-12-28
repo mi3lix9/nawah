@@ -154,7 +154,7 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
               // "Atlas waits for your OK" is our sentence, not the name's: the page's direction. What someone wrote has
               // its own, so it is cut at its end and never at its start.
               dir={preview.tone === "warn" ? undefined : "auto"}
-              className="min-w-0 truncate"
+              className="min-w-0 flex-1 truncate"
             >
               {said.words}
             </span>
