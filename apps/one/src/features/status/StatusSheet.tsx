@@ -92,7 +92,7 @@ export const StatusSheet = ({ open, onClose }: { open: boolean; onClose: () => v
               on={s.emoji === x.emoji && s.text === t(x.text)}
               onClick={() => set({ emoji: x.emoji, text: t(x.text), clearAfter: x.clearAfter, dnd: x.dnd })}
             >
-              {x.emoji} {t(x.text)}
+              {`${x.emoji} ${t(x.text)}`}
             </ChipButton>
           ))}
         </div>

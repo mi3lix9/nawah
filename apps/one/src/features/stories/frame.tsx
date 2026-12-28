@@ -45,12 +45,13 @@ export const HINT = "placeholder:text-stage-hint placeholder:opacity-100"
 /** A field and a soft button on black. */
 export const FIELD = `bg-[color-mix(in_srgb,var(--stage-ink)_16%,var(--stage))] text-stage-ink ${HINT}`
 
-const ANDROID = process.env.ONE_PLATFORM === "android"
+const NATIVE = process.env.ONE_PLATFORM !== "web"
 /** The field's own hint, or none where `StageHint` draws it. */
-export const hintOf = (words: string) => (ANDROID ? {} : { placeholder: words })
-/** Android draws every placeholder in the system's grey, unreadable here (One 3.11.1): this lies over the empty field. */
+export const hintOf = (words: string) => (NATIVE ? {} : { placeholder: words })
+/** Android draws every placeholder in the system's grey, unreadable here, and iOS never in the middle (One 3.11.1): this
+ *  lies over the empty field. */
 export const StageHint = ({ words, value, className }: { words: string; value: string; className: string }) =>
-  ANDROID && value === "" ? (
+  NATIVE && value === "" ? (
     <span aria-hidden="true" className={cn("pointer-events-none absolute text-stage-hint", className)}>
       {words}
     </span>
