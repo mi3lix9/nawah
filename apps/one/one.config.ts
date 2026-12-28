@@ -17,6 +17,7 @@ export default {
         width: 200,
         dark: { backgroundColor: "#0a0a0a" },
       },
+      ios: { bundleId: "app.nawah.one" },
       android: {
         applicationId: "app.nawah.one",
         // Padded for the shape each phone cuts; the plain mark is for themed icons.
