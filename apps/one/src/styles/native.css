@@ -54,6 +54,10 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+/* What stands on the fill is over it: iOS draws an absolute box over a plain one beside it, as CSS says. */
+[data-glass] > :not(.absolute) {
+  position: relative;
+}
 
 /* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Down at once, back on the `snappy` spring. */
 .side-row:active:not([aria-current="page"]),
