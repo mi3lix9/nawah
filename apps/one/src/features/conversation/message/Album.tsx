@@ -70,11 +70,13 @@ const Tile = ({
   onOpen: () => void
 }) => {
   const { url, failed, insecure, retry } = useMedia(m.id)
+  const length = m.kind === "video" && m.durationMs !== null ? formatDuration(m.durationMs) : null
+  const name = length === null ? label : `${label}, ${length}`
   return (
     <button
       ref={place as never}
       type="button"
-      aria-label={insecure ? t("see.insecure") : failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : label}
+      aria-label={insecure ? t("see.insecure") : failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : name}
       className="relative overflow-hidden bg-surface-2 focus-visible:-outline-offset-2"
       style={size}
       onClick={failed ? retry : onOpen}
@@ -94,9 +96,9 @@ const Tile = ({
       {m.kind === "video" && !failed ? (
         <>
           <PlayMark />
-          {m.durationMs !== null ? (
+          {length !== null ? (
             <span className="absolute start-2 bottom-2 rounded-pill bg-[color-mix(in_srgb,var(--stage)_60%,transparent)] px-1.5 py-0.5 text-tiny font-semibold text-stage-ink tabular-nums">
-              {formatDuration(m.durationMs)}
+              {length}
             </span>
           ) : null}
         </>

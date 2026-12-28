@@ -838,3 +838,24 @@ test(
   },
   LONG,
 )
+
+test("the button beside a wide message of mine has 44 to press, clear of the strip that takes a swipe back", async () => {
+  for (const width of [390, 320]) {
+    const app = await open("/", width, 844)
+    await openChat(app, "Hussein Al-Hakim")
+    await app.read('pane("main").querySelector("[contenteditable]").focus()')
+    await type(app, "A message that is long enough to take all of the width there is for one, and then some more words")
+    await app.key("Enter")
+    await until("my message", () => inChat<boolean>(app, 'return msgWith("some more words") !== undefined'))
+    const reach = () =>
+      inChat<number>(
+        app,
+        `const row = msgWith("some more words"), b = [...row.parentElement.closest(".talk-row, [data-side]")?.querySelectorAll("button") ?? row.querySelectorAll("button")].find((e) => e.getAttribute("aria-label") === "React")
+        if (!b) return 0
+        const r = b.getBoundingClientRect(), y = r.y + r.height / 2; let n = 0
+        for (let x = 0; x < innerWidth; x++) if (b.contains(document.elementFromPoint(x, y))) n++
+        return n`,
+      )
+    await comes(async () => (await reach()) >= 44, true)
+  }
+}, 90_000)

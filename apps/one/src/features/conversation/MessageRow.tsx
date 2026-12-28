@@ -520,7 +520,8 @@ const Talking = (p: MessageRowProps) => {
             beside={(open) => (
               <span
                 data-beside=""
-                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse", !stay && "talk-beside")}
+                // Beside a wide one of mine they stand at the window's edge: clear of the strip that takes a swipe back.
+                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse ps-1.5", !stay && "talk-beside")}
               >
                 {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
                 {(narrow || inThread) && !asked ? null : (
