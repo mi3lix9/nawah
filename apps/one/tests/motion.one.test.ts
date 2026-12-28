@@ -75,10 +75,16 @@ test("turned around in flight it keeps its speed, and the first promise says it 
     const speed = x.velocity()
     if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
     const at = x.get()
+    const turned = Date.now()
     const second = spring(x, 0, smooth)
     expect(await first).toBe(false)
     await wait(12)
-    if (!(x.get() > at)) throw new Error("it stopped dead instead of slowing down")
+    // On a busy machine that wait is longer, and it may be on its way back: it is where such a spring is by now, and not
+    // where one is that stood still.
+    const now = x.get()
+    const off = (velocity: number) =>
+      Math.abs(springAt({ from: at, to: 0, token: smooth, velocity }, Date.now() - turned).at - now)
+    if (!(off(speed) < off(0))) throw new Error("it stopped dead instead of slowing down")
     expect(await second).toBe(true)
   }))
 

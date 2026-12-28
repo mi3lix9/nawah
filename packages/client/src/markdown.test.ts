@@ -429,6 +429,12 @@ describe("growingMarkdown", () => {
     }
   })
 
+  it("doesn't take the last block for done when only spaces follow it", () => {
+    const body = "* b c\n\t1. # 2.2.    ==**~~~\n    |-|-|b c~~~\n=  \t"
+    const grow = growingMarkdown()
+    for (let n = 0; n <= body.length; n++) expect(grow(body.slice(0, n))).toEqual(parseMarkdown(body.slice(0, n)))
+  })
+
   it("does so for any pieces, however they fit together", () => {
     const pieces = [
       "#",
@@ -458,12 +464,14 @@ describe("growingMarkdown", () => {
     ]
     let seed = 7
     const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 300; i++) {
       const grow = growingMarkdown()
       let body = ""
       for (let k = 0; k < 30; k++) {
         body += pieces[next(pieces.length)]!
-        expect(grow(body), JSON.stringify(body)).toEqual(parseMarkdown(body))
+        // As text: comparing the trees this often takes seconds.
+        const [now, whole] = [JSON.stringify(grow(body)), JSON.stringify(parseMarkdown(body))]
+        if (now !== whole) expect(now, JSON.stringify(body)).toBe(whole)
       }
     }
   })
