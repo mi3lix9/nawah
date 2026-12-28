@@ -24,6 +24,7 @@ import {
   SearchPill,
   useToast,
 } from "../../ui/index.ts"
+import { Places, useFoundPlaces } from "../shell/Places.tsx"
 import { ringInside } from "../../ui/press.ts"
 import { useHeight } from "../conversation/useHeight.ts"
 import { MyPhotoButton } from "../settings/AccountSheet.tsx"
@@ -117,7 +118,8 @@ const FeedMenu = () => {
 }
 
 /** My Channels whose name matches, in place of the feeds or the stream while I search. */
-const Found = ({ query }: { query: string }) => {
+const Found = ({ query, onGo }: { query: string; onGo: () => void }) => {
+  const places = useFoundPlaces(query)
   const { store } = useSessionState()
   const route = useAppRoute()
   const q = query.trim().toLowerCase()
@@ -141,6 +143,7 @@ const Found = ({ query }: { query: string }) => {
           {t("feed.noChannels")}
         </p>
       ) : null}
+      {places.length > 0 ? <Places places={places} query={query.trim()} onGo={onGo} /> : null}
       <RowGroup className="mx-2 mt-2">
         <Row
           icon="search"
@@ -176,7 +179,13 @@ export const FeedList = () => {
           <SearchPill label={t("feed.find")} value={query} onChange={setQuery} className="flex-1" />
         </TabHeader>
       )}
-      {!rail && query.trim() !== "" ? <Found query={query} /> : single ? <OnePane /> : <Feeds rail={rail} />}
+      {!rail && query.trim() !== "" ? (
+        <Found query={query} onGo={() => setQuery("")} />
+      ) : single ? (
+        <OnePane />
+      ) : (
+        <Feeds rail={rail} />
+      )}
     </div>
   )
 }

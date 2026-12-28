@@ -168,3 +168,26 @@ test(
   },
   LONG,
 )
+
+test(
+  "each tab has one heading, its name, also where the search stands in its place",
+  async () => {
+    for (const [path, name] of [
+      ["/", "Chats"],
+      ["/feed", "Feed"],
+      ["/contacts", "Contacts"],
+      ["/settings", "Settings"],
+    ] as const) {
+      const app = await open(path, 390, 844)
+      await sleep(SLIDE)
+      await until(name, async () => (await titles(app)).includes(name))
+      expect(await titles(app)).toEqual([name])
+      // Beside the list the page has it: Profile, a feed.
+      const wide = await open(path, 1440, 900)
+      await sleep(SLIDE)
+      await until("a heading", async () => (await titles(wide)).length > 0)
+      expect((await titles(wide)).length).toBe(1)
+    }
+  },
+  LONG,
+)

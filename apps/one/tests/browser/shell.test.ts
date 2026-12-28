@@ -1433,3 +1433,50 @@ test(
   },
   LONG,
 )
+
+test(
+  "the search of Settings, of the Feed and of Group settings finds chats and Rooms under what it is for",
+  async () => {
+    for (const [path, field] of [
+      ["/settings", "Search settings"],
+      ["/feed", "Search my Channels"],
+      ["/g/g_team/settings", "Search settings"],
+    ] as const) {
+      const find = async (words: string) => {
+        const app = await open(path, 390, 844)
+        const input = `[...document.querySelectorAll('input[aria-label="${field}"]')].find(seen)`
+        await until(field, () => app.read<boolean>(`return ${input} !== undefined`))
+        await app.read(`${input}.focus()`)
+        await app.type(words)
+        return app
+      }
+      const room = await find("desig")
+      await until("the Room", async () =>
+        (await listed(room, "Chats and Rooms")).some((x) => x.includes("design · Nawah Team")),
+      )
+      await room.read(
+        '[...document.querySelectorAll("section[aria-label=\\"Chats and Rooms\\"] button")].filter(seen)[0].click()',
+      )
+      await comes(async () => /^\/g\/g_team\/r\//.test(await room.path()), true)
+      const chat = await find("hussein")
+      await until("the chat", async () =>
+        (await listed(chat, "Chats and Rooms")).some((x) => x.includes("Hussein Al-Hakim")),
+      )
+      await chat.read(
+        '[...document.querySelectorAll("section[aria-label=\\"Chats and Rooms\\"] button")].filter(seen)[0].click()',
+      )
+      await comes(async () => (await chat.path()).startsWith("/c/"), true)
+    }
+    // What the field is for comes first.
+    const both = await open("/settings", 390, 844)
+    await until("the search", () =>
+      both.read<boolean>('const e = [...document.querySelectorAll("input")].find(seen); e?.focus(); return !!e'),
+    )
+    await both.type("not")
+    await until("a setting", () => both.has("Notifications"))
+    // Until something is typed the page is as it was.
+    const plain = await open("/settings", 390, 844)
+    expect(await listed(plain, "Recent chats and Rooms")).toEqual([])
+  },
+  LONG,
+)

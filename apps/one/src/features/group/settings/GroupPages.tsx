@@ -38,7 +38,10 @@ export const GroupPages = ({ route }: { route: Route }) => {
   if (!view)
     return (
       <Page title={entry ? t(entry.label) : t("gs.settings")}>
-        <WaitingGroup groupId={route.groupId} {...(page === "members" ? { title: t("gs.membersFailed") } : {})} />
+        <WaitingGroup
+          groupId={route.groupId}
+          {...(page === "members" ? { title: t("gs.membersFailed"), photo: true } : {})}
+        />
       </Page>
     )
   if (entry?.needs && !opens(view, entry)) return <Denied view={view} title={t(entry.label)} flag={entry.needs} />

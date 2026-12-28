@@ -34,7 +34,7 @@ import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { onForgetAccount } from "../../../session/account.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
-import { Button, cn, Confirm, Field, Icon, Segmented, Select, useToast } from "../../../ui/index.ts"
+import { Button, cn, Confirm, Field, foreign, Icon, Segmented, Select, useToast } from "../../../ui/index.ts"
 import { deviceZone, draftOf, loadRuns, saveAutomation, useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, outcomeWords, useBotPlaces } from "../../agents/parts.tsx"
 import { SecretLink } from "../../agents/SecretLink.tsx"
@@ -359,7 +359,9 @@ export const TaskEditor = ({
               role="button"
               tabIndex={0}
               dir="auto"
-              className="cursor-pointer rounded-sm border-b-2 border-dotted border-accent font-semibold text-accent-text"
+              // Words in the other script stay together as a box: over several lines of the sentence each line would stand
+              // on another side of it.
+              className={cn("cursor-pointer rounded-sm", foreign(p.text) && "inline-block max-w-full")}
               onClick={() => p.field && go(p.field)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return
@@ -367,7 +369,7 @@ export const TaskEditor = ({
                 if (p.field) go(p.field)
               }}
             >
-              {p.text}
+              <span className="border-b-2 border-dotted border-accent font-semibold text-accent-text">{p.text}</span>
             </span>
           ) : (
             <Fragment key={i}>{p.text}</Fragment>

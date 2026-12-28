@@ -11,6 +11,7 @@ export const NobodyPicked = () =>
     <EmptyPane />
   ) : (
     <div className="flex min-h-0 flex-1 flex-col p-4">
+      <h1 className="sr-only">{t("contacts.title")}</h1>
       <div className="glass m-auto w-full max-w-95 rounded-sheet">
         <Empty
           icon="contacts"

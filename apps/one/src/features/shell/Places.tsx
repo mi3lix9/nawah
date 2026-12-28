@@ -85,6 +85,14 @@ export const usePlaces = (here: string, query: string): ReadonlyArray<Place> => 
   )
 }
 
+/** Chats and Rooms with these words, for a search that looks for something else first. */
+export const useFoundPlaces = (query: string): ReadonlyArray<Place> => {
+  const { store } = useSessionState()
+  const words = query.trim()
+  useAllRooms(words !== "")
+  return words === "" ? [] : found(store, words)
+}
+
 export const Places = ({ places, query, onGo }: { places: ReadonlyArray<Place>; query: string; onGo: () => void }) => {
   const { store } = useSessionState()
   const title = t(query === "" ? "find.recentPlaces" : "find.places")
