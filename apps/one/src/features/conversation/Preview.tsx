@@ -4,6 +4,9 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import type { Row } from "./MessageList.tsx"
 import type { Insets } from "./Talk.tsx"
+import { TalkSkeleton } from "./TalkSkeleton.tsx"
+
+const IOS = process.env.ONE_PLATFORM === "ios"
 
 /** More rows than a phone's screen has, most of the time: the last ones are under its edge. */
 const MOST = 14
@@ -33,29 +36,37 @@ export const Preview = ({
     setPlaced(true)
   }, [])
   return (
-    <div
-      ref={box}
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden"
-      style={{
-        justifyContent: end ? "flex-end" : "flex-start",
-        paddingTop: end ? 0 : insets.top + gap,
-        paddingBottom: end ? insets.bottom + gap : 0,
-        opacity: placed ? 1 : 0,
-      }}
-    >
-      {end
-        ? rows.slice(Math.max(0, from - MOST), from).map((r) => (
-            <div key={r.key} className="shrink-0">
-              {r.node}
-            </div>
-          ))
-        : null}
-      <div ref={unread} className="flex shrink-0 flex-col">
-        {rows.slice(from, from + MOST).map((r) => (
-          <div key={r.key}>{r.node}</div>
-        ))}
+    <>
+      {/* The slide's placeholders stay while this measures: iOS shows that moment, and it was empty. */}
+      {IOS && !placed ? (
+        <div className="absolute inset-0 flex">
+          <TalkSkeleton insets={insets} quiet />
+        </div>
+      ) : null}
+      <div
+        ref={box}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden"
+        style={{
+          justifyContent: end ? "flex-end" : "flex-start",
+          paddingTop: end ? 0 : insets.top + gap,
+          paddingBottom: end ? insets.bottom + gap : 0,
+          opacity: placed ? 1 : 0,
+        }}
+      >
+        {end
+          ? rows.slice(Math.max(0, from - MOST), from).map((r) => (
+              <div key={r.key} className="shrink-0">
+                {r.node}
+              </div>
+            ))
+          : null}
+        <div ref={unread} className="flex shrink-0 flex-col">
+          {rows.slice(from, from + MOST).map((r) => (
+            <div key={r.key}>{r.node}</div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
