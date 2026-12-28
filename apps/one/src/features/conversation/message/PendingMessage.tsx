@@ -48,6 +48,7 @@ export const PendingMessage = ({
     >
       <div
         data-bubble=""
+        {...arrival.data}
         className={cn(
           big ? "flex flex-col items-end gap-1" : bubbleClass(true, first, last),
           "max-w-[min(88%,600px)]",

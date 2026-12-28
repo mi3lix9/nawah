@@ -42,6 +42,7 @@ import { RequestNotice } from "../bot/access.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { HeldCard } from "../bot/turn/Held.tsx"
 import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
+import { waitedRow } from "../bot/turn/Waiting.tsx"
 import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
@@ -256,7 +257,9 @@ const Talking = (p: MessageRowProps) => {
   const editing = useUi((u) => u.editing?.messageId === m.id)
   const threadOpen = useUi((u) => u.threadRootId === m.id)
   const flashed = useFlashed(m.id)
-  const arrival = useArrival(sentAs(m.id) ?? m.id, m.createdAt)
+  // A Bot's reply goes on in the row that said it starts, which is there already.
+  const goesOn = m.kind === "bot-reply" && p.previous !== null && waitedRow(p.previous.id) !== undefined
+  const arrival = useArrival(sentAs(m.id) ?? m.id, goesOn ? 0 : m.createdAt)
 
   const inThread = p.context !== "main"
   const pane: Pane = inThread ? "thread" : "main"
@@ -534,6 +537,7 @@ const Talking = (p: MessageRowProps) => {
                   arrival.still,
                 )}
                 style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
+                {...arrival.data}
                 motion={arrival.motion}
                 onFocus={() => setTabStop(pane, m.id)}
                 onKeyDown={walk}
