@@ -22,6 +22,7 @@ import { applyLive } from "@nawah/client"
 import { useContentWidth } from "./room.ts"
 import { ContentButton } from "./ContentButton.tsx"
 import { filled, Mine } from "./mine.ts"
+import { RADIOS } from "../../../ui/radio.ts"
 
 /** Runs a poll or to-do call and puts the answer in the store (the live stream brings it too); false when it failed. */
 const useUpdate = () => {
@@ -95,7 +96,7 @@ export const Poll = ({ m, c, me }: { m: Message; c: PollContent; me: string }) =
         {c.poll.question}
       </h3>
       <span className="text-meta opacity-70">{kind}</span>
-      <div role={several ? "group" : "radiogroup"} aria-label={c.poll.question} className="flex flex-col py-1">
+      <div role={several ? "group" : RADIOS} aria-label={c.poll.question} className="flex flex-col py-1">
         {c.poll.options.map((o) => {
           const tally = c.tallies.find((x) => x.optionId === o.id)
           const count = tally?.count ?? 0

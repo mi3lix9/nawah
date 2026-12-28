@@ -6,6 +6,7 @@ import { Color } from "one/android/android.graphics"
 import { ColorDrawable } from "one/android/android.graphics.drawable"
 import { View } from "one/android/android.view"
 import { useEffect, useSyncExternalStore } from "react"
+import { MOST_TEXT } from "./textScale.ts"
 
 const read = () => activity().getResources().getConfiguration().fontScale
 let scale = read()
@@ -19,12 +20,9 @@ const subscribe = (changed: () => void) =>
     changed()
   })
 
-/** As far as the app follows: WCAG 1.4.4 asks for 200%. A place that can't hold that caps itself (`cappedText`). */
-const MOST = 2
+export const useTextScale = () => useSyncExternalStore(subscribe, () => Math.min(MOST_TEXT, scale))
 
-export const useTextScale = () => useSyncExternalStore(subscribe, () => Math.min(MOST, scale))
-
-export const useWindowColor = (color: string) =>
+export const useWindowColor = (color: string, _scheme: "light" | "dark", _picked: boolean) =>
   useEffect(() => {
     activity()
       .getWindow()
@@ -39,3 +37,6 @@ export const useWindowDirection = (dir: "ltr" | "rtl") =>
       .getDecorView()
       .setLayoutDirection(dir === "rtl" ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR)
   }, [dir])
+
+/** Only iOS starts an empty field at the side of the keyboard's language. */
+export const useFieldDirection = (_dir: "ltr" | "rtl"): { onFocus?: (e: { target: unknown }) => void } => ({})

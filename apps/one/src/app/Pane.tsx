@@ -4,7 +4,9 @@ import { type ReactNode, startTransition, useEffect, useState } from "react"
 import { Doodles } from "../features/conversation/Doodles.tsx"
 import { fadeOf, useDrag } from "../motion/index.ts"
 import { Latch } from "../session/gate.tsx"
+import { outOfReach, OWN_VIEW } from "../ui/outOfReach.ts"
 import { cn } from "../ui/index.ts"
+import { KeyboardRoom, useFieldInSight } from "../ui/KeyboardRoom.tsx"
 import { useKeyboardUp } from "../ui/keyboardUp.ts"
 import { dir } from "./appearance.ts"
 import { capture } from "./capture.ts"
@@ -14,6 +16,9 @@ import { OnScreen } from "./visible.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 const android = process.env.ONE_PLATFORM === "android"
+/** An iPhone on its side: with one pane its ground reaches the edges, and what is on it stays clear of the camera. */
+export const OWN_SIDES = process.env.ONE_PLATFORM === "ios"
+export const SIDES = { paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }
 const TOP = "env(safe-area-inset-top)"
 const BOTTOM = "env(safe-area-inset-bottom)"
 /** Wide enough to find with a thumb, narrow enough to leave the first letters of a row alone. */
@@ -69,6 +74,7 @@ export const Pane = ({
   }, [late, held])
   const x = motion.value[id]
   const typing = useKeyboardUp()
+  const inSight = useFieldInSight()
   const drag = useDrag({
     value: x,
     axis: "x",
@@ -90,9 +96,10 @@ export const Pane = ({
       data-pane={id}
       aria-label={label}
       tabIndex={-1}
-      inert={!box.shown || covered}
+      {...outOfReach(!box.shown || covered)}
       className={cn(
         "absolute flex min-h-0 flex-col outline-none",
+        OWN_VIEW,
         !single && (card || ground === "inside") && "overflow-hidden",
         card && "pane-card",
         single && moving && id !== "list" && "pane-lifted",
@@ -107,6 +114,7 @@ export const Pane = ({
         ...(card || ground === "inside"
           ? {}
           : { paddingTop: TOP, ...(id === "list" ? {} : { paddingBottom: typing ? 0 : BOTTOM }) }),
+        ...(OWN_SIDES && single ? SIDES : {}),
         visibility: visible ? "visible" : "hidden",
         // Android still draws the inline SVG of what is only `visibility: hidden` (One 3.11.1).
         opacity: visible ? 1 : 0,
@@ -124,11 +132,13 @@ export const Pane = ({
       {ground === "glass" ? (
         <div aria-hidden="true" className="pane-ground pointer-events-none absolute inset-0" />
       ) : null}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...inSight}>
         <OnScreen value={box.shown && !covered}>
           <Latch closed={covered}>{held ? null : children}</Latch>
         </OnScreen>
       </div>
+      {/* The list's tabs stay under the keyboard, as in the system's own apps. */}
+      {id === "list" ? null : <KeyboardRoom />}
       {grip ? (
         // While the pane moves, all of it can be caught; at rest, only its edge.
         <div

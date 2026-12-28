@@ -108,7 +108,11 @@ export const WriteSheet = ({
       </>
     }
   >
-    <FormatBar tools={ALL} onFormat={onFormat} className="w-auto flex-wrap overflow-visible px-2" />
+    <FormatBar
+      tools={ALL}
+      onFormat={onFormat}
+      className="w-auto content-start flex-wrap items-start overflow-visible px-2"
+    />
     <div className="flex flex-auto flex-col px-2 pb-2">{children}</div>
   </Sheet>
 )

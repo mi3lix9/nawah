@@ -11,6 +11,7 @@ import { restart } from "../../app/restart" // no extension: the platform file w
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
 import { cn, Icon, IconButton, type IconName, KeepLive, own, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
+import { KeyboardRoom, useFieldInSight } from "../../ui/KeyboardRoom.tsx"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -268,7 +269,7 @@ export const StartGround = ({
   pane?: boolean
   children: ReactNode
 }) => (
-  <main className="relative flex h-full min-h-0 flex-1 flex-col">
+  <main className="relative flex h-full min-h-0 flex-1 flex-col" {...useFieldInSight()}>
     <Wallpaper />
     <div
       className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
@@ -295,6 +296,7 @@ export const StartGround = ({
         {children}
       </div>
     </div>
+    <KeyboardRoom />
   </main>
 )
 export { Language as LanguageButton, Mark as ServerMark }

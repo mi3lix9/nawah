@@ -5,6 +5,7 @@ import { t } from "../../../i18n.ts"
 import { cn, useRadios } from "../../../ui/index.ts"
 import { Character } from "./Character.tsx"
 import { behind } from "./draw.ts"
+import { RADIOS } from "../../../ui/radio.ts"
 
 /** One to start from, so a new Bot has a face of its own. */
 export const anyAvatar = (): BotAvatar => BOT_AVATARS[Math.floor(Math.random() * BOT_AVATARS.length)]!
@@ -24,7 +25,7 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
   const color = useRadios([...AVATAR_COLORS], value?.color ?? null, (c) => value && pick({ ...value, color: c }))
   return (
     <div className="flex flex-col gap-2">
-      <div role="radiogroup" aria-label={t("ava.shape")} className="flex flex-wrap gap-1.5">
+      <div role={RADIOS} aria-label={t("ava.shape")} className="flex flex-wrap gap-1.5">
         {shapes.map((a, i) => (
           <button
             key={a.definition.body.path}
@@ -47,7 +48,7 @@ export const AvatarPicker = ({ value, pick }: { value: BotAvatar | null; pick: (
         ))}
       </div>
       {value ? (
-        <div role="radiogroup" aria-label={t("ava.color")} className="flex flex-wrap">
+        <div role={RADIOS} aria-label={t("ava.color")} className="flex flex-wrap">
           {AVATAR_COLORS.map((c, i) => (
             <button
               key={c}

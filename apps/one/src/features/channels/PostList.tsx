@@ -5,6 +5,7 @@ import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffe
 import { useVisible } from "../../app/visible.ts"
 import { reducedMotion } from "../../motion/index.ts"
 import { PageList } from "../../ui/index.ts"
+import { UnderTabs } from "../shell/UnderTabs.tsx"
 
 export interface PostRow {
   readonly key: string
@@ -170,7 +171,12 @@ export const PostList = ({
         motion={STILL}
         {...(fromEnd ? { followEnd: true } : {})}
         header={<div style={{ paddingTop: top }}>{header}</div>}
-        end={<div style={{ paddingBottom: bottom }}>{footer}</div>}
+        end={
+          <>
+            <div style={{ paddingBottom: bottom }}>{footer}</div>
+            <UnderTabs />
+          </>
+        }
         keyboardDismissMode="on-drag"
         onViewportLayout={(e) => {
           view.current.height = e.height

@@ -87,6 +87,23 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - Messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`message/useSwipe.tsx`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
 - Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.
 
+## iPhone and iPad
+
+- **The tab bar is the system's on an iPhone** (the owner's choice; everything else looks the same everywhere). `TabBar.ios.tsx` draws
+  `iOS.TabView` as a strip over the list pane with empty pages: the lists stay mounted under the glass. What the tabs are, count
+  and do is `useTabs` in `TabBar.tsx`, for both bars. Beside the list (iPad, a wide window) it is ours.
+- A new tab icon goes into `native/ios/Tabs.xcassets` as `tab-<icon>` (24 × 24 paths of `iconPaths`, template); `-new` is the same
+  with the red dot, which the system can't draw. A new list in the list pane ends with `<UnderTabs />`, or its last row stays
+  under the bar.
+- **One draws the children of a plain box beside it** (iOS), so `aria-hidden`, or an order of layers, on the box reaches nothing in
+  it. `OWN_VIEW` gives it a view; `outOfReach()` is `inert` with it.
+- **A line is cut as deep as the first font goes** (iOS): the Arabic font is first there, and its files hold Arabic alone.
+- **The keyboard lies over the window** (iOS): `KeyboardRoom` at the end of a column makes the room.
+- A `radiogroup` is one thing to VoiceOver (`RADIOS`), and `position: fixed` leaves its layer (`SCREEN`).
+- Typed text and the caret stand where the keyboard's language puts them (iOS): `dir` and `text-align` on a field do nothing, so
+  `useFieldDirection` (`device.ios.ts`) tells the system's own field as it gets the focus.
+- The status bar's color follows the look by itself, except from dark to light while the app is open: `useWindowColor` there.
+
 ## Limits of One 3.11.1, and what the kit does about them
 
 - **A scroller is a picture to TalkBack** (Android). One draws a scroller's content into one view when nothing in it is native, and a screen reader finds no rows there. A text field in it keeps it live; else put `<KeepLive />` (`src/ui`) inside the scroller. Every overlay has it; a page with its own `overflow-y-auto` needs it too. Check with `adb shell uiautomator dump --compressed` (close agent-device first): what isn't in there, TalkBack can't reach.

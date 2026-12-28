@@ -50,8 +50,8 @@ export function Field({
     ...(before || code ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
-    // Android reads the placeholder in the place of a <label>: "name@example.com" for "Email".
-    ...(process.env.ONE_PLATFORM === "android" ? { "aria-label": label } : {}),
+    // Android reads the placeholder in the place of a <label> ("name@example.com" for "Email"), and iOS nothing.
+    ...(process.env.ONE_PLATFORM !== "web" ? { "aria-label": label } : {}),
     onChange: (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value),
   }
   const line = error ? "border-danger" : "border-control"

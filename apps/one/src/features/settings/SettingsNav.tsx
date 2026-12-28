@@ -38,6 +38,7 @@ import { OfflineNote, useOffline } from "./pieces.tsx"
 import { useHere, usePush } from "./push.ts"
 import { findSettings, isSheet, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
+import { UnderTabs } from "../shell/UnderTabs.tsx"
 
 /** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
 export const pageShown = (page: SettingsPage, { rules }: ServerInfo, owner: boolean) =>
@@ -316,6 +317,7 @@ export const SettingsNav = () => {
         <div className="flex w-full flex-col gap-1 px-3 pb-3">
           {query.trim() ? <Found query={query} onGo={() => setQuery("")} /> : <List current={current} />}
         </div>
+        <UnderTabs />
       </nav>
     </div>
   )

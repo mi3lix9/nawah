@@ -34,7 +34,7 @@ export function Chip({
       aria-pressed={on}
       // In a row that scrolls sideways TalkBack stops at a button and then at the words in it: the name is said once.
       {...(web ? {} : { "aria-label": count ? `${label}, ${countLabel ?? count}` : label })}
-      className="group inline-flex min-h-hit shrink-0 items-center rounded-pill text-sub font-medium whitespace-nowrap"
+      className="group inline-flex min-h-hit min-w-hit shrink-0 items-center justify-center rounded-pill text-sub font-medium whitespace-nowrap"
       onClick={onClick}
     >
       <span

@@ -19,7 +19,7 @@ import { Button, cn, Field, Icon, IconButton, press, pressRow, Row, RowGroup, Se
 import { Tick } from "../../../ui/Check.tsx"
 import { inputBox } from "../../../ui/Field.tsx"
 import { ringInside } from "../../../ui/press.ts"
-import { useRadios } from "../../../ui/radio.ts"
+import { RADIOS, useRadios } from "../../../ui/radio.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { Note } from "../composer/Over.tsx"
 import { MapTile } from "../message/MapTile.tsx"
@@ -367,7 +367,7 @@ export const useContact = (send: Send, active: boolean): StepParts => {
         <div className="px-2 pb-1.5">
           <SearchPill label={t("add.searchPeople")} value={query} onChange={setQuery} />
         </div>
-        <div role="radiogroup" aria-label={t("add.contact")} className="flex flex-col px-1">
+        <div role={RADIOS} aria-label={t("add.contact")} className="flex flex-col px-1">
           {people.map((w, i) => {
             const on = !other && who?.id === w.id
             return (

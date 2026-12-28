@@ -6,7 +6,7 @@ import { haptic } from "../../../motion/index.ts"
 import { cn } from "../../../ui/index.ts"
 import { Tick } from "../../../ui/Check.tsx"
 import { pressRow, ringInside } from "../../../ui/press.ts"
-import { useRadios } from "../../../ui/radio.ts"
+import { RADIOS, useRadios } from "../../../ui/radio.ts"
 
 const Ask = ({
   q,
@@ -31,7 +31,7 @@ const Ask = ({
         {q.question}
       </p>
       {q.multiSelect ? <p className="m-0 text-meta text-muted">{t("ask.any")}</p> : null}
-      <div role={q.multiSelect ? "group" : "radiogroup"} aria-label={q.question} className="flex flex-col">
+      <div role={q.multiSelect ? "group" : RADIOS} aria-label={q.question} className="flex flex-col">
         {q.options.map((o, i) => {
           const on = given?.picked.includes(values[i]!) ?? false
           return (

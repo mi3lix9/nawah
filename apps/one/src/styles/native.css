@@ -41,6 +41,18 @@
   src: url("../assets/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
 }
 
+/* iOS cuts every line as deep as the first font in the list goes, and Arabic hangs lower than Inter: every "ي" at the end of
+   a word lost its dots. So there the Arabic font is first. Its files hold Arabic alone, since One reads no `unicode-range`:
+   the rest is still Inter. */
+[data-wallpaper]:not([data-android]) {
+  font-family: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+}
+/* And as deep as the line is high. "ي" hangs 0.46 of its size under the line: 1.6 shows all of it, 1.5 all but a hair. */
+[data-wallpaper]:not([data-android]) {
+  --leading-tight: 1.6;
+  --leading-snug: 1.5;
+}
+
 /* app.css's rule for user text in Arabic, in windows: the root is a div here, not `:root`. Only there, and not where text
    truncates: Android measures a box that fits its text too narrow when the text is aligned right, and cuts or wraps it. */
 [data-wallpaper][dir="rtl"]
@@ -53,6 +65,10 @@
 [data-glass] {
   background: transparent !important;
   box-shadow: none !important;
+}
+/* What stands on the fill is over it: iOS draws an absolute box over a plain one beside it, as CSS says. */
+[data-glass] > :not(.absolute) {
+  position: relative;
 }
 
 /* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Down at once, back on the `snappy` spring. */
@@ -79,10 +95,16 @@ button {
   --spring-smooth: cubic-bezier(0.3, 0.55, 0.05, 1);
 }
 
-/* A native text field follows the system's text size by itself: it takes the plain size, or it would grow twice. */
-[data-text-scaled] input,
-[data-text-scaled] textarea {
+/* Android's text field follows the system's text size by itself: it takes the plain size, or it would grow twice. */
+[data-android][data-text-scaled] input,
+[data-android][data-text-scaled] textarea {
   font-size: 1rem !important;
+}
+
+/* A line that is cut begins where its own words do. Held to the left, as app.css has it, iOS cut long Arabic at its beginning,
+   without a "…". */
+[data-wallpaper]:not([data-android]) .truncate[dir="auto"]:not(.text-center, .text-center *) {
+  text-align: start;
 }
 
 /* app.css's rule for Arabic, whose `:root` is a <div> here: text that picks its own direction keeps the page's side. Not
@@ -100,13 +122,20 @@ button {
 }
 
 /* `truncate` as a line that may break, held to one. With `nowrap` Android draws Arabic that is too long from its end: the first
-   words were gone, and no "…" said so. */
-[data-wallpaper] .truncate {
+   words were gone, and no "…" said so. Only there: iOS draws no "…" on a line that is held to one. */
+[data-android] .truncate {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   white-space: normal;
   word-break: break-all;
+}
+/* What is cut is clipped at its line, and Arabic hangs lower: a final "ي" lost its dots and read "ى". Room for them under the line,
+   which takes none (browser.web.css has the same for the web). */
+[data-android]
+  :is(.truncate, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  padding-bottom: 0.3em;
+  margin-bottom: -0.3em;
 }
 
 /* With larger text the words of a row need the room more than the value beside them, or they break inside a word. */

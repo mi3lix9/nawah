@@ -1,5 +1,8 @@
 import type { ReactNode } from "react"
 
+/** A whole screen in a layer. `fixed` leaves its layer on iOS, and lies over what opens from it (One 3.11.1). */
+export const SCREEN = process.env.ONE_PLATFORM === "ios" ? "absolute inset-0" : "fixed inset-0"
+
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 /** What happens in an overlay stays in it: React would send a click on to the row that opened it. */

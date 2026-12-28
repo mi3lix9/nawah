@@ -19,6 +19,7 @@ import type { HomeRow } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link } from "one"
 import { memo, useState } from "react"
+import { dir } from "../../app/appearance.ts"
 import { conversationHref, groupHref, openGroupSettings } from "../../app/nav.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -154,7 +155,8 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
               // "Atlas waits for your OK" is our sentence, not the name's: the page's direction. What someone wrote has
               // its own, so it is cut at its end and never at its start.
               dir={preview.tone === "warn" ? undefined : "auto"}
-              className="min-w-0 truncate"
+              // On an Arabic page as wide as the row: an English line stands on the right there (native.css).
+              className={cn("min-w-0 truncate", dir === "rtl" && "flex-1")}
             >
               {said.words}
             </span>

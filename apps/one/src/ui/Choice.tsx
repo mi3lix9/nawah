@@ -4,7 +4,7 @@ import { Tick } from "./Check.tsx"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { pressRow, ringInside } from "./press.ts"
-import { useRadios } from "./radio.ts"
+import { RADIOS, useRadios } from "./radio.ts"
 import { RowGroup } from "./Row.tsx"
 
 export interface ChoiceOption<V extends string> {
@@ -41,7 +41,7 @@ export function Choice<V extends string>({
     },
   )
   return (
-    <RowGroup label={label} role="radiogroup" {...(className ? { className } : {})}>
+    <RowGroup label={label} role={RADIOS} {...(className ? { className } : {})}>
       {options.map((o, i) => (
         <button
           key={o.value}

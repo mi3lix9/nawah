@@ -1,7 +1,7 @@
 // What every sheet, menu and dialog is made of: a scrim, and one box that is a bottom sheet with one pane, and with two
 // a popover beside its opener or a card in the middle. The same box in every mode, so turning the phone keeps its content.
 import { dirOf, locale } from "@nawah/ui/i18n"
-import { One, useKeyboardValues, useWindowSize } from "one"
+import { One, useKeyboardValues, useSafeAreaInsets, useWindowSize } from "one"
 import * as UI from "one/ui"
 import { useDerive, useValue, Values } from "one/values"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
@@ -16,6 +16,7 @@ import { Layer } from "./Layer"
 import { useMobile } from "../app/layout.ts"
 import { useNoticePlace } from "./noticePlace.ts"
 import { NOTICE, Notices, useNotices } from "./Notices.tsx"
+import { outOfReach, OWN_VIEW } from "./outOfReach.ts"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
 import { useKeyScroll } from "./useKeyScroll.ts"
@@ -55,6 +56,20 @@ export interface SurfaceProps {
 
 const NATIVE = process.env.ONE_PLATFORM !== "web"
 const ANDROID = process.env.ONE_PLATFORM === "android"
+const IOS = process.env.ONE_PLATFORM === "ios"
+
+/** iOS: the sheet and its buttons stand by then. */
+const STANDS = 350
+type Boxed = { getBoundingClientRect?: () => { top: number; height: number } }
+/** What is typed in comes into sight. A field too tall for the middle that is among the first things of its sheet: from the
+ *  sheet's beginning, or what stands over it (the formats of a long message) would be pushed away. */
+const showField = (field: unknown, body: HTMLElement | null) => {
+  const f = (field as Boxed | null)?.getBoundingClientRect?.()
+  const b = (body as Boxed | null)?.getBoundingClientRect?.()
+  if (IOS && body && f && b && f.height > b.height / 2 && f.top - b.top + body.scrollTop < b.height / 2)
+    return void body.scrollTo({ top: 0 })
+  ;(field as { scrollIntoView?: (o: { block: "center" }) => unknown } | null)?.scrollIntoView?.({ block: "center" })
+}
 /** Out of sight. On native it has a size, or a screen reader passes over it: as tall as the room over the content. */
 const CLOSE = NATIVE ? "absolute inset-x-0 top-0 h-2 overflow-hidden text-transparent" : "sr-only"
 
@@ -216,15 +231,25 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
-  const lift = useDerive(() => (ANDROID ? 0 : keyboard.height.get()), [keyboard])
+  // A bottom sheet's own space for the home bar goes under the keyboard.
+  const bar = useSafeAreaInsets().bottom
+  const under = docked ? bar : 0
+  const lift = useDerive(() => (ANDROID ? 0 : Math.max(0, keyboard.height.get() - under)), [keyboard, under])
   const field = useRef<{ scrollIntoView?: (o: { block: "center" }) => unknown } | null>(null)
   useEffect(() => {
+    let again: ReturnType<typeof setTimeout> | undefined
     const ends = [
-      One.Keyboard.onEvent("keyboardDidShow", () => void field.current?.scrollIntoView?.({ block: "center" })),
+      One.Keyboard.onEvent("keyboardDidShow", () => {
+        showField(field.current, body.current)
+        if (IOS) again = setTimeout(() => showField(field.current, body.current), STANDS)
+      }),
       One.Keyboard.onEvent("keyboardDidChangeFrame", (e) => setKeys(ANDROID ? 0 : e.endCoordinates.height)),
       One.Keyboard.onEvent("keyboardDidHide", () => setKeys(0)),
     ]
-    return () => ends.forEach((end) => end())
+    return () => {
+      clearTimeout(again)
+      ends.forEach((end) => end())
+    }
   }, [])
 
   // A screen reader on a phone has no Escape, and no way to the scrim.
@@ -236,6 +261,12 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     ) : null
   const full = docked && p.full
   const tight = win.height - keys < SHORT
+  // An iPhone on its side with the keyboard up: under a bar of its own the buttons left no room for what is typed.
+  const footInside = IOS && docked && tight && p.foot != null
+  const foot =
+    p.foot == null ? null : (
+      <div className={cn("shrink-0", docked && !typing && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
+    )
   return (
     <>
       <div
@@ -281,7 +312,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             role={p.role ?? "dialog"}
             aria-modal
             {...(holds ? { "aria-owns": noticesId } : {})}
-            inert={covered}
+            {...outOfReach(covered)}
             aria-label={p.label}
             data-surface={docked ? "sheet" : beside ? "popover" : "card"}
             onFocus={(e) => {
@@ -300,6 +331,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
                 : beside
                   ? "w-95 max-w-[calc(100%-24px)] rounded-card"
                   : "max-h-full max-w-140 rounded-card",
+              OWN_VIEW,
               p.className,
             )}
           >
@@ -325,6 +357,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
             >
               <KeepLive />
               {p.children}
+              {footInside ? foot : null}
             </div>
             {holds && full ? (
               <Notices
@@ -337,9 +370,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
                 )}
               />
             ) : null}
-            {p.foot == null ? null : (
-              <div className={cn("shrink-0", docked && !typing && "pb-[env(safe-area-inset-bottom)]")}>{p.foot}</div>
-            )}
+            {footInside ? null : foot}
             {docked && !p.full ? null : close}
           </div>
           {/* After the box, so that Tab and the focus reach what is open first; drawn above it. */}

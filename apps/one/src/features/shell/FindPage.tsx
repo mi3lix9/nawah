@@ -35,6 +35,7 @@ import { FindInside } from "./FindInside.tsx"
 import { Hits, Part } from "./findParts.tsx"
 import { PlaceLine, RoomLead, RoomName, useAllRooms } from "./Places.tsx"
 import { useSearchAll } from "./useSearchAll.ts"
+import { UnderTabs } from "./UnderTabs.tsx"
 
 const PHOTO = 40
 const whoIs = (p: PersonWithStatus): Who => ({
@@ -323,6 +324,7 @@ const FindAll = ({ now }: { now: number }) => {
             )}
           </>
         )}
+        <UnderTabs />
       </div>
     </div>
   )

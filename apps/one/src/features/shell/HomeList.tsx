@@ -25,7 +25,8 @@ import { reducedMotion } from "../../motion/index.ts"
 import { StoreGate } from "../../session/gate.tsx"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { sameForChat } from "../../session/rowParts.ts"
-import { Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
+import { cn, Button, Empty, Failed, Icon, IconButton, KeepLive, Menu, PageList, SkeletonRows } from "../../ui/index.ts"
+import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
@@ -47,6 +48,7 @@ import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
 import { homeTab } from "./tabs.ts"
+import { UnderTabs } from "./UnderTabs.tsx"
 
 const FindPage = later(() => import("./FindPage.tsx").then((m) => m.FindPage))
 
@@ -256,8 +258,8 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       {finding ? <FindPage now={now} /> : null}
       {/* Under the search the list stays, with its place. */}
       <div
-        className={finding ? "invisible absolute inset-0 opacity-0" : "flex min-h-0 flex-1 flex-col"}
-        inert={finding}
+        className={cn(OWN_VIEW, finding ? "invisible absolute inset-0 opacity-0" : "flex min-h-0 flex-1 flex-col")}
+        {...outOfReach(finding)}
       >
         {rail ? null : <DndBar />}
         {rail ? null : <ConnectionBar />}
@@ -283,23 +285,26 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               }
               empty={empty}
               end={
-                plain &&
-                !company &&
-                kind === "all" &&
-                folderId === null &&
-                firstRun !== null &&
-                firstRun === me?.person.id ? (
-                  <MoreChats />
-                ) : few && store.home.length === 1 ? (
-                  <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
-                    {t("list.oneHint")}
-                    <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>
-                      {t("list.another")}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="h-3" />
-                )
+                <>
+                  {plain &&
+                  !company &&
+                  kind === "all" &&
+                  folderId === null &&
+                  firstRun !== null &&
+                  firstRun === me?.person.id ? (
+                    <MoreChats />
+                  ) : few && store.home.length === 1 ? (
+                    <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">
+                      {t("list.oneHint")}
+                      <Button variant="ghost" className="text-accent-text" onClick={() => setUi({ newOpen: true })}>
+                        {t("list.another")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="h-3" />
+                  )}
+                  <UnderTabs />
+                </>
               }
               style={{ scrollbarWidth: single ? "none" : "thin" }}
               onScrollOffsetChange={(y) => {

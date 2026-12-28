@@ -17,6 +17,7 @@ import { useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, KeepLive, press, Segmented, useRadios } from "../../../ui/index.ts"
 import { markSaved } from "../save.ts"
 import { pickTheme } from "./edit.ts"
+import { RADIOS } from "../../../ui/radio.ts"
 
 export const useScheme = (): Scheme => {
   const mode = useUi((u) => u.theme)
@@ -120,7 +121,7 @@ const Themes = ({ row = false }: { row?: boolean }) => {
   const radio = useRadios(names, at, (name) => pickTheme(themes.find((p) => p.name === name)!))
   return (
     <div
-      role="radiogroup"
+      role={RADIOS}
       aria-label={t("set.readyThemes")}
       className={cn(
         "gap-2 px-1 py-1",

@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
+import { KeyboardRoom } from "./KeyboardRoom.tsx"
 import { press } from "./press.ts"
 import { useReader } from "./readerFocus" // no extension: the platform file wins
 import { type ToastEntry, toasts } from "./toasts.ts"
@@ -92,6 +93,8 @@ export function Notices({
           </button>
         </div>
       ))}
+      {/* Over the page they stand on the keyboard; what is open over it stands there itself. */}
+      {bottom === undefined ? null : <KeyboardRoom />}
     </div>
   )
 }

@@ -27,6 +27,7 @@ import { useGroupMembers, useHomeGroup } from "./home.ts"
 import { useListTop } from "./listTop.ts"
 import { rowLook } from "./rowLook.ts"
 import { TabHeader } from "./TabHeader.tsx"
+import { UnderTabs } from "./UnderTabs.tsx"
 
 const MemberRow = ({
   id,
@@ -183,6 +184,7 @@ export const PeopleList = () => {
             />
           </>
         )}
+        <UnderTabs />
       </nav>
     </div>
   )

@@ -74,7 +74,7 @@ export const AccountSheet = ({ open, onClose, opener }: { open: boolean; onClose
                       : actions.save({ emoji: q.emoji, text: t(q.text), clearAfter: q.clearAfter, dnd: false }))
                   }
                 >
-                  {q.emoji} {t(q.text)}
+                  {`${q.emoji} ${t(q.text)}`}
                   {q.long ? ` · ${t(q.long)}` : ""}
                 </ChipButton>
               )

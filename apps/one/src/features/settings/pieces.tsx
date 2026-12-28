@@ -29,6 +29,7 @@ import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import type { Loaded } from "./load.ts"
 import { useSavedMark } from "./save.ts"
 import { findSetting, pageTop } from "./skip.ts"
+import { RADIOS } from "../../ui/radio.ts"
 
 const NOTE = "flex items-start gap-3 rounded-card p-3 text-sub"
 
@@ -381,7 +382,7 @@ export const ChipChoice = <V extends string>({
     onPick,
   )
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2 px-3 py-1">
+    <div role={RADIOS} aria-label={label} className="flex flex-wrap gap-2 px-3 py-1">
       {options.map(([v, words], i) => (
         <button key={v} {...radio(i)} className={cn(chip, press, v === value ? "bg-ink text-bg" : "bg-field text-ink")}>
           {words}

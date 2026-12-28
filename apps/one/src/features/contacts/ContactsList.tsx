@@ -35,6 +35,7 @@ import { rowLook } from "../shell/rowLook.ts"
 import { TabHeader } from "../shell/TabHeader.tsx"
 import { usePersonActions } from "./actions.ts"
 import { contactRows, contactsNamed, type ContactRow } from "./rows.ts"
+import { UnderTabs } from "../shell/UnderTabs.tsx"
 
 const addPerson = (query?: string) => openSheet({ _tag: "AddPerson", ...(query ? { query } : {}) })
 
@@ -247,7 +248,12 @@ export const ContactsList = () => {
             overscan={6}
             initialRowCount={16}
             header={top}
-            end={bottom}
+            end={
+              <>
+                {bottom}
+                <UnderTabs />
+              </>
+            }
             keyboardDismissMode="on-drag"
           />
         )}
