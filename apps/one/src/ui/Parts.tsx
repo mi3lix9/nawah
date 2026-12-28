@@ -1,4 +1,3 @@
-import { dirOf, locale } from "@nawah/ui/i18n"
 import { Fragment } from "react"
 import { cn } from "./cn.ts"
 
@@ -24,9 +23,7 @@ export const Parts = ({
   const [first = "", ...rest] = text.split(DOT)
   if (web || rest.length === 0)
     return (
-      // As wide as its line on an Arabic page, natively: what picks its own direction stands on the page's side then
-      // (native.css).
-      <span dir={dir} className={cn("truncate", !web && dirOf(locale()) === "rtl" && "block", className)}>
+      <span dir={dir} className={cn("truncate", className)}>
         {after && rest.length > 0 ? (
           <>
             {first}
@@ -39,13 +36,16 @@ export const Parts = ({
     )
   return (
     <span className={cn("flex min-w-0 overflow-hidden", className)}>
-      <span dir="auto" className={cn("max-w-full shrink-0 truncate")}>
+      <span dir="auto" className="parts-part max-w-full shrink-0 truncate">
         {first}
       </span>
       {rest.map((part, i) => (
         <Fragment key={i}>
           <span className={cn("shrink-0 whitespace-pre", after)}>{DOT}</span>
-          <span dir="auto" className={cn("truncate", i < rest.length - 1 ? "max-w-full shrink-0" : "min-w-0", after)}>
+          <span
+            dir="auto"
+            className={cn("truncate", i < rest.length - 1 ? "parts-part max-w-full shrink-0" : "min-w-0", after)}
+          >
             {part}
           </span>
         </Fragment>
