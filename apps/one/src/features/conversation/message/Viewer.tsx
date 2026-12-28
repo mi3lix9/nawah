@@ -39,22 +39,27 @@ const soft = "hover:bg-stage-ctl"
 
 /** One picture of the row, drawn whole; its neighbours too, so a swipe shows what comes. */
 const Slide = ({ m, playing }: { m: Media; playing: boolean }) => {
-  const { url, failed, retry } = useMedia(m.id)
+  const { url, failed, insecure, retry } = useMedia(m.id)
   const [broken, setBroken] = useState(false)
   if (failed || broken)
     return (
       <div role="alert" className="flex flex-col items-center gap-3 text-center">
-        <span>{t("see.didntLoad")}</span>
-        <button
-          type="button"
-          className={cn("min-h-hit rounded-pill bg-stage-ctl px-5 text-sub font-semibold", press)}
-          onClick={() => {
-            setBroken(false)
-            retry()
-          }}
-        >
-          {t("unsent.retry")}
-        </button>
+        <span className="max-w-80 px-4">{t(insecure ? "see.insecure" : "see.didntLoad")}</span>
+        {insecure ? null : (
+          <button
+            type="button"
+            className={cn(
+              "flex min-h-hit items-center justify-center rounded-pill bg-stage-ctl px-5 text-sub font-semibold",
+              press,
+            )}
+            onClick={() => {
+              setBroken(false)
+              retry()
+            }}
+          >
+            {t("unsent.retry")}
+          </button>
+        )}
       </div>
     )
   if (!url) return null

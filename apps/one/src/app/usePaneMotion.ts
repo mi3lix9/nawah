@@ -119,6 +119,8 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  // Under reduced motion a pane fades in over the one under it, which stays where it is.
+  const aside = reducedMotion() ? 0 : ASIDE * width * SIGN
   const offset = useMemo(() => {
     if (!single) return value
     // 1 while that pane covers the ones under it, 0 once it is off screen.
@@ -130,7 +132,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
         { left: "clamp", right: "clamp" },
       ),
     )
-    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -ASIDE * width * SIGN))
+    const under = (id: PaneId, by: Value<number>) => Values.add(value[id], Values.multiply(by, -aside))
     const main = cover.side
     const rooms = Values.max(cover.main, main)
     return {
@@ -139,7 +141,7 @@ export const usePaneMotion = (placed: Placed, layout: Layout, still: () => boole
       rooms: under("rooms", rooms),
       list: under("list", Values.max(cover.rooms, rooms)),
     }
-  }, [single, value, width])
+  }, [single, value, width, aside])
 
   return {
     moving: key !== atRest || finger,

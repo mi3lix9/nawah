@@ -188,6 +188,7 @@ export const writeEn = {
   "see.speed": "Speed {speed}",
   "see.playSystem": "Play in the video player",
   "see.didntLoad": "It didn't load",
+  "see.insecure": "This server has no secure connection, so photos can't be shown here",
   "see.deletePhoto": "Delete this photo?",
   "see.deleteVideo": "Delete this video?",
   "see.deleteText": {
@@ -490,6 +491,7 @@ export const writeAr: Translation<typeof writeEn> = {
   "see.speed": "السرعة {speed}",
   "see.playSystem": "تشغيل في مشغّل الفيديو",
   "see.didntLoad": "لم يُحمّل",
+  "see.insecure": "لا يملك هذا الخادم اتصالًا آمنًا، لذلك لا يمكن عرض الصور هنا",
   "see.deletePhoto": "تحذف هذه الصورة؟",
   "see.deleteVideo": "تحذف هذا الفيديو؟",
   "see.deleteText": {

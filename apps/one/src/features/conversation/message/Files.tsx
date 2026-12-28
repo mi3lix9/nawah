@@ -7,7 +7,8 @@ import { useMedia } from "./useMediaUrl.ts"
 
 /** Saves the file: the browser downloads it, a phone hands it to the app that opens it. */
 export const Download = ({ m }: { m: Media }) => {
-  const { url, failed, retry } = useMedia(m.id)
+  const { link: url, retry, ...got } = useMedia(m.id)
+  const failed = got.failed && !got.insecure
   return (
     <IconButton
       label={failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : `${t("see.download")}: ${m.name}`}

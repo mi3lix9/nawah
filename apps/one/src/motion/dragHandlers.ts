@@ -31,14 +31,14 @@ export interface Drag extends Pick<
 
 /** The pan's callbacks. They set the value themselves: bound through `outputs`, a value that is springing ignores the
  *  finger on the web. */
-export const dragHandlers = (options: () => Drag, now?: () => number) => {
+export const dragHandlers = (options: () => Drag, now?: () => number, late?: number) => {
   let from = 0
   /** How far the finger went before the pan took the touch; left out, so the value doesn't jump by it. */
   let slop = 0
   let caught = false
   let dragging = false
   let ignored = false
-  const speed = speedometer(now)
+  const speed = speedometer(now, late)
   return {
     onBegin: (e: GestureEvent) => {
       const { value, ignore } = options()

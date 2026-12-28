@@ -57,6 +57,9 @@ export const PlayMark = () => (
   </span>
 )
 
+/** A narrower tile has no room for a sentence. */
+const WORDS = 200
+
 const Tile = ({
   m,
   size,
@@ -73,12 +76,12 @@ const Tile = ({
   place: (el: Element | null) => void
   onOpen: () => void
 }) => {
-  const { url, failed, retry } = useMedia(m.id)
+  const { url, failed, insecure, retry } = useMedia(m.id)
   return (
     <button
       ref={place as never}
       type="button"
-      aria-label={failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : label}
+      aria-label={insecure ? t("see.insecure") : failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : label}
       className="relative overflow-hidden bg-surface-2 focus-visible:-outline-offset-2"
       style={size}
       onClick={failed ? retry : onOpen}
@@ -87,7 +90,7 @@ const Tile = ({
         {failed ? (
           <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-center text-meta text-ink">
             <Icon name="info" size={22} />
-            {t("unsent.retry")}
+            {insecure ? (size.width >= WORDS ? t("see.insecure") : null) : t("unsent.retry")}
           </span>
         ) : m.kind === "video" ? (
           <VideoThumb url={url} />
