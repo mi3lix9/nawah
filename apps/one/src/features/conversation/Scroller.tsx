@@ -140,6 +140,9 @@ export const Scroller = ({
     const unread = rows.findIndex((r) => r.unread)
     return settled || unread < 0 ? null : Math.max(0, unread - 2)
   })
+  /** Somebody has scrolled. A phone that opens at the first unread message draws no row over the screen before that: each
+   *  one it draws there is of another height than guessed, and moves what is being read. */
+  const [moved, setMoved] = useState(false)
   const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
   latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
@@ -501,7 +504,7 @@ export const Scroller = ({
                 renderItem={nodeOf}
                 estimatedRowHeight={56}
                 // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
-                overscan={web ? (settled ? 3 : 0) : 6}
+                overscan={web ? (settled ? 3 : 0) : begin === null || moved ? 6 : 0}
                 initialRowCount={16}
                 {...(begin === null ? {} : { initialIndex: begin })}
                 followEnd
@@ -549,6 +552,7 @@ export const Scroller = ({
                 onScroll={(e) => {
                   // Somebody's own scroll, not the list following its end.
                   if (e.userInitiated) {
+                    if (!web && !moved) setMoved(true)
                     clearTimeout(arriving.current)
                     cancelAnimationFrame(fitting.current)
                     fitting.current = 0
