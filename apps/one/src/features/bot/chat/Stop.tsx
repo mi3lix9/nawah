@@ -38,7 +38,7 @@ export const HeaderStop = ({ botId, turnId, label }: { botId: string; turnId: st
   return (
     <Button
       aria-label={label}
-      className="shrink-0 gap-1.5 px-3 text-headsub text-danger"
+      className="min-w-hit shrink-0 gap-1.5 px-3 text-headsub text-danger"
       busy={busy}
       onClick={() => void stop()}
     >
