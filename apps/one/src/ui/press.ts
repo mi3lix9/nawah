@@ -5,6 +5,10 @@ const back = "transition-[transform,background-color,opacity] duration-snappy ea
 /** A button, a chip, a photo: it gives a little under the finger. */
 export const press = `${back} active:scale-[0.97] active:transition-none`
 
+/** What is seen of a button (`group`) that is larger to press than to look at. */
+export const pressInside =
+  "transition-transform duration-snappy ease-snappy group-active:scale-[0.97] group-active:transition-none"
+
 /** A row: it tints, and stays where it is. */
 export const pressRow = `${back} hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] active:bg-[color-mix(in_srgb,var(--ink)_10%,transparent)] active:transition-none`
 
