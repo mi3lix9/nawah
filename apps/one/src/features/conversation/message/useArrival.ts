@@ -53,6 +53,8 @@ export const useArrival = (key: string, at: number | null) => {
   return {
     motion: { translateX: now.x, translateY: now.y, scale: now.grow, opacity: fadeOf(now.grow) },
     still: !moving && atRest,
+    /** On the same element: its row cuts nothing off while it comes from outside it (app.css). */
+    data: moving ? { "data-arriving": "" } : {},
   }
 }
 

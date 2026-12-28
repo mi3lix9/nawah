@@ -120,6 +120,50 @@ test(
   LONG,
 )
 
+test(
+  "on a phone the first message of a new Thread goes up without a jump, also with another one right after it",
+  async () => {
+    for (const twice of [false, true]) {
+      const app = await chat(390, 844)
+      await app.read('pane("main").querySelector(".md-editor").focus()')
+      await type(app, "Hello there")
+      await sleep(500)
+      await app.read(`
+      const tops = (window.tops = [])
+      const read = () => {
+        const mine = [...pane("main").querySelectorAll("[data-bubble]")].find((e) => e.innerText.startsWith("Hello there"))
+        if (mine) tops.push([performance.now(), mine.getBoundingClientRect().top])
+      }
+      const step = () => {
+        if (tops.length > 60) return
+        requestAnimationFrame(step)
+        const after = new MessageChannel()
+        after.port1.onmessage = read
+        after.port2.postMessage(0)
+      }
+      step()`)
+      await app.key("Enter")
+      if (twice) {
+        // (The key took 60 ms.) While the Thread's list is still opening.
+        await sleep(40)
+        await type(app, "And again")
+        await app.key("Enter")
+      }
+      await until("sixty frames", () => app.read<boolean>("return window.tops.length > 60"))
+      // For as long as a frame takes: a slow one goes further.
+      const steps = await app.read<Array<number>>(
+        "return tops.slice(1).map(([t, y], i) => Math.abs(y - tops[i][1]) / Math.max(1, (t - tops[i][0]) / 16.7))",
+      )
+      expect([twice, Math.round(Math.max(...steps)) < (twice ? 45 : 35), Math.max(...steps)]).toEqual([
+        twice,
+        true,
+        expect.any(Number),
+      ])
+    }
+  },
+  LONG,
+)
+
 /** Where `what` stands in each painted frame from `press` until it rests: its way, the furthest it went in one frame, how
  *  many frames it was on it, how far it went past its end, and in how many `last`, the row that changed, wasn't seen. */
 const way = async (app: App, what: string, press: string, last: string) =>

@@ -223,8 +223,12 @@ button:not(:disabled) {
 .talk-fade [style*="overflow: clip"]:has([data-gliding="up"]) {
   overflow-clip-margin: 100vh;
 }
-.talk-fade [data-one-list-key]:has(> [data-gliding]) {
+.talk-fade [data-one-list-key]:has(> [data-gliding], [data-arriving]) {
   clip-path: none !important;
+}
+/* The buttons beside a message wait where it will be: seen before, they would lie on its words as it comes. */
+[data-one-list-key]:has([data-arriving]) [data-beside] {
+  opacity: 0;
 }
 /* The bar and the composer lie right over text: more of the page's color than the lists' glass. */
 [data-topbar].glass,

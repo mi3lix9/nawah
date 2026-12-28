@@ -82,6 +82,9 @@ const ARRIVE = 700
 const SETTLE = 500
 /** As near as a list can be put to a place: the browser scrolls by whole pixels. */
 const NEAR = 0.6
+/** While its rows are measured for the first time nothing moves: a list that doesn't fill its window yet takes one that
+ *  grows for a scroll, and would send the others the wrong way. */
+const OPENING = 150
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
 /** The space inside a bubble, over its words: that much of it may be under the bar. */
@@ -239,7 +242,14 @@ export const Scroller = ({
   const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
-  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
+  const opened = useRef({ at: 0, rows: 0 })
+  useLayoutEffect(() => {
+    if (settled) opened.current = { at: performance.now(), rows: latest.current.rows.length }
+  }, [settled])
+  /** Until another row comes: that one is sent, or answers, and moves the others. */
+  const opening = () =>
+    performance.now() - opened.current.at < OPENING && latest.current.rows.length === opened.current.rows
+  const [motion] = useState(() => motionOf(() => fitting.current !== 0 || opening()))
   /** Where what a row says begins: its bubble, under the gap over it. */
   const saidAt = (i: number) => {
     const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
@@ -376,7 +386,11 @@ export const Scroller = ({
   useLayoutEffect(() => {
     const before = turn.current
     turn.current = { key: last?.key, writing: last?.writing === true }
-    if (last && before.key === last.key && before.writing !== turn.current.writing) reshaped(last.key)
+    if (!last) return
+    if (before.key === last.key && before.writing !== turn.current.writing) return reshaped(last.key)
+    // The list tells how high it is only later, and a Bot may begin before that.
+    const el = web && !heights.has(last.key) && drawn.get(last.key)?.el
+    if (el) heights.set(last.key, placeOf(el).height)
   }, [last])
 
   const first = useRef(sent)

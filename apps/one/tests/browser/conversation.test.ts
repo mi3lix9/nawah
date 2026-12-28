@@ -688,3 +688,47 @@ test(
   },
   LONG,
 )
+
+test(
+  "a message I send comes out from under the message box, whole in every frame",
+  async () => {
+    const app = await open("/", 390, 844)
+    await openChat(app, "Mama")
+    await app.read('[...pane("main").querySelectorAll("[data-editor], .md-editor")].filter(seen).at(-1).focus()')
+    await type(app, "Hello there")
+    await sleep(400)
+    const cut = app.view.evaluate(`(async () => {
+      const main = document.querySelector("[data-pane=main]")
+      const mine = () => [...main.querySelectorAll("[data-bubble]")].findLast((e) => e.innerText.startsWith("Hello there"))
+      const cut = []
+      for (let i = 0; i < 90; i++) {
+        await new Promise((done) => requestAnimationFrame(() => {
+          const after = new MessageChannel()
+          after.port1.onmessage = done
+          after.port2.postMessage(0)
+        }))
+        const e = mine()
+        if (!e) continue
+        const box = e.getBoundingClientRect()
+        const over = main.querySelector("[data-composer]").getBoundingClientRect().top
+        let end = Infinity
+        for (let up = e.parentElement; up !== main; up = up.parentElement) {
+          const style = getComputedStyle(up)
+          const { bottom } = up.getBoundingClientRect()
+          const by = /^inset\\((?:\\S+ \\S+ )?([\\d.]+)px/.exec(style.clipPath)
+          if (by) end = Math.min(end, bottom - Number(by[1]))
+          if (style.overflowY === "clip") end = Math.min(end, bottom + (parseFloat(style.overflowClipMargin) || 0))
+        }
+        // Behind the message box nobody sees where it ends.
+        cut.push(Math.round(Math.min(box.bottom, over) - end))
+      }
+      return { frames: cut.length, most: Math.max(...cut) }
+    })()`) as Promise<{ frames: number; most: number }>
+    await sleep(100)
+    await app.key("Enter")
+    const { frames, most } = await cut
+    expect(frames).toBeGreaterThan(40)
+    expect(most).toBeLessThan(1)
+  },
+  LONG,
+)
