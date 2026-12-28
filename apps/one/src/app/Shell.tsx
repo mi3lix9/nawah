@@ -343,7 +343,8 @@ export const Shell = () => {
         className="relative flex h-full min-h-0 flex-1 flex-col overflow-clip"
         style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
       >
-        <Wallpaper />
+        {/* With one pane the list's own covers it; natively its pictures would still cost what they cost. */}
+        {!web && single ? null : <Wallpaper />}
         {groupId !== null ? (
           <GroupLoad groupId={groupId} roomId={route._tag === "Room" ? route.roomId : undefined} />
         ) : null}
