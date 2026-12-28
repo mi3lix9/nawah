@@ -166,6 +166,9 @@ const Rows = ({ draftKey, store, by: raise }: { draftKey: string; store: Store; 
   )
 }
 
+/** The keyboard lies over a long message there: its text starts lower, and grows, or the formats over it would scroll away. */
+const IOS = process.env.ONE_PLATFORM === "ios"
+
 /** With one pane the emoji panel stands under the composer, in the keyboard's place. Back closes it. */
 const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
   const { height } = useLayout()
@@ -282,7 +285,7 @@ const Writing = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
   const single = useMobile()
-  const { size } = useLayout()
+  const { height, size } = useLayout()
   const placeKey = p.threadRootId ? threadKey(p.threadRootId) : p.conversationId
   // A message being changed takes this composer; what was being written here waits under its own key.
   const editing = useUi((u) => (u.editing?.key === placeKey ? u.editing.messageId : null))
@@ -478,7 +481,9 @@ const Writing = (p: ComposerProps) => {
       quiet={inFull ? false : panel || full}
       className={cn(
         "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-(--write-line) wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
-        inFull ? "min-h-60 flex-auto" : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
+        inFull
+          ? cn("flex-auto", IOS && height < 900 ? (size === "short" ? "min-h-14" : "min-h-28") : "min-h-60")
+          : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
         !inFull && tall && "md-editor-more",
       )}
       marks={marks}
