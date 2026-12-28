@@ -1,7 +1,8 @@
 // The composer's editor on Android and iOS (the web's is LiveEditor.web.tsx): a textarea holding the Markdown source, with
 // the same undo history, plain-text paste, shortcuts and list keys. Not colored as you type: a textarea has one color.
 // Its height is its text's: the same text stands behind it, unseen, and One's textarea has no height of its own.
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { t } from "../../../i18n.ts"
 import { cn } from "../../../ui/index.ts"
 import { useHeight } from "../useHeight.ts"
 import { type EditorProps, formatForKey } from "./editing.ts"
@@ -12,6 +13,9 @@ type Field = { value: string; selectionStart: number | null; selectionEnd: numbe
   setSelectionRange(start: number, end: number): void
   focus(): void
 }
+
+/** The phone sets a line with Arabic in it a quarter higher than one without: 30 for 24, measured. */
+const lineOf = (text: string) => (/[\u0600-\u06ff]/.test(text) ? "calc(var(--write-line) * 1.25)" : "var(--write-line)")
 
 export function LiveEditor(p: EditorProps) {
   const ref = useRef<Field | null>(null)
@@ -85,6 +89,12 @@ export function LiveEditor(p: EditorProps) {
   const [whole, wholeRef] = useHeight(0)
   const [shown, shownRef] = useHeight(0)
   const tall = shown > 0 && whole > shown + 4
+  // A placeholder of two lines (a long name, large text) would be cut: then it is the short one, and the label keeps the name.
+  const [hint, hintRef] = useHeight(0)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    if (p.text === "" && whole > 0 && hint > 0) setNarrow(hint > whole * 1.4)
+  }, [p.text, whole, hint])
   useEffect(() => p.onTall?.(tall), [tall])
 
   return (
@@ -94,17 +104,28 @@ export function LiveEditor(p: EditorProps) {
         aria-hidden="true"
         dir={p.text === "" ? undefined : "auto"}
         className="pointer-events-none px-1.5 py-2.5 whitespace-pre-wrap wrap-anywhere opacity-0"
+        style={{ lineHeight: lineOf(p.text) }}
       >
         {/* A last empty line has a height too. */}
         {`${p.text}\u200b`}
       </div>
+      {p.text === "" ? (
+        <div
+          ref={hintRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 px-1.5 py-2.5 whitespace-pre-wrap wrap-anywhere opacity-0"
+          style={{ lineHeight: lineOf(p.placeholder) }}
+        >
+          {p.placeholder}
+        </div>
+      ) : null}
       <textarea
         ref={(el) => {
           ref.current = el as unknown as Field | null
         }}
         value={p.text}
         aria-label={p.label}
-        placeholder={p.placeholder}
+        placeholder={narrow ? t("write.here") : p.placeholder}
         dir={p.text === "" ? undefined : "auto"}
         className="absolute inset-0 h-full w-full resize-none bg-transparent px-1.5 py-2.5 text-ink placeholder:text-muted"
         onFocus={p.onFocus}
