@@ -41,6 +41,13 @@
   src: url("../assets/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
 }
 
+/* iOS cuts every line as deep as the first font in the list goes, and Arabic hangs lower than Inter: every "ي" at the end of
+   a word lost its dots. So there the Arabic font is first. Its files hold Arabic alone, since One reads no `unicode-range`:
+   the rest is still Inter. */
+[data-wallpaper]:not([data-android]) {
+  font-family: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
+}
+
 /* app.css's rule for user text in Arabic, in windows: the root is a div here, not `:root`. Only there, and not where text
    truncates: Android measures a box that fits its text too narrow when the text is aligned right, and cuts or wraps it. */
 [data-wallpaper][dir="rtl"]
