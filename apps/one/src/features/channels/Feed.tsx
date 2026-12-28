@@ -303,7 +303,7 @@ const OnePane = () => {
                     type="button"
                     aria-pressed={on}
                     data-feed-item={f.id ?? "all"}
-                    className="flex min-h-hit items-center rounded-pill"
+                    className="flex min-h-hit min-w-hit items-center justify-center rounded-pill"
                     onClick={() => pick(f.id)}
                   >
                     <span
