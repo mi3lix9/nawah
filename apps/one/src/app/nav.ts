@@ -45,8 +45,15 @@ let here: Here = { path: homeHref, route: { _tag: "Home" }, side: null, rooms: f
 let trail: ReadonlyArray<string> = []
 let move: Move = "push"
 
+/** This change of address is the app's own, not a link opened from outside (another app, a notification). */
+let own = false
+
 /** The shell says where it is, on every change of address. */
 export const arrived = (now: Here) => {
+  // A link from outside shows what it names: a sheet left open would cover it. The web loads the page again for one.
+  if (process.env.ONE_PLATFORM !== "web" && !own && withSide(now.path, now.side) !== withSide(here.path, here.side))
+    setUi({ sheet: null, newOpen: false })
+  own = false
   here = now
   trail = nextTrail(trail, withSide(now.path, now.side), move)
   move = "push"
@@ -56,7 +63,10 @@ export const popped = () => {
   move = "pop"
 }
 
-export const navigate = (href: string) => router.push(href)
+export const navigate = (href: string) => {
+  own = href !== withSide(here.path, here.side)
+  return router.push(href)
+}
 /** The side pane that is open now. */
 export const sideNow = () => here.side
 /** `path` with the side pane that is open now: another address for the same conversation. */
@@ -64,6 +74,7 @@ export const sameSide = (path: string) => withSide(path, here.side)
 /** Goes to `href` in place of this address. */
 export const replace = (href: string) => {
   move = "replace"
+  own = true
   return router.replace(href)
 }
 /** Back to the chat list in place of this screen (a Group I'm no longer in). */
@@ -86,6 +97,7 @@ const goBackTo = (to: string) => {
   const steps = stepsBack(trail, to)
   if (steps === null || !router.canGoBack()) return void replace(to)
   move = "pop"
+  own = true
   router.dismiss(steps)
 }
 
