@@ -21,6 +21,7 @@ import type { Insets } from "./Talk.tsx"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+const android = process.env.ONE_PLATFORM === "android"
 
 /** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
 const motionOf = (atOnce: () => boolean) => {
@@ -526,7 +527,8 @@ export const Scroller = ({
                 itemKey={keyOf}
                 renderItem={nodeOf}
                 estimatedRowHeight={56}
-                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
+                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show. Android
+                // keeps none after the first scroll either: it cost half as much again in every frame of one.
                 overscan={web ? (settled ? 3 : 0) : begin === null || moved ? 6 : 0}
                 initialRowCount={16}
                 {...(begin === null ? {} : { initialIndex: begin })}
@@ -578,7 +580,7 @@ export const Scroller = ({
                 onScroll={(e) => {
                   // Somebody's own scroll, not the list following its end.
                   if (e.userInitiated) {
-                    if (!web && !moved) setMoved(true)
+                    if (!web && !android && !moved) setMoved(true)
                     clearTimeout(arriving.current)
                     cancelAnimationFrame(fitting.current)
                     fitting.current = 0
