@@ -113,6 +113,7 @@ export const Scroller = ({
   onSeen,
   sent = 0,
   wrote = false,
+  early = false,
 }: {
   rows: ReadonlyArray<Row>
   pane: Where
@@ -129,6 +130,9 @@ export const Scroller = ({
   sent?: number
   /** I wrote here before the list was there: it opens at its end, not at the first unread message. */
   wrote?: boolean
+  /** Nothing comes over the messages after them (a Room's pinned line, a Bot's summary): the first unread ones may show while
+   *  the list looks for them. */
+  early?: boolean
 }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   const visible = useVisible()
@@ -142,7 +146,7 @@ export const Scroller = ({
     return settled || unread < 0 ? null : Math.max(0, unread - 2)
   })
   /** The first unread row, shown on a phone where it will stand while the list looks for its place. */
-  const preview = web || settled || head ? -1 : rows.findIndex((r) => r.unread)
+  const preview = web || settled || !early ? -1 : rows.findIndex((r) => r.unread)
   /** Somebody has scrolled. A phone that opens at the first unread message draws no row over the screen before that: each
    *  one it draws there is of another height than guessed, and moves what is being read. */
   const [moved, setMoved] = useState(false)

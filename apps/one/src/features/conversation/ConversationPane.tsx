@@ -257,6 +257,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             rows={end.length > 0 ? [...rows, ...end] : rows}
             sent={sent}
             wrote={sent !== opened.current.sent}
+            early={view.conversation.kind !== "room"}
             onTop={older.load}
             onSeen={onSeen}
           />
