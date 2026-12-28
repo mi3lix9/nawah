@@ -123,8 +123,11 @@ export const enter = (box: unknown, opener?: unknown, had?: unknown) => {
     // Something else took it meanwhile (a sheet opened from this menu): leave it there.
     if (focused() !== null && !box.contains(focused())) return
     const back = standing(backs.get(box) ?? null)
-    if (back?.isConnected) return back.focus({ preventScroll: true })
-    // Gone: what is nearest to where it stood. Once the page is drawn anew: what stands there now may go too (choosing
+    if (back?.isConnected) {
+      back.focus({ preventScroll: true })
+      if (focused() === back) return
+    }
+    // Gone, or hidden since: what is nearest to where it stood. Once the page is drawn anew: what stands there now may go too (choosing
     // messages makes a checkbox of each), and a list that loses its focused row jumps.
     const stood = back && around.get(back)
     if (!stood) return

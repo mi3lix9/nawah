@@ -34,9 +34,9 @@ export function Capsule({
       {photo}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
-          <h1 dir="auto" className="m-0 min-w-0 truncate text-head leading-tight font-semibold">
+          <span dir="auto" className="min-w-0 truncate text-head leading-tight font-semibold">
             {title}
-          </h1>
+          </span>
           {tag}
         </span>
         {sub ? <span className="truncate text-headsub leading-tight text-ink-2">{sub}</span> : null}
@@ -50,13 +50,19 @@ export function Capsule({
       <GlassFill radius={22} />
       <div className="relative flex min-h-bar items-center px-1">
         {start}
-        {onOpen ? (
-          <button type="button" className={cn(look, pressRow, ringInside)} onClick={onOpen}>
-            {who}
-          </button>
-        ) : (
-          <div className={look}>{who}</div>
-        )}
+        {/* Around the button: what is in one is only its name to a screen reader. */}
+        <h1
+          {...(typeof title === "string" ? { "aria-label": title } : {})}
+          className="m-0 flex min-w-0 flex-1 text-body font-normal"
+        >
+          {onOpen ? (
+            <button type="button" className={cn(look, pressRow, ringInside)} onClick={onOpen}>
+              {who}
+            </button>
+          ) : (
+            <span className={look}>{who}</span>
+          )}
+        </h1>
         {end}
       </div>
       {below ? <div className="relative border-t border-glass-border">{below}</div> : null}

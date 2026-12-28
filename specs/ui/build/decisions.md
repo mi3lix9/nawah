@@ -57,6 +57,12 @@ Taken while the shipped screens were compared with their mockups (2026-12-28).
 | Details of a Room | a role with "Show these people together" keeps its own heading | the setting promises it |
 | Details of a person | Tell me about, Status, Joined and Remove from Contacts under the Groups | the app does it today; nothing is lost |
 | Menus | Mark as read only while something is unread; Tell me about after Mute | no control that does nothing; decision 3 |
+| A Thread on a phone | the Search of its chat in the bar, and My account in "Thread actions"; the mockup has neither | another chat in two taps, my status, notifications and theme in three (F2, F6) |
+| Pages of Group settings on a phone | my photo where the mockup has Search | the same three taps; Search is on the list of the pages, one Back away |
+| Server settings | no "Stay signed in for" | the server doesn't tell it |
+| Places | "Saved on this phone" in the phone app only | a browser can't watch for places |
+| A task that runs once | day and time are the same control as in the other kinds of start | one way to say when |
+| A Channel just joined | a notice says it, not a line among the Posts | the Posts are the same for everybody |
 | Edit Folder | a Save button; chats never in it, Topics, "only Contacts" and every Channel behind More choices | one save for the whole form; nothing is lost |
 | Search in one chat | with Photos, Files or Links the words are looked for on the device, page by page | `messages.search` has no kind |
 | A Group's Bots | a page of Group settings, not a window | it is one of its pages, with the same Back |
@@ -78,3 +84,14 @@ Each one was put beside the app. What still differs, by kind:
 | Folding phones | One 3.11.1 reports no fold (SPEC §2) |
 | Buttons in a message, a helper app for computers, asking in a chat with somebody else's Bot | not there yet |
 
+
+### What a screen reader is told
+
+One hidden region says what comes into the open chat (`apps/one/src/features/announce`); on a phone TalkBack and VoiceOver are told
+directly, since One 3.11.1 has no live region. It says somebody else's message ("Hussein: Dinner at eight?"), several within 0.7 s as
+"3 new messages", a Bot's answer once it is whole, and what a Bot asks. Not: what was loaded, my own messages, another chat.
+Said elsewhere, and so not there: a message that wasn't sent (the alert under it), Undo and other results (the notices), who is typing
+(the bar over a chat; in a Thread the line under it), that a Bot works (its bar), that its computer is off (the card). The steps of
+a turn, "needs you" in the Bot's bar and somebody else's waiting card are seen, not said: the region says them.
+
+After "Long message" closes, the focus is in the message box, not on the "+" that led there: the words are there now.

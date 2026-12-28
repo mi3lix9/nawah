@@ -118,7 +118,7 @@ export const SheetHost = () => {
         full={full}
         {...(s?._tag === "MySummaries" ? { title: titleOf(s, store) } : {})}
         className={cn(
-          s?._tag === "MySummaries" && "md:max-w-[440px]",
+          s?._tag === "MySummaries" && "md:max-w-110",
           // One size, whatever the section holds or loads.
           (bot || own || s?._tag === "EditAutomation") &&
             "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))] md:max-w-none",

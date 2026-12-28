@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { LiveRegion } from "../features/announce/LiveRegion.tsx"
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
@@ -421,6 +422,7 @@ export const Shell = () => {
         <Outbox />
         <SheetHost />
         <PushAgent />
+        <LiveRegion />
         <StoryHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />

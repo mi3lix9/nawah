@@ -106,4 +106,4 @@ export const useMyGroups = () => {
   }, [session, key])
 }
 
-export const rowClass = "flex flex-col divide-y divide-[var(--rule)] rounded-card border border-rule bg-bg"
+export const rowClass = "flex flex-col divide-y divide-rule rounded-card border border-rule bg-bg"

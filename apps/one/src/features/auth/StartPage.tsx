@@ -10,7 +10,7 @@ import { Wallpaper } from "../../app/Pane.tsx"
 import { restart } from "../../app/restart" // no extension: the platform file wins
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
-import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
+import { cn, Icon, IconButton, type IconName, KeepLive, own, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -202,7 +202,7 @@ export const StartPage = (p: StartPageProps) => {
               wide ? "text-title" : "text-page",
             )}
           >
-            {p.title}
+            {own(p.title)}
           </h1>
           {p.sub ? <p className="m-0 text-body text-pretty wrap-anywhere text-ink-2">{p.sub}</p> : null}
           {p.under}

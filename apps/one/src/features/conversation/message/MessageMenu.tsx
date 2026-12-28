@@ -29,6 +29,9 @@ import { usePinActions } from "../pins/actions.ts"
 import type { MessageActions, Pane } from "./actions.ts"
 import { mayDelete, mayHide } from "./may.ts"
 
+/** A point (a right click), not an element. */
+const isPlace = (a: unknown) => typeof (a as { w?: unknown } | null | undefined)?.w === "number"
+
 const WEB = process.env.ONE_PLATFORM === "web"
 
 /** Two presses this close are one double press. */
@@ -326,7 +329,8 @@ export const MessageMenu = ({
         onPick={pick}
         open={shown}
         still={() => held.current}
-        opener={box}
+        // The button that opened it has the focus back, and so does what was opened from the menu; else the message.
+        opener={isPlace(at?.anchor) ? box : (at?.anchor ?? box)}
         lift={lifts ? content : undefined}
         onLanded={() => setAway(false)}
         onGone={() => setAway(false)}

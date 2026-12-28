@@ -1114,7 +1114,7 @@ test(
       (await listed(app, "Recent chats and Rooms")).some((x) => x.includes("Nawah Team")),
     )
     const names = await listed(app, "Recent chats and Rooms")
-    expect(names.some((x) => x.startsWith("Hussein"))).toBe(false)
+    expect(names.some((x) => x.includes("Hussein"))).toBe(false)
     await app.tap(names.find((x) => x.includes("Nawah Team"))!)
     await comes(async () => /^\/g\/g_team\/r\//.test(await app.path()), true)
     await sleep(SLIDE)
@@ -1348,6 +1348,88 @@ test(
         `${line} const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width - e.getBoundingClientRect().width`,
       ),
     ).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)
+
+test(
+  "from a Thread on a phone another chat is two presses, and my status, notifications and theme three",
+  async () => {
+    const thread = async () => {
+      const app = await open("/g/g_team", 390, 844)
+      await app.tap("general")
+      await sleep(SLIDE)
+      await app.read('[...document.querySelectorAll("[data-replies]")].filter(seen).at(-1).click()')
+      await until("the Thread", async () => (await app.path()).includes("thread="))
+      await sleep(SLIDE)
+      return app
+    }
+    const app = await thread()
+    await app.tap("Search this chat")
+    await until("a chat", async () => (await listed(app, "Recent chats and Rooms")).some((x) => x.includes("Hussein")))
+    await app.tap("Hussein Al-Hakim")
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+
+    const other = await thread()
+    const path = await other.path()
+    await other.tap("Thread actions")
+    await other.pick("My account")
+    await until("the notifications", () => other.has("Notifications"))
+    await until("a status", () => other.has("🍽️"))
+    await other.tap("Dark")
+    await comes(() => other.read<boolean>('return named("Dark").getAttribute("aria-checked") === "true"'), true)
+    expect(await other.path()).toBe(path)
+    // Beside the chat list, my photo is there, and the chat's own Search.
+    await other.key("Escape")
+    await other.resize(1440, 900)
+    await sleep(SLIDE)
+    await other.tap("Thread actions")
+    await sleep(400)
+    expect(
+      await other.read<boolean>(
+        'return [...document.querySelectorAll("[role^=menuitem]")].some((e) => e.textContent === "My account")',
+      ),
+    ).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "who picks a person in New Chat and types at once writes to them, while the chat still slides in too",
+  async () => {
+    for (const width of [390, 1440]) {
+      const app = await open("/", width, 844)
+      await app.tap("New Chat, Group or Bot")
+      await until("a person", () =>
+        app.read<boolean>(
+          'return [...document.querySelectorAll("[role=dialog] button")].some((e) => e.textContent.includes("Mama"))',
+        ),
+      )
+      await sleep(500)
+      const box = 'pane("main").querySelector("[role=textbox][contenteditable]")'
+      await app.read(
+        '[...document.querySelectorAll("[role=dialog] button")].find((e) => e.textContent.includes("Mama")).click()',
+      )
+      // As fast as somebody types, from the moment of the press.
+      for (const key of "Hi there, how are you") {
+        await app.view.cdp("Input.dispatchKeyEvent", { type: "keyDown", key, text: key, unmodifiedText: key })
+        await app.view.cdp("Input.dispatchKeyEvent", { type: "keyUp", key })
+        await sleep(45)
+      }
+      await comes(() => app.read<string>(`return ${box}?.textContent ?? ""`), "Hi there, how are you")
+      await comes(() => app.read<boolean>(`return document.activeElement === ${box}`), true)
+      await app.key("Enter")
+      await until("my message", () =>
+        app.read<boolean>(
+          'return [...pane("main").querySelectorAll("[data-message-id]")].some((e) => e.textContent.includes("Hi there, how are you"))',
+        ),
+      )
+    }
+    // From the list nothing takes the keyboard: the messages stay whole on a phone.
+    const list = await open("/", 390, 844)
+    await list.tap("Mama")
+    await sleep(SLIDE)
+    expect(await list.read<boolean>("return document.activeElement.isContentEditable")).toBe(false)
   },
   LONG,
 )

@@ -259,7 +259,8 @@ const Theirs = ({ m, store, asks }: { m: Message; store: Store; asks: boolean })
   const who = whoOf(dir, m.authorId)
   const bot = store.conversations[m.conversationId]?.members.bots.find((b) => sameId(b.bot.id, m.authorId))?.bot
   return (
-    <div role="status" className={cn(card, "flex-row items-center gap-3 p-4")}>
+    // Said as it comes (../../announce).
+    <div className={cn(card, "flex-row items-center gap-3 p-4")}>
       {bot ? <BotAvatar bot={bot} size={40} /> : <Icon name="shield" size={22} className="text-warn" />}
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="m-0 text-name font-semibold">

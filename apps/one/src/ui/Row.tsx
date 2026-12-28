@@ -7,6 +7,7 @@ import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { chosenRow, pressRow, ringInside } from "./press.ts"
 import { SwitchMark } from "./Switch.tsx"
+import { own } from "./own.tsx"
 import { word } from "./words.ts"
 
 /** What pressing the row does: one of these, never two. */
@@ -53,12 +54,12 @@ export function Row(p: RowProps) {
       {lead ?? (icon ? <Icon name={icon} size={22} className={tone === "plain" ? "text-ink-2" : undefined} /> : null)}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("text-body leading-snug wrap-anywhere", tone === "accent" && "font-semibold")}>
-          {label}
+          {own(label)}
           {/* A space, not a margin: on a line of its own the tag starts where the name does. */}
           {tag ? <span className="[word-spacing:4px]"> </span> : null}
           {tag ? <span className="inline-flex align-middle">{tag}</span> : null}
         </span>
-        {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{sub}</span> : null}
+        {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{own(sub)}</span> : null}
       </span>
       {value === undefined || value === "" ? null : (
         <span
@@ -68,7 +69,7 @@ export function Row(p: RowProps) {
             process.env.ONE_PLATFORM !== "android" && "text-end",
           )}
         >
-          {value}
+          {own(value)}
         </span>
       )}
       {p.on === undefined ? null : <SwitchMark on={p.on} />}

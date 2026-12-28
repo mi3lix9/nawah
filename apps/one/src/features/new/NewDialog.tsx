@@ -4,7 +4,7 @@ import { can, channelsOn, homeGroup, isWorkspace, presenceOf, shownName, type St
 import type { PersonWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
-import { openNewBot, openSheet, setUi, type Sheet as SheetOf } from "../../app/ui.ts"
+import { getUi, openNewBot, openSheet, setDraft, setUi, type Sheet as SheetOf } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
@@ -19,6 +19,8 @@ import {
   SkeletonRows,
   useToast,
 } from "../../ui/index.ts"
+import { typeAhead } from "../conversation/composer/ahead" // no extension: the platform file wins
+import { focusComposer } from "../conversation/composer/send.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { recentPeople } from "./recent.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
@@ -172,13 +174,28 @@ const NewChat = () => {
   const open = (p: PersonWithStatus) => {
     if (opening.current) return
     opening.current = true
+    // Whoever picks a person here wants to write: the box takes the keyboard as soon as it is there, and what is typed
+    // until then is in it.
+    let typed = ""
+    let to: string | null = null
+    const stop = typeAhead((letter) => {
+      if (to === null) typed = letter === "" ? typed.slice(0, -1) : typed + letter
+      else {
+        const draft = getUi().drafts[to] ?? ""
+        setDraft(to, letter === "" ? draft.slice(0, -1) : draft + letter)
+      }
+    })
     session.call("chats.open", { personId: p.person.id }).then(
       (c) => {
         close()
+        to = c.id
+        if (typed !== "") setDraft(c.id, (getUi().drafts[c.id] ?? "") + typed)
         void navigate(conversationHref(c.id))
+        focusComposer(c.id)
       },
       (e: Error) => {
         opening.current = false
+        stop()
         toast(e.message)
       },
     )

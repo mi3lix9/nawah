@@ -255,11 +255,22 @@ export const Scroller = ({
     const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
     return el && placeOf(el.querySelector?.("[data-bubble]") ?? el).y
   }
+  const saysSomething = (i: number) =>
+    drawn.get(latest.current.rows[i]?.key ?? "")?.el.querySelector?.("[data-stop]") != null
+  /** Space over the first row, when that is what keeps a message in its place: at the start of a chat there is nothing to
+   *  scroll back by. */
+  const [spare, setSpare] = useState(0)
+  const spared = useRef(0)
+  spared.current = spare
   const note = () => {
     const { rows, insets } = latest.current
     // A row that starts under the bar may show its whole message below it.
     const above = rowAt(insets.top)
-    const i = (saidAt(above) ?? -Infinity) >= insets.top - EDGE ? above : above + 1
+    const top = (saidAt(above) ?? -Infinity) >= insets.top - EDGE ? above : above + 1
+    // What somebody said, not the day or the notice over it: those wrap too, and would move it.
+    let i = top
+    while (i < range.current.end && !saysSomething(i)) i++
+    if ((saidAt(i) ?? Infinity) > height.current - insets.bottom) i = top
     const y = saidAt(i)
     reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
   }
@@ -281,7 +292,13 @@ export const Scroller = ({
       // and the list says how far it is scrolled only later, so its start is measured too.
       const from = start.current && -placeOf(start.current).y
       if (now === undefined || from === null) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
-      else if (still === 0) list.current?.scrollTo({ y: from + now - want, animated: false })
+      else if (still === 0) {
+        const to = from + now - want
+        // More space where the start is in the way; what was added before goes first when there is room again.
+        const more = Math.max(-spared.current, -to)
+        if (to < 0 || spared.current > 0) setSpare(spared.current + more)
+        list.current?.scrollTo({ y: Math.max(0, to + more), animated: false })
+      }
       fitting.current = requestAnimationFrame(step)
     }
     // After the list's own hold: both at once would go twice as far.
@@ -455,7 +472,7 @@ export const Scroller = ({
                   <div
                     ref={start}
                     className="mx-auto w-full max-w-column px-3"
-                    style={{ paddingTop: insets.top + GAP }}
+                    style={{ paddingTop: insets.top + GAP + spare }}
                   >
                     <KeepLive />
                     {head}

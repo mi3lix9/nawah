@@ -50,7 +50,21 @@ const RULES: ReadonlyArray<Rule> = [
       /(?<![\w-])-?(?:[pm][xytrblse]?|gap(?:-[xy])?|space-[xy])-(?!(?:0|0\.5|1|1\.5|2|2\.5|3|3\.5|4|5|6|8|10)(?![\w.]))(?:\d+(?:\.\d+)?|px)(?![\w.\-[/])/g,
     use: "a step of the space scale: 0.5 (2), 1, 1.5 (6), 2, 2.5 (10), 3, 3.5 (14), 4, 5, 6, 8, 10 (40)",
   },
-  { pattern: /(?<![\w-])text-(?:xs|sm)(?![\w-])/g, use: "text-tiny, text-meta or text-sub" },
+  {
+    // 1px and 2px are lines, not sizes.
+    pattern:
+      /(?<![\w-])-?(?:size|[wh]|min-[wh]|max-[wh]|top|bottom|left|right|start|end|inset(?:-[xy])?|basis|translate-[xy])-\[-?(?![12]px)[\d.]+(?:px|rem|em)\]/g,
+    use: "a step: h-4.5 (18), w-8.5 (34), max-w-110 (440); or h-hit, h-row, max-w-column",
+  },
+  {
+    pattern:
+      /(?<![\w-])[a-z]+(?:-[a-z]+)*-\[var\(--(?:ink|ink-2|muted|bg|bubble|field|pane|rule|accent|accent-ink|danger|surface-2)\)\]/g,
+    use: "the class of that color: text-ink, bg-bg, border-rule",
+  },
+  {
+    pattern: /(?<![\w-])text-(?:xs|sm|base|lg|xl|\dxl)(?![\w-])/g,
+    use: "text-tiny, meta, sub, body, name, title or page",
+  },
   {
     pattern: /(?<![\w-])rounded(?:-[a-z]{1,2})?-(?:md|lg|xl|2xl|3xl)(?![\w-])/g,
     use: "rounded-pill, card, sheet, bubble, control or tight",

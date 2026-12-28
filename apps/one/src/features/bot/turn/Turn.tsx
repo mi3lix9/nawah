@@ -149,6 +149,8 @@ export const TurnStatus = ({ m, store }: { m: Message; store: Store }) => {
       {line.icon ? <Icon name={line.icon} size={18} className={line.warn ? "text-warn" : undefined} /> : <Live />}
       <span
         role="status"
+        // Its answer is said once it is whole, and what it asks (../../announce): not each step on the way.
+        aria-live="off"
         dir="auto"
         className={cn(
           "min-w-0 flex-1 leading-tight wrap-anywhere",

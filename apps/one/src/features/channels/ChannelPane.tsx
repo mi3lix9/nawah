@@ -24,6 +24,7 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { Composer } from "../conversation/Composer.tsx"
+import { useAnnounced } from "../announce/useAnnounced.ts"
 import { useOpenConversation } from "../conversation/load.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
 import { useHeight } from "../conversation/useHeight.ts"
@@ -232,6 +233,7 @@ const Loaded = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) 
   const { store } = useSessionState()
   const { conversationId } = channel
   useOpenConversation(conversationId, true)
+  useAnnounced(conversationId, null)
   const { failed, retry, older } = usePosts(conversationId)
   const tail = useTailRows(conversationId, null)
   const picked = useUi((u) => u.channelTopic[conversationId] ?? null)

@@ -732,3 +732,109 @@ test(
   },
   LONG,
 )
+
+test(
+  "a press reaches 44 of every name over a message, and the whole notice and more of a name in one",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await openChat(app, "general")
+    const reach = (css: string) =>
+      app.read<ReadonlyArray<number>>(
+        `return [...pane("main").querySelectorAll(${JSON.stringify(css)})].map((e) => {
+          e.scrollIntoView({ block: "center" })
+          const r = e.getClientRects()[0], x = r.x + Math.min(r.width / 2, 20), y = r.y + r.height / 2
+          const mine = (y) => e.contains(document.elementFromPoint(x, y))
+          let up = 0, down = 0
+          while (up < 60 && mine(y - up - 1)) up++
+          while (down < 60 && mine(y + down + 1)) down++
+          return up + down + 1
+        })`,
+      )
+    const names = await reach("[data-sender] button")
+    expect(names.length).toBeGreaterThan(4)
+    expect(Math.min(...names)).toBeGreaterThanOrEqual(43)
+    expect(Math.min(...(await reach("[data-notice]:not([data-notice=pinned]) button")))).toBeGreaterThanOrEqual(28)
+    // In a sentence: its own line, and no press on the words around it.
+    expect(Math.min(...(await reach(".mention")))).toBeGreaterThanOrEqual(18)
+  },
+  LONG,
+)
+
+test(
+  "closing what the button beside a message opened leads back to that button, a right click's to the message",
+  async () => {
+    const app = await open("/g/g_team", 1440, 900)
+    await app.tap("general")
+    await sleep(SLIDE)
+    const last = '[...pane("main").querySelectorAll("[data-message-id]")].at(-1)'
+    const button = `${last}.querySelector("[data-beside] button:last-child")`
+    const at = () =>
+      app.read<string>(
+        `const on = document.activeElement; return on === ${button} ? "button" : on.closest("[data-message-id]") === ${last} ? "message" : on.outerHTML.slice(0, 80)`,
+      )
+    const surfaces = () => app.read<number>('return document.querySelectorAll("[data-surface]").length')
+    await until("the button", () => app.read<boolean>(`return ${button} !== null`))
+    await app.read(`${button}.click()`)
+    await until("the menu", async () => (await surfaces()) === 1)
+    await app.key("Escape")
+    await comes(surfaces, 0)
+    await comes(at, "button")
+    // A sheet that the menu opened.
+    await app.read(`${button}.click()`)
+    await app.pick("More")
+    await app.pick("Forward")
+    await until("the sheet", () => app.read<boolean>('return document.querySelector("[role=dialog]") !== null'))
+    await sleep(500)
+    await app.key("Escape")
+    await comes(surfaces, 0)
+    await comes(at, "button")
+    // A right click has no button.
+    await app.read(
+      `${last}.querySelector("[data-bubble]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 700, clientY: 700 }))`,
+    )
+    await until("the menu", async () => (await surfaces()) === 1)
+    await app.key("Escape")
+    await comes(surfaces, 0)
+    await comes(at, "message")
+  },
+  LONG,
+)
+
+test(
+  "under a notice that wraps, at the start of a Room too, the first message stays where it is",
+  async () => {
+    for (const [w, h, w2, h2] of [
+      [390, 844, 768, 1024],
+      [768, 1024, 390, 844],
+    ] as const) {
+      const app = await open("/g/g_team", w, h)
+      await app.tap("general")
+      await sleep(SLIDE)
+      // Back at its start: over the first message are the notices of the Group.
+      await app.view.cdp("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        x: w - 150,
+        y: 500,
+        deltaX: 0,
+        deltaY: -4000,
+      })
+      await sleep(900)
+      const top = () =>
+        app.read<{ at: number; notice: number }>(
+          `const m = pane("main"), bar = m.querySelector("[data-topbar]").getBoundingClientRect().bottom
+           return { at: m.querySelector("[data-stop]").getBoundingClientRect().top - bar, notice: Math.max(...[...m.querySelectorAll("[data-notice]")].map((e) => e.offsetHeight)) }`,
+        )
+      const was = await top()
+      await app.resize(w2, h2)
+      await sleep(1300)
+      const now = await top()
+      // Or this proves nothing.
+      expect(now.notice).not.toBe(was.notice)
+      expect(Math.abs(now.at - was.at)).toBeLessThanOrEqual(2)
+      await app.resize(w, h)
+      await sleep(1300)
+      expect(Math.abs((await top()).at - was.at)).toBeLessThanOrEqual(2)
+    }
+  },
+  LONG,
+)

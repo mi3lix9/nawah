@@ -25,7 +25,7 @@ export const LinkCard = ({ preview, mine }: { preview: LinkPreview; mine: boolea
       className={cn(
         "relative flex w-80 max-w-full min-w-0 flex-col overflow-hidden rounded-tight bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-start text-meta leading-snug no-underline hover:bg-[color-mix(in_srgb,currentColor_13%,transparent)]",
         "before:absolute before:inset-y-0 before:start-0 before:w-0.75",
-        mine ? "before:bg-current" : "before:bg-[var(--accent)]",
+        mine ? "before:bg-current" : "before:bg-accent",
       )}
     >
       {wide ? (

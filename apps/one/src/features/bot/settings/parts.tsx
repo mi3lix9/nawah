@@ -14,6 +14,7 @@ import {
   type IconName,
   Menu,
   type MenuItem,
+  own,
   Skeleton,
   useRadios,
   KeepLive,
@@ -27,7 +28,7 @@ import { ownerOf } from "../turn/steps.ts"
 export const WindowBar = ({ title, back, end }: { title: string; back: (() => void) | null; end?: ReactNode }) => (
   <header className="flex min-h-bar shrink-0 items-center gap-1 border-b border-rule px-2">
     {back ? <IconButton icon="back" label={t("common.back")} onClick={back} /> : null}
-    <h2 className="m-0 line-clamp-2 min-w-0 flex-1 ps-2 text-heading leading-tight font-bold">{title}</h2>
+    <h2 className="m-0 line-clamp-2 min-w-0 flex-1 ps-2 text-heading leading-tight font-bold">{own(title)}</h2>
     {end}
     <IconButton icon="close" label={t("common.close")} onClick={() => openSheet(null)} />
   </header>

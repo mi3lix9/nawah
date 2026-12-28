@@ -28,6 +28,18 @@ test("raw values are found with their line", () => {
   expect(found("x.setSource(Values.spring(0))\nx.setSource(Values.timing(1, { duration: 220 }))").length).toBe(2)
 })
 
+test("a size in px, an old type size and a color written as a variable are seen", () => {
+  expect(found('<i className="h-[34px] md:max-w-[440px] -mt-1 min-w-[1.5rem]" />')).toEqual([
+    "1 h-[34px]",
+    "1 max-w-[440px]",
+    "1 min-w-[1.5rem]",
+  ])
+  expect(found('<b className="text-xl text-lg text-base text-title" />').length).toBe(3)
+  expect(found('<b className="text-[var(--ink)] bg-[var(--bg)] text-ink" />').length).toBe(3)
+  // A line of 1 or 2, a share of the window, a calculation.
+  expect(found('<i className="h-[2px] max-h-[90%] w-[min(760px,100vw)]" />')).toEqual([])
+})
+
 test("color functions, named colors, odd spacing, inline type and radii, springs", () => {
   expect(found('style={{ color: "white", background: "rgb(0 0 0 / 0.5)" }}')).toEqual(["1 rgb(0", "1 white"])
   expect(found("a { border: 1px solid black; box-shadow: 0 1px hsl(0 0% 0%); }", "src/a.css").length).toBe(2)
@@ -47,7 +59,7 @@ test("a button as tall as a finger centers its words itself", () => {
 test("tokens, layout and data pass", () => {
   const fine = [
     '<p className="p-3 text-name text-accent-text bg-accent rounded-card h-hit ease-snappy duration-snappy" />',
-    '<p className="bg-ink/8 rounded-full text-center w-[42px] text-base" />',
+    '<p className="bg-ink/8 rounded-full text-center w-10.5" />',
     'const a = { href: "/feed#add", id: "a#bcd-e", accept: "image/*", ok: "https://x.dev/#fade" }',
     "setTimeout(close, 200)",
     'const a = "write #add or #fade", b = <p>a #bed for the guest</p>',

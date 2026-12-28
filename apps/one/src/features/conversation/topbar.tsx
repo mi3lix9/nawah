@@ -83,7 +83,8 @@ export const BackPill = () => {
 
 /**
  * Who the chat is with, the same in every bar: photo, name, one line under it. All of it is one button: it opens the
- * profile, or the settings of a Group, Room or Bot.
+ * profile, or the settings of a Group, Room or Bot. The heading of the page is around the button, not in it: what is in a
+ * button is only its name to a screen reader.
  */
 export const ChatTitle = (o: {
   avatar: ReactNode
@@ -98,39 +99,46 @@ export const ChatTitle = (o: {
   disabled?: boolean
   className?: string
 }) => (
-  <button
-    type="button"
-    data-chat-title=""
-    disabled={o.disabled}
-    className={cn(
-      "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-ink",
-      pressRow,
-      ringInside,
-      o.className,
-    )}
-    onClick={o.onClick}
-  >
-    <span aria-hidden="true" className="flex shrink-0">
-      {o.avatar}
-    </span>
-    <span className="flex min-w-0 flex-1 flex-col">
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span dir="auto" className="truncate text-head leading-tight font-semibold">
-          {o.name}
+  <>
+    <h1 aria-label={o.name} className="m-0 flex min-w-0 flex-1 text-body font-normal">
+      <button
+        type="button"
+        data-chat-title=""
+        disabled={o.disabled}
+        className={cn(
+          "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-ink",
+          pressRow,
+          ringInside,
+          o.className,
+        )}
+        onClick={o.onClick}
+      >
+        <span aria-hidden="true" className="flex shrink-0">
+          {o.avatar}
         </span>
-        {o.after}
-      </span>
-      {o.sub ? (
-        <span
-          // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around.
-          {...(o.live ? {} : { dir: "auto" as const })}
-          {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
-          className="block truncate text-headsub leading-tight font-normal text-ink-2"
-        >
-          {o.sub}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span dir="auto" className="truncate text-head leading-tight font-semibold">
+              {o.name}
+            </span>
+            {o.after}
+          </span>
+          {o.sub ? (
+            <span
+              // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around. It is said
+              // by the line outside the button.
+              {...(o.live ? { "aria-hidden": true as const } : { dir: "auto" as const })}
+              className="block truncate text-headsub leading-tight font-normal text-ink-2"
+            >
+              {o.sub}
+            </span>
+          ) : null}
         </span>
-      ) : null}
+        <span className="sr-only">, {o.label}</span>
+      </button>
+    </h1>
+    <span role="status" className="sr-only">
+      {o.live ? o.sub : null}
     </span>
-    <span className="sr-only">, {o.label}</span>
-  </button>
+  </>
 )

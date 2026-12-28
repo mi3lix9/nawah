@@ -55,7 +55,7 @@ export const QuoteFrame = ({
       type="button"
       aria-label={label}
       disabled={disabled}
-      className="absolute inset-0 rounded-tight focus-visible:-outline-offset-2"
+      className={cn("absolute inset-0 rounded-tight focus-visible:-outline-offset-2", pressRow)}
       onClick={onClick}
     />
   </div>

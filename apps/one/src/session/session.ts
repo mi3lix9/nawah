@@ -61,7 +61,7 @@ import {
   summariesOn,
   withSummariesRule,
 } from "@nawah/client"
-import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
+import type { LiveEvent, Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 import { oncePerFrame } from "./frames.ts"
@@ -101,6 +101,8 @@ export interface Session {
   readonly followUps: FollowUpActions
   /** Disposed: what it still holds belongs to nobody. */
   readonly ended: () => boolean
+  /** Hears each live event, with the store as it was before it. What is loaded is none. */
+  readonly onLive: (listener: (event: LiveEvent, before: Store) => void) => () => void
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
@@ -143,6 +145,7 @@ export const makeSession = (o: {
   const runtime = o.runtime
   const patience = o.patience ?? PATIENCE
   const listeners = new Set<() => void>()
+  const hearers = new Set<(event: LiveEvent, before: Store) => void>()
   let state: SessionState = {
     store: { ...(o.seed ?? emptyStore), server: o.info },
     connection: "connecting",
@@ -387,9 +390,11 @@ export const makeSession = (o: {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
+          const before = state.store
           updateLive((s) =>
             applyLive(s, event, { openConversationId: o.visible() && atEnd ? openConversationId : null }),
           )
+          hearers.forEach((hear) => hear(event, before))
           follower.onLive(event)
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
@@ -438,6 +443,7 @@ export const makeSession = (o: {
     tell.stop()
     timers.forEach(clearTimeout)
     listeners.clear()
+    hearers.clear()
     disposing ??= Effect.runPromise(
       Effect.all([Fiber.interrupt(fiber), summaries ? Fiber.interrupt(summaries) : Effect.void], { discard: true }),
     )
@@ -465,6 +471,7 @@ export const makeSession = (o: {
     reload: () => void load(),
     summariesKnown,
     followUps,
+    onLive: (hear) => (hearers.add(hear), () => void hearers.delete(hear)),
     ended: () => disposed,
     dispose,
   }

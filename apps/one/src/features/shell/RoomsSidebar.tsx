@@ -463,6 +463,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
     else if (v === "order") openGroupSettings(groupId, "rooms")
   }
   const settings = groupSettingsHref(groupId)
+  // Beside a Room that one has the heading of the page.
+  const Title = single ? "h1" : "h2"
   return (
     <header className="flex shrink-0 items-center gap-1 px-2 py-2">
       {/* Beside a conversation the way back is the strip's, or the list is there too. */}
@@ -478,9 +480,9 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           <GroupAvatar group={view.group} size={tight ? 32 : 40} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-0.5">
-              <h1 dir="auto" className="m-0 min-w-0 truncate text-head leading-tight font-semibold">
+              <Title dir="auto" className="m-0 min-w-0 truncate text-head leading-tight font-semibold">
                 {view.group.name}
-              </h1>
+              </Title>
               <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
             </span>
             <span className="block truncate text-headsub text-muted">

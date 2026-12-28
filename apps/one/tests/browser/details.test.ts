@@ -213,3 +213,21 @@ test(
   },
   LONG,
 )
+
+test(
+  "in Arabic a name in English keeps its own direction: its picture before it, its full stop after",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    // In a tab, a page's title, a row's value.
+    const turned = (css: string, words: string) =>
+      until(words, () =>
+        app.read<string | null>(
+          `const e = [...document.querySelectorAll(${JSON.stringify(css)})].filter(seen).find((e) => e.textContent.includes(${JSON.stringify(words)})); if (!e) return null; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode()); ) if (n.data.includes(${JSON.stringify(words)})) return getComputedStyle(n.parentElement).direction; return null`,
+        ),
+      )
+    expect(await turned("[data-pane=list] button", "💼 Work")).toBe("ltr")
+    await app.view.navigate(`${await app.read<string>("return location.origin")}/contacts/p_hussein?fake=1`)
+    expect(await turned("[data-pane=main] section span", "Shipping v0.9")).toBe("ltr")
+  },
+  LONG,
+)

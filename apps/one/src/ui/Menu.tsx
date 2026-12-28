@@ -11,6 +11,7 @@ import { useMobile } from "../app/layout.ts"
 import { pressRow, ringInside } from "./press.ts"
 import { Surface } from "./Surface.tsx"
 import { showItem } from "./showItem" // no extension: the platform file wins
+import { own } from "./own.tsx"
 import { word } from "./words.ts"
 
 export interface MenuItem {
@@ -159,7 +160,7 @@ export function MenuSurface({
     >
       {i.lead ?? (i.icon ? <Icon name={i.icon} size={22} className={i.danger ? "text-danger" : "text-ink-2"} /> : null)}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="wrap-anywhere">{i.label}</span>
+        <span className="wrap-anywhere">{own(i.label)}</span>
         {i.sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{i.sub}</span> : null}
       </span>
       {i.checked ? <Icon name="check" size={20} className="text-accent-text" /> : null}
@@ -234,7 +235,7 @@ export function MenuSurface({
                   onClick={out}
                 >
                   <Icon name="back" size={20} className="text-ink-2" />
-                  <span className="min-w-0 flex-1 wrap-anywhere">{parent.label}</span>
+                  <span className="min-w-0 flex-1 wrap-anywhere">{own(parent.label)}</span>
                 </button>
                 <Rule />
               </>

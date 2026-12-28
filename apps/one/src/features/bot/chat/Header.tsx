@@ -165,7 +165,8 @@ export const BotHeader = ({
             <span className="me-1.5 hidden max-[359px]:inline">
               <BotTag />
             </span>
-            <span role="status" aria-live="polite">
+            {/* What it asks, and its answer, are said by themselves (../../announce). */}
+            <span role="status" aria-live={status.state === "working" ? "polite" : "off"}>
               {thread === null
                 ? botStateWords(status.state, status.detail)
                 : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}

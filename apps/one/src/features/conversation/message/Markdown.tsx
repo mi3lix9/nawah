@@ -4,7 +4,7 @@ import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import { memo, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon, KeepLive } from "../../../ui/index.ts"
+import { cn, Icon, KeepLive, pressRow } from "../../../ui/index.ts"
 import { InlineSticker } from "../../stickers/Sticker.tsx"
 import { MentionButton } from "./MentionButton.tsx"
 
@@ -128,7 +128,7 @@ const inline = (list: ReadonlyArray<Inline>, n: Inline, i: number, ctx: Ctx): Re
             key={i}
             href={id.href as never}
             dir="auto"
-            className="mention font-semibold text-mention hover:underline"
+            className={cn("mention rounded-tight font-semibold text-mention hover:underline", pressRow)}
           >
             @{n.text ?? id.room}
           </Link>
@@ -185,7 +185,7 @@ const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
         <H
           key={key}
           dir="auto"
-          className={b.level === 1 ? "text-xl font-bold" : b.level === 2 ? "text-lg font-bold" : "font-semibold"}
+          className={b.level === 1 ? "text-title font-bold" : b.level === 2 ? "text-name font-bold" : "font-semibold"}
         >
           {inlines(b.children, ctx)}
         </H>

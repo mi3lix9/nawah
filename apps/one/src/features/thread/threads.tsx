@@ -1,8 +1,9 @@
 // The Threads of a chat, in the side pane; what can be done with one; and the line over a closed one.
 import { directory, rowTime, threadIsUnread, whoOf } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
-import type { ReactNode } from "react"
+import { type ReactNode, useRef } from "react"
 import { closeSide, openThread } from "../../app/nav.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -25,6 +26,7 @@ import { useLoad } from "../agents/data.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { placeName } from "../conversation/pins/Pins.tsx"
 import { SidePage } from "../conversation/SidePage.tsx"
+import { openAccount } from "../settings/AccountSheet.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { canModerateThread, loadThreads, threadsOf, useThreadActions } from "./actions.ts"
 import { threadMuted, useThreadMenu } from "./threadMenu.tsx"
@@ -178,16 +180,29 @@ export const ThreadContextMenu = ({
 /** The same behind the Thread's "…". */
 export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
   const menu = useThreadMenu()
+  const { listShown } = useShell()
+  const box = useRef<HTMLSpanElement>(null)
   if (root.threadRootId !== null) return null
   const { title, items, pick } = menu(root)
   return (
-    <Menu
-      label={t("threads.menu")}
-      title={title}
-      items={items}
-      onPick={pick}
-      trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
-    />
+    <span ref={box} className="inline-flex">
+      <Menu
+        label={t("threads.menu")}
+        title={title}
+        // As in a chat's own menu, before what deletes: my photo leads there wherever it is on screen.
+        items={
+          listShown
+            ? items
+            : [
+                ...items.filter((x) => !x.danger),
+                { value: "account", label: t("account.title"), icon: "user", separated: true },
+                ...items.filter((x) => x.danger),
+              ]
+        }
+        onPick={(v) => (v === "account" ? openAccount(box.current) : pick(v))}
+        trigger={<IconButton label={t("threads.menu")} icon="more" className="text-ink" />}
+      />
+    </span>
   )
 }
 

@@ -2,6 +2,7 @@ import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { press } from "./press.ts"
+import { own } from "./own.tsx"
 import { useRadios } from "./radio.ts"
 
 export interface Segment<V extends string> {
@@ -58,7 +59,7 @@ export function Segmented<V extends string>({
             )}
           >
             {o.icon ? <Icon name={o.icon} size={18} /> : null}
-            {o.label}
+            {own(o.label)}
             {o.count === undefined ? null : <span className="text-headsub font-semibold text-muted">{o.count}</span>}
           </button>
         )

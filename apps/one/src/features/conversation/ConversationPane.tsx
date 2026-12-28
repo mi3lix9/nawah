@@ -7,6 +7,7 @@ import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Failed } from "../../ui/index.ts"
+import { useAnnounced } from "../announce/useAnnounced.ts"
 import { BotHeader } from "../bot/chat/Header.tsx"
 import { NeedsYou } from "../bot/chat/NeedsYou.tsx"
 import { boxStop } from "../bot/chat/Stop.tsx"
@@ -118,6 +119,8 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const forum = roomOfConversation(store, conversationId)?.kind === "forum"
   const botPage = isBotThreads(store, conversationId)
   const { unread, ready, failed, retry, gone: went, onSeen } = useOpenConversation(conversationId, forum || botPage)
+  // A Bot chat with Threads: the open Thread says its own.
+  useAnnounced(botPage ? null : conversationId, null)
   useEffect(() => {
     // A Thread or a list beside it goes with it.
     if (went) closeSide()

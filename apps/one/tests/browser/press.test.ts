@@ -10,7 +10,7 @@ const mouse = (app: App, type: string, x: number, y: number, buttons = 1) =>
   app.view.cdp("Input.dispatchMouseEvent", { type, x, y, button: buttons ? "left" : "none", buttons, clickCount: 1 })
 
 /** How it looks at rest and while it is held down (then let go of elsewhere, so nothing opens). */
-const held = async (app: App, css: string) => {
+const held = async (app: App, css: string, wait = 500) => {
   // The first one a finger reaches.
   const at = await until(css, () =>
     app.read<{ x: number; y: number } | null>(
@@ -22,7 +22,7 @@ const held = async (app: App, css: string) => {
       'const e = document.querySelector("[data-held]"); const s = getComputedStyle(e); return s.backgroundColor + s.scale + s.transform + s.opacity',
     )
   await mouse(app, "mouseMoved", at.x, at.y, 0)
-  await sleep(500)
+  await sleep(wait)
   const rest = await now()
   await mouse(app, "mousePressed", at.x, at.y)
   await sleep(40)
@@ -48,11 +48,13 @@ test(
     const path = await room.read<string>("return location.href.split('?')[0]")
     for (const css of [
       "[data-pin-line] > button",
+      "button.mention",
       "[data-notice=pinned] [role=button]",
       "button[data-sender-open][aria-label]",
       "[data-replies]",
     ]) {
-      expect(await held(room, css)).toEqual({ css, answers: true })
+      // A mouse that rests on a mention gets their card, which may lie over it.
+      expect(await held(room, css, css === "button.mention" ? 120 : 500)).toEqual({ css, answers: true })
       // In a message a press let go of elsewhere still opens what was pressed.
       await room.view.navigate(`${path}?fake=1`)
       await sleep(SLIDE)
@@ -112,6 +114,18 @@ test(
     await app.read("globalThis.nawahHaptics = []")
     await app.tap("New role")
     await comes(felt, "select")
+  },
+  LONG,
+)
+
+test(
+  "a quoted story in a message gives under the finger",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Mama")
+    await sleep(SLIDE)
+    const css = '[data-pane=main] [data-message-id] button[aria-label^="My story"]'
+    expect(await held(app, css)).toEqual({ css, answers: true })
   },
   LONG,
 )
