@@ -10,6 +10,13 @@ export default {
   web: { defaultRenderMode: "spa" },
   native: {
     app: {
+      // The mark in its teal disc on the page's own color; without it Android draws the white mark on white.
+      splash: {
+        source: "./public/maskable-icon-512x512.png",
+        backgroundColor: "#ffffff",
+        width: 160,
+        dark: { backgroundColor: "#0a0a0a" },
+      },
       android: { applicationId: "app.nawah.one" },
       // The attach sheet: camera, recent photos, location and voice messages.
       imagePicker: { camera: "Take photos to send.", microphone: "Record videos with sound." },
