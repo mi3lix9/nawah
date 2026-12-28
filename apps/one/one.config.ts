@@ -4,20 +4,28 @@ export default {
   app: {
     name: "Nawah",
     scheme: "nawah",
-    // The home screen icon: the white mark on Nawah's teal (Android draws it as an adaptive icon).
-    icon: { source: "./public/app-icon.png", backgroundColor: "#0f766e" },
+    // The home screen icon: Nawah's bubble on white (Android has its own below).
+    icon: { source: "./public/app-icon.png", backgroundColor: "#ffffff" },
   },
   web: { defaultRenderMode: "spa" },
   native: {
     app: {
-      // The mark in its teal disc on the page's own color; without it Android draws the white mark on white.
+      // The bubble on the page's own color. Android cuts the picture to a circle, so it is the padded one.
       splash: {
-        source: "./public/maskable-icon-512x512.png",
+        source: "./public/android-icon.png",
         backgroundColor: "#ffffff",
-        width: 160,
+        width: 200,
         dark: { backgroundColor: "#0a0a0a" },
       },
-      android: { applicationId: "app.nawah.one" },
+      android: {
+        applicationId: "app.nawah.one",
+        // Padded for the shape each phone cuts; the plain mark is for themed icons.
+        adaptiveIcon: {
+          foreground: "./public/android-icon.png",
+          backgroundColor: "#ffffff",
+          monochrome: "./public/android-icon-mono.png",
+        },
+      },
       // The attach sheet: camera, recent photos, location and voice messages.
       imagePicker: { camera: "Take photos to send.", microphone: "Record videos with sound." },
       photoLibrary: { readWrite: "Show your recent photos and videos to send." },
