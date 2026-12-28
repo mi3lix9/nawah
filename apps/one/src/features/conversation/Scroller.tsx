@@ -78,6 +78,8 @@ const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
 /** Further than this from the end, the way back shows. */
 const AWAY = 160
 const REST = 150
+/** So many screens before the oldest message here, older ones are asked for (iOS). */
+const AHEAD = 3
 /** How often what is on screen is looked at while the list moves. */
 const LOOK = 150
 /** Longer than the glide to the end. */
@@ -252,10 +254,9 @@ export const Scroller = ({
       const now = topOf(index < 0 ? rows.length - 1 : index)
       // iOS scrolls past the end when asked to, and stays there, with nothing under the last message.
       const past = IOS ? pastEnd() : 0
-      const scrolled = start.current && -placeOf(start.current).y
-      if (past > 1 && scrolled !== null && scrolled > 1) {
+      if (past > 1 && offset.current > 1) {
         still = 0
-        list.current?.scrollTo({ y: Math.max(0, scrolled - past), animated: false })
+        list.current?.scrollTo({ y: Math.max(0, offset.current - past), animated: false })
         frame = requestAnimationFrame(step)
         return
       }
@@ -306,7 +307,9 @@ export const Scroller = ({
   // One says once that the start is near, and again only after it was left: somebody who waits up there gets page after page.
   const offset = useRef(0)
   const top = rows[0]?.key
+  const grown = useRef(0)
   useEffect(() => {
+    grown.current = performance.now()
     const timer = setTimeout(() => {
       if (!following.current && offset.current < height.current / 2) latest.current.onTop?.()
     }, LOOK)
@@ -607,6 +610,16 @@ export const Scroller = ({
                 }}
                 onScrollOffsetChange={(y) => {
                   offset.current = y
+                  // One asks half a screen before the edge, and a quick fling is at the edge by then.
+                  // Just after a page has come the list still says where it was before.
+                  if (
+                    IOS &&
+                    settled &&
+                    moved &&
+                    y < height.current * AHEAD &&
+                    performance.now() - grown.current > LOOK * 2
+                  )
+                    latest.current.onTop?.()
                   if (android && settled) moves()
                   rest()
                   look()
