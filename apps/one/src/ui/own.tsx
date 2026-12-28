@@ -1,3 +1,4 @@
+import { iso } from "../i18n.ts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import type { ReactNode } from "react"
 
@@ -14,3 +15,6 @@ export const foreign = (text: string, rtl = dirOf(locale()) === "rtl") =>
  * begins with a name stays as the page is, so it isn't `dir="auto"` for everything.
  */
 export const own = (x: ReactNode): ReactNode => (typeof x === "string" && foreign(x) ? <bdi>{x}</bdi> : x)
+
+/** A name inside a sentence, for a `<bdi>` around it: Android ignores the element, so there the name brings its own marks. */
+export const apart = (x: string): string => (process.env.ONE_PLATFORM === "web" ? x : iso(x))

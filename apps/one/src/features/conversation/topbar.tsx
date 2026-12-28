@@ -4,10 +4,12 @@ import type { ReactNode } from "react"
 import { back } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { t } from "../../i18n.ts"
-import { cn, IconButton } from "../../ui/index.ts"
+import { cn, IconButton, Parts } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { openFindIn } from "../shell/findState.ts"
+
+const web = process.env.ONE_PLATFORM === "web"
 
 export { RoomGlyph } from "../group/RoomIcon.tsx"
 
@@ -123,7 +125,9 @@ export const ChatTitle = (o: {
             </span>
             {o.after}
           </span>
-          {o.sub ? (
+          {!web && !o.live && typeof o.sub === "string" && o.sub !== "" ? (
+            <Parts text={o.sub} dir="auto" className="text-headsub leading-tight font-normal text-ink-2" />
+          ) : o.sub ? (
             <span
               // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around. It is said
               // by the line outside the button.

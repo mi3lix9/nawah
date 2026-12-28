@@ -3,7 +3,7 @@ import { bigStickerOf, directory, isPromptTitle, messageText, type Store, whoOf 
 import type { Message, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon, pressRow } from "../../../ui/index.ts"
+import { cn, Icon, Parts, pressRow } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import type { MessageActions, Pane } from "./actions.ts"
 import { findMessage } from "./find.ts"
@@ -179,9 +179,7 @@ export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; min
       ) : (
         <Icon name="thread" size={18} />
       )}
-      <span dir="auto" className="min-w-0 flex-1 truncate">
-        {words}
-      </span>
+      <Parts text={words} dir="auto" className="min-w-0 flex-1" />
       {waits ? <span className="sr-only">, {count}</span> : null}
       <Icon name="chevronRight" size={18} className="rtl:-scale-x-100" />
     </button>

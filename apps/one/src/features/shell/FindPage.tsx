@@ -22,7 +22,7 @@ import { channelHref, groupChannelHref, conversationHref, navigate, roomHref, wi
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, Empty, Icon, useToast, KeepLive } from "../../ui/index.ts"
+import { Button, Chip, Empty, Icon, useToast, KeepLive, Parts } from "../../ui/index.ts"
 import { showMessage } from "../conversation/jump.ts"
 import { snippet } from "../conversation/hits.ts"
 import { openSetting, settingsFor } from "../settings/SettingsNav.tsx"
@@ -271,12 +271,12 @@ const FindAll = ({ now }: { now: number }) => {
                     onClick={() => openMessage(m)}
                   >
                     <span className="flex min-w-0 items-baseline gap-2">
-                      <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
-                        {name}
-                        {place && place !== name ? (
-                          <span className="font-normal text-muted">{` · ${place}`}</span>
-                        ) : null}
-                      </span>
+                      <Parts
+                        text={place && place !== name ? `${name} · ${place}` : name}
+                        dir="auto"
+                        className="min-w-0 flex-1 text-sub font-semibold"
+                        after="font-normal text-muted"
+                      />
                       <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, now)}</span>
                     </span>
                     <span dir="auto" className="line-clamp-2 text-sub wrap-anywhere text-ink-2">

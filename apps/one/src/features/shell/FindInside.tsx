@@ -6,7 +6,7 @@ import { useEffect } from "react"
 import { useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Chip, Empty, Failed, KeepLive, Note, SkeletonRows } from "../../ui/index.ts"
+import { Button, Chip, Empty, Failed, KeepLive, Note, Parts, SkeletonRows } from "../../ui/index.ts"
 import { snippet } from "../conversation/hits.ts"
 import { jumpToMessage } from "../conversation/jump.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
@@ -105,12 +105,12 @@ export const FindInside = ({ inside, now }: { inside: Inside; now: number }) => 
               return (
                 <PlaceLine key={m.id} hit={m.id} lead={<WhoAvatar who={who} size={40} />} onClick={() => open(m)}>
                   <span className="flex min-w-0 items-baseline gap-2">
-                    <span dir="auto" className="min-w-0 flex-1 truncate text-sub font-semibold">
-                      {who.name}
-                      <span className="font-normal text-muted">
-                        {` · ${m.threadRootId !== null && !m.alsoSentToRoom ? t("search.inThread") : place}`}
-                      </span>
-                    </span>
+                    <Parts
+                      text={`${who.name} · ${m.threadRootId !== null && !m.alsoSentToRoom ? t("search.inThread") : place}`}
+                      dir="auto"
+                      className="min-w-0 flex-1 text-sub font-semibold"
+                      after="font-normal text-muted"
+                    />
                     <span className="shrink-0 text-meta text-muted">{rowTime(m.createdAt, now)}</span>
                   </span>
                   <span className="flex items-start gap-2">
