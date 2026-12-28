@@ -13,7 +13,7 @@ export interface Rect {
 export interface Look {
   readonly width: number
   readonly height: number
-  readonly mode: "light" | "dark" | "ar" | "reduced"
+  readonly mode: "light" | "dark" | "ar" | "reduced" | "large"
 }
 
 /** A mouse that hovers: headless Chrome has none. */

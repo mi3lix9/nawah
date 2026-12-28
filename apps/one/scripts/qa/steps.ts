@@ -80,6 +80,7 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     () => tab.run(`document.querySelector("[data-pane=list], main h1, [role=alert], main button") !== null`),
     15_000,
   )
+  if (look.mode === "large") await tab.run(`document.documentElement.style.fontSize = "32px"`)
   await settle(tab)
   const named = (label: string) => `qa.find(${JSON.stringify(look.mode === "ar" ? inArabic(label) : [label])})`
   const press = async (what: string, button: "left" | "right" = "left") => {

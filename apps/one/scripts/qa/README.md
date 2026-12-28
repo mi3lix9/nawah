@@ -7,6 +7,7 @@ states, and what it is in the code (`code`). A new sheet needs a line, or `bun t
 one build --outdir ~/.cache/qa && one serve --outdir ~/.cache/qa --port 4470   # in apps/one; the scan wants a built app
 bun scripts/qa/inventory.ts                                   # is the list what the code has?
 bun scripts/qa/scan.ts --out ~/qa --area feed --size 390      # opens, checks and photographs (all areas, sizes and modes without)
+bun scripts/qa/scan.ts --out ~/qa --mode large                # the same with text at 200%, at 320 and 390
 bun scripts/qa/probe.ts "/settings > Set a status" 390 ar     # one screen: what can be pressed there, and a picture
 ```
 

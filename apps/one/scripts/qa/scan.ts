@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { launch, newTab, type Look, type Tab } from "./browser.ts"
 import { howOf, type Line, lines } from "./inventory.ts"
-import { HEIGHTS, MODES } from "./sizes.ts"
+import { HEIGHTS, LARGE, MODES } from "./sizes.ts"
 import { axe, go, settle, until } from "./steps.ts"
 
 const { values: o } = parseArgs({
@@ -126,6 +126,7 @@ for (const line of await lines()) {
       const width = Number(size)
       const height = HEIGHTS[width] ?? 1024
       const modes = pick(o.mode, MODES).filter((mode) => {
+        if (mode === LARGE.mode && !LARGE.widths.some((w) => w === width)) return false
         const cell = { id: line.id, state, size: `${width}x${height}`, mode }
         if (done.has(keyOf(cell))) return false
         if (!line.only || line.only.includes(width)) return true
