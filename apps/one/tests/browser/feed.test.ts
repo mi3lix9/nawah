@@ -109,6 +109,8 @@ test(
   "the chosen Feed stands clear of its row's arrow",
   async () => {
     const app = await open("/feed", 320, 640, undefined, { "nawah.locale": "ar" })
+    // The Feed's code comes after the first page.
+    await until("Saved", () => app.read<boolean>("return document.querySelector('[data-feed-item=saved]') !== null"))
     await app.read("document.querySelector('[data-feed-item=saved]').click()")
     await sleep(SLIDE)
     // At the row's end there is no arrow: only the edge must be clear.
