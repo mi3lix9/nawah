@@ -30,7 +30,9 @@ export const TabHeader = ({
   titled?: boolean
   children?: ReactNode
 }) => {
-  const { toggleList } = useShell()
+  const { single, toggleList } = useShell()
+  // Beside a page that one has the heading.
+  const Title = single ? "h1" : "h2"
   const stacked = titled && children !== undefined && rail === null
   return (
     <header className="flex shrink-0 flex-col px-3 pt-3 pb-2 short:pt-1.5 short:pb-0.5">
@@ -51,14 +53,18 @@ export const TabHeader = ({
       ) : null}
       {stacked ? (
         <div className="flex min-h-hit items-center gap-2 pb-2">
-          <h1 className="m-0 min-w-0 flex-1 text-title font-bold">{title}</h1>
+          <Title className="m-0 min-w-0 flex-1 text-title font-bold">{title}</Title>
           {menu}
           {action}
         </div>
       ) : null}
       <div className={cn("flex min-w-0 items-center gap-2", rail && "hidden")}>
         {lead}
-        {children || <h1 className="m-0 min-h-hit min-w-0 flex-1 truncate px-1 py-2 text-title font-bold">{title}</h1>}
+        {/* The search stands in its place: said, not shown. */}
+        {children && !stacked ? <Title className="sr-only">{title}</Title> : null}
+        {children || (
+          <Title className="m-0 min-h-hit min-w-0 flex-1 truncate px-1 py-2 text-title font-bold">{title}</Title>
+        )}
         {/* A tab without a search field still leads to the search. */}
         {children || rail || menu ? null : <SearchButton />}
         {stacked ? null : menu}

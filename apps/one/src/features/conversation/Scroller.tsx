@@ -89,8 +89,9 @@ const OPENING = 150
 const FEW = 4
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
-/** The space inside a bubble, over its words: that much of it may be under the bar. */
-const EDGE = 10
+/** A bubble cut by no more than a line counts as whole. One that is cut by more wraps again out of sight, and would move
+ *  the first whole one if it were held. */
+const EDGE = 1
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 

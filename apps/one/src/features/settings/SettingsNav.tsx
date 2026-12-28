@@ -21,6 +21,7 @@ import {
   Section,
   useRowInSight,
 } from "../../ui/index.ts"
+import { Places, useFoundPlaces } from "../shell/Places.tsx"
 import { feedTabShown } from "@nawah/client"
 import { formatNumber, locale } from "@nawah/ui/i18n"
 import { serverLabel } from "../auth/ServerSheet.tsx"
@@ -244,13 +245,14 @@ export const openSetting = ({ opens }: Setting) =>
       : openSheet({ _tag: opens })
     : void navigate(settingsHref(opens))
 
-const Found = ({ query }: { query: string }) => {
+const Found = ({ query, onGo }: { query: string; onGo: () => void }) => {
   const { store } = useSessionState()
   const found = settingsFor(store, query)
-  if (found.length === 0) return <Empty icon="search" title={t("find.none")} text={t("find.noneTry")} />
+  const places = useFoundPlaces(query)
+  if (found.length + places.length === 0) return <Empty icon="search" title={t("find.none")} text={t("find.noneTry")} />
   const groups = new Map<AllKey, Array<Setting>>()
   for (const s of found) groups.set(s.under, [...(groups.get(s.under) ?? []), s])
-  return [...groups].map(([under, list]) => (
+  const settings = [...groups].map(([under, list]) => (
     <Section key={under} title={t(under)}>
       <RowGroup>
         {list.map((s) => {
@@ -267,6 +269,12 @@ const Found = ({ query }: { query: string }) => {
       </RowGroup>
     </Section>
   ))
+  return (
+    <>
+      {settings}
+      {places.length > 0 ? <Places places={places} query={query.trim()} onGo={onGo} /> : null}
+    </>
+  )
 }
 
 export const SettingsNav = () => {
@@ -306,7 +314,7 @@ export const SettingsNav = () => {
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
         <div className="flex w-full flex-col gap-1 px-3 pb-3">
-          {query.trim() ? <Found query={query} /> : <List current={current} />}
+          {query.trim() ? <Found query={query} onGo={() => setQuery("")} /> : <List current={current} />}
         </div>
       </nav>
     </div>

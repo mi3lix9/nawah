@@ -2,6 +2,7 @@ import { homeRowTitle } from "@nawah/client"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
+import { RowPhoto } from "../shell/ChatRow.tsx"
 import { type Insets, TalkSpace } from "./Talk.tsx"
 import { BackPill, TopBar } from "./topbar.tsx"
 
@@ -22,7 +23,8 @@ export const TalkSkeleton = ({ insets }: { insets: Insets }) => (
   </TalkSpace>
 )
 
-/** The bar of a chat that hasn't loaded: its name, from the chat list. */
+/** The bar of a chat that hasn't loaded: its photo and name, from the chat list. What can be done in it, and whether I may
+ *  write, is known once it is here: no button and no message box that would go again. */
 TalkSkeleton.Bar = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
   const row = store.home.find((r) =>
@@ -32,9 +34,16 @@ TalkSkeleton.Bar = ({ conversationId }: { conversationId: string }) => {
     <TopBar
       back={<BackPill />}
       title={
-        <h1 dir="auto" className="m-0 min-w-0 flex-1 truncate ps-1 text-name font-semibold">
-          {row ? homeRowTitle(row) : ""}
-        </h1>
+        <>
+          {row ? (
+            <span aria-hidden="true" className="flex shrink-0 ps-1">
+              <RowPhoto row={row} now={Date.now()} size={36} />
+            </span>
+          ) : null}
+          <h1 dir="auto" className="m-0 min-w-0 flex-1 truncate ps-1 text-name font-semibold">
+            {row ? homeRowTitle(row) : ""}
+          </h1>
+        </>
       }
       actions={null}
     />

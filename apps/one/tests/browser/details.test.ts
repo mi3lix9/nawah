@@ -231,3 +231,73 @@ test(
   },
   LONG,
 )
+
+test(
+  "the colors of a new Story are 44 wide on the narrowest phone too",
+  async () => {
+    for (const [w, h] of [
+      [320, 640],
+      [390, 844],
+    ] as const) {
+      const app = await open("/", w, h)
+      await app.tap("My account")
+      await app.tap("My story")
+      await app.tap("Text")
+      await sleep(SLIDE)
+      const at = await until("the colors", () =>
+        app.read<ReadonlyArray<{ x: number; y: number; w: number; h: number }> | null>(
+          'const all = [...document.querySelectorAll("[role=radiogroup] [role=radio]")].filter(seen).map(box); return all.length === 8 ? all : null',
+        ),
+      )
+      for (const r of at) {
+        expect(Math.min(r.w, r.h)).toBeGreaterThanOrEqual(44)
+        expect(r.x).toBeGreaterThanOrEqual(0)
+        expect(r.x + r.w).toBeLessThanOrEqual(w)
+      }
+      // One row, or two of four.
+      expect(new Set(at.map((r) => r.y)).size).toBe(w === 320 ? 2 : 1)
+    }
+  },
+  LONG,
+)
+
+test(
+  "in Arabic an English instruction in a task's sentence stays in one piece",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await app.tap("Atlas")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[data-topbar] h1 button").click()')
+    await until("the settings", () => app.read<boolean>('return document.querySelector("[role=dialog]") !== null'))
+    const press = (words: string) =>
+      until(words, () =>
+        app.read<boolean>(
+          `const e = [...document.querySelectorAll("[role=dialog] button, [role=dialog] a")].filter(seen).find((e) => e.textContent.includes(${JSON.stringify(words)})); e?.click(); return e !== undefined`,
+        ),
+      )
+    await press("المهام التلقائية")
+    await press("Morning briefing")
+    const lines = await until("the sentence", () =>
+      app.read<{ pieces: number; dir: string; whole: boolean } | null>(
+        'const e = [...document.querySelectorAll("[role=dialog] p [role=button]")].find((e) => e.textContent.includes("Brief me")); if (!e) return null; const r = box(e), lines = [...(e.firstElementChild ?? e).getClientRects()]; return { pieces: e.getClientRects().length, dir: getComputedStyle(e).direction, whole: lines.length > 1 && lines.every((l) => l.left >= r.x - 1) }',
+      ),
+    )
+    expect(lines).toEqual({ pieces: 1, dir: "ltr", whole: true })
+  },
+  LONG,
+)
+
+test(
+  "while a chat or a Group's Members load, what is known is there: the photo and the name, rows of people",
+  async () => {
+    const chat = await open("/?wait=messages.list,conversations.get", 390, 844)
+    await chat.tap("Mama")
+    await sleep(SLIDE)
+    expect(await chat.read<string>('return pane("main").querySelector("[data-topbar]").textContent')).toContain("MMama")
+    const members = await open("/g/g_team/settings/members?wait=groups.get", 390, 844)
+    await until("rows of people", () =>
+      members.read<boolean>('return pane("main").querySelectorAll("[role=status] .h-photo").length === 8'),
+    )
+  },
+  LONG,
+)
