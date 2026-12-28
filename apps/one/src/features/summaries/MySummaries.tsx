@@ -3,13 +3,16 @@
 import { useState } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { useToast } from "../../ui/index.ts"
+import { Row, RowGroup, useToast } from "../../ui/index.ts"
 import { useLoad } from "../agents/data.ts"
-import { List, NoRows, SwitchRow } from "../bot/settings/parts.tsx"
+import { NoRows } from "../bot/settings/parts.tsx"
 import { loadMine, setMine } from "./data.ts"
 
 /** `dailyStory` joins them with the story itself (specs/bot-summaries/SPEC.md §5). */
-const CHOICES = ["topics", "nowLine"] as const
+const CHOICES = [
+  ["topics", "bullets"],
+  ["nowLine", "chat"],
+] as const
 
 export const MySummariesSheet = ({ groupId }: { groupId: string }) => {
   const session = useSession()
@@ -18,7 +21,7 @@ export const MySummariesSheet = ({ groupId }: { groupId: string }) => {
   const load = useLoad(groupId, loadMine)
   const [state, setState] = useState<"saving" | "saved" | "failed" | null>(null)
   const mine = store.summaries.mine[groupId]
-  const set = (choice: (typeof CHOICES)[number], on: boolean) => {
+  const set = (choice: (typeof CHOICES)[number][0], on: boolean) => {
     setState("saving")
     setMine(session, groupId, { [choice]: on }).then(
       () => setState("saved"),
@@ -29,20 +32,18 @@ export const MySummariesSheet = ({ groupId }: { groupId: string }) => {
     )
   }
   return (
-    <div className="flex flex-col gap-3 p-5 max-md:p-4 max-md:pb-[max(16px,env(safe-area-inset-bottom))]">
+    <div className="flex flex-col gap-2 px-3 pb-3">
       {!mine ? (
         <NoRows load={mine === undefined ? load : null} empty={t("sum.noReader")} />
       ) : (
         <>
-          <p className="text-[13px] text-[var(--muted)]">{t("sum.mineLead", { bot: iso(mine.botName) })}</p>
-          <List label={t("sum.title")}>
-            {CHOICES.map((c) => (
-              <li key={c}>
-                <SwitchRow title={t(`sum.mine.${c}`)} on={mine[c]} set={(on) => set(c, on)} />
-              </li>
+          <p className="m-0 px-1 text-sub text-pretty text-ink-2">{t("sum.mineLead", { bot: iso(mine.botName) })}</p>
+          <RowGroup className="bg-field">
+            {CHOICES.map(([c, icon]) => (
+              <Row key={c} icon={icon} label={t(`sum.mine.${c}`)} on={mine[c]} onToggle={(on) => set(c, on)} />
             ))}
-          </List>
-          <p role="status" className="min-h-5 text-xs text-[var(--muted)]">
+          </RowGroup>
+          <p role="status" className="m-0 min-h-5 px-1 text-meta text-muted">
             {state ? t(`bs.save.${state}`) : ""}
           </p>
         </>

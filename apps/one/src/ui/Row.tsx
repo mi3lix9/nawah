@@ -54,7 +54,9 @@ export function Row(p: RowProps) {
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("text-body leading-snug wrap-anywhere", tone === "accent" && "font-semibold")}>
           {label}
-          {tag ? <span className="ms-2 inline-flex align-middle">{tag}</span> : null}
+          {/* A space, not a margin: on a line of its own the tag starts where the name does. */}
+          {tag ? <span className="[word-spacing:4px]"> </span> : null}
+          {tag ? <span className="inline-flex align-middle">{tag}</span> : null}
         </span>
         {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{sub}</span> : null}
       </span>

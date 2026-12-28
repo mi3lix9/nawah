@@ -458,7 +458,7 @@ export const groupEn = {
   "gs.addToGroup": { one: "Add {count} person", other: "Add {count} people" },
   "gs.linkRowSub": "For anyone, even without an Account",
   "gs.contacts": "People you know",
-  "gs.nobodyLink": "Nobody found. Send them an invite link.",
+  "gs.nobodyLink": "Send them an invite link.",
   "gs.noKnown": "People you know show here. Look for a name, or send an invite link.",
   "gs.addedPeople": { one: "{count} person is in the Group now", other: "{count} people are in the Group now" },
   "gs.couldNotAdd": { one: "{names} can only join with a link", other: "{count} people can only join with a link" },
@@ -1046,7 +1046,7 @@ export const groupAr: Translation<typeof groupEn> = {
   },
   "gs.linkRowSub": "لأي شخص، حتى بلا حساب",
   "gs.contacts": "أشخاص تعرفهم",
-  "gs.nobodyLink": "لا أحد بهذا الاسم. أرسل له رابط دعوة.",
+  "gs.nobodyLink": "أرسل له رابط دعوة.",
   "gs.noKnown": "يظهر هنا من تعرفهم. ابحث عن اسم، أو أرسل رابط دعوة.",
   "gs.addedPeople": {
     zero: "{count} شخص في المجموعة الآن",

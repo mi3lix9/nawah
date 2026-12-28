@@ -60,7 +60,7 @@ export const ListPage = ({ children, ...head }: PageProps & { children: ReactNod
 )
 
 export const Lead = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 px-3 pb-1 text-sub wrap-anywhere text-ink-2">{children}</p>
+  <p className="m-0 px-3 pb-1 text-sub text-pretty wrap-anywhere text-ink-2">{children}</p>
 )
 
 export const Loading = ({ label }: { label?: string }) => (

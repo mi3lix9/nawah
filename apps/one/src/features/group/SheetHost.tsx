@@ -150,6 +150,7 @@ export const SheetHost = () => {
         open={s !== null}
         onCancel={cancel}
         full={full}
+        {...(s?._tag === "MySummaries" ? { title: titleOf(s, store) } : {})}
         className={cn(
           s?._tag === "MySummaries" && "md:max-w-[440px]",
           // One size, whatever the section holds or loads.
@@ -165,7 +166,7 @@ export const SheetHost = () => {
           own
         ) : s ? (
           <>
-            <Header title={titleOf(s, store)} full={full} />
+            {s._tag === "MySummaries" ? null : <Header title={titleOf(s, store)} full={full} />}
             <Body s={s} />
           </>
         ) : null}
