@@ -47,6 +47,11 @@
 [data-wallpaper]:not([data-android]) {
   font-family: "IBM Plex Sans Arabic", Inter, system-ui, sans-serif;
 }
+/* And as deep as the line is high. "ي" hangs 0.46 of its size under the line: 1.6 shows all of it, 1.5 all but a hair. */
+[data-wallpaper]:not([data-android]) {
+  --leading-tight: 1.6;
+  --leading-snug: 1.5;
+}
 
 /* app.css's rule for user text in Arabic, in windows: the root is a div here, not `:root`. Only there, and not where text
    truncates: Android measures a box that fits its text too narrow when the text is aligned right, and cuts or wraps it. */
