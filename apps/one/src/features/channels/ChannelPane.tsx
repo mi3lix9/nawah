@@ -3,6 +3,7 @@
 import { amChannelAdmin, channelMuted, dayLabel, followsTopic, postsInTopic, sameDay, topicLabel } from "@nawah/client"
 import type { Channel, ChannelRow } from "@nawah/contracts"
 import { type ReactNode, useMemo, useState } from "react"
+import { useLayout } from "../../app/layout.ts"
 import { channelHref, type ChannelPage, openSide, quitPage, sideNow } from "../../app/nav.ts"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -113,6 +114,7 @@ export const useChannelMenu = (channel: Channel, row: ChannelRow | null) => {
 }
 
 const Head = ({ channel, row, topicId }: { channel: Channel; row: ChannelRow | null; topicId: string | null }) => {
+  const { width } = useLayout()
   const { connection } = useSessionState()
   const menu = useChannelMenu(channel, row)
   const admin = amChannelAdmin(row)
@@ -123,7 +125,7 @@ const Head = ({ channel, row, topicId }: { channel: Channel; row: ChannelRow | n
       photo={<ChannelAvatar channel={channel} size={36} />}
       title={channel.name}
       tag={menu.muted ? <Icon name="bellOff" size={16} className="text-ink-2" /> : null}
-      sub={subscribersLabel(channel)}
+      sub={subscribersLabel(channel, width < 360)}
       onOpen={() => openPage()}
       openLabel={t(admin ? "channel.settings" : "ch.about")}
       end={

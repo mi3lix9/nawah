@@ -18,6 +18,7 @@ import {
   upsertChannel,
 } from "@nawah/client"
 import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message, Photo, SavedCursor } from "@nawah/contracts"
+import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useEffect, useRef, useState } from "react"
 import { channelHref, navigate, type ChannelPage, withSide } from "../../app/nav.ts"
@@ -307,8 +308,11 @@ export const postsOf = (store: Store, conversationId: string): ReadonlyArray<Mes
     (m) => m.channelId !== null && m.threadRootId === null && m.deletedAt === null,
   )
 
-/** "2,418 subscribers". */
-export const subscribersLabel = (c: Channel) => t("channel.subscribers", { count: c.subscriberCount })
+/** "2,418 subscribers"; `short`, where there is little room: "2.4K subscribers". */
+export const subscribersLabel = (c: Channel, short = false) => {
+  const label = t("channel.subscribers", { count: c.subscriberCount })
+  return short ? label.replace(formatNumber(c.subscriberCount), compact(c.subscriberCount)) : label
+}
 
 /** Compact counts for views: 950, 1.9K, 18K. */
 export const compact = (n: number) =>

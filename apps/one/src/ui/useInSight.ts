@@ -9,7 +9,15 @@ export const useInSight = <E extends HTMLElement>(when: string | number | null |
   useEffect(() => {
     if (was.current === when) return
     was.current = when
-    if (when) ref.current?.scrollIntoView?.({ block: "nearest" })
+    const el = when ? ref.current : null
+    if (!el?.scrollIntoView) return
+    // Of several in a form, the first: that is where to begin.
+    if ((el.closest("form")?.querySelector("[role=alert]") ?? el) !== el) return
+    const show = () => el.scrollIntoView({ block: "nearest" })
+    show()
+    // The words' own font may come only now, and they may need another line in it.
+    const again = setTimeout(show, 300)
+    return () => clearTimeout(again)
   }, [when])
   return ref
 }

@@ -12,7 +12,7 @@ export const InvitePage = ({ channel }: { channel: Channel }) => {
     <SidePage title={t("ch.invitePeople")} deep>
       <div className="flex flex-col items-center gap-2 px-4 pb-3 text-center">
         <Icon name="userPlus" size={36} className="text-accent-text" />
-        <p className="m-0 text-body wrap-anywhere">{t("ch.inviteText", { name: iso(channel.name) })}</p>
+        <p className="m-0 text-body text-balance wrap-anywhere">{t("ch.inviteText", { name: iso(channel.name) })}</p>
       </div>
       <InviteLink
         id={channel.id}

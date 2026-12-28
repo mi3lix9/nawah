@@ -4,6 +4,8 @@ import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+/** What an arrow takes at the edge. */
+const ARROW = 40
 
 /** Things side by side that may be more than fit: a finger swipes them, a mouse has an arrow at the edge there is more. */
 export const ScrollRow = ({
@@ -35,6 +37,20 @@ export const ScrollRow = ({
     return () => seen.disconnect()
   }, [])
   useLayoutEffect(read)
+  /** The chosen one, once it is another: it comes into sight, clear of the arrows. */
+  const chosen = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!web || !el) return
+    const on = el.querySelector("[aria-pressed=true]")
+    if (on === chosen.current) return
+    chosen.current = on
+    if (!on) return
+    const at = on.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    if (at.left < box.left + ARROW) el.scrollLeft += at.left - box.left - ARROW
+    else if (at.right > box.right - ARROW) el.scrollLeft += at.right - box.right + ARROW
+  })
   const go = (by: 1 | -1) => {
     const el = row.current
     el?.scrollBy({ left: by * el.clientWidth * 0.7, behavior: reducedMotion() ? "auto" : "smooth" })

@@ -380,7 +380,9 @@ export const ShowIn = ({ open, onClose, s }: Open & { s: Of<"ShowIn"> }) => {
                 <TopicPicks channel={shown} value={topics} onChange={setTopics} every />
               </Section>
             ) : null}
-            {s.join ? <p className="m-0 px-4 text-center text-meta text-muted">{t("ch.joinPrivacy")}</p> : null}
+            {s.join ? (
+              <p className="m-0 px-4 text-center text-meta text-balance text-muted">{t("ch.joinPrivacy")}</p>
+            ) : null}
           </>
         )}
       </Pad>
