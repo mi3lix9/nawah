@@ -1191,6 +1191,14 @@ test("text at 200% grows, and the names under the tabs stay whole", async () => 
       ),
     "",
   )
+  // Initials stay inside their photo, which keeps its size.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [role=listitem] span.text-on-color")].filter((e) => {
+        const r = document.createRange(); r.selectNodeContents(e)
+        return e.checkVisibility() && e.textContent && r.getBoundingClientRect().width > e.clientWidth * 0.75
+      }).map((e) => e.textContent).join()`),
+  ).toBe("")
   // A line of the composer grows with its text.
   expect(
     await app.read<string>('return getComputedStyle(document.documentElement).getPropertyValue("--write-line")'),
