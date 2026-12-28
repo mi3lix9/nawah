@@ -4,6 +4,7 @@ import { One } from "one"
 import { activity } from "one/android-runtime"
 import { Color } from "one/android/android.graphics"
 import { ColorDrawable } from "one/android/android.graphics.drawable"
+import { View } from "one/android/android.view"
 import { useEffect, useSyncExternalStore } from "react"
 
 const read = () => activity().getResources().getConfiguration().fontScale
@@ -29,3 +30,12 @@ export const useWindowColor = (color: string) =>
       .getWindow()
       .setBackgroundDrawable(new ColorDrawable(Color.parseColor(color)))
   }, [color])
+
+/** TalkBack walks a line from the side the window starts at: the phone's language, not the app's, unless the window is told. */
+export const useWindowDirection = (dir: "ltr" | "rtl") =>
+  useEffect(() => {
+    activity()
+      .getWindow()
+      .getDecorView()
+      .setLayoutDirection(dir === "rtl" ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR)
+  }, [dir])

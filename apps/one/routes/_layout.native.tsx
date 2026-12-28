@@ -5,7 +5,7 @@ import "../src/styles/app.css"
 import { palette } from "@nawah/ui/tokens"
 import { Slot, usePathname } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
-import { useWindowColor } from "../src/app/device"
+import { useWindowColor, useWindowDirection } from "../src/app/device"
 import { averageOf, overWallpaper } from "../src/app/ground.ts"
 import { Gate } from "../src/app/Gate.tsx"
 import { Shell } from "../src/app/Shell.tsx"
@@ -20,6 +20,7 @@ export default function RootLayout() {
   const { attrs, vars, scheme } = useAppearance()
   const pathname = usePathname()
   useReducedMotion()
+  useWindowDirection(attrs.dir)
   const { bg } = palette[scheme]
   useWindowColor(overWallpaper(pathname) ? averageOf(vars["--wallpaper"], bg) : bg)
   return (
