@@ -98,3 +98,13 @@ button {
   ) {
   text-align: right;
 }
+
+/* `truncate` as a line that may break, held to one. With `nowrap` Android draws Arabic that is too long from its end: the first
+   words were gone, and no "…" said so. */
+[data-wallpaper] .truncate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  white-space: normal;
+  word-break: break-all;
+}
