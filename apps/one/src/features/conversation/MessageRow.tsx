@@ -35,6 +35,7 @@ import { t } from "../../i18n.ts"
 import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
 import { readFaces } from "../../session/rowParts.ts"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
+import { OWN_VIEW } from "../../ui/outOfReach.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
 import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
@@ -503,7 +504,8 @@ const Talking = (p: MessageRowProps) => {
       >
         {swipe.mark}
         {named ? (
-          <div className="me-2 w-8 shrink-0">
+          // The name says the same. On iOS a button that is hidden itself is still found: what it is in hides it.
+          <div aria-hidden="true" className={cn("me-2 w-8 shrink-0", OWN_VIEW)}>
             {last ? (
               <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
                 <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
