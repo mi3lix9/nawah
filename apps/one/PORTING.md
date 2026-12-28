@@ -141,10 +141,15 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **`opacity` on words is a layer each** (Android): a screen of messages had thirty. Fainter words are a color (`.talk-small`).
 - **What a row holds and hides is built with it** (Android), and building rows is most of a scroll: a closed menu, the swipe mark
   and the buttons for a pointer were 22% of the UI thread's time. They are built when they are asked for.
-- **A page of older messages comes only at the list's very start** (Android), where One asks for it. Sooner, or held back so that one
-  page comes at a time, a fling throws the reader 200 to 800 messages up: the fling goes on from the place it had. As it is, up to
-  five pages come at once and a few frames take 30 ms.
-- **`userInitiated` was false in every scroll event of a swipe** (Android emulator): don't build on it.
+- **One calls every scroll the app's own** (Android): `userInitiated` is always false and no drag is told. `PageList` corrects it: the
+  list has taken the finger (`pointercancel`), and moves by hand until it rests or the app scrolls (`src/ui/hand.ts`). A list that isn't
+  a `PageList` has to do the same.
+- **Rows that come on top in the middle of a fling throw the reader up** by hundreds of messages (Android): the fling goes on from the
+  place it had. `Scroller.tsx` shows a page of older messages once the list stands still. To check it, fling through a chat of
+  10,000 from its end and compare the numbers on screen: a fling passes about 30.
+- **The first chat after a start has a frame of 200 to 400 ms on the emulator**: the phone's own drawing (Skia) builds some 13 programs for
+  the glass, the fade and the bubbles. Drawing them ahead in idle time held the list for as long and left most of it. A phone should
+  keep them on disk after the first time; the emulator keeps none, for any app.
 - **A row added at the end of a list that stands there is drawn below its edge for one frame** (Android), then the list jumps up to
   it. `scrollToEnd` in a layout effect, a microtask or the next frame doesn't help. To see it: `UI.VirtualList` with `followEnd`
   and enough rows to scroll, add one from a timer, and film it at 60 frames a second.

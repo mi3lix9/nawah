@@ -1069,8 +1069,8 @@ test(
     await app.tap("Close search")
     await app.read(`${box}.focus()`)
     await app.type("our site")
-    await app.read("getSelection().selectAllChildren(document.activeElement)")
-    await app.read(CTRL_K)
+    // The key comes at once, before the app has drawn the choice.
+    await app.read(`getSelection().selectAllChildren(document.activeElement); ${CTRL_K}`)
     await comes(() => app.read<string>(`return ${box}.textContent`), "[our site](url)")
     expect(await app.has("Close search")).toBe(false)
   },

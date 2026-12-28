@@ -22,6 +22,7 @@ import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 const IOS = process.env.ONE_PLATFORM === "ios"
+const android = process.env.ONE_PLATFORM === "android"
 
 /** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
 const motionOf = (atOnce: () => boolean) => {
@@ -100,11 +101,13 @@ const GIVE_UP = 4000
 const EDGE = 1
 /** The most a list is held back while a window folds, in ms. */
 const HELD = 300
+/** Android: without a move for this long a fling is over; it still holds the list a while after its last visible step. */
+const STILL = 300
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
 export const Scroller = ({
-  rows,
+  rows: loaded,
   pane,
   label,
   insets,
@@ -137,6 +140,26 @@ export const Scroller = ({
 }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   const visible = useVisible()
+  /** Android: a page of older messages waits until the list stands still. A fling goes on from the place it had, and would leave
+   *  the reader hundreds of messages up. A new row at the end shows at once, and the page with it. */
+  const moving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [, stands] = useState(0)
+  const drawnRows = useRef(loaded)
+  const waiting = useRef(false)
+  waiting.current =
+    moving.current !== undefined &&
+    loaded[0]?.key !== drawnRows.current[0]?.key &&
+    loaded.at(-1)?.key === drawnRows.current.at(-1)?.key
+  const rows = waiting.current ? drawnRows.current : loaded
+  drawnRows.current = rows
+  const moves = () => {
+    clearTimeout(moving.current)
+    moving.current = setTimeout(() => {
+      moving.current = undefined
+      if (waiting.current) stands((n) => n + 1)
+    }, STILL)
+  }
+  useEffect(() => () => clearTimeout(moving.current), [])
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest. A phone draws the first rows before it goes to its end, so there a list
   // that opens at its end waits as well.
@@ -544,7 +567,8 @@ export const Scroller = ({
                 itemKey={keyOf}
                 renderItem={nodeOf}
                 estimatedRowHeight={56}
-                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
+                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show. Android
+                // keeps none after the first scroll either: it cost half as much again in every frame of one.
                 overscan={web ? (settled ? 3 : 0) : begin === null || moved ? 6 : 0}
                 initialRowCount={16}
                 {...(begin === null ? {} : { initialIndex: begin })}
@@ -583,6 +607,7 @@ export const Scroller = ({
                 }}
                 onScrollOffsetChange={(y) => {
                   offset.current = y
+                  if (android && settled) moves()
                   rest()
                   look()
                 }}
@@ -596,7 +621,7 @@ export const Scroller = ({
                 onScroll={(e) => {
                   // Somebody's own scroll, not the list following its end.
                   if (e.userInitiated) {
-                    if (!web && !moved) setMoved(true)
+                    if (!web && !android && !moved) setMoved(true)
                     clearTimeout(arriving.current)
                     cancelAnimationFrame(fitting.current)
                     fitting.current = 0
