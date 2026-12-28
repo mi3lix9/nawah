@@ -299,7 +299,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
                     </Button>
                   </div>
                 ) : (
-                  <div className="h-3" />
+                  <div style={{ height: "calc(12px + var(--under-tabs, 0px))" }} />
                 )
               }
               style={{ scrollbarWidth: single ? "none" : "thin" }}

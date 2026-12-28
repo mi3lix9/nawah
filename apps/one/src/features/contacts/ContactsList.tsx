@@ -179,7 +179,7 @@ export const ContactsList = () => {
     </div>
   )
   const bottom = (
-    <div className="px-2 pt-3 pb-4">
+    <div className="px-2 pt-3 pb-[calc(16px+var(--under-tabs,0px))]">
       {searching ? (
         <>
           {rows.length === 0 ? (

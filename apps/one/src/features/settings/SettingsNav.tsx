@@ -313,7 +313,7 @@ export const SettingsNav = () => {
       </TabHeader>
       <nav ref={top} aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
         <KeepLive />
-        <div className="flex w-full flex-col gap-1 px-3 pb-3">
+        <div className="flex w-full flex-col gap-1 px-3 pb-[calc(12px+var(--under-tabs,0px))]">
           {query.trim() ? <Found query={query} onGo={() => setQuery("")} /> : <List current={current} />}
         </div>
       </nav>
