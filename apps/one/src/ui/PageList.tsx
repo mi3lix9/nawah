@@ -1,7 +1,8 @@
-import type { VirtualListProps } from "one"
+import type { VirtualListHandle, VirtualListProps } from "one"
 import * as UI from "one/ui"
-import { type ReactNode, useCallback } from "react"
+import { type ReactNode, useCallback, useImperativeHandle, useRef, useState } from "react"
 import { useCovered } from "./behind" // no extension: the platform file wins
+import { makeHand } from "./hand.ts"
 
 const ANDROID = process.env.ONE_PLATFORM === "android"
 
@@ -26,7 +27,31 @@ type PageListProps<T> = Omit<VirtualListProps<T>, Left> & {
  * meant for the sheet, so it is still while one is open: not for a list inside a sheet. And TalkBack reads a footer
  * before the rows, so `end` is the last row there.
  */
-export function PageList<T>({ style, items, itemKey, renderItem, end, footer, overscan, ...list }: PageListProps<T>) {
+export function PageList<T>(props: PageListProps<T>) {
+  return ANDROID && props.onScroll ? <ByHand {...props} /> : <Rows {...props} />
+}
+
+/** Android: `userInitiated` of `onScroll` says whether a hand moves it, as it does elsewhere. */
+function ByHand<T>({ ref, onScroll, ...list }: PageListProps<T>) {
+  const [hand] = useState(() => makeHand())
+  const inner = useRef<VirtualListHandle>(null)
+  useImperativeHandle(
+    ref,
+    (): VirtualListHandle => ({
+      scrollTo: (o) => (hand.release(), inner.current?.scrollTo(o)),
+      scrollToEnd: (o) => (hand.release(), inner.current?.scrollToEnd(o)),
+      scrollToIndex: (o) => (hand.release(), inner.current?.scrollToIndex(o)),
+    }),
+    [hand],
+  )
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" onPointerCancel={hand.taken}>
+      <Rows {...list} ref={inner} onScroll={(e) => onScroll?.({ ...e, userInitiated: hand.moves() })} />
+    </div>
+  )
+}
+
+function Rows<T>({ style, items, itemKey, renderItem, end, footer, overscan, ...list }: PageListProps<T>) {
   const covered = useCovered()
   const keyOf = useCallback((x: T | End, i: number) => (x instanceof End ? "end" : itemKey(x, i)), [itemKey])
   const draw = useCallback((x: T | End, i: number) => (x instanceof End ? x.node : renderItem(x, i)), [renderItem])

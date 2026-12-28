@@ -375,7 +375,8 @@ const Writing = (p: ComposerProps) => {
     if (target && value !== "" && editing === null) sendTyping(session, target)
   }
   const format = (f: Format) => {
-    const r = applyFormat(draft, sel ?? { start: draft.length, end: draft.length }, f)
+    // The selection as it is now: a key pressed right after choosing words comes before the next drawing.
+    const r = applyFormat(draft, selRef.current ?? { start: draft.length, end: draft.length }, f)
     change(r.text, r.sel)
   }
   const insert = (text: string, from: Sel | null) => {
