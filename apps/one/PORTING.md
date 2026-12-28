@@ -107,6 +107,13 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   line of its own unless the message is short (`Text`).
 - **A list goes to a row by the heights it has guessed** (Android) and measures them after: standing still is not arriving
   (`Scroller.tsx` checks where the row is).
+- **A blur costs all that lies behind it, and the blurs in that again** (Android). One in every day line and notice made a frame 130 ms
+  and not 40, and a second with a Thread beside the Room. A small line on the wallpaper is `<GlassFill line />`: a denser veil,
+  no blur. Look with `atrace gfx`: a long `prepareTree` on RenderThread.
+- **A line of two directions is cut wrong** (Android): "2 replies · <an Arabic title>" lost letters where they meet. `<Parts>` gives each
+  part a box of its own. `<bdi>` does nothing: `apart()` puts the marks into a name inside a sentence.
+- **TalkBack walks a line from the side the window starts at**, the phone's language: `useWindowDirection` tells it the app's.
+- **A list under another pane doesn't follow its end** (Android) when its width changes: `stayAtEnd` in `Scroller.tsx`.
 - **`overscan` counts screens** (Android), and every row it keeps is laid out again when the window folds or turns, and moved in
   every frame of a scroll. `PageList` keeps one screen there, whatever a page asks for.
 - **A window that folds gives the rows their new width a frame before the list holds its place** (Android), and nothing can be

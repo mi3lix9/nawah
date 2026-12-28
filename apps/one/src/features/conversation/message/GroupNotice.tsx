@@ -7,7 +7,7 @@ import { Fragment, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { openSheet } from "../../../app/ui.ts"
-import { cn, pressRow } from "../../../ui/index.ts"
+import { apart, cn, pressRow } from "../../../ui/index.ts"
 import { GlassFill } from "../../../ui/GlassFill"
 import { jumpToMessage } from "../jump.ts"
 import { Line } from "./lines.tsx"
@@ -76,7 +76,7 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
       className={cn("relative inline rounded-tight font-semibold text-ink hover:underline", reach, pressRow)}
       onClick={() => openSheet({ _tag: "Profile", id })}
     >
-      <bdi>{whoOf(dir, id).name}</bdi>
+      <bdi>{apart(whoOf(dir, id).name)}</bdi>
     </button>
   )
   const { key, words } = sentence(event)
@@ -99,10 +99,10 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
             jumpToMessage(session, target)
           }}
         >
-          {event.excerpt || t("pins.empty")}
+          {apart(event.excerpt || t("pins.empty"))}
         </bdi>
       ) : (
-        <bdi className="font-semibold text-ink">{event.excerpt || t("pins.empty")}</bdi>
+        <bdi className="font-semibold text-ink">{apart(event.excerpt || t("pins.empty"))}</bdi>
       )
     ) : null
   return (
@@ -112,7 +112,7 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
         data-glass=""
         className="talk-pill relative inline-block max-w-[min(90%,440px)] rounded-control px-3 py-1 text-center text-meta text-ink-2"
       >
-        <GlassFill radius={14} />
+        <GlassFill line radius={14} />
         {/* Only what was pinned can be long. Cut short, the line would also cut how far a press reaches the names in it. */}
         <span className={cn("relative wrap-anywhere", event.type === "pinned" && "line-clamp-3")}>
           {fill(text, {

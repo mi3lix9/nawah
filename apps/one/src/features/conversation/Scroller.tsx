@@ -140,6 +140,9 @@ export const Scroller = ({
     const unread = rows.findIndex((r) => r.unread)
     return settled || unread < 0 ? null : Math.max(0, unread - 2)
   })
+  /** Somebody has scrolled. A phone that opens at the first unread message draws no row over the screen before that: each
+   *  one it draws there is of another height than guessed, and moves what is being read. */
+  const [moved, setMoved] = useState(false)
   const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
   latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
@@ -313,10 +316,25 @@ export const Scroller = ({
     letGo.current = setTimeout(() => held.set(1), HELD)
   }, [wide])
   useEffect(() => () => clearTimeout(letGo.current), [])
+  /** At its end a list on a phone follows it, but not while it lies under a Thread or Details, where a fold leaves it a few
+   *  messages up: it is taken there until it stands. */
+  const stayAtEnd = () => {
+    const began = performance.now()
+    let still = 0
+    cancelAnimationFrame(fitting.current)
+    const step = () => {
+      still = atEnd() ? still + 1 : 0
+      const time = performance.now() - began
+      if ((still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
+      if (still === 0) list.current?.scrollToEnd({ animated: false })
+      fitting.current = requestAnimationFrame(step)
+    }
+    fitting.current = requestAnimationFrame(step)
+  }
   const fit = () => {
     if (!web) requestAnimationFrame(() => held.set(1))
     const place = reading.current
-    if (!place) return
+    if (!place) return web || !following.current ? undefined : stayAtEnd()
     const began = performance.now()
     let still = 0
     cancelAnimationFrame(fitting.current)
@@ -501,7 +519,7 @@ export const Scroller = ({
                 renderItem={nodeOf}
                 estimatedRowHeight={56}
                 // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
-                overscan={web ? (settled ? 3 : 0) : 6}
+                overscan={web ? (settled ? 3 : 0) : begin === null || moved ? 6 : 0}
                 initialRowCount={16}
                 {...(begin === null ? {} : { initialIndex: begin })}
                 followEnd
@@ -549,12 +567,15 @@ export const Scroller = ({
                 onScroll={(e) => {
                   // Somebody's own scroll, not the list following its end.
                   if (e.userInitiated) {
+                    if (!web && !moved) setMoved(true)
                     clearTimeout(arriving.current)
                     cancelAnimationFrame(fitting.current)
                     fitting.current = 0
                     showDay.current(topDay())
                   }
-                  following.current = e.followingEnd
+                  // Under another pane, or while the width changes, it is not somebody who left the end.
+                  if (web || e.followingEnd || e.userInitiated || (latest.current.shown && fitting.current === 0))
+                    following.current = e.followingEnd
                   setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
                 }}
                 {...(onTop ? { onStartReached: onTop } : {})}

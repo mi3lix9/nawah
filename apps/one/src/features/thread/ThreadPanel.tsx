@@ -10,7 +10,7 @@ import { useVisible } from "../../app/visible.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Failed, IconButton, useToast } from "../../ui/index.ts"
+import { Button, Failed, IconButton, Parts, useToast } from "../../ui/index.ts"
 import { useAnnounced } from "../announce/useAnnounced.ts"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
 import { boxStop } from "../bot/chat/Stop.tsx"
@@ -253,9 +253,11 @@ export const ThreadPanel = ({
             </h2>
             <ThreadMutedMark rootId={rootId} />
           </span>
-          <span dir="auto" className="truncate text-meta leading-tight text-ink-2">
-            {channel ? channel.name : place ? t("talk.threadIn", { name: place }) : label}
-          </span>
+          <Parts
+            text={channel ? channel.name : place ? t("talk.threadIn", { name: place }) : label}
+            dir="auto"
+            className="text-meta leading-tight text-ink-2"
+          />
         </div>
       }
       pin={root ? <PinLine conversationId={root.conversationId} threadRootId={rootId} /> : undefined}

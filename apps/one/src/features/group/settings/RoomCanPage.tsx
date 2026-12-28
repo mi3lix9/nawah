@@ -19,7 +19,7 @@ import type { OverwriteScope, Permission } from "@nawah/contracts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
-import { Button, Chip, Choice, Icon, Row, RowGroup, Sheet } from "../../../ui/index.ts"
+import { apart, Button, Chip, Choice, Icon, Row, RowGroup, Sheet } from "../../../ui/index.ts"
 import { useRoomActions } from "../roomActions.ts"
 import { useSight } from "../sight.tsx"
 import { useRoles } from "../useRoles.ts"
@@ -151,7 +151,7 @@ export const RoomCanPage = ({ view, scope }: { view: GroupView; scope: Overwrite
       >
         <div className="flex flex-col gap-2 px-3 pb-4">
           <p className="m-0 px-1 text-sub text-ink-2">
-            <bdi>{nameOf(now)}</bdi>
+            <bdi>{apart(nameOf(now))}</bdi>
             {` · ${t(section ? "gs.inThisSection" : "gs.inThisRoom")}`}
           </p>
           <Choice

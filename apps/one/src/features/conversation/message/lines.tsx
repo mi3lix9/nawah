@@ -6,8 +6,16 @@ import { t } from "../../../i18n.ts"
 import { cn, Icon, press } from "../../../ui/index.ts"
 import { GlassFill } from "../../../ui/GlassFill"
 
-/** Words on a small piece of glass over the wallpaper. */
-export const Pill = ({ className, children }: { className?: string; children: ReactNode }) => (
+/** Words on a small piece of glass over the wallpaper. `floats`: over the messages. */
+export const Pill = ({
+  className,
+  floats = false,
+  children,
+}: {
+  className?: string
+  floats?: boolean
+  children: ReactNode
+}) => (
   <span
     data-glass=""
     className={cn(
@@ -15,7 +23,7 @@ export const Pill = ({ className, children }: { className?: string; children: Re
       className,
     )}
   >
-    <GlassFill />
+    <GlassFill line={!floats} />
     <span className="relative min-w-0">{children}</span>
   </span>
 )
@@ -64,7 +72,7 @@ export const BlockedLine = ({ id }: { id: string }) => (
       data-blocked=""
       className="talk-pill relative inline-flex min-w-0 items-center gap-1.5 rounded-pill ps-3 text-meta text-ink-2"
     >
-      <GlassFill />
+      <GlassFill line />
       <Icon name="ban" size={14} className="relative" />
       <span className="relative min-w-0">{t("blocked.message")}</span>
       <button

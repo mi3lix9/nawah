@@ -34,7 +34,10 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
                 <Icon name="plus" size={14} />
               </span>
             </span>
-            <span className="w-full truncate text-center font-medium text-ink">{t("story.mine")}</span>
+            <span className="sr-only">{t("story.mine")}</span>
+            <span aria-hidden="true" className="w-full truncate text-center font-medium text-ink">
+              {t("story.mine")}
+            </span>
           </button>
         </div>
         {rings.map((ring) => {

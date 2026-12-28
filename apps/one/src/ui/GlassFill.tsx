@@ -5,33 +5,44 @@
 import * as UI from "one/ui"
 import { useThemeScope } from "./theme.ts"
 
-export const GlassFill = ({ radius = 9999, strong = false }: { radius?: number; strong?: boolean }) => {
+interface Fill {
+  radius?: number
+  strong?: boolean
+  /** A small line among the messages, with only the wallpaper behind it: a denser veil and no blur. Android goes through all
+   *  that lies behind a blur, and through the blurs in that too: with one in every day and notice a frame took 130 ms and
+   *  not 50, and with a Thread beside the Room a second. */
+  line?: boolean
+}
+
+export const GlassFill = ({ radius = 9999, strong = false, line = false }: Fill) => {
   const dark = useThemeScope().attrs["data-theme"] === "dark"
   return (
     <>
       {/* The blur is a native view: left to itself it takes every tap meant for the buttons over it. Set on the blur, not
           on a box around it: that extra layer crashes the Android emulator. */}
-      <UI.Blur
-        intensity={strong ? 70 : 55}
-        tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          borderRadius: radius,
-          overflow: "hidden",
-          pointerEvents: "none",
-        }}
-      />
+      {line ? null : (
+        <UI.Blur
+          intensity={strong ? 70 : 55}
+          tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            borderRadius: radius,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        />
+      )}
       {/* The veil: the page colour over the blur, so the doodles behind read as texture, not noise. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
           borderRadius: radius,
-          backgroundColor: `color-mix(in srgb, var(--surface) ${strong ? 60 : 50}%, transparent)`,
+          backgroundColor: `color-mix(in srgb, var(--surface) ${line ? 80 : strong ? 60 : 50}%, transparent)`,
           borderWidth: 1,
           borderColor: "var(--glass-border)",
         }}
