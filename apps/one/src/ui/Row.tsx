@@ -63,6 +63,7 @@ export function Row(p: RowProps) {
       </span>
       {value === undefined || value === "" ? null : (
         <span
+          data-row-value=""
           className={cn(
             "line-clamp-2 max-w-[45%] shrink-0 text-choice leading-snug wrap-anywhere text-muted",
             // Android measures end-aligned text too narrow and cuts it.
@@ -123,7 +124,7 @@ export function Row(p: RowProps) {
       ) : (
         // With large text the words need the width: then the button stands under them.
         <div className="flex flex-wrap items-center gap-x-1 pe-2" style={round}>
-          <div className="flex min-w-0 flex-[1_1_8rem]" style={round}>
+          <div data-row-words="" className="flex min-w-0 flex-[1_1_8rem]" style={round}>
             {row}
           </div>
           <div className="ms-auto flex shrink-0 items-center gap-1 py-1">{end}</div>

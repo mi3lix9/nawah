@@ -108,3 +108,12 @@ button {
   white-space: normal;
   word-break: break-all;
 }
+
+/* With larger text the words of a row need the room more than the value beside them, or they break inside a word. */
+[data-text-scaled] [data-row-value] {
+  max-width: 32%;
+}
+/* And a button at its end goes under them sooner: `rem` doesn't grow with the text here. */
+[data-text-scaled] [data-row-words] {
+  min-width: 14rem;
+}

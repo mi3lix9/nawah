@@ -104,10 +104,11 @@ const Body = ({ view, m, close, ask }: { view: GroupView; m: Member; close: () =
     <div className="flex flex-col gap-1 px-3 pb-4">
       <div className="flex flex-col items-center gap-1 pb-3 text-center">
         <MemberFace m={m} size={72} />
-        <h3 dir="auto" className="m-0 pt-2 text-title leading-tight font-bold wrap-anywhere">
+        {/* Its own width would give it the height of one line (Android). */}
+        <h3 dir="auto" className="m-0 self-stretch pt-2 text-title leading-tight font-bold wrap-anywhere">
           {m.name}
         </h3>
-        <p className="m-0 text-sub text-muted">
+        <p className="m-0 self-stretch text-sub text-muted">
           {iso(`@${m.handle}`)}
           {` · ${line(m)}`}
         </p>

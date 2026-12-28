@@ -104,7 +104,8 @@ export const Hero = ({
     ) : (
       <span className="m-2 flex">{photo}</span>
     )}
-    <h2 className="m-0 flex max-w-full items-center gap-2 text-title leading-tight font-bold">
+    {/* As wide as the sheet: a box that shrinks to its text counts one line of it (Android). */}
+    <h2 className="m-0 flex w-full items-center justify-center gap-2 text-title leading-tight font-bold">
       <span dir="auto" className="min-w-0 text-center wrap-anywhere">
         {name}
       </span>
