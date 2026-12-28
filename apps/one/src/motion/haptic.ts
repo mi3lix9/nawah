@@ -15,9 +15,20 @@ export const setHaptics = (next: boolean) => {
 /** Whether haptics are on, for the setting's switch. */
 export const useHaptics = (): boolean => useSyncExternalStore(subscribe, () => on)
 
+/** Two this close together, in ms, are the same press. */
+const SAME = 30
+let last = 0
+
 /** A tick when a choice changes (once per step, not per move), or an outcome. Native only, so never the only signal. */
 export const haptic = (kind: "select" | "success" | "warning") => {
-  if (!on || process.env.ONE_PLATFORM === "web") return
+  // One press, one buzz: what it did says more than that it was pressed.
+  if (!on || (kind === "select" && Date.now() - last < SAME)) return
+  last = Date.now()
+  if (process.env.ONE_PLATFORM === "web") {
+    // Nothing buzzes here; the browser tests listen.
+    ;(globalThis as { nawahHaptics?: Array<string> }).nawahHaptics?.push(kind)
+    return
+  }
   if (kind === "select") One.Haptics.selection()
   else One.Haptics.notification(kind)
 }

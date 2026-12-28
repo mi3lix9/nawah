@@ -14,6 +14,7 @@ import {
   type IconName,
   Menu,
   type MenuItem,
+  own,
   Skeleton,
   useRadios,
   KeepLive,
@@ -27,7 +28,7 @@ import { ownerOf } from "../turn/steps.ts"
 export const WindowBar = ({ title, back, end }: { title: string; back: (() => void) | null; end?: ReactNode }) => (
   <header className="flex min-h-bar shrink-0 items-center gap-1 border-b border-rule px-2">
     {back ? <IconButton icon="back" label={t("common.back")} onClick={back} /> : null}
-    <h2 className="m-0 line-clamp-2 min-w-0 flex-1 ps-2 text-title leading-tight font-bold">{title}</h2>
+    <h2 className="m-0 line-clamp-2 min-w-0 flex-1 ps-2 text-heading leading-tight font-bold">{own(title)}</h2>
     {end}
     <IconButton icon="close" label={t("common.close")} onClick={() => openSheet(null)} />
   </header>
@@ -181,6 +182,7 @@ export const PickRow = ({
   auto,
   tag,
   shown,
+  className,
 }: {
   title: string
   sub?: ReactNode
@@ -196,6 +198,7 @@ export const PickRow = ({
   tag?: string | null
   /** What the row's end says, when it isn't the picked option's label. */
   shown?: string
+  className?: string
 }) => {
   const picked = options.find((o) => o.value === value)?.label
   const current = shown ?? picked ?? ""
@@ -205,7 +208,7 @@ export const PickRow = ({
       items={options.map((o) => (o.danger ? o : { ...o, checked: o.value === value }))}
       onPick={pick}
       trigger={
-        <button type="button" className={cn(rowPress, "flex-wrap gap-y-0")}>
+        <button type="button" className={cn(rowPress, "flex-wrap gap-y-0", className)}>
           {lead}
           <span className="flex min-w-[45%] flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-x-2 text-body leading-snug wrap-anywhere">

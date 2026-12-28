@@ -27,9 +27,11 @@ import { pressRow, ringInside } from "../../ui/press.ts"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { MessageContent } from "../conversation/message/Content.tsx"
 import { openUrl } from "../conversation/message/open"
+import { roomOf, TalkWidth } from "../conversation/message/room.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { VideoThumb } from "../conversation/message/Video"
 import { Viewer } from "../conversation/message/Viewer.tsx"
+import { useWidth } from "../conversation/useHeight.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { type SharedPhoto, sharedRows, type SharedRow } from "./shared.ts"
 
@@ -150,6 +152,7 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
   const { store, connection } = useSessionState()
   const act = useMessageActions()
   const [kind, setKind] = useState<SharedKind>("photos")
+  const [width, box] = useWidth()
   const { list: all, state, again, next, changed } = useShared(conversationId, kind)
   // Deleted from the viewer, or anywhere: it isn't shared any more.
   const gone = useUi((u) => u.goneIds)
@@ -204,14 +207,19 @@ export const SharedMedia = ({ conversationId }: { conversationId: string }) => {
           <div data-shared={r.m.id} className="flex items-center gap-3 px-3 py-1.5">
             {kind === "voice" ? <WhoAvatar who={who(r.m)} size={32} alt={who(r.m).name} /> : null}
             <div className="min-w-0 flex-1">
-              {r.m.content ? <MessageContent m={r.m} content={r.m.content} act={act} mine={false} /> : null}
+              {r.m.content ? (
+                // The row's own padding, and who spoke.
+                <TalkWidth value={width === null ? null : roomOf(width - 24 - (kind === "voice" ? 44 : 0))}>
+                  <MessageContent m={r.m} content={r.m.content} act={act} mine={false} />
+                </TalkWidth>
+              ) : null}
             </div>
           </div>
         )
     }
   }
   return (
-    <div data-shared-media="" className="flex min-h-0 flex-1 flex-col">
+    <div ref={box} data-shared-media="" className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-3 pb-1">
         <Segmented
           tabs

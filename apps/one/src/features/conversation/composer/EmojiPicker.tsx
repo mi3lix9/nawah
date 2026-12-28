@@ -17,7 +17,7 @@ import { dirOf, locale } from "@nawah/ui/i18n"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { readPref, writePref } from "../../../session/storage.ts"
-import { cn, Icon, Menu, press, SearchPill, Tooltip } from "../../../ui/index.ts"
+import { chosenRow, cn, Icon, Menu, press, SearchPill } from "../../../ui/index.ts"
 import { drawable } from "./drawable" // no extension: the platform file wins
 import { emojiFont } from "./emojiFont.ts"
 import { EmojiGrid } from "./EmojiGrid"
@@ -88,7 +88,7 @@ const CellButton = memo(function CellButton({
       aria-label={cell.name}
       aria-haspopup={toned ? "menu" : undefined}
       tabIndex={tabbable ? 0 : -1}
-      className="flex h-full w-full touch-manipulation select-none items-center justify-center rounded-control text-page [-webkit-touch-callout:none] hover:bg-field focus-visible:-outline-offset-2"
+      className="flex h-full w-full touch-manipulation select-none items-center justify-center rounded-control text-emoji [-webkit-touch-callout:none] hover:bg-field focus-visible:-outline-offset-2"
       style={emojiFont}
       onMouseDown={keepFocus}
       onPointerDown={(e) => on.hold(cell, e.currentTarget, e.clientX, e.clientY)}
@@ -260,22 +260,23 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
   const barButton = (id: SectionId, label: string, icon: string | null) => {
     const here = !searching && id === (current ?? sections[0]?.id)
     return (
-      <Tooltip key={id} label={label}>
-        <button
-          type="button"
-          aria-label={label}
-          aria-current={here ? "true" : undefined}
-          className={cn(
-            "flex h-hit min-w-hit flex-1 items-center justify-center rounded-control text-title text-ink-2 hover:bg-field focus-visible:-outline-offset-2",
-            here && "bg-selected",
-          )}
-          style={emojiFont}
-          onMouseDown={keepFocus}
-          onClick={() => goTo(id)}
-        >
-          {icon ?? <Icon name="clock" size={20} />}
-        </button>
-      </Tooltip>
+      <button
+        key={id}
+        type="button"
+        aria-label={label}
+        // A title, not a Tooltip: that would take the first Escape for itself, and the panel would stay (CM26).
+        {...(process.env.ONE_PLATFORM === "web" ? { title: label } : {})}
+        aria-current={here ? "true" : undefined}
+        className={cn(
+          "flex h-hit min-w-hit flex-1 items-center justify-center rounded-control text-heading text-ink-2 hover:bg-field focus-visible:-outline-offset-2",
+          here && chosenRow,
+        )}
+        style={emojiFont}
+        onMouseDown={keepFocus}
+        onClick={() => goTo(id)}
+      >
+        {icon ?? <Icon name="clock" size={20} />}
+      </button>
     )
   }
 
@@ -314,7 +315,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
               type="button"
               aria-label={`${t("write.tone")}: ${toneLabel(tone)}`}
               className={cn(
-                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-page hover:bg-field",
+                "flex h-hit w-hit shrink-0 items-center justify-center rounded-pill text-emoji hover:bg-field",
                 press,
               )}
               style={emojiFont}

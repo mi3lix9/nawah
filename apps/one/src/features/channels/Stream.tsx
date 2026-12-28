@@ -41,9 +41,17 @@ interface Place {
 }
 
 export const OpenFeed = ({ feed, ...place }: { feed: FeedItem } & Place) => {
-  const { store } = useSessionState()
+  const session = useSession()
+  const { store, chats } = useSessionState()
   // My read marks come with my Channels: without them everything would look new.
-  if (store.me === null) return <Waiting top={place.top} />
+  if (store.me === null)
+    return chats === "failed" ? (
+      <Stand card={place.card} top={place.top}>
+        <Failed title={t("feed.failed")} onRetry={session.reload} />
+      </Stand>
+    ) : (
+      <Waiting top={place.top} />
+    )
   return feed.id === SAVED_FEED ? <Saved {...place} /> : <Stream key={feed.id ?? "all"} folderId={feed.id} {...place} />
 }
 

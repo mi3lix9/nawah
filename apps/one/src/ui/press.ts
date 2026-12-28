@@ -8,5 +8,8 @@ export const press = `${back} active:scale-[0.97] active:transition-none`
 /** A row: it tints, and stays where it is. */
 export const pressRow = `${back} hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] active:bg-[color-mix(in_srgb,var(--ink)_10%,transparent)] active:transition-none`
 
+/** The chosen one of a row or a grid, after its own colors: a mouse that still rests on it doesn't take its color away. */
+export const chosenRow = "bg-selected hover:bg-selected"
+
 /** The ring of a control inside a rounded card, where one outside would be cut. */
 export const ringInside = "focus-visible:-outline-offset-2"

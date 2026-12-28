@@ -27,6 +27,7 @@ import { Avatar, Badge, BotTag, cn, Confirm, ContextMenu, type ContextMenuItem, 
 import { Tick } from "../../ui/Check.tsx"
 import { useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
+import { ChatAvatar } from "../folders/parts.tsx"
 import { Ringed } from "../stories/parts.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { pickNotify } from "./notifyMenu.ts"
@@ -84,6 +85,9 @@ const stateOf = (store: Store, row: HomeRow, pinned: boolean, muted: boolean) =>
     nowLineOf(store, row)?.needsMe ? t("sum.waitsOnYou") : null,
   ].filter(Boolean)
 
+/** A row drawn this soon after its last message is drawn because of it. */
+const JUST_NOW = 1500
+
 const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; muted: boolean; now: number }) => {
   const { store } = useSessionState()
   const unread = isUnread(row)
@@ -93,6 +97,8 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
   /** It counts: unread at the level I chose, and not muted. */
   const loud = rowCounts(store, row, now)
   const chat = row.type === "group" ? row.singleRoomConversationId : row.conversation.id
+  // A message that has just come may bring its chat up from below, where it wasn't drawn.
+  const [fresh] = useState(() => Date.now() - time < JUST_NOW)
   /** What I began to write there and didn't send. An Approval that waits comes first. */
   const draft = useUi((u) => (chat === null ? "" : (u.drafts[chat] ?? "").trim()))
   const drafted = draft !== "" && preview.tone !== "warn"
@@ -112,7 +118,9 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
         <span className="ms-auto flex shrink-0 items-center gap-1 ps-1 text-muted">
           {muted ? <Icon name="bellOff" size={16} /> : null}
           {pinned ? <Icon name="pin" size={16} /> : null}
-          <span className={cn("text-meta", loud && "font-semibold text-accent-text")}>{rowTime(time, Date.now())}</span>
+          <span className={cn("text-aside", loud && "font-semibold text-accent-text")}>
+            {rowTime(time, Date.now())}
+          </span>
         </span>
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-sub">
@@ -155,19 +163,19 @@ const Words = ({ row, pinned, muted, now }: { row: HomeRow; pinned: boolean; mut
         {line?.needsMe ? (
           <span
             aria-hidden="true"
-            className="shrink-0 rounded-pill bg-warn-soft px-2 text-tiny leading-normal font-semibold text-warn"
+            className="shrink-0 rounded-pill bg-warn-soft px-2 text-label leading-normal font-semibold text-warn"
           >
             {t("home.you")}
           </span>
         ) : null}
-        {unread || row.mentioned ? (
-          <Badge
-            mention={row.mentioned}
-            {...(unread ? { count: countOf(store, row, now) } : {})}
-            tone={loud ? "accent" : "muted"}
-            label=""
-          />
-        ) : null}
+        <Badge
+          shown={unread || row.mentioned}
+          fresh={fresh}
+          mention={row.mentioned}
+          count={unread ? countOf(store, row, now) : undefined}
+          tone={loud ? "accent" : "muted"}
+          label=""
+        />
       </span>
     </span>
   )
@@ -179,16 +187,16 @@ const Face = ({ row, now }: { row: HomeRow; now: number }) => {
   return (
     <span className="relative shrink-0">
       <RowPhoto row={row} now={now} size={useRowAvatar()} />
-      {isUnread(row) || row.mentioned ? (
-        <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
-          <Badge
-            {...(row.mentioned ? { mention: true } : { count: countOf(store, row, now) })}
-            tone={rowCounts(store, row, now) ? "accent" : "muted"}
-            label=""
-            className="h-4.5 min-w-4.5 px-1 text-tiny ring-2 ring-bg"
-          />
-        </span>
-      ) : null}
+      <span aria-hidden="true" className="rail-only absolute -end-1 -top-1 flex">
+        <Badge
+          shown={isUnread(row) || row.mentioned}
+          mention={row.mentioned}
+          count={row.mentioned ? undefined : countOf(store, row, now)}
+          tone={rowCounts(store, row, now) ? "accent" : "muted"}
+          label=""
+          className="h-4.5 min-w-4.5 px-1 text-label ring-2 ring-bg"
+        />
+      </span>
     </span>
   )
 }
@@ -264,10 +272,11 @@ export const ChatRow = memo(function ChatRow({
         ? { value: "summaries", label: t("sum.title"), icon: "bot" }
         : null,
       role !== undefined && role !== "owner"
-        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
+        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true, separated: true }
         : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
+  const menuTitle = { lead: <ChatAvatar row={row} size={28} />, name: title }
   const pick = (v: string) => {
     if (pickNotify(v, homeRowRef(row), { mute: act.muteOne, level: act.level })) return
     if (pickChatFolderItem(v, { store, row, folderId, now, act: folderAct })) return
@@ -303,6 +312,7 @@ export const ChatRow = memo(function ChatRow({
       >
         <ContextMenu
           label={t("ctx.chat")}
+          title={menuTitle}
           items={items}
           className="outline-none"
           onPick={pick}
@@ -322,7 +332,14 @@ export const ChatRow = memo(function ChatRow({
         </ContextMenu>
       </SwipeRow>
       {/* With a finger the same menu is in the chat's own. */}
-      <RowDots label={t("ctx.chat")} of={title} items={() => items} onPick={pick} onOpen={learnRole} />
+      <RowDots
+        title={menuTitle}
+        label={t("ctx.chat")}
+        of={title}
+        items={() => items}
+        onPick={pick}
+        onOpen={learnRole}
+      />
       {leaving ? (
         <Confirm
           open
@@ -330,6 +347,7 @@ export const ChatRow = memo(function ChatRow({
           title={t("list.leaveName", { name: title })}
           text={t("list.leaveText")}
           action={t("group.leave")}
+          icon="logout"
           onConfirm={() => act.leave(id)}
         />
       ) : null}

@@ -7,7 +7,7 @@ import { Fragment, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { openSheet } from "../../../app/ui.ts"
-import { cn } from "../../../ui/index.ts"
+import { cn, pressRow } from "../../../ui/index.ts"
 import { GlassFill } from "../../../ui/GlassFill"
 import { jumpToMessage } from "../jump.ts"
 import { Line } from "./lines.tsx"
@@ -73,7 +73,7 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
     <button
       type="button"
       data-sender-open={id}
-      className={cn("relative inline font-semibold text-ink hover:underline", reach)}
+      className={cn("relative inline rounded-tight font-semibold text-ink hover:underline", reach, pressRow)}
       onClick={() => openSheet({ _tag: "Profile", id })}
     >
       <bdi>{whoOf(dir, id).name}</bdi>
@@ -91,7 +91,7 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
         <bdi
           role="button"
           tabIndex={0}
-          className="cursor-pointer font-semibold text-ink hover:underline"
+          className={cn("cursor-pointer rounded-tight font-semibold text-ink hover:underline", pressRow)}
           onClick={() => jumpToMessage(session, target)}
           onKeyDown={(k) => {
             if (k.key !== "Enter" && k.key !== " ") return
@@ -113,7 +113,8 @@ export const GroupNotice = ({ message: m, event }: { message: Message; event: Gr
         className="talk-pill relative inline-block max-w-[min(90%,440px)] rounded-control px-3 py-1 text-center text-meta text-ink-2"
       >
         <GlassFill radius={14} />
-        <span className="relative line-clamp-3 wrap-anywhere">
+        {/* Only what was pinned can be long. Cut short, the line would also cut how far a press reaches the names in it. */}
+        <span className={cn("relative wrap-anywhere", event.type === "pinned" && "line-clamp-3")}>
           {fill(text, {
             actor: "actor" in event && event.actor ? name(event.actor) : null,
             member: "member" in event ? name(event.member) : null,

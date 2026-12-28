@@ -1,53 +1,56 @@
 // My message on its way: in its place at once, with a clock; what went wrong and what to do is under it (./Unsent.tsx).
-import { bigStickerOf, messageText, splitStickers } from "@nawah/client"
-import type { MessageSticker } from "@nawah/contracts"
+import { bigStickerOf, messageText, parseMarkdown, timeLabel } from "@nawah/client"
+import { useState } from "react"
 import type { Pending } from "../../../app/ui.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { cn } from "../../../ui/index.ts"
 import { threadKey } from "../composer/send.ts"
 import { useLanding } from "../composer/useLanding.ts"
-import { BIG_SIZE, INLINE_SIZE, StickerPicture } from "../../stickers/Sticker.tsx"
+import { BIG_SIZE, StickerPicture } from "../../stickers/Sticker.tsx"
 import { useMessageActions } from "./actions.ts"
 import { bubbleClass } from "./bubble.ts"
+import { BubbleWords, isLong } from "./BubbleWords.tsx"
 import { findMessage } from "./find.ts"
+import type { Mentioned } from "./Markdown.tsx"
 import { Meta } from "./Meta.tsx"
 import { Quote } from "./Quote.tsx"
 import { UnsentBar, UnsentFiles } from "./Unsent.tsx"
 
-const StickerText = ({ body, stickers }: { body: string; stickers: ReadonlyArray<MessageSticker> }) => (
-  <>
-    {splitStickers({ body, stickers }).map((x, i) =>
-      typeof x === "string" ? (
-        x
-      ) : (
-        <span key={i} className="inline-block align-middle">
-          <StickerPicture sticker={x} size={INLINE_SIZE} />
-        </span>
-      ),
-    )}
-  </>
-)
+/** Whom it mentions the server says. */
+const NOBODY: Mentioned = new Map()
 
 export const PendingMessage = ({
   p,
   summary,
+  first = true,
+  last = true,
 }: {
   p: Pending
+  /** It begins my run, and ends it: as its row will be once the server has it. */
+  first?: boolean
+  last?: boolean
   /** A poll, list, location or contact, in one line. */
   summary: string | null | undefined
 }) => {
   const { store } = useSessionState()
+  const [folded, setFolded] = useState(() => isLong(p.body))
+  const [time] = useState(() => timeLabel(Date.now()))
   const act = useMessageActions()
   const arrival = useLanding(`pending-${p.clientId}`, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId)
   const stickers = p.stickers ?? []
   const big = p.files?.length || summary ? null : bigStickerOf({ body: p.body, stickers, content: null, story: null })
   const q = p.replyToId ? findMessage(store, p.replyToId) : undefined
+  const waiting = <Meta time={null} state="pending" />
   return (
-    <div data-side="me" className="mx-auto flex w-full max-w-column flex-col items-end px-3 pt-2">
+    <div
+      data-side="me"
+      className={cn("mx-auto flex w-full max-w-column flex-col items-end px-3", first ? "pt-2" : "pt-0.75")}
+    >
       <div
         data-bubble=""
+        {...arrival.data}
         className={cn(
-          big ? "flex flex-col items-end gap-1" : bubbleClass(true, true, true),
+          big ? "flex flex-col items-end gap-1" : bubbleClass(true, first, last),
           "max-w-[min(88%,600px)]",
           arrival.still,
         )}
@@ -75,14 +78,19 @@ export const PendingMessage = ({
         {big ? (
           <StickerPicture sticker={big} size={BIG_SIZE} loop />
         ) : p.body ? (
-          <span dir="auto" className="whitespace-pre-wrap">
-            <StickerText body={p.body} stickers={stickers} />
-          </span>
+          <BubbleWords
+            body={p.body}
+            blocks={parseMarkdown(p.body, [], stickers)}
+            stickers={stickers}
+            mentioned={NOBODY}
+            folded={folded}
+            onUnfold={() => setFolded(false)}
+            meta={p.failed ? null : waiting}
+            room={<Meta time={time} state="sent" />}
+          />
         ) : null}
-        {p.failed ? null : (
-          <span className={cn("flex justify-end", big && "bubble-me rounded-pill px-2")}>
-            <Meta time={null} state="pending" />
-          </span>
+        {p.failed || (p.body && !big) ? null : (
+          <span className={cn("flex justify-end", big && "bubble-me rounded-pill px-2")}>{waiting}</span>
         )}
       </div>
       <UnsentBar p={p} />

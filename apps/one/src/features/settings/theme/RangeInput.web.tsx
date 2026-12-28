@@ -14,7 +14,7 @@ export const RangeInput = ({
     max={100}
     step={5}
     aria-label={label}
-    className="h-hit w-full accent-[var(--accent)]"
+    className="h-hit w-full accent-accent"
     value={value}
     onChange={(e) => onChange(Math.round(Number(e.currentTarget.value)))}
   />

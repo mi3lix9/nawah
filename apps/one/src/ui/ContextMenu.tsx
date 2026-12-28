@@ -2,7 +2,7 @@ import { Gestures, useGesture } from "one/gestures"
 import { type ReactNode, useRef, useState } from "react"
 import { useMobile } from "../app/layout.ts"
 import { useRefs } from "../motion/index.ts"
-import { type MenuItem, MenuSurface } from "./Menu.tsx"
+import { type MenuItem, MenuSurface, type MenuTitle } from "./Menu.tsx"
 import type { Anchor } from "./place.ts"
 
 export type ContextMenuItem = MenuItem
@@ -25,7 +25,9 @@ export function ContextMenu({
   className,
   children,
   lift = false,
+  title,
 }: {
+  title?: MenuTitle | undefined
   /** With one pane, what was pressed stands sharp above the blurred page, clear of the menu (Telegram). */
   lift?: boolean
   label: string
@@ -105,6 +107,7 @@ export function ContextMenu({
         still={() => held.current}
         opener={box}
         lift={lifts ? children : undefined}
+        onLanded={() => setAway(false)}
         onGone={() => setAway(false)}
         onClose={() => {
           if (held.current) return
@@ -116,6 +119,7 @@ export function ContextMenu({
         byKey={at?.byKey ?? false}
         above={above}
         header={header}
+        title={title}
       />
     </>
   )

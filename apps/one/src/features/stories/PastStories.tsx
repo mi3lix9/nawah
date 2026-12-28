@@ -14,13 +14,15 @@ type Which = "archive" | "profile"
 
 export const PastStoriesPage = () => {
   const session = useSession()
-  const { store, connection } = useSessionState()
+  const { store, connection, chats } = useSessionState()
   const offline = connection === "offline"
   const [which, setWhich] = useState<Which>("archive")
-  const [list, setList] = useState<ReadonlyArray<Story> | null | "failed">(null)
+  const [loaded, setList] = useState<ReadonlyArray<Story> | null | "failed">(null)
   const [more, setMore] = useState(false)
   const [tries, setTries] = useState(0)
   const me = store.me?.person.id
+  /** Without knowing who I am there is nothing to ask for. */
+  const list = !me && chats === "failed" ? "failed" : loaded
   /** What I keep or delete while looking at one shows here after. */
   const looking = useUi((u) => u.storyViewer !== null)
   const load = (offset: number) =>
@@ -78,7 +80,7 @@ export const PastStoriesPage = () => {
           ))}
         </div>
       ) : list === "failed" ? (
-        <Failed title={t("sto.pastFailed")} onRetry={() => setTries((n) => n + 1)} />
+        <Failed title={t("sto.pastFailed")} onRetry={() => (me ? setTries((n) => n + 1) : session.reload())} />
       ) : list.length === 0 ? (
         <Empty icon="clock" title={t(which === "archive" ? "sto.archiveNone" : "sto.profileNone")} />
       ) : (

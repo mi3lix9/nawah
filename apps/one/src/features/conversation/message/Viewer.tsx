@@ -96,7 +96,7 @@ const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; fl
   <button
     type="button"
     className={cn(
-      "flex items-center justify-center rounded-control text-tiny font-medium",
+      "flex items-center justify-center rounded-control text-label font-medium",
       flat ? "min-h-hit gap-2 px-3" : "min-h-13 max-w-23 min-w-0 flex-1 flex-col gap-1",
       soft,
       press,
@@ -143,7 +143,9 @@ export const Viewer = ({
   const items = photos.map((x) => x.media)
   const keyOf = (i: number) => `${photos[i]!.m.id} ${photos[i]!.media.id}`
   /** How many of them its message has. */
-  const own = photos.filter((x) => x.m.id === m.id).length
+  const album = photos.flatMap((x) => (x.m.id === m.id ? [x.media.kind] : []))
+  const own = album.length
+  const kinds = album.every((k) => k === "video") ? "videos" : album.includes("video") ? "mixed" : "photos"
   const url = useMediaUrl(item.id)
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
@@ -358,7 +360,7 @@ export const Viewer = ({
             e.preventDefault()
           }}
         >
-          <div className="z-10 flex min-h-13 shrink-0 items-center gap-1 px-2" motion={{ opacity: dark }}>
+          <div className="z-10 flex min-h-13 shrink-0 items-center gap-1 px-2 py-1" motion={{ opacity: dark }}>
             <IconButton
               label={t("attach.close")}
               icon="close"
@@ -370,7 +372,8 @@ export const Viewer = ({
                 {by.name}
               </b>
               <span className="text-meta opacity-75">
-                {dayLabel(m.createdAt, Date.now())} · {timeLabel(m.createdAt)}
+                {dayLabel(m.createdAt, Date.now())} ·{" "}
+                <span className="whitespace-nowrap">{timeLabel(m.createdAt)}</span>
               </span>
             </span>
             {several ? (
@@ -516,10 +519,13 @@ export const Viewer = ({
       <Confirm
         open={asking}
         onClose={() => setAsking(false)}
-        title={t(video ? "see.deleteVideo" : "see.deletePhoto")}
-        text={t("see.deleteText", { count: own - 1 })}
-        action={t("talk.delete")}
-        onConfirm={() => void remove()}
+        title={t(`see.deleteAll.${kinds}`, { count: own })}
+        text={t("see.deleteAllText")}
+        icon="trash"
+        action={t(`see.deleteAllGo.${kinds}`, { count: own })}
+        onConfirm={() => close(() => act.remove([m.id], "everyone"))}
+        // The others stay in the message.
+        also={{ label: t(video ? "see.deleteOneVideo" : "see.deleteOnePhoto"), onPick: () => void remove() }}
       />
     </Layer>
   )

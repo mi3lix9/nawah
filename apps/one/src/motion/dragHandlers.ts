@@ -25,6 +25,8 @@ export interface Drag extends Pick<
   /** Where the value may go for where the finger is: an end, or resistance past one. Default: anywhere. */
   readonly limit?: (at: number) => number
   readonly onMove?: (at: number, event: GestureEvent) => void
+  /** A touch has stopped the value in flight. */
+  readonly onCatch?: () => void
   /** Always called once after the value was dragged or stopped in flight. Start the spring here. */
   readonly onRelease: (release: DragRelease, event: GestureEvent) => void
 }
@@ -41,7 +43,7 @@ export const dragHandlers = (options: () => Drag, now?: () => number, late?: num
   const speed = speedometer(now, late)
   return {
     onBegin: (e: GestureEvent) => {
-      const { value, ignore } = options()
+      const { value, ignore, onCatch } = options()
       ignored = ignore?.() === true
       if (ignored) return
       speed.start(e)
@@ -49,6 +51,7 @@ export const dragHandlers = (options: () => Drag, now?: () => number, late?: num
       dragging = false
       value.stopAnimation()
       from = value.get()
+      if (caught) onCatch?.()
     },
     onStart: (e: GestureEvent) => {
       if (ignored) return

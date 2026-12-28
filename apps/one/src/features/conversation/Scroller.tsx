@@ -2,15 +2,17 @@
 // follows it, and holds the first message on screen where it is when older ones load, a picture gets its size or the
 // window is resized. Around it: the day that floats over it while it scrolls, and the way back to the newest message.
 import * as UI from "one/ui"
-import { Values } from "one/values"
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useValue, Values } from "one/values"
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useVisible } from "../../app/visible.ts"
 import { haptic, reducedMotion, snappy, spring } from "../../motion/index.ts"
 import { KeepLive, PageList } from "../../ui/index.ts"
 import { DayFloat, type ShowDay } from "./DayFloat.tsx"
+import { RaiseCtx, takeRaised } from "./composer/raise.tsx"
 import { JumpButton } from "./JumpButton.tsx"
 import type { Row } from "./MessageList.tsx"
 import { setTabStop } from "./message/tabStop.ts"
+import { ShapeCtx, useGlide } from "./glide.ts"
 import { newestOnScreen } from "./onScreen.ts"
 import { mountList, type Where } from "./reveal.ts"
 import type { Insets } from "./Talk.tsx"
@@ -38,7 +40,13 @@ interface Drawn {
   readonly row: Row
   readonly el: HTMLElement
 }
-/** A row of the list, known by its key in `drawn` for as long as it is drawn. */
+/** How long a row that was being written still takes a new size at once: its end comes with its last words. */
+const WRITTEN = 400
+/**
+ * A row of the list, known by its key in `drawn` for as long as it is drawn. A row that grew shows its new part as the
+ * list's spring goes; one that is being written grows again before that, and would never show its end: it has its size
+ * at once.
+ */
 const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -48,7 +56,19 @@ const DrawnRow = ({ row, drawn }: { row: Row; drawn: Map<string, Drawn> }) => {
       if (drawn.get(row.key) === mine) drawn.delete(row.key)
     }
   }, [row, drawn])
-  return <div ref={box}>{row.node}</div>
+  const writing = row.writing === true
+  const [atOnce, setAtOnce] = useState(writing)
+  if (writing && !atOnce) setAtOnce(true)
+  useEffect(() => {
+    if (writing || !atOnce) return
+    const timer = setTimeout(() => setAtOnce(false), WRITTEN)
+    return () => clearTimeout(timer)
+  }, [writing, atOnce])
+  return (
+    <UI.VirtualList.ItemTransition layoutKey={0} {...(atOnce || row.shapes ? { resize: null } : {})}>
+      <div ref={box}>{row.node}</div>
+    </UI.VirtualList.ItemTransition>
+  )
 }
 
 /** Further than this from the end, the way back shows. */
@@ -60,8 +80,15 @@ const LOOK = 150
 const ARRIVE = 700
 /** From when the first unread message is drawn: long enough for the rows around it to be measured. */
 const SETTLE = 500
+/** As near as a list can be put to a place: the browser scrolls by whole pixels. */
+const NEAR = 0.6
+/** While its rows are measured for the first time nothing moves: a list that doesn't fill its window yet takes one that
+ *  grows for a scroll, and would send the others the wrong way. */
+const OPENING = 150
 /** If it is never drawn, the list shows as it is. */
 const GIVE_UP = 4000
+/** The space inside a bubble, over its words: that much of it may be under the bar. */
+const EDGE = 10
 /** Space between the bar and the first message, and between the last one and the composer. */
 const GAP = 12
 
@@ -98,6 +125,8 @@ export const Scroller = ({
   // It opens at the first unread message, and is only shown once it stands still there: rows above it are measured as
   // they are drawn, and each one moves the rest.
   const [settled, setSettled] = useState(() => wrote || !rows.some((r) => r.unread))
+  /** The first rows it draws are the ones it opens at, not its last: those would be drawn for nothing. */
+  const [begin] = useState(() => (settled ? null : Math.max(0, rows.findIndex((r) => r.unread) - 2)))
   const latest = useRef({ rows, insets, onSeen, onTop, shown: settled && visible })
   latest.current = { rows, insets, onSeen, onTop, shown: settled && visible }
   useEffect(
@@ -213,11 +242,36 @@ export const Scroller = ({
   const start = useRef<HTMLDivElement>(null)
   const reading = useRef<{ readonly key: string; readonly y: number } | null>(null)
   const fitting = useRef(0)
-  const [motion] = useState(() => motionOf(() => fitting.current !== 0))
+  const opened = useRef({ at: 0, rows: 0 })
+  useLayoutEffect(() => {
+    if (settled) opened.current = { at: performance.now(), rows: latest.current.rows.length }
+  }, [settled])
+  /** Until another row comes: that one is sent, or answers, and moves the others. */
+  const opening = () =>
+    performance.now() - opened.current.at < OPENING && latest.current.rows.length === opened.current.rows
+  const [motion] = useState(() => motionOf(() => fitting.current !== 0 || opening()))
+  /** Where what a row says begins: its bubble, under the gap over it. */
+  const saidAt = (i: number) => {
+    const el = drawn.get(latest.current.rows[i]?.key ?? "")?.el
+    return el && placeOf(el.querySelector?.("[data-bubble]") ?? el).y
+  }
+  const saysSomething = (i: number) =>
+    drawn.get(latest.current.rows[i]?.key ?? "")?.el.querySelector?.("[data-stop]") != null
+  /** Space over the first row, when that is what keeps a message in its place: at the start of a chat there is nothing to
+   *  scroll back by. */
+  const [spare, setSpare] = useState(0)
+  const spared = useRef(0)
+  spared.current = spare
   const note = () => {
     const { rows, insets } = latest.current
-    const i = rowAt(insets.top) + 1
-    const y = topOf(i)
+    // A row that starts under the bar may show its whole message below it.
+    const above = rowAt(insets.top)
+    const top = (saidAt(above) ?? -Infinity) >= insets.top - EDGE ? above : above + 1
+    // What somebody said, not the day or the notice over it: those wrap too, and would move it.
+    let i = top
+    while (i < range.current.end && !saysSomething(i)) i++
+    if ((saidAt(i) ?? Infinity) > height.current - insets.bottom) i = top
+    const y = saidAt(i)
     reading.current = following.current || y === undefined ? null : { key: rows[i]!.key, y: y - insets.top }
   }
   const fit = () => {
@@ -229,8 +283,8 @@ export const Scroller = ({
     const step = () => {
       const index = latest.current.rows.findIndex((r) => r.key === place.key)
       const want = latest.current.insets.top + place.y
-      const now = topOf(index)
-      still = now !== undefined && Math.abs(now - want) <= 1 ? still + 1 : 0
+      const now = saidAt(index)
+      still = now !== undefined && Math.abs(now - want) <= NEAR ? still + 1 : 0
       const time = performance.now() - began
       // Rows around it may still be measured after it first stands right.
       if (index < 0 || (still > 3 && time > SETTLE) || time > GIVE_UP) return void (fitting.current = 0)
@@ -238,7 +292,13 @@ export const Scroller = ({
       // and the list says how far it is scrolled only later, so its start is measured too.
       const from = start.current && -placeOf(start.current).y
       if (now === undefined || from === null) list.current?.scrollToIndex({ index, viewOffset: want, animated: false })
-      else if (still === 0) list.current?.scrollTo({ y: from + now - want, animated: false })
+      else if (still === 0) {
+        const to = from + now - want
+        // More space where the start is in the way; what was added before goes first when there is room again.
+        const more = Math.max(-spared.current, -to)
+        if (to < 0 || spared.current > 0) setSpare(spared.current + more)
+        list.current?.scrollTo({ y: Math.max(0, to + more), animated: false })
+      }
       fitting.current = requestAnimationFrame(step)
     }
     // After the list's own hold: both at once would go twice as far.
@@ -259,7 +319,11 @@ export const Scroller = ({
     }, REST)
   }
   useEffect(() => {
-    if (settled) rest()
+    if (settled) {
+      // Known from the first moment too: a phone may be turned before the list has rested.
+      if (fitting.current === 0) note()
+      rest()
+    }
     return () => clearTimeout(resting.current)
   }, [settled, rows.length])
 
@@ -279,13 +343,81 @@ export const Scroller = ({
   }
   useEffect(() => () => clearTimeout(arriving.current), [])
 
+  // The composer gets lower with what I sent, higher and lower with what I reply to, and the list at its end goes along by as
+  // much, in one step. It is drawn where it was and takes that way with the composer, on the same spring.
+  const raised = useContext(RaiseCtx)
+  const sink = useValue(0)
+  /** The way back stands on the composer, wherever the list is. */
+  const above = useValue(0)
+  const sinking = useRef<HTMLDivElement>(null)
+  const under = useRef(insets.bottom)
+  const justSent = useRef(sent)
+  useLayoutEffect(() => {
+    const by = under.current - insets.bottom
+    under.current = insets.bottom
+    const mine = justSent.current !== sent
+    justSent.current = sent
+    const pill = takeRaised(raised)
+    if (!web || !settled || by === 0 || reducedMotion()) return
+    if (pill) {
+      above.set(above.get() - by)
+      void spring(above, 0, snappy, pill.lift.velocity())
+    }
+    if (!following.current || !(pill || (mine && by > 0))) return
+    const { classList } = sinking.current as unknown as { classList: Record<"add" | "remove", (name: string) => void> }
+    // It would go to its new end by itself, but a frame later.
+    list.current?.scrollToEnd({ animated: false })
+    // From where it is drawn: a line over the composer may come while the composer still grows.
+    sink.set(sink.get() - by)
+    classList.remove("at-rest")
+    void spring(sink, 0, snappy, pill?.lift.velocity() ?? 0).then((there) => there && classList.add("at-rest"))
+  }, [insets.bottom])
+
+  /** How high each row was when the list last measured it. */
+  const [heights] = useState(() => new Map<string, number>())
+  const glide = useGlide()
+  /** The row `key` has another shape now. At its end the list stands on it: all over it, and the row, are moved by that. */
+  const reshaped = (key: string) => {
+    const el = drawn.get(key)?.el
+    const before = heights.get(key)
+    if (!web || !el || before === undefined) return
+    const { height, y } = placeOf(el)
+    heights.set(key, height)
+    // Out of sight above it moves nothing that is seen.
+    if (!settled || !following.current || Math.max(y + height, y + before) < latest.current.insets.top) return
+    const { rows } = latest.current
+    const upTo = rows.findIndex((r) => r.key === key)
+    glide(
+      rows.slice(0, upTo + 1).flatMap((r) => drawn.get(r.key)?.el ?? []),
+      before - height,
+    )
+  }
+  const onShape = useCallback((within: HTMLElement) => {
+    for (const { row, el } of drawn.values()) if (el.contains(within)) return shape.current(row.key)
+  }, [])
+  const shape = useRef(reshaped)
+  shape.current = reshaped
+  // A Bot begins to write, or is done.
+  const last = rows.at(-1)
+  const turn = useRef({ key: last?.key, writing: last?.writing === true })
+  useLayoutEffect(() => {
+    const before = turn.current
+    turn.current = { key: last?.key, writing: last?.writing === true }
+    if (!last) return
+    if (before.key === last.key && before.writing !== turn.current.writing) return reshaped(last.key)
+    // The list tells how high it is only later, and a Bot may begin before that.
+    const el = web && !heights.has(last.key) && drawn.get(last.key)?.el
+    if (el) heights.set(last.key, placeOf(el).height)
+  }, [last])
+
   const first = useRef(sent)
   useEffect(() => {
     if (sent === first.current) return
     first.current = sent
     // Still on its way to the first unread message: what I just wrote comes first.
     setSettled(true)
-    toEnd(settled && !reducedMotion())
+    // At its end already the list moves up by itself, on the app's own spring, with what comes in under it.
+    toEnd(settled && !following.current && !reducedMotion())
   }, [sent])
 
   /** Its state is its own: a scroll must not draw the list again. */
@@ -308,69 +440,87 @@ export const Scroller = ({
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Fade>
         <div
-          ref={box}
-          role="log"
-          aria-live="off"
-          aria-label={label}
-          inert={!settled}
-          className="flex min-h-0 flex-1 flex-col"
-          style={{ opacity: settled ? 1 : 0 }}
+          ref={sinking}
+          className="flex min-h-0 flex-1 flex-col at-rest"
+          {...(web ? { motion: { translateY: sink } } : {})}
         >
-          <PageList
-            ref={list}
-            items={rows}
-            itemKey={keyOf}
-            renderItem={nodeOf}
-            estimatedRowHeight={56}
-            overscan={web ? 8 : 6}
-            initialRowCount={16}
-            followEnd
-            // A Thread reads from its first message down, however short.
-            {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
-            {...(settled ? { motion } : {})}
-            header={
-              <div ref={start} className="mx-auto w-full max-w-column px-3" style={{ paddingTop: insets.top + GAP }}>
-                <KeepLive />
-                {head}
-              </div>
-            }
-            footer={<div style={{ height: insets.bottom + GAP }} />}
-            empty={empty}
-            keyboardDismissMode="interactive"
-            // One grew or shrank: others may have come on screen.
-            onRowFrame={look}
-            onRange={({ first, end }) => {
-              range.current = { first, end }
-              // On its way to the first unread message it passes the last ones: nobody saw those.
-              if (!settled) return
-              const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
-              setSeen((n) => Math.max(n, newest))
-            }}
-            onScrollOffsetChange={(y) => {
-              offset.current = y
-              rest()
-              look()
-            }}
-            onViewportLayout={(e) => {
-              height.current = e.height
-              if (width.current !== 0 && width.current !== e.width) fit()
-              width.current = e.width
-              rest()
-              look()
-            }}
-            onScroll={(e) => {
-              // Somebody's own scroll, not the list following its end.
-              if (e.userInitiated) {
-                clearTimeout(arriving.current)
-                cancelAnimationFrame(fitting.current)
-                fitting.current = 0
-                showDay.current(topDay())
-              }
-              following.current = e.followingEnd
-              setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
-            }}
-            {...(onTop ? { onStartReached: onTop } : {})}
-          />
+          <div
+            ref={box}
+            role="log"
+            aria-live="off"
+            aria-label={label}
+            inert={!settled}
+            className="flex min-h-0 flex-1 flex-col"
+            style={{ opacity: settled ? 1 : 0, ["--under" as string]: `${insets.bottom + GAP}px` }}
+          >
+            <ShapeCtx value={onShape}>
+              <PageList
+                ref={list}
+                items={rows}
+                itemKey={keyOf}
+                renderItem={nodeOf}
+                estimatedRowHeight={56}
+                // In screens, not rows: One draws all of them in one go when a scroll ends. None before the first show.
+                overscan={web ? (settled ? 3 : 0) : 6}
+                initialRowCount={16}
+                {...(begin === null ? {} : { initialIndex: begin })}
+                followEnd
+                // A Thread reads from its first message down, however short.
+                {...(head ? { contentStyle: { justifyContent: "flex-start" } } : {})}
+                {...(settled ? { motion } : {})}
+                header={
+                  <div
+                    ref={start}
+                    className="mx-auto w-full max-w-column px-3"
+                    style={{ paddingTop: insets.top + GAP + spare }}
+                  >
+                    <KeepLive />
+                    {head}
+                  </div>
+                }
+                footer={<div style={{ height: insets.bottom + GAP }} />}
+                empty={empty}
+                keyboardDismissMode="interactive"
+                // One grew or shrank: others may have come on screen.
+                onRowFrame={(index, frame) => {
+                  const key = latest.current.rows[index]?.key
+                  if (key !== undefined) heights.set(key, frame.height)
+                  look()
+                }}
+                onRange={({ first, end }) => {
+                  range.current = { first, end }
+                  // On its way to the first unread message it passes the last ones: nobody saw those.
+                  if (!settled) return
+                  const newest = latest.current.rows.slice(first, end).reduce((n, r) => Math.max(n, r.seq ?? 0), 0)
+                  setSeen((n) => Math.max(n, newest))
+                }}
+                onScrollOffsetChange={(y) => {
+                  offset.current = y
+                  rest()
+                  look()
+                }}
+                onViewportLayout={(e) => {
+                  height.current = e.height
+                  if (width.current !== 0 && width.current !== e.width) fit()
+                  width.current = e.width
+                  rest()
+                  look()
+                }}
+                onScroll={(e) => {
+                  // Somebody's own scroll, not the list following its end.
+                  if (e.userInitiated) {
+                    clearTimeout(arriving.current)
+                    cancelAnimationFrame(fitting.current)
+                    fitting.current = 0
+                    showDay.current(topDay())
+                  }
+                  following.current = e.followingEnd
+                  setAway(!e.followingEnd && e.content.height - e.viewport.height - e.offset.y > AWAY)
+                }}
+                {...(onTop ? { onStartReached: onTop } : {})}
+              />
+            </ShapeCtx>
+          </div>
         </div>
       </Fade>
       {settled ? null : (
@@ -383,6 +533,7 @@ export const Scroller = ({
         shown={away && settled}
         newer={newer}
         bottom={insets.bottom}
+        shift={above}
         onClick={() => {
           haptic("select")
           toEnd(!reducedMotion())

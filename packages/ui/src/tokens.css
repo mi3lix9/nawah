@@ -55,6 +55,8 @@
   --bubble-me-fill: var(--accent);
   --bubble-me-fill-ink: var(--accent-ink);
   --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
+  /* A side pane that slides over the conversation, the same in both themes. */
+  --shadow-pane: 0 0 32px rgb(0 0 0 / 0.18);
   /* shadcn radii: everything derives from --radius (Tailwind's rounded-sm|md|lg|xl map onto these). */
   --radius: 10px;
   --radius-sm: calc(var(--radius) - 4px);
@@ -67,15 +69,22 @@
   --glass-border: color-mix(in srgb, var(--ink) 9%, transparent);
   --glass-blur: blur(18px) saturate(1.6);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -10px rgb(0 0 0 / 0.14);
-  /* Space and type are in rem, so they follow the reader's text size; the names are pixels at the default one. */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.25rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-10: 2.5rem;
+  /* Type is in rem, so it follows the reader's text size; the names are pixels at the default one. Space is in px: padding
+     that grew with the text would leave a phone at 200% a few letters a line (WCAG 1.4.4 asks for the text). Android
+     grows the text alone the same way (app/device.android.ts). */
+  /* The half steps: inside one control (icon and word, two lines that are one thing), never between blocks. */
+  --space-0_5: 2px;
+  --space-1: 4px;
+  --space-1_5: 6px;
+  --space-2: 8px;
+  --space-2_5: 10px;
+  --space-3: 12px;
+  --space-3_5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
   --type-page: 1.625rem; /* 26 */
   --type-title: 1.25rem; /* 20 */
   --type-name: 1rem; /* 16 */
@@ -83,6 +92,16 @@
   --type-sub: 0.9375rem; /* 15 */
   --type-meta: 0.8125rem; /* 13 */
   --type-tiny: 0.75rem; /* 12 */
+  /* One line of the composer: it grows with the text, on native by app/appearance.ts. */
+  --write-line: 1.5rem;
+  /* Places that can't hold text at 200%: app/appearance.ts sets their caps (tokens.ts `capped`). */
+  --type-label: var(--type-tiny);
+  --type-head: var(--type-name);
+  --type-headsub: var(--type-meta);
+  --type-aside: var(--type-meta);
+  --type-heading: var(--type-title);
+  --type-choice: var(--type-sub);
+  --type-emoji: var(--type-page);
   --hit: 44px;
   --row: 72px;
   --photo: 52px;
@@ -183,7 +202,8 @@
   --bot-soft: #232448;
   --bubble-me: #2b5278;
   --bubble-me-ink: #ffffff;
-  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+  /* The light line is its edge: a dark shadow alone cannot be seen on a dark page. */
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
   --glass-mix: 66%;
   --glass-border: color-mix(in srgb, var(--ink) 10%, transparent);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
@@ -219,7 +239,7 @@
     --bot-soft: #232448;
     --bubble-me: #2b5278;
     --bubble-me-ink: #ffffff;
-    --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+    --shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
     --glass-mix: 66%;
     --glass-border: color-mix(in srgb, var(--ink) 10%, transparent);
     --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);

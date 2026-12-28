@@ -16,6 +16,7 @@ import { ThreadPanel } from "../../thread/ThreadPanel.tsx"
 import { homeLine } from "../home.ts"
 import { botOfChat } from "../mode.ts"
 import { ownerOf } from "../turn/steps.ts"
+import { isWaitingRow } from "../turn/Waiting.tsx"
 import { BotHeader } from "./Header.tsx"
 import { NeedsYou } from "./NeedsYou.tsx"
 
@@ -24,7 +25,7 @@ const Start = ({ conversationId, bot: b }: { conversationId: string; bot: BotWit
   const session = useSession()
   const { store } = useSessionState()
   // What waits is said in its own Thread.
-  const tail = useTailRows(conversationId, null).filter((r) => r.key !== "bot-waits")
+  const tail = useTailRows(conversationId, null).filter((r) => !isWaitingRow(r.key))
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const { owner } = ownerOf(store, b.bot.id)
   return (

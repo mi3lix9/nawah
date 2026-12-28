@@ -4,10 +4,12 @@
 import type { Who } from "@nawah/client"
 import type { Bot, BotAvatar as Look, Channel, Group, Person } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
+import { palette } from "@nawah/ui/tokens"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
-import { Character } from "../bot/avatar/Character.tsx"
-import { behind, canDraw, type CharacterState } from "../bot/avatar/draw.ts"
+import { Character } from "../bot/avatar/Character" // no extension: the platform file wins
+import { useCanDraw } from "../bot/avatar/canDraw" // the same
+import { behind, type CharacterState } from "../bot/avatar/draw.ts"
 import { Avatar, type AvatarProps } from "../../ui/index.ts"
 import { useMobile } from "../../app/layout.ts"
 
@@ -84,7 +86,7 @@ export const PersonAvatar = ({
   <Avatar name={person.displayName} color={person.avatarColor} photo={usePhoto(person)} {...o} />
 )
 
-export const BOT_COLOR = "#4f46e5"
+export const BOT_COLOR = palette.light.bot
 
 const STATES: Partial<Record<NonNullable<AvatarProps["dot"]>, CharacterState>> = {
   idle: "idle",
@@ -93,8 +95,8 @@ const STATES: Partial<Record<NonNullable<AvatarProps["dot"]>, CharacterState>> =
 }
 
 /** What draws a Bot's character; null: it has none, or this app can't draw it. `live` moves it as the Bot's state does. */
-export const lookOf = (avatar: Look | null | undefined, live?: AvatarProps["dot"] | "follow") =>
-  avatar && canDraw(avatar)
+export const useLook = (avatar: Look | null | undefined, live?: AvatarProps["dot"] | "follow") =>
+  useCanDraw(avatar ?? null) && avatar
     ? {
         color: behind(avatar.color),
         face: (size: number) => (
@@ -119,14 +121,14 @@ export const BotAvatar = ({
     color={BOT_COLOR}
     bot
     photo={usePhoto(bot)}
-    {...lookOf(bot.avatar, live ? (o.dot ?? "follow") : null)}
+    {...useLook(bot.avatar, live ? (o.dot ?? "follow") : null)}
     {...o}
   />
 )
 
 /** Anyone in the member directory (a message's author, an Inbox actor, a mention). */
 export const WhoAvatar = ({ who, ...o }: { who: Who } & Extra) => (
-  <Avatar name={who.name} color={who.color} bot={who.bot} photo={usePhoto(who)} {...lookOf(who.avatar)} {...o} />
+  <Avatar name={who.name} color={who.color} bot={who.bot} photo={usePhoto(who)} {...useLook(who.avatar)} {...o} />
 )
 
 /** A channel's photo or initials; `badge` adds the small 📢 on the photo (a channel row among chats). */
@@ -145,7 +147,7 @@ export const ChannelAvatar = ({
       <span
         aria-hidden="true"
         data-channel-badge=""
-        className="absolute -end-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg)] text-[11px] leading-none shadow-xs ring-1 ring-[var(--rule)]"
+        className="absolute -end-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-bg text-tiny leading-none shadow-xs ring-1 ring-rule"
       >
         📢
       </span>

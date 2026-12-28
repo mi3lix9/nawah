@@ -32,8 +32,8 @@ test(
     await app.tap("🎨design")
     await sleep(SLIDE)
     const room = await app.path()
-    // The name in the bar, with what stands under it.
-    await app.tap("🎨designNawah Team")
+    await app.tap("More about this chat")
+    await app.pick("Room settings")
     await until("the Room's settings", async () => (await app.path()).includes("/settings/rooms/r_"))
     for (const to of ["/g/g_team/settings/rooms", "/g/g_team/settings", room]) {
       await sleep(SLIDE)
@@ -206,13 +206,8 @@ test(
     const app = await open("/g/g_team/settings?as=member", 390, 844)
     await app.read(everyoneMay("ManageBots"))
     await app.tap("Bots")
-    await until("a Bot", () =>
-      app.read<boolean>(
-        'const b = [...pane("main").querySelectorAll("button")].find((e) => seen(e) && e.textContent.includes("No limit")); b?.click(); return b !== undefined',
-      ),
-    )
     await shows(app, "Removing a Bot needs two permissions")
-    expect(await app.has("Remove from the Group")).toBe(false)
+    expect(await app.has("Remove")).toBe(false)
   },
   LONG,
 )
@@ -339,6 +334,112 @@ test(
     await app.tap("When someone joins")
     await app.tap("Don't show")
     await comes(now, JSON.stringify({ joinRoomId: null, showRemover: "none" }))
+  },
+  LONG,
+)
+
+test(
+  "a Forum opens at its newest Post, shows a newer one, and leaves somebody who reads further down where they are",
+  async () => {
+    const app = await open("/g/g_team", 844, 390)
+    const add = (title: string, n: number) =>
+      app.read(`
+        const db = nawahFake
+        const room = [...db.rooms.values()].find((r) => r.groupId === "g_team" && r.kind === "forum")
+        for (let i = 1; i <= ${n}; i++) {
+          const at = Date.now()
+          const m = db.insertMessage({ conversationId: room.conversationId, authorId: "p_hussein", body: "Text" })
+          const post = { ...m, threadTitle: ${JSON.stringify(title)} + i, lastReplyAt: at + i }
+          const all = db.messages.get(room.conversationId)
+          all[all.findIndex((x) => x.id === m.id)] = post
+          db.emit({ _tag: "MessageUpserted", message: post })
+        }
+        return true`)
+    const LIST = `const at = [...document.querySelectorAll("[data-post]")]; let list = at[0]; while (list && !(list.scrollHeight > list.clientHeight + 4 && ["auto", "scroll"].includes(getComputedStyle(list).overflowY))) list = list.parentElement;`
+    const top = () => app.read<number>(`${LIST} return list ? Math.round(list.scrollTop) : -1`)
+    const place = (title: string) =>
+      app.read<number>(
+        `${LIST} return Math.round(at.find((e) => e.textContent.includes(${JSON.stringify(title)})).getBoundingClientRect().top)`,
+      )
+    await app.tap("help-desk")
+    await shows(app, "Photos don't load on Android")
+    await sleep(SLIDE)
+    expect(await top()).toBe(0)
+    await add("Newer ", 8)
+    await shows(app, "Newer 8")
+    await sleep(SLIDE)
+    expect(await top()).toBe(0)
+    // A wheel, as somebody would.
+    const at = await app.read<{ x: number; y: number }>(
+      `${LIST} const r = list.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`,
+    )
+    await app.view.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY: 300 })
+    await sleep(SLIDE)
+    expect(await top()).toBeGreaterThan(200)
+    const was = await place("Newer 5")
+    await add("Newest ", 1)
+    await sleep(SLIDE)
+    expect(Math.abs((await place("Newer 5")) - was)).toBeLessThanOrEqual(1)
+  },
+  LONG,
+)
+
+test(
+  "my status, notifications and theme are two presses from Group settings, on every page of it and at both widths",
+  async () => {
+    const cases = [
+      ["/g/g_team/settings", 390],
+      ["/g/g_team/settings/rooms", 390],
+      ["/g/g_team/settings/messages", 320],
+      ["/g/g_team/settings/rooms", 1440],
+    ] as const
+    for (const [path, width] of cases) {
+      const app = await open(path, width, 844)
+      await app.tap("My account")
+      await until("the theme", () => app.has("Dark"))
+      await until("the notifications", () => app.has("Notifications"))
+      await app.tap("🍽️")
+      const chip =
+        'return [...document.querySelectorAll("[role=dialog] button[aria-pressed=true]")].map((e) => e.textContent).join()'
+      await comes(async () => (await app.read<string>(chip)).includes("🍽️"), true)
+      // Where I was, under it.
+      expect(await app.path()).toContain(path)
+    }
+  },
+  LONG,
+)
+
+test(
+  "a Group I delete says so once, with Undo",
+  async () => {
+    const app = await open("/g/g_team/settings", 390, 844)
+    await app.tap("Delete Group")
+    await sleep(SLIDE)
+    await app.read(
+      '[...document.querySelectorAll("[data-surface] button")].find((e) => e.textContent === "Delete Group").click()',
+    )
+    await until("the notice", () => app.has("Undo"))
+    await sleep(SLIDE)
+    expect(await app.read<number>('return document.querySelectorAll("[data-notice]").length')).toBe(1)
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion a page of Group settings leaves the list at its top when its row is in sight",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await app.view.navigate(await app.read<string>("return location.origin + '/g/g_team/settings/roles?fake=1'"))
+    await until("the list", () => app.has("Banned people"))
+    await sleep(SLIDE)
+    expect(
+      await app.read<number>(
+        'return [...document.querySelectorAll("[aria-current]")].map((e) => e.closest(".overflow-y-auto")?.scrollTop ?? 0).reduce((a, b) => Math.max(a, b), 0)',
+      ),
+    ).toBe(0)
   },
   LONG,
 )

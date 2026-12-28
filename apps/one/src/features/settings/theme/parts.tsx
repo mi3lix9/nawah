@@ -98,7 +98,7 @@ export const Tile = ({
     </span>
     <span
       className={cn(
-        "flex min-h-6 items-center justify-center gap-1 text-meta leading-tight wrap-anywhere",
+        "flex min-h-6 items-center justify-center gap-1 text-aside leading-tight wrap-anywhere",
         on ? "font-bold text-accent-text" : "text-ink",
       )}
     >

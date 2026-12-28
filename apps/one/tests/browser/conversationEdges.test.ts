@@ -358,3 +358,190 @@ test(
   },
   LONG,
 )
+
+test(
+  "photos and a poll stay inside their bubble, in a narrow window and in a Thread's pane",
+  async () => {
+    for (const [w, h] of [
+      [700, 900],
+      [844, 390],
+      [1440, 900],
+    ] as const) {
+      const app = await open("/g/g_team", w, h)
+      const root = await onServer<string>(
+        app,
+        `const pic = (name) => d.addMedia({ name, kind: "image", width: 1200, height: 900 }, "image/svg+xml", 0, "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#3b82f6"/></svg>'))
+        const c = { id: [...d.rooms.values()].find((r) => r.name === "general" && r.groupId === "g_team").conversationId }
+        const root = list(c).find((m) => m.body.startsWith("Plan for this week")).id
+        const poll = { question: "Where to on Friday?", options: [{ id: "a", text: "The sea" }, { id: "b", text: "The desert" }], multiple: false, anonymous: false, quiz: false }
+        for (const threadRootId of [null, root]) for (const who of ["p_hussein", d.meId]) {
+          say(c, who, "Photos", { threadRootId, content: { _tag: "media", items: [pic("a.jpg"), pic("b.jpg"), pic("c.jpg")] } })
+          say(c, who, "", { threadRootId, content: { _tag: "poll", poll, tallies: [], mine: [], voters: 0, closed: false } })
+        }
+        return root`,
+      )
+      const past = () =>
+        app.read<string>(`
+          const wide = [...document.querySelectorAll(".talk-bubble")].filter((b) => {
+            const r = b.getBoundingClientRect()
+            return [...b.querySelectorAll("*")].some((e) => { const q = e.getBoundingClientRect(); return !e.closest("pre") && q.width > 0 && (q.right > r.right + 0.5 || q.left < r.left - 0.5) })
+          })
+          return wide.map((b) => b.innerText.slice(0, 20)).join()`)
+      await openChat(app, "general")
+      expect(await inChat<number>(app, 'return main.querySelectorAll("[data-album]").length')).toBeGreaterThan(0)
+      expect(await past()).toBe("")
+      await app.read(
+        `history.pushState(null, "", location.pathname + "?thread=${root}"); dispatchEvent(new PopStateEvent("popstate"))`,
+      )
+      await until("the Thread's photos", () =>
+        app.read<boolean>('return pane("side")?.querySelector("[data-album]") !== null'),
+      )
+      await sleep(SLIDE)
+      expect(await past()).toBe("")
+    }
+  },
+  LONG,
+)
+
+test(
+  "a full stop stays with the #tag or @name before it at every width, and a long tag still breaks",
+  async () => {
+    const app = await open("/", 844, 390)
+    await openChat(app, "Hussein Al-Hakim")
+    await onServer(
+      app,
+      `const c = chat("p_hussein"); say(c, "p_hussein", "New rule: no spoilers past chapter 5 in #books. Thanks"); say(c, "p_hussein", "It is all in #" + "long".repeat(12) + ".")`,
+    )
+    await until("the tags", () => inChat<boolean>(app, 'return main.querySelectorAll(".hashtag").length >= 2'))
+    const [alone, past] = await inChat<[number, number]>(
+      app,
+      `const [short, long] = [...main.querySelectorAll(".hashtag")].slice(-2)
+      const stop = document.createRange()
+      stop.setStart(short.nextSibling, 0)
+      stop.setEnd(short.nextSibling, 1)
+      let alone = 0, past = 0
+      for (let w = 100; w < 400; w++) {
+        for (const e of [short, long]) e.closest("p").style.width = w + "px"
+        if (stop.getBoundingClientRect().top > short.getBoundingClientRect().bottom - 6) alone++
+        if (long.getBoundingClientRect().right > long.closest("p").getBoundingClientRect().right + 1) past++
+      }
+      return [alone, past]`,
+    )
+    expect(alone).toBe(0)
+    expect(past).toBe(0)
+  },
+  LONG,
+)
+
+test(
+  "on an Arabic page a cut English text has room for its …, and stands where it would without",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [room, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "200px"
+      const words = "Release checklist: tag, changelog, then deploy the server before the app"
+      holder.innerHTML = '<span dir="auto" class="line-clamp-2">' + words + '</span><span dir="auto" class="block">' + words + "</span>"
+      document.body.append(holder)
+      const right = (e) => { const r = document.createRange(); r.selectNodeContents(e); return Math.max(...[...r.getClientRects()].map((x) => x.right)) }
+      const [cut, whole] = holder.children
+      const s = getComputedStyle(cut)
+      return [parseFloat(s.paddingRight) / parseFloat(s.fontSize), Math.abs(right(cut) - right(whole))]`)
+    expect(room).toBeGreaterThanOrEqual(1)
+    expect(moved).toBeLessThanOrEqual(1)
+  },
+  LONG,
+)
+
+test(
+  "a cut text keeps the dots under its Arabic letters, and takes no more room for them",
+  async () => {
+    const app = await open("/", 390, 844, undefined, { "nawah.locale": "ar" })
+    await openChat(app, "Hussein Al-Hakim")
+    const [dots, moved] = await app.read<[number, number]>(`
+      const holder = document.createElement("div")
+      holder.style.width = "300px"
+      const words = "لا شيء علي"
+      holder.innerHTML = ["truncate", "line-clamp-2"].map((c) => '<div class="flex flex-col"><span dir="auto" class="' + c + ' text-sub leading-snug">' + words + "</span></div>").join("") + '<div class="flex flex-col"><span dir="auto" class="text-sub leading-snug">' + words + "</span></div>"
+      document.body.append(holder)
+      const [one, two, whole] = [...holder.children]
+      const pen = document.createElement("canvas").getContext("2d")
+      const short = (row) => {
+        const e = row.firstChild, s = getComputedStyle(e)
+        pen.font = s.font
+        const m = pen.measureText(words)
+        const base = (parseFloat(s.lineHeight) - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent
+        return base + m.actualBoundingBoxDescent - e.getBoundingClientRect().height
+      }
+      const tall = (row) => row.getBoundingClientRect().height
+      return [Math.max(short(one), short(two)), Math.max(Math.abs(tall(one) - tall(whole)), Math.abs(tall(two) - tall(whole)))]`)
+    // How much of them is cut: less than a pixel.
+    expect(dots).toBeLessThan(1)
+    expect(moved).toBeLessThan(0.5)
+  },
+  LONG,
+)
+
+test(
+  "Select keeps the message I chose in sight, with the focus on it",
+  async () => {
+    const app = await open("/g/g_team", 390, 844)
+    await app.tap("general")
+    await sleep(SLIDE)
+    await until("the messages", () =>
+      inChat<boolean>(app, 'return all.length > 0 && getComputedStyle(log).opacity !== "0"'),
+    )
+    await pick(app, "main", "before lunch", "More", "Select")
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.activeElement; return e.matches("[role=checkbox][aria-checked=true]") && e.textContent.includes("before lunch") && e.getBoundingClientRect().bottom < innerHeight',
+        ),
+      true,
+    )
+  },
+  LONG,
+)
+
+test(
+  "what a chat shares stands inside its pane in a low window, and a file's name isn't broken inside a word",
+  async () => {
+    const app = await open("/contacts/p_hussein?shared=12", 844, 390)
+    await app.tap("Photos, files")
+    await sleep(SLIDE)
+    for (const [tab, rows] of [
+      ["Voice", "[role=group][aria-label^=Voice]"],
+      ["Files", "[data-shared] > div > div"],
+    ] as const) {
+      await app.tap(tab)
+      await comes(
+        () =>
+          app.read<boolean>(
+            `const area = document.querySelector("[data-shared-media]").getBoundingClientRect(); const all = [...document.querySelectorAll("[data-shared-media] ${rows}")]; return all.length > 0 && all.every((e) => { const r = e.getBoundingClientRect(); return r.right <= area.right - 10 && r.left >= area.left + 10 })`,
+          ),
+        true,
+      )
+    }
+  },
+  LONG,
+)
+
+test(
+  "in a low window the emoji for a Story keep the bar with their kinds in sight",
+  async () => {
+    const app = await open("/", 844, 390)
+    await app.tap("3 people with stories")
+    await app.tap("More reactions")
+    const flags =
+      '[...document.querySelectorAll("[data-surface] button")].find((b) => b.getAttribute("aria-label") === "Flags")'
+    await until("the kinds", () => app.read<boolean>(`return ${flags} !== undefined`))
+    // The panel is drawn in parts: once it stands.
+    await sleep(SLIDE)
+    const under = await app.read<number>(
+      `const b = ${flags}; return b.getBoundingClientRect().bottom - b.closest("[data-surface]").getBoundingClientRect().bottom`,
+    )
+    expect(under).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)

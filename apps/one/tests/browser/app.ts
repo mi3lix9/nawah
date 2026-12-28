@@ -78,7 +78,7 @@ const HELPERS = `
   const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest("[inert]")
   // With or without what is hidden from a screen reader: a photo's initials, a Room's icon.
   const said = (e) => { const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent }
-  const named = (name) => [...document.querySelectorAll("a, button, [role]:not([role=list], [role=listitem])")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
+  const named = (name) => [...document.querySelectorAll("a, button, [role]:not([role=list], [role=listitem], [role=group]:not([aria-label]))")].find((e) => seen(e) && [e.getAttribute("aria-label") ?? said(e), e.getAttribute("aria-label") ?? e.textContent].some((x) => x.startsWith(name)))
   const pane = (id) => document.querySelector('[data-pane="' + id + '"]')
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 `
@@ -88,6 +88,11 @@ const ownStorage = (kept: Readonly<Record<string, string>>) => `
   if (sessionStorage.getItem("started") === null)
     for (const [k, v] of Object.entries({ started: "1", ...${JSON.stringify(kept)} })) sessionStorage.setItem(k, v)
   Object.defineProperty(window, "localStorage", { value: sessionStorage })
+  // Its databases too: a page that opens clears away the kept photos that none of its own messages has.
+  const own = sessionStorage.getItem("own") ?? crypto.randomUUID()
+  sessionStorage.setItem("own", own)
+  const openDb = indexedDB.open.bind(indexedDB)
+  indexedDB.open = (name, version) => openDb(name + "-" + own, version)
 `
 
 /** With `device`, what this device has kept: the app then talks to a real server, and there is none at this address. */
@@ -96,6 +101,8 @@ export const open = async (
   width: number,
   height: number,
   device?: (server: string) => Readonly<Record<string, string>>,
+  /** What this device has kept, with the demo's data (its language). */
+  kept: Readonly<Record<string, string>> = {},
 ) => {
   const { url } = await (served ??= serve())
   const view = new Bun.WebView({ backend: "chrome", width, height })
@@ -169,10 +176,18 @@ export const open = async (
   // Several run side by side: each page behaves as the one in front.
   await view.cdp("Emulation.setFocusEmulationEnabled", { enabled: true })
   await until("the server", async () => (await fetch(url)).ok)
-  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? {}) })
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ownStorage(device?.(url) ?? kept) })
   await view.navigate(device ? `${url}${path}` : `${url}${path}${path.includes("?") ? "&" : "?"}fake=1`)
   await until("the app", () =>
     read<boolean>('return document.querySelector("[data-pane=list], main h1, [role=alert]") !== null'),
   )
+  // One's recognizer of gestures comes in a file of its own, and a finger before that is lost. A page without any has none.
+  for (const end = Date.now() + 1500; Date.now() < end; await sleep(40))
+    if (
+      await read<boolean>(
+        'return performance.getEntriesByType("resource").some((r) => r.name.includes("gestures") && r.responseEnd > 0)',
+      )
+    )
+      break
   return app
 }

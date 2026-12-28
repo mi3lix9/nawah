@@ -6,16 +6,15 @@ import {
   canIn,
   channelOfConversation,
   directory,
+  growingMarkdown,
   groupMentionHandles,
   groupMentionNames,
   isFromBlocked,
   isInternal,
   isMessagePinned,
-  latestReadFaces,
   messageReceipt,
   messageText,
   packLinkIn,
-  parseMarkdown,
   QUICK_REACTIONS,
   reactedWith,
   rolesOf,
@@ -28,13 +27,13 @@ import {
   whoOf,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { dirOf, locale } from "@nawah/ui/i18n"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useLiveMessage, useSessionState } from "../../session/provider.tsx"
+import { readFaces } from "../../session/rowParts.ts"
 import { cn, Icon, type IconName, press } from "../../ui/index.ts"
 import { Tick } from "../../ui/Check.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
@@ -43,14 +42,17 @@ import { RequestNotice } from "../bot/access.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { HeldCard } from "../bot/turn/Held.tsx"
 import { TurnEnd, TurnStatus, TurnText } from "../bot/turn/Turn.tsx"
+import { waitedRow } from "../bot/turn/Waiting.tsx"
 import { appOrigin } from "../group/origin"
 import { TemplateCard } from "../new/TemplateCard.tsx"
 import { WhoAvatar } from "../shell/avatars.tsx"
+import { openFindIn } from "../shell/findState.ts"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
-import { type MessageActions, type Pane, useMessageActions } from "./message/actions.ts"
-import { bubbleClass, runsRtl } from "./message/bubble.ts"
+import { type MessageActions, openPack, type Pane, useMessageActions } from "./message/actions.ts"
+import { bubbleClass } from "./message/bubble.ts"
+import { BubbleWords, isLong } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
 import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
@@ -58,6 +60,7 @@ import { LinkCard } from "./message/LinkCard.tsx"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
+import { cardOf } from "../bot/turn/steps.ts"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
 import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
@@ -85,7 +88,7 @@ export interface MessageRowProps {
 const web = process.env.ONE_PLATFORM === "web"
 
 /** `b` continues `a`'s run: the same person, the same day, within 5 minutes, plain messages. */
-const runs = (a: Message, b: Message) =>
+export const runs = (a: Message, b: Pick<Message, "authorId" | "createdAt" | "kind">) =>
   a.authorId === b.authorId &&
   sameDay(a.createdAt, b.createdAt) &&
   b.createdAt - a.createdAt < 5 * 60_000 &&
@@ -119,26 +122,11 @@ const bodyMentions = (store: Store, m: Message): Mentioned => {
 }
 
 /** A `#tag` searches this chat for it. */
-const searchTag = (conversationId: string) => (tag: string) =>
-  setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
-
-/** Who read the last message of mine that anybody has: once for a store, not once for every message on screen. */
-const faces = new WeakMap<Store, Map<string, ReturnType<typeof latestReadFaces>>>()
-const readFaces = (store: Store, conversationId: string) => {
-  const known = faces.get(store) ?? new Map<string, ReturnType<typeof latestReadFaces>>()
-  faces.set(store, known)
-  if (!known.has(conversationId)) known.set(conversationId, latestReadFaces(store, conversationId))
-  return known.get(conversationId) ?? null
-}
+const searchTag = (conversationId: string) => (tag: string) => openFindIn(conversationId, `#${tag}`)
 
 // ---- the text ------------------------------------------------------------------------------------------------------
 
-/** Longer than this, a person's message starts folded. */
-const isLong = (m: Message) => m.kind === "text" && (m.body.length > 700 || m.body.split("\n").length > 16)
 const unfolded = new Set<string>()
-/** Letters that surely leave room for the time after them, on a narrow phone too. */
-const SHORT = 20
-
 /** What the words of a message are drawn with. */
 const drawing = (m: Message, store: Store, act: MessageActions) => ({
   stickers: m.stickers,
@@ -147,49 +135,29 @@ const drawing = (m: Message, store: Store, act: MessageActions) => ({
   onHashtag: searchTag(m.conversationId),
 })
 
-/** The words, with the small print on their last line when both run the same way, else under them. */
-const Text = ({ m, store, act, meta }: { m: Message; store: Store; act: MessageActions; meta: ReactNode }) => {
-  const [folded, setFolded] = useState(() => isLong(m) && !unfolded.has(m.id))
-  const blocks = parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)
-  const tucked =
-    !folded &&
-    blocks.at(-1)?.type === "paragraph" &&
-    runsRtl(m.body) === (dirOf(locale()) === "rtl") &&
-    // On a phone the time that doesn't fit on the last line would leave it empty: a longer message gives it its own.
-    (web || (m.body.length <= SHORT && !m.body.includes("\n")))
+/** The words; a long message starts folded. */
+const Text = ({ m, store, meta }: { m: Message; store: Store; meta: ReactNode }) => {
+  const [folded, setFolded] = useState(() => m.kind === "text" && isLong(m.body) && !unfolded.has(m.id))
+  // The words of a Bot come a few at a time: what stands already is neither read nor drawn again.
+  const [parse] = useState(growingMarkdown)
+  const { conversationId } = m
+  const onHashtag = useCallback((tag: string) => searchTag(conversationId)(tag), [conversationId])
   return (
-    <>
-      <div className={cn("relative min-w-0", folded && "max-h-60 overflow-hidden")}>
-        <div className={cn("flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text", m.streaming && "caret")}>
-          <Markdown
-            blocks={blocks}
-            {...drawing(m, store, act)}
-            // Holds the small print's place at the end of the last line; it is drawn over it, in the corner.
-            tail={
-              tucked ? (
-                <span aria-hidden="true" className="invisible ms-3 inline-flex h-0 overflow-hidden align-bottom">
-                  {meta}
-                </span>
-              ) : null
-            }
-          />
-        </div>
-        {tucked ? <span className="absolute end-0 -bottom-0.75 flex">{meta}</span> : null}
-      </div>
-      {folded ? (
-        <button
-          type="button"
-          className="-mb-2 flex min-h-hit items-center self-start text-sub font-semibold text-accent-text"
-          onClick={() => {
-            unfolded.add(m.id)
-            setFolded(false)
-          }}
-        >
-          {t("talk.readMore")}
-        </button>
-      ) : null}
-      {tucked ? null : <span className="-mt-0.5 flex justify-end">{meta}</span>}
-    </>
+    <BubbleWords
+      body={m.body}
+      blocks={parse(bodyWords(m), bodyNames(store, m), m.stickers)}
+      meta={meta}
+      folded={folded}
+      writing={m.streaming}
+      stickers={m.stickers}
+      onSticker={openPack}
+      mentioned={bodyMentions(store, m)}
+      onHashtag={onHashtag}
+      onUnfold={() => {
+        unfolded.add(m.id)
+        setFolded(false)
+      }}
+    />
   )
 }
 
@@ -199,6 +167,7 @@ const TurnWords = ({ m, store, act, meta }: { m: Message; store: Store; act: Mes
     <div className="flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
       <TurnText
         m={m}
+        waits={cardOf(store, m) !== undefined}
         names={bodyNames(store, m)}
         draw={(blocks) => <Markdown blocks={blocks} {...drawing(m, store, act)} />}
       />
@@ -261,14 +230,29 @@ const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   return undefined
 }
 
-export const MessageRow = (props: MessageRowProps) => {
-  const p = { ...props, message: useLiveMessage(props.message) }
-  const { store } = useSessionState()
-  const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
-  if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
-  const line = lineOf(p)
-  return line === undefined ? <Talking {...p} /> : line
-}
+/** Whether it begins its writer's run, and whether it ends it: all that a row shows of the ones next to it. */
+const beginsRun = (p: MessageRowProps) => p.previous === null || !runs(p.previous, p.message)
+const endsRun = (p: MessageRowProps) => !p.next || !runs(p.message, p.next)
+
+/** Drawn again only when something of its own changes: with every message the list hands all rows out anew. */
+export const MessageRow = memo(
+  function MessageRow(props: MessageRowProps) {
+    const p = { ...props, message: useLiveMessage(props.message) }
+    const { store } = useSessionState()
+    const revealed = useUi((u) => u.shownBlocked.includes(p.message.id))
+    if (isFromBlocked(store, p.message) && !revealed) return <BlockedLine id={p.message.id} />
+    const line = lineOf(p)
+    return line === undefined ? <Talking {...p} /> : line
+  },
+  (a, b) =>
+    a.message === b.message &&
+    a.conversationId === b.conversationId &&
+    a.context === b.context &&
+    a.newest === b.newest &&
+    a.run === b.run &&
+    beginsRun(a) === beginsRun(b) &&
+    endsRun(a) === endsRun(b),
+)
 
 const Talking = (p: MessageRowProps) => {
   const m = p.message
@@ -280,7 +264,9 @@ const Talking = (p: MessageRowProps) => {
   const editing = useUi((u) => u.editing?.messageId === m.id)
   const threadOpen = useUi((u) => u.threadRootId === m.id)
   const flashed = useFlashed(m.id)
-  const arrival = useArrival(sentAs(m.id) ?? m.id, m.createdAt)
+  // A Bot's reply goes on in the row that said it starts, which is there already.
+  const goesOn = m.kind === "bot-reply" && p.previous !== null && waitedRow(p.previous.id) !== undefined
+  const arrival = useArrival(sentAs(m.id) ?? m.id, goesOn ? 0 : m.createdAt)
 
   const inThread = p.context !== "main"
   const pane: Pane = inThread ? "thread" : "main"
@@ -293,8 +279,8 @@ const Talking = (p: MessageRowProps) => {
   const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
   // Names and photos only where there are several others.
   const named = room && !mine
-  const first = p.previous === null || !runs(p.previous, m)
-  const last = !p.next || !runs(m, p.next)
+  const first = beginsRun(p)
+  const last = endsRun(p)
   const deleted = m.deletedAt !== null
   const card = (m.kind === "approval" && m.ref !== null) || m.kind === "bot-html"
   /** A Bot's turn keeps one width from its first line to its last word. */
@@ -438,7 +424,7 @@ const Talking = (p: MessageRowProps) => {
         ) : m.body === "" ? (
           <span className="flex justify-end">{meta}</span>
         ) : (
-          <Text m={m} store={store} act={act} meta={meta} />
+          <Text m={m} store={store} meta={meta} />
         )}
         {linked ? <div className="mt-1.5 flex min-w-0 flex-col">{linked}</div> : null}
         {reactions}
@@ -534,7 +520,8 @@ const Talking = (p: MessageRowProps) => {
             beside={(open) => (
               <span
                 data-beside=""
-                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse", !stay && "talk-beside")}
+                // Beside a wide one of mine they stand at the window's edge: clear of the strip that takes a swipe back.
+                className={cn("flex shrink-0 self-center", mine && "flex-row-reverse ps-1.5", !stay && "talk-beside")}
               >
                 {asked ? null : <Beside icon="smile" label={t("talk.react")} onClick={open} />}
                 {(narrow || inThread) && !asked ? null : (
@@ -558,6 +545,7 @@ const Talking = (p: MessageRowProps) => {
                   arrival.still,
                 )}
                 style={{ transformOrigin: mine ? "100% 100%" : "0% 100%" }}
+                {...arrival.data}
                 motion={arrival.motion}
                 onFocus={() => setTabStop(pane, m.id)}
                 onKeyDown={walk}

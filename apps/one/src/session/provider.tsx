@@ -13,14 +13,25 @@ import {
 import type { EmailCodePurpose, Message, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { One } from "one"
-import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { dropPush } from "../app/push" // no extension: the platform file wins
 import { isVisible } from "../app/visible.ts"
 import type { Store } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { toasts } from "../ui/toasts.ts"
 import { enterAccount, forgetPerson, keepOn, lastPerson, leaveAccount, onForgetPerson } from "./account.ts"
-import { calmState, liveMessage } from "./calm.ts"
+import { liveMessage } from "./calm.ts"
+import { GateCtx } from "./gate.tsx"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
@@ -352,10 +363,13 @@ export const useSession = (): Session => {
   return s
 }
 
-/** The session's store and connection; re-renders when either changes, but not as a Bot's reply grows (./calm.ts). */
+/** The session's store and connection; re-renders when either changes, but not as a Bot's reply grows (./calm.ts), and in
+ *  a row of a long list only when something changes that the row can show (./gate.tsx). */
 export const useSessionState = (): SessionState => {
   const s = useSession()
-  return useSyncExternalStore(s.subscribe, () => calmState(s))
+  const gate = use(GateCtx)
+  const subscribe = useCallback((changed: () => void) => gate.subscribe(s, changed), [gate, s])
+  return useSyncExternalStore(subscribe, () => gate.read(s))
 }
 
 /** A message with the words it has by now, while a Bot is still writing it. */

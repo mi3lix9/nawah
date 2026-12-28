@@ -35,7 +35,8 @@ export const TypingLine = ({ where }: { where: string }) => {
           <span />
           <span />
         </span>
-        <span role="status" className="sr-only">
+        {/* The bar over a chat says it already; a Thread's doesn't. */}
+        <span {...(store.conversations[where] ? {} : { role: "status" })} className="sr-only">
           {words}
         </span>
       </div>

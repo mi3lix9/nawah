@@ -96,7 +96,7 @@ export const TopicsPage = ({ channel }: { channel: Channel }) => {
         title={t("channel.topicEmoji")}
         className="md:max-w-110"
       >
-        <div className="flex h-96 flex-col">
+        <div className="flex h-96 min-h-0 flex-col">
           <EmojiPicker
             recent={recent}
             onPick={(emoji) => {
@@ -149,7 +149,7 @@ const TopicLine = ({
         aria-label={`${t("channel.topicEmoji")}: ${topic.name}`}
         disabled={offline}
         className={cn(
-          "color-emoji flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-title",
+          "color-emoji flex h-hit w-hit shrink-0 items-center justify-center rounded-control bg-field text-heading",
           press,
         )}
         onClick={onEmoji}
@@ -175,6 +175,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicUp", { name: topic.name })}
         icon="arrowUp"
+        changes
         size={20}
         className="text-ink"
         disabled={offline || index === 0}
@@ -183,6 +184,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicDown", { name: topic.name })}
         icon="arrowDown"
+        changes
         size={20}
         className="text-ink"
         disabled={offline || index === count - 1}
@@ -191,6 +193,7 @@ const TopicLine = ({
       <IconButton
         label={t("ch.topicDelete", { name: topic.name })}
         icon="trash"
+        changes
         size={20}
         className="text-ink"
         disabled={offline}

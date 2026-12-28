@@ -87,6 +87,7 @@ export const AskMember = ({
         title={t("gs.removeTitle", { name })}
         text={t(bot ? "gs.removeBotText" : company ? "gs.removeWorkspaceText" : "gs.removeText")}
         action={t("gs.remove")}
+        icon="minus"
         onConfirm={() =>
           last &&
           run(

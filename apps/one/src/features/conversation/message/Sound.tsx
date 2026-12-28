@@ -3,10 +3,10 @@ import { formatBytes, formatDuration } from "@nawah/client"
 import type { Media } from "@nawah/contracts"
 import { useAudioPlayer, useAudioPlayerStatus } from "one/audio"
 import { type ReactNode, use, useEffect, useState } from "react"
-import { t } from "../../../i18n.ts"
+import { iso, t } from "../../../i18n.ts"
 import { cn, Icon, press, useToast } from "../../../ui/index.ts"
 import { FileTile } from "../attach/FileTile.tsx"
-import { useContentWidth } from "./Album.tsx"
+import { useContentWidth } from "./room.ts"
 import { Download } from "./Files.tsx"
 import { filled, Mine } from "./mine.ts"
 import { nextSpeed, speedWords, usePlaying } from "./playing.ts"
@@ -138,7 +138,7 @@ export const Song = ({ m, end }: { m: Media; end?: ReactNode }) => {
       name={m.name}
       size={m.size}
       lead={s.button}
-      sub={[s.started ? `${formatDuration(s.at)} / ${length ?? ""}` : length, formatBytes(m.size)]
+      sub={[s.started ? `${formatDuration(s.at)} / ${length ?? ""}` : length, iso(formatBytes(m.size))]
         .filter(Boolean)
         .join(" · ")}
     >

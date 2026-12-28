@@ -14,6 +14,8 @@ import {
 } from "./theme.ts"
 import {
   bounce,
+  capped,
+  darkVars,
   fadeMs,
   type LayoutSize,
   layoutTokens,
@@ -39,7 +41,7 @@ const rule = (selector: string) => {
   )
   assert.isDefined(found, selector)
   return Object.fromEntries(
-    [...found![2]!.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.replace(/\s+/g, " ").trim()]),
+    [...found![2]!.matchAll(/--([a-z0-9_-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.replace(/\s+/g, " ").trim()]),
   )
 }
 const root = rule(":root")
@@ -55,7 +57,26 @@ describe("tokens.ts and tokens.css say the same", () => {
       [type, "type-"],
     ] as const)
       for (const [name, value] of Object.entries(group))
-        assert.strictEqual(px(root[`${prefix}${name}`]!), value, `--${prefix}${name}`)
+        assert.strictEqual(px(root[`${prefix}${name.replace(".", "_")}`]!), value, `--${prefix}${name}`)
+  })
+
+  it("a capped text is its type until the reader's size passes its cap", () => {
+    for (const [name, c] of Object.entries(capped)) {
+      assert.strictEqual(root[`type-${name}`], `var(--type-${c.of})`)
+      assert.isAtLeast(c.most, type[c.of])
+    }
+  })
+
+  it("native's copy of the dark block", () => {
+    // --glass-bg is its own: :root computes it from the light --bg.
+    const { "--glass-bg": glass, ...copy } = darkVars
+    assert.strictEqual(`--glass-bg: ${glass}`, `--glass-bg: ${root["glass-bg"]}`)
+    for (const selector of [':root[data-theme="dark"]', ':root[data-theme="system"]'])
+      assert.deepStrictEqual(
+        copy,
+        Object.fromEntries(Object.entries(rule(selector)).map(([k, v]) => [`--${k}`, v])),
+        selector,
+      )
   })
 
   it("the palette, light, dark and system dark", () => {

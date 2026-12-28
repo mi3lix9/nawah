@@ -3,11 +3,10 @@
 import { directory, inboxVerbKey, rowTime, whoOf } from "@nawah/client"
 import type { Approval, InboxItem } from "@nawah/contracts"
 import { conversationHref, goHome, groupHref, navigate, withSide } from "../../app/nav.ts"
-import { useShell } from "../../app/shellContext.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Empty, Failed, IconButton, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
+import { Badge, Button, Empty, Failed, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { HeldCard } from "../bot/turn/Held.tsx"
 import { revealMessage } from "../conversation/reveal"
 import { BackPill, TopBar } from "../conversation/topbar.tsx"
@@ -106,8 +105,8 @@ const Item = ({ item }: { item: InboxItem }) => {
       <button type="button" className={`${card} flex-row! gap-3!`} onClick={open}>
         <WhoAvatar who={who} size={40} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-start gap-2">
-            <span className="min-w-0 flex-1 text-body">
+          <span className="flex flex-wrap items-start gap-x-2">
+            <span className="min-w-0 flex-[1_1_9rem] text-body">
               <span dir="auto" className="font-bold">
                 {who.name}
               </span>{" "}
@@ -116,14 +115,10 @@ const Item = ({ item }: { item: InboxItem }) => {
                 {place ? ` · ${t("need.in", { place })}` : ""}
               </span>
             </span>
-            <span className="shrink-0 pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
-            {fresh ? (
-              <span
-                role="img"
-                aria-label={t("common.unread")}
-                className="mt-2 h-2.5 w-2.5 shrink-0 rounded-pill bg-accent"
-              />
-            ) : null}
+            <span className="flex shrink-0 items-start gap-2">
+              <span className="pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
+              <Badge shown={fresh} dot label={t("common.unread")} place="mt-2" />
+            </span>
           </span>
           <span dir="auto" className="line-clamp-3 text-body wrap-anywhere">
             {item.preview}
@@ -140,19 +135,16 @@ export const InboxPage = () => {
   const read = useReadItems()
   const all = inboxOf(store)
   const unread = unreadItems(store)
-  const { narrow } = useShell()
   return (
     <>
       <TopBar
         back={<BackPill />}
-        title={<h1 className="m-0 min-w-0 flex-1 truncate ps-4 text-name font-semibold">{t("tabs.inbox")}</h1>}
+        title={<h1 className="m-0 min-w-0 flex-1 truncate ps-4 text-head font-semibold">{t("tabs.inbox")}</h1>}
         actions={
           <>
             <SearchButton />
-            {unread.length === 0 ? null : narrow ? (
-              <IconButton label={t("inbox.markAllRead")} icon="checkCheck" onClick={() => read(unread)} />
-            ) : (
-              <Button variant="ghost" className="px-2 text-accent-text" onClick={() => read(unread)}>
+            {unread.length === 0 ? null : (
+              <Button variant="ghost" className="px-2 text-choice text-accent-text" onClick={() => read(unread)}>
                 {t("inbox.markAllRead")}
               </Button>
             )}

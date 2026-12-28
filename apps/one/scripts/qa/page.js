@@ -86,8 +86,9 @@
       .map(from)
     return all.length === 0 ? null : { w: Math.max(...all.map((x) => x.w)), h: Math.max(...all.map((x) => x.h)) }
   }
+  // A <button> among words is `inline-block` to the browser, whatever its class says.
   const inSentence = (e) =>
-    getComputedStyle(e).display === "inline" &&
+    /^inline(-block)?$/.test(getComputedStyle(e).display) &&
     [...(e.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.data.trim().length > 1)
   const small = () => {
     const at = [...document.querySelectorAll("*")].filter((e) => e.scrollTop !== 0 || e.scrollLeft !== 0)
@@ -210,7 +211,9 @@
   const back = () => {
     const on = document.activeElement
     if (on === document.body) return "nowhere"
-    return pressed.some((e) => e.contains(on) || nameOf(e) === nameOf(on)) ? null : describe(on)
+    // A right click is on a bubble; the message around it takes the keyboard.
+    const home = (e) => e.contains(on) || e.closest("[data-stop]") === on || nameOf(e) === nameOf(on)
+    return pressed.some(home) ? null : describe(on)
   }
   const message = (words) => {
     const row = all("[data-message-id]").findLast((e) => plain(e.textContent).includes(words))

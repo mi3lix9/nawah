@@ -80,12 +80,11 @@ export const InvitePage = ({
             </p>
           ) : null}
           {posts.map((p) => (
-            <p
-              key={p.id}
-              dir="auto"
-              className="m-0 line-clamp-2 rounded-control bg-field px-4 py-3 text-start text-sub wrap-anywhere text-ink"
-            >
-              {p.body}
+            <p key={p.id} className="m-0 rounded-control bg-field px-4 py-3 text-start text-sub wrap-anywhere text-ink">
+              {/* Its own box: in one with padding the next line would show under the "…". */}
+              <span dir="auto" className="line-clamp-2">
+                {p.body}
+              </span>
             </p>
           ))}
         </div>

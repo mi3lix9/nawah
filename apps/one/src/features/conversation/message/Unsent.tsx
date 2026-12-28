@@ -7,7 +7,8 @@ import { Button, cn, Icon, useToast } from "../../../ui/index.ts"
 import { FileTile } from "../attach/FileTile.tsx"
 import { isAlbumPick, mixesKinds, type Picked } from "../attach/picked.ts"
 import { discardSend, editSend, retrySend } from "../composer/send.ts"
-import { Mosaic, ratiosOf, useContentWidth } from "./Album.tsx"
+import { Mosaic, ratiosOf } from "./Album.tsx"
+import { useContentWidth } from "./room.ts"
 import { VideoThumb } from "./Video"
 
 /** `progress` runs over all the files, one after another. */

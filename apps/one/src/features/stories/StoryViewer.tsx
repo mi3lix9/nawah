@@ -458,7 +458,8 @@ const Playing = ({
     <Stage label={t("story.viewer")} onClose={close}>
       <StoryFrame
         panel={
-          mine ? (
+          // There is nothing to say about one that isn't here.
+          media.shown === "failed" && !mine ? null : mine ? (
             <div className="flex items-center gap-1 px-1 pb-1">
               <Button className={cn(FIELD, "flex-1")} onClick={() => setOver("viewers")}>
                 <Icon name="eye" size={20} />
@@ -486,7 +487,7 @@ const Playing = ({
                       aria-label={t("body.react", { emoji: e })}
                       aria-pressed={on}
                       className={cn(
-                        "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-page",
+                        "color-emoji flex h-hit w-hit items-center justify-center rounded-pill text-emoji",
                         press,
                         on && "bg-stage-ctl",
                       )}
@@ -502,7 +503,7 @@ const Playing = ({
                     aria-label={`${t("story.unreact")}: ${story.myReaction}`}
                     aria-pressed
                     className={cn(
-                      "color-emoji flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-page",
+                      "color-emoji flex h-hit w-hit items-center justify-center rounded-pill bg-stage-ctl text-emoji",
                       press,
                     )}
                     onClick={() => react(null)}
@@ -656,7 +657,7 @@ const Playing = ({
         title={t("moreReactions")}
         className="md:max-w-110"
       >
-        <div className="flex h-96 flex-col">
+        <div className="flex h-96 min-h-0 flex-col">
           <EmojiPicker
             recent={getUi().recentEmoji}
             onPick={(emoji) => {
@@ -674,6 +675,7 @@ const Playing = ({
         title={t("sto.deleteTitle")}
         text={t("sto.deleteText")}
         action={t("story.delete")}
+        icon="trash"
         onConfirm={() =>
           void actions.remove(story).then(() => {
             toast(t("story.deleted"))

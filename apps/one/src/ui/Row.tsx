@@ -5,8 +5,9 @@ import { Button } from "./Button.tsx"
 import { Tick } from "./Check.tsx"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
-import { pressRow, ringInside } from "./press.ts"
+import { chosenRow, pressRow, ringInside } from "./press.ts"
 import { SwitchMark } from "./Switch.tsx"
+import { own } from "./own.tsx"
 import { word } from "./words.ts"
 
 /** What pressing the row does: one of these, never two. */
@@ -53,20 +54,22 @@ export function Row(p: RowProps) {
       {lead ?? (icon ? <Icon name={icon} size={22} className={tone === "plain" ? "text-ink-2" : undefined} /> : null)}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("text-body leading-snug wrap-anywhere", tone === "accent" && "font-semibold")}>
-          {label}
-          {tag ? <span className="ms-2 inline-flex align-middle">{tag}</span> : null}
+          {own(label)}
+          {/* A space, not a margin: on a line of its own the tag starts where the name does. */}
+          {tag ? <span className="[word-spacing:4px]"> </span> : null}
+          {tag ? <span className="inline-flex align-middle">{tag}</span> : null}
         </span>
-        {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{sub}</span> : null}
+        {sub ? <span className="text-meta leading-snug wrap-anywhere text-muted">{own(sub)}</span> : null}
       </span>
       {value === undefined || value === "" ? null : (
         <span
           className={cn(
-            "line-clamp-2 max-w-[45%] shrink-0 text-sub leading-snug wrap-anywhere text-muted",
+            "line-clamp-2 max-w-[45%] shrink-0 text-choice leading-snug wrap-anywhere text-muted",
             // Android measures end-aligned text too narrow and cuts it.
             process.env.ONE_PLATFORM !== "android" && "text-end",
           )}
         >
-          {value}
+          {own(value)}
         </span>
       )}
       {p.on === undefined ? null : <SwitchMark on={p.on} />}
@@ -81,8 +84,8 @@ export function Row(p: RowProps) {
     "flex min-h-13 w-full min-w-0 flex-auto items-center gap-3 px-3 py-2 text-start",
     color,
     disabled && "opacity-55",
-    current && "bg-selected",
     presses && !disabled && pressRow,
+    current && chosenRow,
     ringInside,
   )
   // The group cuts its corners round: the focus ring of its first and last row goes along.
@@ -118,9 +121,12 @@ export function Row(p: RowProps) {
       {end == null ? (
         row
       ) : (
-        <div className="flex items-center gap-1 pe-2" style={round}>
-          {row}
-          <div className="flex shrink-0 items-center gap-1">{end}</div>
+        // With large text the words need the width: then the button stands under them.
+        <div className="flex flex-wrap items-center gap-x-1 pe-2" style={round}>
+          <div className="flex min-w-0 flex-[1_1_8rem]" style={round}>
+            {row}
+          </div>
+          <div className="ms-auto flex shrink-0 items-center gap-1 py-1">{end}</div>
         </div>
       )}
       {error ? (

@@ -16,6 +16,7 @@ import { OnScreen, useVisible } from "../../app/visible.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { loadPrivate } from "../summaries/data.ts"
 import { readTo, shownMessages } from "./onScreen.ts"
+import { loadThread } from "../thread/load.ts"
 import { loadApprovals, loadOlder, PAGE } from "./pages.ts"
 import { scrollToUnread } from "./reveal.ts"
 
@@ -48,17 +49,57 @@ export interface OpenConversation {
  * it was when opened. A Room opened by its conversation id moves to its Room URL; an id I can't see shows Not found.
  * `whole`: what shows it isn't its list of messages (a forum's Posts), so it is read once it is shown.
  */
+/**
+ * An Approval that waits for me may be in a Thread, and its count says so only once the Thread is here (C15): nothing else
+ * tells which Thread. While one of my Approvals waits in this conversation and isn't in what is loaded, the newest Threads
+ * are asked. Another owner's Approvals aren't here before their message is: then it is the Bot's status that says one
+ * waits. It follows the store: both often come after the messages.
+ */
+const useWaitingThreads = (conversationId: string) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const flow = store.messages[conversationId]
+  const elsewhere =
+    flow !== undefined &&
+    (Object.values(store.approvals).some(
+      (a) => a.state === "pending" && a.conversationId === conversationId && !flow.some((m) => m.ref === a.id),
+    ) ||
+      (store.conversations[conversationId]?.members.bots ?? []).some(
+        (b) => (store.botStatus[b.bot.id] ?? b.status).state === "needs-you",
+      ))
+  useEffect(() => {
+    if (!elsewhere) return
+    const roots = (session.getState().store.messages[conversationId] ?? []).filter((m) => m.replyCount > 0)
+    for (const root of roots.slice(-ASKED)) void loadThread(session, root.id).catch(() => {})
+  }, [session, conversationId, elsewhere])
+}
+const ASKED = 8
+
 export const useOpenConversation = (conversationId: string, whole = false): OpenConversation => {
   const session = useSession()
   const { store, connection } = useSessionState()
   const online = connection === "online"
   const route = useAppRoute()
-  const [unread, setUnread] = useState<Unread | null>(null)
-  const [ready, setReady] = useState(false)
+  // What is here already is there from the first draw, which can take its time; known only after it, all of the messages would
+  // be drawn in one go.
+  const [here] = useState(() => {
+    const { conversations, messages } = session.getState().store
+    const [view, list] = [conversations[conversationId], messages[conversationId]]
+    return view && list
+      ? { unread: { seq: view.lastReadSeq, until: list.at(-1)?.seq ?? 0 }, ready: !needsOlder(list, view.lastReadSeq) }
+      : null
+  })
+  const [unread, setUnread] = useState<Unread | null>(here?.unread ?? null)
+  const [ready, setReady] = useState(here?.ready ?? false)
+  /** The conversation that `unread` and `ready` are about. */
+  const visit = useRef(conversationId)
+  /** Its first mark is taken, and the pages back to it are here or on their way. */
+  const marked = useRef(here?.ready ?? false)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   /** What only I see here is loaded: the server is told I read this only after that. */
   const privateLoaded = useRef<Promise<unknown>>(Promise.resolve())
+  useWaitingThreads(conversationId)
   const visible = useVisible()
   const wasVisible = useRef(true)
   const shouldMark = useRef(makeReadMarker())
@@ -67,8 +108,12 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
 
   // The visit starts over for another conversation.
   useLayoutEffect(() => {
-    setUnread(null)
-    setReady(false)
+    if (visit.current !== conversationId) {
+      visit.current = conversationId
+      marked.current = false
+      setUnread(null)
+      setReady(false)
+    }
     setFailed(false)
     shouldMark.current = makeReadMarker()
     newest.current = 0
@@ -138,8 +183,9 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
   // The first mark of the visit, and the pages back to the first message after it (at most UNREAD_PAGES more). Before the
   // screen is drawn when they are here already.
   useLayoutEffect(() => {
-    if (!view || !list || unread !== null) return
-    setUnread({ seq: view.lastReadSeq, until: last })
+    if (!view || !list || marked.current) return
+    marked.current = true
+    setUnread((u) => u ?? { seq: view.lastReadSeq, until: last })
     if (!needsOlder(list, view.lastReadSeq)) return setReady(true)
     let live = true
     const reach = async () => {
@@ -155,7 +201,7 @@ export const useOpenConversation = (conversationId: string, whole = false): Open
     return () => {
       live = false
     }
-    // Once a visit: `unread` is null only at its start.
+    // Once a visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, conversationId, loaded])
 

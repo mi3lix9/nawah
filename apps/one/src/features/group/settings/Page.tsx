@@ -3,11 +3,13 @@
 import { can, type GroupView } from "@nawah/client"
 import type { Permission } from "@nawah/contracts"
 import type { ReactNode } from "react"
+import { useGroupFailed } from "../../../app/loads.ts"
 import { back, openGroupSettings } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
 import { Button, Empty, Failed, Icon, KeepLive, PageHeader, RowGroup, SkeletonRows } from "../../../ui/index.ts"
+import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { useMembersById } from "./PeoplePick.tsx"
 
 export interface PageProps {
@@ -19,7 +21,23 @@ export interface PageProps {
 
 const Head = ({ title, nested = false, end }: PageProps) => {
   const { single } = useShell()
-  return <PageHeader title={title} {...(single || nested ? { onBack: back } : {})} end={end} />
+  return (
+    <PageHeader
+      title={title}
+      {...(single || nested ? { onBack: back } : {})}
+      end={
+        <>
+          {end}
+          {/* Beside the page it is over the list of pages. On the narrowest phones a button leaves it no room: it is one Back away. */}
+          {single ? (
+            <span className={end ? "max-[359px]:hidden" : undefined}>
+              <MyPhotoButton />
+            </span>
+          ) : null}
+        </>
+      }
+    />
+  )
 }
 
 /** Said over what is on screen from before. */
@@ -60,7 +78,7 @@ export const ListPage = ({ children, ...head }: PageProps & { children: ReactNod
 )
 
 export const Lead = ({ children }: { children: ReactNode }) => (
-  <p className="m-0 px-3 pb-1 text-sub wrap-anywhere text-ink-2">{children}</p>
+  <p className="m-0 px-3 pb-1 text-sub text-pretty wrap-anywhere text-ink-2">{children}</p>
 )
 
 export const Loading = ({ label }: { label?: string }) => (
@@ -72,6 +90,11 @@ export const Loading = ({ label }: { label?: string }) => (
 /** What a page shows until its own data is there. */
 export const Waiting = ({ failed, title, retry }: { failed: boolean; title: string; retry: () => void }) =>
   failed ? <Failed title={title} onRetry={retry} /> : <Loading />
+
+/** While the Group itself isn't here. */
+export const WaitingGroup = ({ groupId, title }: { groupId: string; title?: string }) => (
+  <Waiting {...useGroupFailed(groupId)} title={title ?? t("gs.messagesFailed")} />
+)
 
 /** Who can change what I may not: the owner by name, once the Members are known. */
 export const useWhoCan = (view: GroupView) => {

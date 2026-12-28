@@ -24,7 +24,8 @@ export const RuleSetPage = ({ id }: { id: string }) => {
   const { save, row } = useSaves()
   const name = useSavedName(draft?.name ?? "", (next) => void save("set", () => update({ name: next })))
   const [asking, setAsking] = useState(false)
-  const [tried, setTried] = useState(false)
+  const [tries, setTries] = useState(0)
+  const tried = tries > 0
   const [busy, setBusy] = useState(false)
   const { places, active } = store.statusRules
   const list = settingsHref("status-rules")
@@ -40,7 +41,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
   // What still waits for a place can't be saved: the server knows only places I have.
   const ready = draft.rules.filter((r) => !waits(r, places))
   const turnOn = async () => {
-    setTried(true)
+    setTries((n) => n + 1)
     if (nameMissing || ready.length === 0 || busy) return
     setBusy(true)
     const done = await act.addGroup({ ...draft, name: shown.trim(), rules: ready }, rank)
@@ -61,6 +62,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
         value={shown}
         onChange={name.onChange}
         error={nameMissing && (tried || !isNew) ? t("rules.needName") : null}
+        tries={tries}
       />
       <NotSaved {...row("set")} />
       {days ? (
@@ -146,6 +148,7 @@ export const RuleSetPage = ({ id }: { id: string }) => {
         title={t("rules.deleteTitle", { name: iso(draft.name) })}
         text={t("rules.deleteText")}
         action={t("rules.delete")}
+        icon="trash"
         onConfirm={() => {
           const group = store.statusRules.groups.find((g) => g.id === id)
           if (group) void act.deleteGroup(group).then((ok) => (ok ? replace(list) : undefined))

@@ -3,7 +3,7 @@ import { applyLive, roomOfConversation } from "@nawah/client"
 import { MAX_POST_TAGS, type Room } from "@nawah/contracts"
 import { useState } from "react"
 import { openThread } from "../../app/nav.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, Field, Sheet, useToast } from "../../ui/index.ts"
 import { findRoot } from "../thread/load.ts"
@@ -31,7 +31,7 @@ const Tags = ({
         return (
           <Chip
             key={tag.id}
-            label={tag.name}
+            label={iso(tag.name)}
             on={on}
             {...(on ? { icon: "check" as const } : {})}
             onClick={() => {

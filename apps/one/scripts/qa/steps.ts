@@ -3,12 +3,15 @@
 //   Label ?          only when what the next steps press isn't there yet (a menu that a wider window has open)
 //   right Label      its context menu, by the right button
 //   message words    the menu of the message with these words
+//   hold Label       a finger on it that stays there; "hold Label = 400": for that many ms
+//   lift             that finger off again
+//   drag Label = 84  a finger that has dragged it that far sideways, and stays
 //   hover Label      the pointer on it, for what shows only then
 //   type Label = x   write x in that field ("type = x": in the one with the focus)
 //   key Escape       a key
 //   css .a [b]       press what a selector finds, for what has no name of its own ("css right .a": its context menu;
 //                    "css .a :last": the last one)
-//   scroll 600       the page, or the open sheet, down by that much
+//   scroll 600       the page, or the open sheet (its widest part), down by that much
 //   seed name        make data that the fake doesn't start with (seeds.ts)
 //   init name        what the browser answers, set before the app starts (seeds.ts)
 //   wait 500         ms
@@ -21,6 +24,14 @@ const AXE = await Bun.file(new URL(import.meta.resolve("axe-core/axe.min.js"))).
 
 /** What the app keeps between visits, new for each cell: this language, and the theme of the system. */
 const device = (look: Look, extra: string) => `
+  // Every page opens at the same moment, so that two captures of the same thing are the same picture.
+  {
+    const Real = Date, ahead = Real.UTC(2026, 11, 27, 19, 10) - Real.now()
+    globalThis.Date = class extends Real {
+      constructor(...at) { at.length === 0 ? super(Real.now() + ahead) : super(...at) }
+      static now() { return Real.now() + ahead }
+    }
+  }
   const kept = new Map(Object.entries(${JSON.stringify({ "nawah.locale": look.mode === "ar" ? "ar" : "en" })}))
   Object.defineProperty(window, "localStorage", { value: {
     getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k),
@@ -51,7 +62,7 @@ export const settle = async (tab: Tab, ms = 4000) => {
 }
 
 const parse = (step: string) => {
-  const [, verb, rest] = /^(message|right|hover|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [
+  const [, verb, rest] = /^(message|right|hover|hold|drag|type|key|css|scroll|seed|wait) (.*)$/.exec(step) ?? [
     null,
     "press",
     step,
@@ -69,6 +80,7 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     () => tab.run(`document.querySelector("[data-pane=list], main h1, [role=alert], main button") !== null`),
     15_000,
   )
+  if (look.mode === "large") await tab.run(`document.documentElement.style.fontSize = "32px"`)
   await settle(tab)
   const named = (label: string) => `qa.find(${JSON.stringify(look.mode === "ar" ? inArabic(label) : [label])})`
   const press = async (what: string, button: "left" | "right" = "left") => {
@@ -98,6 +110,10 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       if (await tab.run(`[${there.join(", ")}].some(Boolean)`)) continue
     }
     const { verb, rest } = parse(step)
+    if (step === "lift") {
+      await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      continue
+    }
     if (verb === "press") await press(named(rest))
     else if (verb === "message") await press(`qa.message(${JSON.stringify(rest)})`, "right")
     else if (verb === "right") await press(named(rest), "right")
@@ -106,6 +122,25 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
     else if (verb === "hover") {
       const at = await until(rest, () => tab.run<{ x: number; y: number } | null>(`qa.spot(${named(rest)})`))
       await tab.hover(at.x, at.y)
+    } else if (verb === "hold" || verb === "drag") {
+      const [label, by] = rest.split(" = ")
+      const at = await until(rest, () =>
+        tab.run<{ x: number; y: number } | null>(
+          `qa.spot(${label!.startsWith("css ") ? selector(label!.slice(4)) : named(label!)})`,
+        ),
+      )
+      const touch = (type: string, x: number) =>
+        tab.cdp("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y: at.y }] })
+      await tab.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })
+      await touch("touchStart", at.x)
+      if (verb === "hold" && by) {
+        await Bun.sleep(Number(by))
+        await tab.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      }
+      for (let i = 1; verb === "drag" && i <= 8; i++) {
+        await Bun.sleep(16)
+        await touch("touchMove", at.x + (Number(by) * i) / 8)
+      }
     } else if (verb === "key") await tab.key(rest)
     else if (verb === "wait") await Bun.sleep(Number(rest))
     else if (verb === "seed") {
@@ -114,13 +149,15 @@ export const go = async (tab: Tab, base: string, how: string, look: Look): Promi
       await tab.run(`(async () => { const db = window.nawahFake; ${SEEDS[rest]} })()`)
     } else if (verb === "scroll")
       await tab.run(
-        `[...(qa.top() ?? document.querySelector("[data-pane=main]") ?? document).querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && qa.seen(e))?.scrollTo(0, ${Number(rest)})`,
+        `[...(qa.top() ?? document.querySelector("[data-pane=main]") ?? document).querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && qa.seen(e)).sort((a, b) => b.clientWidth - a.clientWidth)[0]?.scrollTo(0, ${Number(rest)})`,
       )
     else if (verb === "type") {
-      const [label, text] = rest.split(/ ?= ?/, 2)
+      const [label, words] = rest.split(/ ?= ?/, 2)
+      // "notif | إشعار": what to type in English, and in Arabic.
+      const [text, arabic] = (words ?? "").split(" | ")
       if (label) await press(named(label))
       await tab.run(`document.activeElement.select?.()`)
-      await tab.type(text ?? "")
+      await tab.type((look.mode === "ar" && arabic) || (text ?? ""))
       if (!text) await tab.key("Backspace")
     }
     await settle(tab, 2500)

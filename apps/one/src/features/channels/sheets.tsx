@@ -44,6 +44,7 @@ import {
 } from "../../ui/index.ts"
 import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
 import { useMessageActions } from "../conversation/message/actions.ts"
+import { useAllGroups } from "../new/parts.tsx"
 import { ChannelAvatar, GroupAvatar } from "../shell/avatars.tsx"
 import { useChannelMenu } from "./ChannelPane.tsx"
 import { openChannelPage, subscribersLabel, useChannel, useChannelActions } from "./data.ts"
@@ -380,7 +381,9 @@ export const ShowIn = ({ open, onClose, s }: Open & { s: Of<"ShowIn"> }) => {
                 <TopicPicks channel={shown} value={topics} onChange={setTopics} every />
               </Section>
             ) : null}
-            {s.join ? <p className="m-0 px-4 text-center text-meta text-muted">{t("ch.joinPrivacy")}</p> : null}
+            {s.join ? (
+              <p className="m-0 px-4 text-center text-meta text-balance text-muted">{t("ch.joinPrivacy")}</p>
+            ) : null}
           </>
         )}
       </Pad>
@@ -516,21 +519,12 @@ const useLink = (onDone: (groupId: string, channelId: string) => void) => {
 
 /** From the Channel: which of the Groups I run shows it. */
 export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: string }) => {
-  const session = useSession()
   const { store } = useSessionState()
   const held = useHeld()
   const channel = channelById(store, channelId)
   const groups = store.home.flatMap((r) => (r.type === "group" ? [r.group] : []))
   // Whether I may is in the Group itself, which the list doesn't have.
-  useEffect(() => {
-    for (const g of groups)
-      if (!session.getState().store.groups[g.id])
-        session.call("groups.get", { groupId: g.id }).then(
-          (view) => session.update((s) => ({ ...s, groups: { ...s.groups, [view.group.id]: view } })),
-          () => {},
-        )
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it opens
-  }, [session])
+  const { loading: waiting, failed, retry } = useAllGroups()
   const mine = groups.filter((g) => {
     const view = store.groups[g.id]
     const linked = view?.channelLinks.some((l) => l.channelId === channelId) && !held.has(`link:${channelId}:${g.id}`)
@@ -540,7 +534,6 @@ export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: st
   const picked = chosen ?? (mine[0]?.id as string | undefined) ?? null
   const [answers, setAnswers] = useState(NEW_LINK)
   const { busy, link } = useLink(onClose)
-  const waiting = groups.some((g) => !store.groups[g.id])
   return (
     <Sheet
       open={open}
@@ -581,6 +574,8 @@ export const ShowInGroup = ({ open, onClose, channelId }: Open & { channelId: st
           </Section>
         ) : waiting ? (
           <SkeletonRows rows={3} />
+        ) : failed ? (
+          <Failed onRetry={retry} />
         ) : (
           <Empty icon="users" title={t("ch.noGroups")} />
         )}
@@ -836,6 +831,7 @@ export const DeletePost = ({ open, onClose, messageId }: Open & { messageId: str
       title={t("post.deleteTitle")}
       text={t("post.deleteText")}
       action={t("post.delete")}
+      icon="trash"
       onConfirm={() => {
         // Its comments stand beside it.
         if (openRoot === messageId) openThread(null)
@@ -849,7 +845,7 @@ export const PostEmoji = ({ open, onClose, messageId }: Open & { messageId: stri
   const act = useMessageActions()
   return (
     <Sheet open={open} onCancel={onClose} label={t("post.react")} title={t("post.react")} className={WIDE}>
-      <div className="flex h-96 flex-col">
+      <div className="flex h-96 min-h-0 flex-col">
         <EmojiPanel
           onEmoji={(emoji) => {
             onClose()

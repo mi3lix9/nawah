@@ -3,6 +3,7 @@ import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
 import { firstField } from "./firstField.ts"
 import { Icon } from "./Icon.tsx"
+import { useInSight } from "./useInSight.ts"
 
 /** The box of a text field, for one whose name is said elsewhere. */
 export const inputBox =
@@ -40,6 +41,7 @@ export function Field({
 }) {
   const id = useId()
   const about = error || hint ? `${id}-about` : undefined
+  const said = useInSight<HTMLParagraphElement>(error)
   const shared = {
     ...firstField(input),
     id,
@@ -99,10 +101,11 @@ export function Field({
       </div>
       {about ? (
         <p
+          ref={said}
           id={about}
           {...(error ? { role: "alert" as const } : {})}
           className={cn(
-            "m-0 px-1 wrap-anywhere",
+            "m-0 scroll-mt-16 px-1 wrap-anywhere",
             error ? "flex items-start gap-1.5 text-sub font-medium text-danger" : "text-meta text-muted",
           )}
         >

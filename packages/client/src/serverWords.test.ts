@@ -20,6 +20,13 @@ const reply = (body: string) => plain(bodyWords({ kind: "bot-reply", body, ref: 
 describe("what the server stored in English", () => {
   it("every line is translated", () => assert.deepStrictEqual(parityIssues(serverEn, serverAr), []))
 
+  it("a word the app no longer uses is reworded, in English too, but never a Bot's own", () => {
+    const body = "New conversation"
+    assert.strictEqual(bodyWords({ kind: "system", body, ref: "new-conversation" }), "Started fresh")
+    assert.strictEqual(automationRunWords("Brief · Asked in another conversation"), "Brief · Asked in another chat")
+    assert.strictEqual(reply(body), body)
+  })
+
   describe("in Arabic", () => {
     beforeEach(() => setLocale("ar"))
     afterEach(() => setLocale("en"))
@@ -83,8 +90,7 @@ describe("what the server stored in English", () => {
   })
 
   it("in English everything stays as stored", () => {
-    for (const s of ["Brief · Sun, Mon 09:00", "Approval · Asked in another conversation"])
-      assert.strictEqual(automationRunWords(s), s)
+    for (const s of ["Brief · Sun, Mon 09:00", "Approval · Nothing new"]) assert.strictEqual(automationRunWords(s), s)
     assert.strictEqual(reply("x\n\nStopped."), "x\n\nStopped.")
     assert.strictEqual(reasonWords("Every 60 min"), "Every 60 min")
   })

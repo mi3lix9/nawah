@@ -4,13 +4,12 @@ import type { BotWithStatus, Connector } from "@nawah/contracts"
 import { useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openNewBot, openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { namesOf, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Confirm, IconButton, Row, RowGroup, Section, Sheet, StatusDot, useToast } from "../../ui/index.ts"
+import { Confirm, IconButton, Row, RowGroup, Section, StatusDot, useToast } from "../../ui/index.ts"
 import { homeLine } from "../bot/home.ts"
 import { botPlace } from "../bot/place.ts"
 import { BotAvatar } from "../shell/avatars.tsx"
-import { LinkBox, useConnectLink } from "./connect.tsx"
 import { loadMePage } from "./data.ts"
 import { useLoad } from "./load.ts"
 import { Page, useOffline } from "./pieces.tsx"
@@ -70,10 +69,9 @@ export const BotsPage = () => {
   const { store } = useSessionState()
   const offline = useOffline()
   const { state, retry } = useLoad("mine", loadMePage)
-  const { link, expired, ask, drop } = useConnectLink()
   const [picked, setPicked] = useState<Connector | null>(null)
   const [open, setOpen] = useState(false)
-  const connect = () => void ask().catch((e: Error) => toast(e.message))
+  const connect = () => openSheet({ _tag: "NewBot", pages: [{ _tag: "connect" }] })
   const makes = store.myServer.canCreateBots
   const working = store.bots.filter((b) => b.bot.connectorId === picked?.id).map((b) => b.bot.displayName)
   const t3 = isT3Desktop()
@@ -118,22 +116,11 @@ export const BotsPage = () => {
           />
         </RowGroup>
       </Section>
-      <Sheet
-        open={link !== null}
-        onCancel={drop}
-        label={t(t3 ? "connectT3" : "bots.connect")}
-        title={t(t3 ? "connectT3" : "bots.connect")}
-        className="md:max-w-120"
-      >
-        <div className="px-4 pb-4">
-          {link ? <LinkBox link={link} expired={expired} lead={t("runThis")} onNew={connect} /> : null}
-        </div>
-      </Sheet>
       <Confirm
         open={open}
         onClose={() => setOpen(false)}
         title={t("bots.disconnectTitle", { name: picked?.name ?? "" })}
-        text={working.length ? t("bots.stops", { names: working.join(", ") }) : t("bots.noneThere")}
+        text={working.length ? t("bots.stops", { names: namesOf(working) }) : t("bots.noneThere")}
         action={t("bots.disconnect")}
         onConfirm={() => {
           if (!picked) return

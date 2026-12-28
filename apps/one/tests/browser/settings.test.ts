@@ -317,3 +317,120 @@ test(
   },
   LONG,
 )
+
+test("a handle that can't be saved says what to do, not what went wrong inside", async () => {
+  const app = await open("/settings/profile?fail=me.update", 390, 844)
+  await app.tap("Handle")
+  await until("the field", () => app.read<boolean>('return document.activeElement?.tagName === "INPUT"'))
+  await app.type("_new")
+  await app.key("Enter")
+  await comes(
+    () =>
+      app.read<string>(
+        'return document.querySelector("[data-surface] [role=alert], [data-surface] .text-danger")?.textContent ?? ""',
+      ),
+    "Your handle didn't change. Check your connection and press Save again.",
+  )
+}, 90_000)
+
+test("1440: the first Tab stop beside a settings page skips to the page", async () => {
+  const app = await open("/settings/privacy", 1440, 900)
+  await until("the page", () => app.has("Blocked people"))
+  await app.key("Tab")
+  await comes(() => app.read<string>("return document.activeElement.textContent"), "Skip to the page")
+  await app.key("Enter")
+  await comes(() => app.read<boolean>('return pane("main").contains(document.activeElement)'), true)
+}, 90_000)
+
+test(
+  "a pack that is deleted while its sheet is open leaves the focus near where it was",
+  async () => {
+    const app = await open("/settings/stickers", 390, 844)
+    await app.tap("Shape crew")
+    await until("the sheet", async () => (await sheets(app)) === 1)
+    await sleep(500)
+    await app.read(
+      'const [id] = [...nawahFake.stickers.packs].find(([, p]) => JSON.stringify(p).includes("Shape crew")); nawahFake.stickers.deletePack(id)',
+    )
+    await until("the note", () => app.read<boolean>('return document.body.innerText.includes("This pack was deleted")'))
+    await app.key("Escape")
+    await comes(async () => (await focus(app)).startsWith("Desk signs"), true)
+  },
+  LONG,
+)
+
+test(
+  "My account stays inside the window when Do not disturb adds a row to it",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("My account")
+    await sleep(700)
+    await app.tap("Do not disturb")
+    await until("the row", () => app.read<boolean>('return document.body.innerText.includes("When I turn it off")'))
+    await sleep(400)
+    const below = await app.read<number>(
+      'return document.querySelector("[data-surface]").getBoundingClientRect().bottom - innerHeight',
+    )
+    expect(below).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)
+
+test(
+  "each wallpaper's tile shows its own colors, by day and by night",
+  async () => {
+    for (const scheme of ["Light", "Dark"]) {
+      const app = await open("/settings/theme", 1440, 900)
+      await app.tap(scheme)
+      await sleep(400)
+      const looks = await app.read<ReadonlyArray<string>>(
+        'return [...document.querySelectorAll("[role=radiogroup][aria-label=Wallpaper] [role=radio]")].map((e) => [e, ...e.querySelectorAll("*")].map((x) => x.style.background).find((x) => x.includes("gradient")) ?? "").filter(Boolean)',
+      )
+      expect(looks.length).toBeGreaterThan(10)
+      expect(new Set(looks).size).toBe(looks.length)
+    }
+  },
+  LONG,
+)
+
+test(
+  "what is wrong with a field is in sight in a low window",
+  async () => {
+    const app = await open("/settings/theme", 844, 390)
+    await app.tap("Copy or paste a theme")
+    await until("the field", () =>
+      app.read<boolean>('return document.querySelector("[data-surface] textarea") !== null'),
+    )
+    await sleep(600)
+    await app.read('document.querySelector("[data-surface] textarea").focus()')
+    await app.type("hello")
+    await app.tap("Use this theme")
+    await until("the error", () =>
+      app.read<boolean>('return document.querySelector("[data-surface] [role=alert]") !== null'),
+    )
+    await comes(
+      () =>
+        app.read<boolean>(
+          'const e = document.querySelector("[data-surface] [role=alert]"); const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2))',
+        ),
+      true,
+    )
+  },
+  LONG,
+)
+
+test(
+  "a place saved without a name says so in sight, each time",
+  async () => {
+    const app = await open("/settings/places/new", 844, 390)
+    const seen = () =>
+      app.read<boolean>(
+        'const e = document.querySelector("[data-pane=main] [role=alert]"); if (!e) return false; const r = e.getBoundingClientRect(); const f = document.querySelector("[data-pane=main] input[aria-invalid]").getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 4, r.y + r.height / 2)) && document.elementFromPoint(f.x + 20, f.y + 4)?.matches("input[aria-invalid]")',
+      )
+    for (let i = 0; i < 2; i++) {
+      await app.tap("Save this place")
+      await comes(seen, true)
+    }
+  },
+  LONG,
+)

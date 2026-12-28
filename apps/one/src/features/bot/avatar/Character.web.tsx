@@ -1,27 +1,20 @@
 // A Bot's character on the web: a still one is a single image, a live one a canvas that all share one clock.
-import type { BotAvatar } from "@nawah/contracts"
-import { renderAvatarSvg } from "open-bot-avatar"
-import { type MountedAvatar, mountAvatar } from "open-bot-avatar/dom"
+import type { MountedAvatar } from "open-bot-avatar/dom"
 import { useEffect, useRef } from "react"
 import { type CharacterProps, inkOn } from "./draw.ts"
+import { library, useStill } from "./stills.web.ts"
 
-const urls = new Map<string, string>()
-const urlOf = ({ definition, color }: BotAvatar) => {
-  const key = `${color}${JSON.stringify(definition)}`
-  let url = urls.get(key)
-  if (url === undefined) {
-    url = `data:image/svg+xml,${encodeURIComponent(renderAvatarSvg(definition, { color, eyeColor: inkOn(color) }))}`
-    urls.set(key, url)
-  }
-  return url
-}
+export const Character = (p: CharacterProps) => (p.state === null ? <Still {...p} /> : <Live {...p} state={p.state} />)
 
-export const Character = (p: CharacterProps) =>
-  p.state === null ? (
-    <img src={urlOf(p.avatar)} alt="" width={p.size} height={p.size} draggable={false} />
+/** Its circle stands there first; the character comes into it a moment later. */
+const Still = ({ avatar, size }: CharacterProps) => {
+  const url = useStill(avatar)
+  return url ? (
+    <img src={url} alt="" width={size} height={size} draggable={false} />
   ) : (
-    <Live {...p} state={p.state} />
+    <span className="block" style={{ width: size, height: size }} />
   )
+}
 
 const Live = ({ avatar, size, state, follow }: CharacterProps & { state: NonNullable<CharacterProps["state"]> }) => {
   const host = useRef<HTMLSpanElement>(null)
@@ -34,9 +27,21 @@ const Live = ({ avatar, size, state, follow }: CharacterProps & { state: NonNull
     followPointer: follow,
     label: "",
   }
+  const latest = useRef(options)
+  latest.current = options
   useEffect(() => {
-    mounted.current = mountAvatar(host.current!, options)
-    return () => mounted.current?.destroy()
+    let live = true
+    void library().then(
+      ({ mountAvatar }) => {
+        if (live && host.current) mounted.current = mountAvatar(host.current, latest.current)
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+      mounted.current?.destroy()
+      mounted.current = null
+    }
   }, [])
   useEffect(() => mounted.current?.update(options))
   return <span ref={host} data-character={state} className="block" style={{ width: size, height: size }} />

@@ -3,9 +3,12 @@ import {
   customOf,
   isBlockedByMe,
   isContact,
+  MUTE_CHOICES,
+  type MuteFor,
   ownerRing,
   personById,
   presenceOf,
+  rowMuted,
   sameId,
   shownName,
   statusWords,
@@ -23,6 +26,8 @@ import { Button, cn, press, Row, RowGroup, Section, type Tile, Tiles, useToast }
 import { usePersonActions } from "../contacts/actions.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
+import { openFindIn } from "../shell/findState.ts"
+import { useRowActions } from "../shell/rowActions.ts"
 import { openStories, useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { chatRowWith } from "./chat.ts"
@@ -38,24 +43,34 @@ export const findPerson = (store: Store, id: string): PersonWithStatus | null =>
 }
 
 /** `null` while they are looked for, "gone" when nobody here has that id. */
-export const usePerson = (id: string): PersonWithStatus | null | "gone" => {
+export const usePerson = (
+  id: string,
+): { readonly person: PersonWithStatus | null | "gone" | "failed"; readonly retry: () => void } => {
   const session = useSession()
-  const { store } = useSessionState()
+  const { store, chats } = useSessionState()
   const known = findPerson(store, id)
-  const [asked, setAsked] = useState(false)
+  const [asked, setAsked] = useState<"gone" | "failed" | null>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
-    setAsked(false)
+    setAsked(null)
     if (findPerson(session.getState().store, id)) return
     let live = true
     // A link to a profile, opened before my lists came: my Contacts have them, or nobody I can see.
-    void loadContactsList(session)
-      .catch(() => {})
-      .then(() => live && setAsked(true))
+    loadContactsList(session).then(
+      () => live && setAsked("gone"),
+      () => live && setAsked("failed"),
+    )
     return () => {
       live = false
     }
-  }, [session, id])
-  return known ?? (asked ? "gone" : null)
+  }, [session, id, tries])
+  // My chats know people too: nobody is gone before they came.
+  const other = asked === "gone" && chats !== "ready" ? (chats === "failed" ? "failed" : null) : asked
+  const retry = () => {
+    if (chats === "failed") session.reload()
+    setTries((n) => n + 1)
+  }
+  return { person: known ?? other, retry }
 }
 
 export const copyHandle = (handle: string, toast: (text: string) => void) =>
@@ -101,7 +116,17 @@ export const Hero = ({
 
 const SIZE = 108
 
-export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: GroupRole | null }) => {
+export const PersonProfile = ({
+  p,
+  role = null,
+  beside = false,
+}: {
+  p: PersonWithStatus
+  role?: GroupRole | null
+  /** In our chat: what it holds is here, and Message isn't. */
+  beside?: boolean
+}) => {
+  const rows = useRowActions()
   const { store } = useSessionState()
   const toast = useToast()
   const act = usePersonActions()
@@ -127,9 +152,31 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
   const story = go(() => openStories(person.id, { only: true }))
   const seePhoto = () => openSheet({ _tag: "PhotoView", key, name, color: person.avatarColor })
   const askBlock = (block: boolean) => openSheet({ _tag: "ConfirmBlock", personId: person.id, name, block })
-  const tiles: ReadonlyArray<Tile> = [
-    ...(me
+  const muted = chat !== null && rowMuted(chat, now)
+  const ofChat: ReadonlyArray<Tile> =
+    chat === null
       ? []
+      : [
+          {
+            icon: muted ? "bell" : "bellOff",
+            label: t(muted ? "mute.unmute" : "mute.title"),
+            onClick: () => rows.mute([chat], null),
+            ...(muted
+              ? {}
+              : {
+                  menu: {
+                    items: MUTE_CHOICES.map((c) => ({ value: c, label: t(`mute.${c}`) })),
+                    onPick: (c: string) => rows.mute([chat], c as MuteFor),
+                  },
+                }),
+          },
+          { icon: "search", label: t("details.search"), onClick: () => openFindIn(chat.conversation.id) },
+        ]
+  const tiles: ReadonlyArray<Tile> = [
+    ...(me || beside
+      ? beside
+        ? ofChat
+        : []
       : [{ icon: "chat" as const, label: t("prof.message"), main: true, onClick: () => void act.message(person.id) }]),
     ...(ring ? [{ icon: "play" as const, label: t("prof.story"), onClick: story }] : []),
     ...(me
@@ -189,32 +236,11 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
                 else void navigate(withSide(conversationHref(chat.conversation.id), { _tag: "media" }))
               }}
             />
-            <Row
-              icon={chat.level === "nothing" ? "bellOff" : "bell"}
-              label={t("level.title")}
-              value={t(`level.${chat.level}`)}
-              onClick={() =>
-                openSheet({
-                  _tag: "ChatLevel",
-                  chat: { _tag: "Conversation", id: chat.conversation.id },
-                  name,
-                })
-              }
-            />
+            {beside ? (
+              <Row icon="pin" label={t("talk.pinnedMessages")} onClick={() => openSide({ _tag: "pins" })} />
+            ) : null}
           </>
         ) : null}
-        {person.contact?.name && person.contact.name !== person.displayName ? (
-          <Row icon="user" label={t("prof.theirName")} value={<bdi>{person.displayName}</bdi>} />
-        ) : null}
-        {custom && !blocked ? (
-          <Row icon="smile" label={t("profile.status")} value={`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()} />
-        ) : null}
-        {role && role !== "member" ? <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} /> : null}
-        <Row
-          icon="clock"
-          label={t("profile.joined")}
-          value={new Date(person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}
-        />
       </RowGroup>
       {store.server.rules.stories && !blocked ? (
         <ProfileStories owner={{ _tag: "person", personId: person.id }} />
@@ -233,6 +259,34 @@ export const PersonProfile = ({ p, role = null }: { p: PersonWithStatus; role?: 
           </RowGroup>
         </Section>
       ) : null}
+      <RowGroup>
+        {chat ? (
+          <Row
+            icon={chat.level === "nothing" ? "bellOff" : "bell"}
+            label={t("level.title")}
+            value={t(`level.${chat.level}`)}
+            onClick={() =>
+              openSheet({
+                _tag: "ChatLevel",
+                chat: { _tag: "Conversation", id: chat.conversation.id },
+                name,
+              })
+            }
+          />
+        ) : null}
+        {person.contact?.name && person.contact.name !== person.displayName ? (
+          <Row icon="user" label={t("prof.theirName")} value={<bdi>{person.displayName}</bdi>} />
+        ) : null}
+        {custom && !blocked ? (
+          <Row icon="smile" label={t("profile.status")} value={`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()} />
+        ) : null}
+        {role && role !== "member" ? <Row icon="shield" label={t("profile.role")} value={t(`role.${role}`)} /> : null}
+        <Row
+          icon="clock"
+          label={t("profile.joined")}
+          value={new Date(person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}
+        />
+      </RowGroup>
       {me || (!contact && blocked) ? null : (
         <RowGroup>
           {contact ? (

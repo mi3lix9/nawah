@@ -23,6 +23,20 @@ const middle = (app: App, name: string) =>
     ),
   )
 
+/** Right-clicks a message until its menu is there: while the chat still arrives a message isn't yet where it will be, and a
+ *  press before it listens is lost. `spot`: where in its box `b` to press. */
+const menuOfMessage = (app: App, spot: string) =>
+  until("the menu", async () => {
+    const at = await app.read<{ x: number; y: number } | null>(
+      `const e = [...document.querySelectorAll("[data-pane=main] [data-bubble]")].findLast((e) => seen(e) && box(e).y > 100 && box(e).y + box(e).h < 700); if (!e) return null; const b = box(e); return ${spot}`,
+    )
+    if (!at) return false
+    for (const type of ["mousePressed", "mouseReleased"])
+      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    for (const end = Date.now() + 2000; Date.now() < end && (await surfaces(app)) === 0;) await sleep(40)
+    return (await surfaces(app)) > 0
+  })
+
 test(
   "a long press opens the menu, letting go picks nothing, and it closes",
   async () => {
@@ -100,14 +114,8 @@ test(
   async () => {
     const app = await open("/", 1440, 900)
     await app.tap("Product team, Group")
-    const at = await until("a message", () =>
-      app.read<{ x: number; y: number } | null>(
-        'const e = [...document.querySelectorAll("[data-bubble]")].findLast((e) => box(e).y > 100 && box(e).y < 700); return e ? { x: box(e).x + 20, y: box(e).y + 20 } : null',
-      ),
-    )
     await sleep(SHEET)
-    for (const type of ["mousePressed", "mouseReleased"])
-      await app.view.cdp("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: 2, clickCount: 1 })
+    await menuOfMessage(app, "{ x: b.x + 20, y: b.y + 20 }")
     await app.pick("More")
     await app.pick("Forward")
     await sleep(SHEET)
@@ -174,6 +182,71 @@ test(
         `const m = document.querySelector("[data-surface]").getBoundingClientRect(), r = document.querySelector("[data-surface] [aria-checked=true]").getBoundingClientRect(); return r.top > m.top && r.bottom < m.bottom ? 1 : 0`,
       )
     await comes(at, 1)
+  },
+  LONG,
+)
+
+test(
+  "a lifted message is back in its place before its menu has left",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SHEET)
+    await menuOfMessage(app, "{ x: b.x + 20, y: b.y + b.h - 12 }")
+    await sleep(SHEET)
+    expect(await app.read<number>('return document.querySelectorAll("[data-lifted]").length')).toBe(1)
+    const first = await app.read<string>(`
+      const there = (s) => document.querySelector(s) !== null
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+      return new Promise((done) => {
+        const step = () =>
+          !there("[data-lifted]") ? done(there("[data-surface]") ? "message" : "both") : requestAnimationFrame(step)
+        requestAnimationFrame(step)
+      })`)
+    expect(first).toBe("message")
+    await comes(() => surfaces(app), 0)
+  },
+  LONG,
+)
+
+test(
+  "a menu opens in the same place with and without motion, also where it just fits",
+  async () => {
+    const top = async (reduce: boolean) => {
+      const app = await open("/", 1440, 900)
+      await app.view.cdp("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" }],
+      })
+      await sleep(600)
+      const at = await app.read<{ x: number; y: number }>('return box(named("Nawah Team"))')
+      for (const type of ["mousePressed", "mouseReleased"])
+        await app.view.cdp("Input.dispatchMouseEvent", {
+          type,
+          x: at.x + 180,
+          y: at.y + 10,
+          button: "right",
+          buttons: 2,
+          clickCount: 1,
+        })
+      await until("the menu", () => app.read<boolean>('return document.querySelector("[role=menu]") !== null'))
+      await sleep(700)
+      return app.read<number>('return Math.round(document.querySelector("[role=menu]").getBoundingClientRect().top)')
+    }
+    expect(await top(false)).toBe(await top(true))
+  },
+  LONG,
+)
+
+test(
+  "a page that opens with something wrong in a field stays at its top",
+  async () => {
+    const app = await open("/kit", 390, 844)
+    await sleep(SHEET)
+    expect(await app.read<number>('return document.querySelectorAll("[role=alert]").length')).toBeGreaterThan(0)
+    const down = await app.read<number>(
+      'return Math.max(...[document.scrollingElement, ...document.querySelectorAll("*")].map((e) => e.scrollTop))',
+    )
+    expect(down).toBe(0)
   },
   LONG,
 )

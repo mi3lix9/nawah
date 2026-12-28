@@ -2,14 +2,15 @@
 // what can be done with it. Of someone else's private pack only the tapped sticker shows, to save or copy. Also the pack
 // link's card in a chat, and the link's own route.
 import { isAddedPack, isSavedSticker, packOf, sameId, stickerLibrary } from "@nawah/client"
-import type { Sticker, StickerPack } from "@nawah/contracts"
+import { type Sticker, type StickerPack, StickerPackId } from "@nawah/contracts"
+import { Schema } from "effect"
 import { One } from "one"
 import { type ReactNode, useEffect, useState } from "react"
 import { goHome } from "../../app/nav.ts"
 import { getUi, openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Icon, IconButton, Row, RowGroup, Sheet, Skeleton } from "../../ui/index.ts"
+import { Button, Failed, Icon, IconButton, Row, RowGroup, Sheet, Skeleton } from "../../ui/index.ts"
 import { mountedComposers, sendSticker, stickerInDraft } from "../conversation/composer/send.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { useStickerActions } from "./actions.ts"
@@ -18,23 +19,33 @@ import { countWords, usePackPicker } from "./PackPicker.tsx"
 import { StickerPicture } from "./Sticker.tsx"
 import { close, type Of } from "./StickerSheets.tsx"
 
-/** The pack: from my library at once, else asked for. "private" and "gone" when I can't have it. */
-const usePack = (packId: string): StickerPack | "private" | "gone" | null => {
+/** null: on its way; "private" and "gone" when I can't have it. */
+type Pack = StickerPack | "private" | "gone" | "failed" | null
+
+const isPackId = Schema.is(StickerPackId)
+
+/** The pack: from my library at once, else asked for. */
+const usePack = (packId: string): { readonly pack: Pack; readonly retry: () => void } => {
   const session = useSession()
   const known = packOf(stickerLibrary(useSessionState().store), packId)
-  const [got, setGot] = useState<StickerPack | "private" | "gone" | null>(null)
+  const [got, setGot] = useState<Pack>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (known) return
+    // Not an address of a pack: the server wouldn't take it, however often it is asked.
+    if (!isPackId(packId)) return setGot("gone")
     let live = true
+    setGot(null)
     session.call("stickers.pack", { id: packId as never }).then(
       (p) => live && setGot(p),
-      (e: Error & { _tag?: string }) => live && setGot(e._tag === "Forbidden" ? "private" : "gone"),
+      (e: Error & { _tag?: string }) =>
+        live && setGot(e._tag === "Forbidden" ? "private" : e._tag === "NotFound" ? "gone" : "failed"),
     )
     return () => {
       live = false
     }
-  }, [session, packId, known === undefined])
-  return known ?? got
+  }, [session, packId, known === undefined, tries])
+  return { pack: known ?? got, retry: () => setTries((n) => n + 1) }
 }
 
 /** The composer on screen a sticker can be sent from: an open Thread's before its chat's. */
@@ -48,7 +59,7 @@ export const PackSheet = ({ s, open }: { s: Of<"StickerPack">; open: boolean }) 
   const session = useSession()
   const { store } = useSessionState()
   const act = useStickerActions()
-  const pack = usePack(s.packId)
+  const { pack, retry } = usePack(s.packId)
   const lib = stickerLibrary(store)
   const [sticker, setSticker] = useState<Sticker | null>(s.sticker)
   const [picking, setPicking] = useState(false)
@@ -204,6 +215,8 @@ export const PackSheet = ({ s, open }: { s: Of<"StickerPack">; open: boolean }) 
             </p>
             <StickerGrid stickers={got.stickers} onPick={setSticker} />
           </>
+        ) : pack === "failed" ? (
+          <Failed onRetry={retry} />
         ) : (
           <p className="m-0 px-6 pt-2 pb-6 text-center text-muted">
             {t(pack === "private" ? "stickers.privateLink" : "stickers.gone")}
@@ -216,7 +229,7 @@ export const PackSheet = ({ s, open }: { s: Of<"StickerPack">; open: boolean }) 
 
 /** A pack link in a message, as a card that opens the pack; `otherwise` for one I can't have: private, or gone. */
 export const PackCard = ({ packId, otherwise }: { packId: string; otherwise: ReactNode }) => {
-  const pack = usePack(packId)
+  const { pack } = usePack(packId)
   if (pack === null) return null
   if (typeof pack === "string") return otherwise
   return (

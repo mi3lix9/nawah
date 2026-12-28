@@ -28,7 +28,7 @@
 }
 /* Above the pane it slides over. */
 .pane-lifted {
-  box-shadow: 0 0 32px rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-pane);
 }
 .pane-resize {
   background: transparent;

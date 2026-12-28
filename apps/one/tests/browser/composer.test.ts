@@ -157,10 +157,20 @@ test(
   async () => {
     const app = await chat()
     await type(app, `first ${"word ".repeat(1650)}last`)
+    // The tallest any of them is drawn, from the press on: on its way a long one is folded like the one that is sent, or the
+    // chat jumps by pages and back.
+    await app.read(`
+      window.tallest = 0
+      const step = () => {
+        for (const e of document.querySelectorAll("[data-pane=main] [data-bubble]")) tallest = Math.max(tallest, e.getBoundingClientRect().height)
+        requestAnimationFrame(step)
+      }
+      step()`)
     await app.tap("Send as two")
     await comes(() => draft(app), "")
     await comes(() => bubbles(app, "first word"), 1)
     await comes(() => bubbles(app, "word last"), 1)
+    expect(await app.read<number>("return tallest")).toBeLessThan(500)
   },
   LONG,
 )
@@ -235,7 +245,7 @@ test(
     await app.tap("Delete")
     await sleep(500)
     await app.read(
-      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
     )
     await comes(where, "2 / 2")
     const mouse = (type: string, y: number) =>
@@ -315,7 +325,7 @@ test(
     await app.tap("Delete")
     await sleep(500)
     await app.read(
-      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+      '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
     )
     await comes(() => viewed(app), `1 / ${before - 1}`)
     await app.key("Escape")
@@ -342,7 +352,7 @@ for (const [width, tall] of [
       await app.tap("Delete")
       await sleep(500)
       await app.read(
-        '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent.startsWith("Delete")).click()',
+        '[...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.textContent === "Only this photo").click()',
       )
       await until("the notice", () => app.read<boolean>('return document.querySelector("[data-notice]") !== null'))
       await sleep(700)
@@ -382,6 +392,87 @@ test(
     await app.tap("Retry")
     await comes(() => app.has("Open photo 1 of 1"), true)
     await comes(copies, before)
+  },
+  LONG,
+)
+
+test(
+  "a long text that comes at once, typed or pasted, leaves the caret in sight",
+  async () => {
+    const words = `Hello there, ${"this is a longer text that goes on ".repeat(3)}so that it grows`
+    for (const pasted of [false, true]) {
+      const app = await chat(844, 390)
+      if (pasted)
+        await app.read(
+          `const d = new DataTransfer(); d.setData("text/plain", ${JSON.stringify(words)}); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); return true`,
+        )
+      else await type(app, words)
+      await sleep(500)
+      const below = await app.read<number>(
+        "return getSelection().getRangeAt(0).getBoundingClientRect().bottom - document.activeElement.getBoundingClientRect().bottom",
+      )
+      expect(below).toBeLessThanOrEqual(1)
+    }
+  },
+  LONG,
+)
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`${width}: Escape closes the emoji panel from its category tabs too, and the focus is on its button`, async () => {
+    const app = await open("/g/g_family", width, height)
+    await app.tap("Emoji and stickers")
+    await until("the panel", () => app.read<boolean>('return document.querySelector("[role=gridcell]") !== null'))
+    await sleep(600)
+    await app.read('named("Animals & nature").focus()')
+    await sleep(400)
+    await app.key("Escape")
+    await comes(() => app.read<boolean>('return document.querySelector("[role=gridcell]") === null'), true)
+    await comes(() => app.read<string>("return document.activeElement.ariaLabel"), "Emoji and stickers")
+  }, 90_000)
+
+test("an @word that names nobody isn't drawn as a mention; a name is", async () => {
+  const app = await open("/g/g_team", 390, 844)
+  await app.tap("general")
+  await sleep(900)
+  await app.read('pane("main").querySelector("[role=textbox]").focus()')
+  await app.type("hello @zzzz and @hussein")
+  const marked = () =>
+    app.read<string>(
+      'return [...pane("main").querySelectorAll("[role=textbox] .md-mention")].map((e) => e.textContent + (getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)" ? " plain" : " mention")).join()',
+    )
+  await comes(marked, "@zzzz plain,@hussein mention")
+}, 90_000)
+
+test("a long draft shows nothing of the line above its first one in the padding", async () => {
+  const app = await open("/g/g_family", 390, 844)
+  await until("the box", () => app.read<boolean>('return pane("main")?.querySelector("[role=textbox]") != null'))
+  await app.read('document.querySelector("[data-pane=main] [role=textbox]").focus()')
+  await app.type("one two three four five six seven eight nine ten ".repeat(6))
+  await comes(
+    () =>
+      app.read<boolean>(
+        'return getComputedStyle(pane("main").querySelector("[role=textbox]")).maskImage.includes("10px")',
+      ),
+    true,
+  )
+}, 90_000)
+
+test(
+  "in a low window the first stickers can be seen",
+  async () => {
+    const app = await chat(844, 390)
+    await app.tap("Emoji and stickers")
+    await sleep(500)
+    await app.tap("Stickers")
+    await sleep(700)
+    // How much of the first sticker is over the bar with the packs.
+    const seen = await app.read<number>(
+      'const tab = document.querySelector("[data-stickers-tab]"), bar = tab.lastElementChild.getBoundingClientRect(), s = [...tab.querySelectorAll("button")].find((e) => Math.round(e.getBoundingClientRect().height) > 60).getBoundingClientRect(); return (bar.top - s.top) / s.height',
+    )
+    expect(seen).toBeGreaterThan(0.6)
   },
   LONG,
 )

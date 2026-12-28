@@ -85,7 +85,7 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
         }
       />
       {channel.about ? (
-        <p dir="auto" className="-mt-3 mb-1 px-4 text-center! text-sub wrap-anywhere text-ink select-text">
+        <p dir="auto" className="-mt-3 mb-1 px-4 text-center! text-sub text-balance wrap-anywhere text-ink select-text">
           {channel.about}
         </p>
       ) : null}
@@ -206,6 +206,7 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
         title={t("ch.deleteTitle", { name: channel.name })}
         text={t("ch.deleteText", { count: channel.subscriberCount })}
         action={t("channel.delete")}
+        icon="trash"
         onConfirm={() =>
           void session.call("channels.delete", { channelId: channel.id }).then(
             () => {

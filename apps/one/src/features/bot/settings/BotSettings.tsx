@@ -198,7 +198,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
                     {section === "people" && waiting > 0 ? (
                       <span
                         aria-label={t("bs.waiting", { count: waiting })}
-                        className="min-w-5 rounded-pill bg-warn px-1.5 text-center text-tiny leading-5 font-semibold text-warn-ink"
+                        className="min-w-5 rounded-pill bg-warn px-1.5 text-center text-tiny leading-normal font-semibold text-warn-ink"
                       >
                         {waiting}
                       </span>

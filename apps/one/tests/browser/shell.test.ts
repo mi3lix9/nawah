@@ -29,6 +29,35 @@ const listWidth = (app: App) =>
   app.read<number>("return Number(document.querySelector('[aria-label=\"Resize the chat list\"]')?.ariaValueNow)")
 
 test(
+  "the first screen comes with what it needs, and the other pages after it",
+  async () => {
+    const app = await open("/", 390, 844)
+    // What the page itself asks for, unpacked.
+    const first = await app.read<number>(`
+      return fetch(location.href).then((r) => r.text()).then(async (html) => {
+        const files = [...new Set([...html.matchAll(/(?:href|src)="([^"]+\\.js)"/g)].map((m) => m[1]))]
+        const sizes = await Promise.all(files.map((f) => fetch(f).then((r) => r.arrayBuffer()).then((x) => x.byteLength)))
+        return Math.round(sizes.reduce((sum, n) => sum + n, 0) / 1024)
+      })`)
+    // 2,540 as this is written; before the pages came by themselves it was 3,310.
+    expect(first).toBeGreaterThan(500)
+    expect(first).toBeLessThan(2750)
+    const files = () =>
+      app.read<number>('return performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js")).length')
+    // A page that isn't here yet opens all the same.
+    await app.tap("Settings")
+    await until("Settings", () => app.read<boolean>('return pane("list").textContent.includes("Privacy")'))
+    await until("the rest", async () => (await files()) > 30)
+    // A Bot's character is drawn once there is time for it.
+    await app.tap("Chats")
+    await until("the character", () =>
+      app.read<boolean>('return pane("list").querySelector(\'img[src^="data:image/svg"]\') !== null'),
+    )
+  },
+  LONG,
+)
+
+test(
   "a resize while a chat slides in leaves it usable",
   async () => {
     const app = await open("/", 390, 844)
@@ -54,6 +83,262 @@ test(
     await sleep(SLIDE)
     await comes(() => app.read<number>('return pane("main").querySelectorAll("[data-message-id]").length'), 0)
     await comes(async () => (await app.box("list")).x, 0)
+  },
+  LONG,
+)
+
+test(
+  "Back while a chat still slides in turns it around where it is",
+  async () => {
+    const app = await open("/", 390, 844)
+    // In the page: from here a press can come after the slide has landed.
+    const places = await app.read<Array<number | null>>(`
+      const main = pane("main")
+      const x = () => (main.checkVisibility({ visibilityProperty: true }) ? main.getBoundingClientRect().x : null)
+      named("Hussein Al-Hakim").click()
+      return new Promise((done) => {
+        const seen = []
+        let left = false
+        const step = () => {
+          const at = x()
+          if (!left && at !== null && at < 300) { left = true; history.back() }
+          if (left) seen.push(at)
+          if (left && (at === null || seen.length > 600)) done(seen)
+          else requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })`)
+    // It was seen all the way out, not gone from the middle of the window.
+    expect(places.at(-1)).toBe(null)
+    expect(places.at(-2)!).toBeGreaterThan(380)
+    await comes(() => app.has("Hussein Al-Hakim"), true)
+  },
+  LONG,
+)
+
+test(
+  "the browser plays a chat's slide by itself, and the messages are there before it has landed",
+  async () => {
+    const app = await open("/", 390, 844)
+    const seen = await app.read<{ played: boolean; x: number | null; left: number; transform: string }>(`
+      const main = pane("main")
+      const playing = () => main.getAnimations().filter((a) => a.playState === "running").length
+      let played = false
+      let x = null
+      named("Hussein Al-Hakim").click()
+      return new Promise((done) => {
+        const end = performance.now() + 1800
+        const step = () => {
+          if (playing() > 0) played = true
+          // Its messages are drawn: where is the pane then?
+          if (x === null && main.querySelector("[role=log] [data-message-id]")) x = main.getBoundingClientRect().x
+          if (performance.now() < end) requestAnimationFrame(step)
+          else done({ played, x, left: main.getAnimations().length, transform: getComputedStyle(main).transform })
+        }
+        requestAnimationFrame(step)
+      })`)
+    expect(seen.played).toBe(true)
+    expect(seen.x!).toBeGreaterThan(1)
+    // At rest nothing carries a transform: what is fixed in it belongs to the window.
+    expect(seen.left).toBe(0)
+    expect(seen.transform).toBe("none")
+  },
+  LONG,
+)
+
+/** What a chat's badge looks like for every frame of the next moment, after `act`: how much of it shows, how wide it is, what
+ *  it says, and where its row is. */
+const badgeFrames = (app: App, act: string) =>
+  app.read<Array<{ o: number; w: number; says: string; y: number }>>(`
+    const d = nawahFake
+    const chat = [...d.conversations.values()].find((x) => x.kind === "chat" && d.participants.get(x.id).has("p_mama"))
+    const say = () => d.emit({ _tag: "MessageUpserted", message: d.insertMessage({ conversationId: chat.id, authorId: "p_mama", body: "Are you there?" }) })
+    const read = () => d.markRead(chat.id, d.messages.get(chat.id).at(-1).seq)
+    const row = () => [...pane("list").querySelectorAll("[role=listitem] a")].find((e) => e.textContent.includes("Mama"))
+    const frames = []
+    ${act}
+    return new Promise((done) => {
+      const end = performance.now() + 700
+      const step = () => {
+        const badge = [...row().querySelectorAll("span[dir=ltr]")].filter((e) => !e.closest(".rail-only")).at(-1)
+        let o = badge ? 1 : 0
+        for (let x = badge; x && x !== row(); x = x.parentElement) o *= Number(getComputedStyle(x).opacity)
+        frames.push({ o, w: badge?.getBoundingClientRect().width ?? 0, says: badge?.textContent ?? "", y: Math.round(row().getBoundingClientRect().y) })
+        if (performance.now() < end) requestAnimationFrame(step)
+        else done(frames)
+      }
+      requestAnimationFrame(step)
+    })`)
+
+test(
+  "a badge comes and goes with a small movement, its number just changes, and its row stands still",
+  async () => {
+    const app = await open("/", 390, 844)
+    await until("Mama's chat", () => app.has("Mama"))
+    await sleep(SLIDE)
+    const came = await badgeFrames(app, "say()")
+    expect(came.at(-1)!.o).toBe(1)
+    expect(came.some((f) => f.o > 0.1 && f.o < 0.9 && f.w < came.at(-1)!.w)).toBe(true)
+    // No bounce: that is for reactions.
+    expect(Math.max(...came.map((f) => f.w))).toBeLessThanOrEqual(came.at(-1)!.w + 0.5)
+    const again = await badgeFrames(app, "say()")
+    expect(again.every((f) => f.o === 1 && f.w === again[0]!.w)).toBe(true)
+    const went = await badgeFrames(app, "read()")
+    expect(went.some((f) => f.o > 0.1 && f.o < 0.9)).toBe(true)
+    expect(went.at(-1)!.o).toBe(0)
+    expect(new Set([...came, ...again, ...went].map((f) => f.y)).size).toBe(1)
+    // Reduced motion: only a fade.
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await sleep(300)
+    const faded = await badgeFrames(app, "say()")
+    expect(faded.some((f) => f.o > 0.1 && f.o < 0.9)).toBe(true)
+    // (Its first frame is drawn before it is told to stand at its size.)
+    expect(
+      new Set(
+        faded
+          .slice(2)
+          .filter((f) => f.o > 0)
+          .map((f) => f.w),
+      ).size,
+    ).toBe(1)
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion nothing travels once a finger lets a chat go: it fades, away or back",
+  async () => {
+    for (const [by, gone] of [
+      [230, true],
+      [70, false],
+    ] as const) {
+      const app = await open("/", 390, 844)
+      await app.view.cdp("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+      })
+      await app.tap("Hussein Al-Hakim")
+      await sleep(SLIDE)
+      // Pulled slowly, and held: no flick.
+      await until("the chat to follow", async () => {
+        await touch(app, "touchStart", 6, 500)
+        for (let i = 1; i <= 10; i++) await touch(app, "touchMove", 6 + (by * i) / 10, 500)
+        await sleep(150)
+        await touch(app, "touchMove", 6 + by, 500)
+        const follows = (await app.box("main")).x > 40
+        if (!follows) await touch(app, "touchEnd")
+        return follows
+      })
+      await app.read(`
+        window.seenAt = []
+        const main = pane("main")
+        const step = () => {
+          const there = main.checkVisibility({ visibilityProperty: true })
+          if (there) seenAt.push([Math.round(main.getBoundingClientRect().x), Number(getComputedStyle(main).opacity)])
+          requestAnimationFrame(step)
+        }
+        step()`)
+      await touch(app, "touchEnd")
+      await sleep(SLIDE)
+      const frames = await app.read<Array<[number, number]>>("return seenAt")
+      const held = frames[0]![0]
+      // It fades where it was held, and is never seen in between.
+      expect(frames.some(([x, o]) => x === held && o > 0 && o < 0.95)).toBe(true)
+      expect(frames.filter(([x, o]) => x !== held && x !== 0 && o > 0.02)).toEqual([])
+      await comes(() => app.path(), gone ? "/?fake=1" : await app.path())
+      expect((await app.path()).startsWith("/c/")).toBe(!gone)
+    }
+  },
+  LONG,
+)
+
+test(
+  "folding and unfolding the window slides the panes, and keeps my chat, my words and the keyboard",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await app.read('pane("main").querySelector("[data-editor]").focus()')
+    await app.view.cdp("Input.insertText", { text: "Not sent yet" })
+    const path = await app.path()
+    const watched = async (w: number) => {
+      await app.read(`
+        window.on = true
+        window.seenAt = []
+        const main = pane("main"), list = pane("list")
+        const step = () => {
+          const l = list.getBoundingClientRect(), m = main.getBoundingClientRect()
+          const listSeen = list.checkVisibility({ visibilityProperty: true })
+          seenAt.push([innerWidth, listSeen ? Math.round(l.right) : null, Math.round(m.x)])
+          if (on) requestAnimationFrame(step)
+        }
+        step()`)
+      await app.resize(w, 844)
+      await sleep(SLIDE)
+      return app.read<Array<[number, number | null, number]>>(`on = false; return seenAt.filter(([w]) => w === ${w})`)
+    }
+    const wide = await watched(844)
+    const at = wide.at(-1)![2]
+    expect(at).toBeGreaterThan(300)
+    expect(wide.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    // The list comes in beside the chat, never under its words.
+    expect(wide.filter(([, right, x]) => right !== null && right > x + 1)).toEqual([])
+    const narrow = await watched(390)
+    expect(narrow.at(-1)![2]).toBe(0)
+    expect(narrow.some(([, , x]) => x > 2 && x < at - 2)).toBe(true)
+    expect(await app.path()).toBe(path)
+    expect(
+      await app.read<string>(
+        'return document.activeElement.closest("[data-pane=main]") && document.activeElement.textContent',
+      ),
+    ).toBe("Not sent yet")
+  },
+  LONG,
+)
+
+test(
+  "with reduced motion a chat fades in over a list that stands still",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.view.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    await sleep(300)
+    const seen = await app.read<{ list: Array<number>; main: Array<number>; faded: boolean }>(`
+      const list = new Set(), main = new Set()
+      let faded = false
+      named("Hussein Al-Hakim").click()
+      return new Promise((done) => {
+        const end = performance.now() + 1200
+        const step = () => {
+          list.add(pane("list").getBoundingClientRect().x)
+          if (pane("main").checkVisibility({ visibilityProperty: true })) main.add(pane("main").getBoundingClientRect().x)
+          const o = Number(getComputedStyle(pane("main")).opacity)
+          if (o > 0 && o < 1) faded = true
+          if (performance.now() < end) requestAnimationFrame(step)
+          else done({ list: [...list], main: [...main], faded })
+        }
+        requestAnimationFrame(step)
+      })`)
+    expect(seen).toEqual({ list: [0], main: [0], faded: true })
+    // And Back fades it out where it stands.
+    const out = await app.read<Array<number>>(`
+      const shades = []
+      history.back()
+      return new Promise((done) => {
+        const step = () => {
+          const main = pane("main")
+          if (main.checkVisibility({ visibilityProperty: true }) && main.getBoundingClientRect().x === 0)
+            shades.push(Number(getComputedStyle(main).opacity))
+          else return done(shades)
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })`)
+    // (A busy machine draws few of the steps.)
+    expect(out.some((o) => o > 0 && o < 0.95)).toBe(true)
+    await comes(() => app.has("Hussein Al-Hakim"), true)
   },
   LONG,
 )
@@ -141,7 +426,7 @@ test(
 )
 
 test(
-  "Members opened in a narrow window close with one press in a wide one",
+  "Details opened in a narrow window close with one press in a wide one",
   async () => {
     const app = await open("/", 1024, 768)
     await openRoom(app)
@@ -150,18 +435,18 @@ test(
       'window.moves = []; for (const k of ["pushState", "replaceState"]) { const f = history[k]; history[k] = function (s, t, u) { moves.push(k + " " + u); return f.apply(this, arguments) } } addEventListener("click", (e) => moves.push("click " + (e.target.closest("button, a")?.getAttribute("aria-label") ?? e.target.tagName)), true); return 1',
     )
     await app.tap("More about this chat")
-    await app.pick("Members, 8")
+    await app.pick("Who is in this Room")
     await sleep(SLIDE)
-    await until("Members", async () => (await app.path()).includes("side=members")).catch(async () => {
-      throw new Error(`Members didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
+    await until("Details", async () => (await app.path()).includes("side=members")).catch(async () => {
+      throw new Error(`Details didn't open: ${await app.path()} ${await app.read("return JSON.stringify(moves)")}`)
     })
     await app.resize(1440, 900)
     await sleep(400)
     await app.tap("More about this chat")
-    await app.pick("Members, 8")
+    await app.pick("Who is in this Room")
     await sleep(SLIDE)
     await comes(async () => (await app.path()).includes("side="), false)
-    await comes(() => app.has("Hide members"), false)
+    await comes(() => app.has("Close details"), false)
   },
   LONG,
 )
@@ -208,6 +493,8 @@ test(
     // A short window has a side pane of 320.
     const app = await open("/", 1440, 450)
     await openRoom(app)
+    await app.tap("More about this chat")
+    await app.pick("Who is in this Room")
     await until("the members", () =>
       app.read<boolean>('const m = pane("side").querySelectorAll("[data-member]")[1]; m.click(); return true'),
     )
@@ -398,16 +685,17 @@ const middleOf = (app: App, name: string) =>
       `const e = named(${JSON.stringify(name)}); if (!e) return null; const r = box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }`,
     ),
   )
-/** A finger that rests half a second first is a long press: where a busy machine makes it one, it swipes again. */
-const swipe = async (app: App, name: string, by: number) => {
+/** A finger that rests half a second first is a long press: where a busy machine makes it one, or takes no notice of it,
+ *  it swipes again, until `done`. */
+const swipe = async (app: App, name: string, by: number, done: () => Promise<boolean>) => {
   for (let turn = 0; turn < 4; turn++) {
     const at = await middleOf(app, name)
     await touch(app, "touchStart", at.x, at.y)
     for (let i = 1; i <= 8; i++) await touch(app, "touchMove", at.x + (by * i) / 8, at.y)
     await touch(app, "touchEnd")
     await sleep(500)
-    if (!(await app.read<boolean>('return document.querySelector("[data-surface]") !== null'))) return
-    await app.key("Escape")
+    if (await done()) return
+    if (await app.read<boolean>('return document.querySelector("[data-surface]") !== null')) await app.key("Escape")
     await sleep(SLIDE)
   }
 }
@@ -416,9 +704,9 @@ test(
   "a swipe on a chat acts on it and opens nothing: toward the end reads it, toward the start uncovers Pin and Mute",
   async () => {
     const app = await open("/", 390, 844)
-    await swipe(app, "Hussein Al-Hakim, Unread", 130)
+    await swipe(app, "Hussein Al-Hakim, Unread", 130, async () => !(await app.has("Hussein Al-Hakim, Unread")))
     await comes(() => app.has("Hussein Al-Hakim, Unread"), false)
-    await swipe(app, "Hussein Al-Hakim", -150)
+    await swipe(app, "Hussein Al-Hakim", -150, () => app.has("Pin"))
     await app.tap("Pin")
     await comes(() => app.has("Hussein Al-Hakim, Pinned"), true)
     await comes(() => app.path(), "/?fake=1")
@@ -431,10 +719,16 @@ test(
   async () => {
     const app = await open("/", 390, 844)
     const at = await middleOf(app, "Hussein Al-Hakim")
-    await touch(app, "touchStart", at.x, at.y)
-    // The finger is still down.
-    await comes(() => app.has("Copy link"), true)
-    await touch(app, "touchEnd")
+    await until("the menu", async () => {
+      await touch(app, "touchStart", at.x, at.y)
+      // The finger is still down.
+      for (const end = Date.now() + 2000; Date.now() < end && !(await app.has("Copy link"));) await sleep(40)
+      const there = await app.has("Copy link")
+      // One the row didn't hear is moved away first, or it would be a press that opens the chat.
+      if (!there) await touch(app, "touchMove", at.x, at.y + 60)
+      await touch(app, "touchEnd")
+      return there
+    })
     await sleep(SLIDE)
     await comes(() => app.path(), "/?fake=1")
   },
@@ -667,9 +961,9 @@ test(
     const on = () => app.read<string>('return said([...document.querySelectorAll("[aria-pressed=true]")].find(seen))')
     await until("the tabs", async () => (await on()) !== "")
     const first = await on()
-    await swipe(app, "Unread", -90)
+    await swipe(app, "Unread", -90, async () => (await on()).startsWith("Unread"))
     await until("Unread", async () => (await on()).startsWith("Unread"))
-    await swipe(app, "Unread", 90)
+    await swipe(app, "Unread", 90, async () => (await on()) === first)
     await comes(on, first)
   },
   LONG,
@@ -752,6 +1046,390 @@ test(
       )
       await until("the Story sheet", async () => (await app.read<string>(row)) === "My story")
     }
+  },
+  LONG,
+)
+
+/** As a real key: what it does by itself happens too. */
+const CTRL_K =
+  'const e = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return e.defaultPrevented'
+
+test(
+  "Ctrl+K in the message box opens the search, and makes a link of chosen words",
+  async () => {
+    const app = await open("/", 1440, 900)
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    const box = 'document.querySelector("[data-pane=main] [role=textbox][contenteditable]")'
+    await until("the message box", () => app.read<boolean>(`return ${box} !== null`))
+    await app.read(`${box}.focus()`)
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    expect(await app.read<string>(`return ${box}.textContent`)).toBe("")
+    await app.tap("Close search")
+    await app.read(`${box}.focus()`)
+    await app.type("our site")
+    await app.read("getSelection().selectAllChildren(document.activeElement)")
+    await app.read(CTRL_K)
+    await comes(() => app.read<string>(`return ${box}.textContent`), "[our site](url)")
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "Ctrl+K and / open the search on the pages of Group settings, and closing it leads back",
+  async () => {
+    const app = await open("/g/g_team/settings/rooms", 1440, 900)
+    await until("the page", () => app.has("Banned people"))
+    await app.read(CTRL_K)
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    await comes(() => app.has("Banned people"), true)
+    await app.key("/")
+    await comes(() => focused(app), "Search")
+    await app.tap("Close search")
+    // While something is typed "/" is a letter.
+    await app.read('document.querySelector("[aria-label=\\"Search settings\\"]").focus()')
+    await app.key("/")
+    await sleep(300)
+    expect(await app.has("Close search")).toBe(false)
+  },
+  LONG,
+)
+
+/** What the search's list has under this heading, by name. */
+const listed = (app: Awaited<ReturnType<typeof open>>, heading: string) =>
+  app.read<ReadonlyArray<string>>(
+    `return [...document.querySelectorAll('section[aria-label="${heading}"] button')].filter(seen).map((e) => e.textContent)`,
+  )
+
+test(
+  "on a phone a Room is two presses from a chat, and a chat two from a Room: the search in the header lists them",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.tap("Hussein Al-Hakim")
+    await app.tap("Search this chat")
+    await until("a Room", async () =>
+      (await listed(app, "Recent chats and Rooms")).some((x) => x.includes("Nawah Team")),
+    )
+    const names = await listed(app, "Recent chats and Rooms")
+    expect(names.some((x) => x.includes("Hussein"))).toBe(false)
+    await app.tap(names.find((x) => x.includes("Nawah Team"))!)
+    await comes(async () => /^\/g\/g_team\/r\//.test(await app.path()), true)
+    await sleep(SLIDE)
+    await app.tap("Search #")
+    await until("the list", async () => (await listed(app, "Recent chats and Rooms")).length > 0)
+    await app.tap("Hussein Al-Hakim")
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+    // Any other Room by its name.
+    await sleep(SLIDE)
+    await app.tap("Search this chat")
+    await comes(() => focused(app), "Search this chat")
+    await app.type("gener")
+    await until("general", async () => (await listed(app, "Chats and Rooms")).some((x) => x.includes("general")))
+    // Beside the chat list, which has them, the search is this chat's alone.
+    await app.resize(1440, 900)
+    await comes(async () => (await listed(app, "Chats and Rooms")).length, 0)
+  },
+  LONG,
+)
+
+test(
+  "the chat list's search has recent Rooms too",
+  async () => {
+    const app = await open("/", 390, 844)
+    await app.read('const e = pane("list").querySelector("input"); e.focus(); e.click(); return 1')
+    await until("a Room", async () => (await listed(app, "Recent Rooms")).length > 0)
+    await app.tap((await listed(app, "Recent Rooms"))[0]!)
+    await comes(async () => /^\/g\/[^/]+\/r\//.test(await app.path()), true)
+  },
+  LONG,
+)
+
+test("1440: the strip of a closed list has a search button, which opens the search in the list's place", async () => {
+  const app = await open("/g/g_team", 1440, 900)
+  await app.tap("general")
+  await sleep(SLIDE)
+  await app.read('document.querySelector("[data-pane=main] [data-topbar] button").click()')
+  await comes(() => app.has("Open the chat list"), true)
+  await sleep(SLIDE)
+  await app.tap("Search")
+  await comes(
+    () => app.read<string>("return document.activeElement.ariaLabel ?? document.activeElement.placeholder"),
+    "Search",
+  )
+}, 90_000)
+
+test("1920: Folder tabs that don't all fit have an arrow at the edge, which brings the others", async () => {
+  const app = await open("/", 1920, 1080)
+  const arrow =
+    "document.querySelector('[aria-label=Folders]')?.parentElement.querySelector(\"button[aria-hidden=true]\")"
+  await until("the arrow", () => app.read<boolean>(`return !!${arrow}`))
+  await app.read(`${arrow}.click()`)
+  await comes(() => app.read<boolean>('return document.querySelector("[aria-label=Folders]").scrollLeft > 0'), true)
+}, 90_000)
+
+test("text at 200% grows, and the names under the tabs stay whole", async () => {
+  const app = await open("/", 320, 640)
+  const size = (selector: string) =>
+    app.read<number>(`return parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`)
+  const before = await size("[data-pane=list] [role=listitem] a")
+  await app.read("document.documentElement.style.fontSize = '32px'")
+  await comes(async () => (await size("[data-pane=list] [role=listitem] a")) >= before, true)
+  await comes(
+    () =>
+      app.read<string>(
+        'return [...document.querySelectorAll("[data-pane=list] nav a span.truncate")].filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth && e.closest("nav").querySelector("a[aria-current=page]")).map((e) => e.textContent).filter((t) => ["Chats", "Feed", "Contacts", "Settings"].includes(t)).join()',
+      ),
+    "",
+  )
+  // Initials stay inside their photo, which keeps its size.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [role=listitem] span.text-on-color")].filter((e) => {
+        const r = document.createRange(); r.selectNodeContents(e)
+        return e.checkVisibility() && e.textContent && r.getBoundingClientRect().width > e.clientWidth * 0.75
+      }).map((e) => e.textContent).join()`),
+  ).toBe("")
+  // Times and the word "Bot" stop growing, so the names beside them keep their room.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [role=listitem] span")].filter((e) =>
+        e.children.length === 0 && e.checkVisibility() && /^(\\d\\d:\\d\\d [AP]M|Bot)$/.test(e.textContent) && parseFloat(getComputedStyle(e).fontSize) > 17
+      ).map((e) => e.textContent).join()`),
+  ).toBe("")
+  // A count fits its badge.
+  expect(
+    await app.read<string>(`
+      return [...document.querySelectorAll("[data-pane=list] [data-badge]")].filter((e) =>
+        e.checkVisibility() && e.textContent && parseFloat(getComputedStyle(e).fontSize) > e.clientHeight
+      ).map((e) => e.textContent).join()`),
+  ).toBe("")
+  // A line of the composer grows with its text.
+  expect(
+    await app.read<string>('return getComputedStyle(document.documentElement).getPropertyValue("--write-line")'),
+  ).toBe("1.5rem")
+  // Padding and controls keep their size: the words get the width.
+  expect(
+    await app.read<string>('return getComputedStyle(document.documentElement).getPropertyValue("--space-4")'),
+  ).toBe("16px")
+}, 90_000)
+
+/** Words that break inside, among what is on screen in `selector`: the word, and how many lines it stands on. */
+const broken = (selector: string) => `
+  const out = []
+  for (const e of document.querySelectorAll('${selector}')) {
+    if (!e.checkVisibility()) continue
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of n.data.matchAll(/[\\p{L}]+/gu)) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0])
+      }
+  }
+  return out.join()`
+
+test("text at 200%: names of pages, tiles, choices and rows with a button keep their words whole on the smallest phone", async () => {
+  for (const [path, selector] of [
+    ["/g/g_team/settings/members", "h1"],
+    ["/g/g_team/settings/bots", "h1, [role=group] > div:first-child"],
+    ["/settings/notifications", "h1"],
+    ["/g/g_team/settings/stickers", "h1"],
+    ["/g/g_team/settings/roles", "h1"],
+    ["/contacts/p_hussein", "[data-pane=main] button.text-center"],
+  ] as const) {
+    const app = await open(path, 320, 640)
+    await app.read("document.documentElement.style.fontSize = '32px'")
+    await until(path, () => app.read<boolean>(`return document.querySelector("${selector}") !== null`))
+    await sleep(SLIDE)
+    expect(`${path}: ${await app.read<string>(broken(selector))}`).toBe(`${path}: `)
+  }
+  const theme = await open("/settings/theme", 320, 640)
+  await theme.read("document.documentElement.style.fontSize = '32px'")
+  await until("the choices", () => theme.has("System"))
+  await sleep(SLIDE)
+  expect(
+    await theme.read<boolean>(
+      'const g = [...document.querySelectorAll("[role=radiogroup]")].find((e) => e.textContent.includes("System")); return g.scrollWidth <= g.clientWidth + 1',
+    ),
+  ).toBe(true)
+  // An emoji to pick stays inside its button, and doesn't lie on the next one.
+  const panel = await open("/g/g_family", 390, 844)
+  await panel.tap("Emoji and stickers")
+  await panel.read("document.documentElement.style.fontSize = '32px'")
+  await until("the emoji", () =>
+    panel.read<boolean>('return document.querySelectorAll("[role=gridcell] button").length > 20'),
+  )
+  expect(
+    await panel.read<number>(
+      'return Math.max(...[...document.querySelectorAll("[role=gridcell] button")].filter((e) => e.checkVisibility()).map((e) => parseFloat(getComputedStyle(e).fontSize)))',
+    ),
+  ).toBeLessThanOrEqual(30)
+  // A window of words alone that scrolls is reached with Tab, and the keys scroll it.
+  const words = await open("/?fresh", 320, 640)
+  await words.read("document.documentElement.style.fontSize = '32px'")
+  await words.tap("Meet a Bot")
+  await comes(
+    () =>
+      words.read<boolean>(
+        'const e = [...document.querySelectorAll("[role=dialog] .overflow-y-auto")].find((x) => x.checkVisibility()); return !!e && e.scrollHeight > e.clientHeight && e.tabIndex === 0',
+      ),
+    true,
+  )
+  // The names under what can be added stay in their own columns.
+  const adding = await open("/g/g_family", 390, 844)
+  await adding.tap("Add photos, files and more")
+  await adding.read("document.documentElement.style.fontSize = '32px'")
+  await until("Location", () => adding.has("Location"))
+  await sleep(SLIDE)
+  expect(
+    await adding.read<string>(`
+      return [...document.querySelectorAll("[role=dialog] button")].filter((e) => {
+        const r = document.createRange(); r.selectNodeContents(e)
+        return ["File", "Location", "Contact", "Poll"].includes(e.textContent) && r.getBoundingClientRect().width > e.getBoundingClientRect().width
+      }).map((e) => e.textContent).join()`),
+  ).toBe("")
+  const invite = await open("/g/g_team/settings/invite", 320, 640)
+  await invite.read("document.documentElement.style.fontSize = '32px'")
+  await until("Share", () => invite.has("Share"))
+  await sleep(SLIDE)
+  expect(
+    await invite.read<boolean>(
+      'const e = [...document.querySelectorAll("button")].find((x) => x.checkVisibility() && x.textContent.trim() === "Share"); return e.getBoundingClientRect().right <= innerWidth - 12',
+    ),
+  ).toBe(true)
+  const inbox = await open("/inbox", 320, 640)
+  await inbox.read("document.documentElement.style.fontSize = '32px'")
+  await until("the Inbox", () => inbox.has("Hussein Al-Hakim"))
+  await sleep(SLIDE)
+  // Its name is whole, beside "Mark all read".
+  expect(
+    await inbox.read<boolean>(
+      'const h = [...document.querySelectorAll("[data-pane=main] h1")].find((e) => e.textContent === "Inbox"); return h.clientWidth > 0 && h.scrollWidth <= h.clientWidth',
+    ),
+  ).toBe(true)
+  // The time stands beside the name or under it, never on it.
+  expect(
+    await inbox.read<number>(`
+      let over = 0
+      for (const li of document.querySelectorAll("[data-pane=main] li")) {
+        const name = li.querySelector(".font-bold"), time = [...li.querySelectorAll("span.text-muted")].find((e) => /\\d:\\d/.test(e.textContent))
+        if (!name || !time) continue
+        const t = time.getBoundingClientRect()
+        const r = document.createRange(); r.selectNodeContents(name)
+        for (const n of r.getClientRects()) if (n.right > t.left + 1 && n.left < t.right && n.bottom > t.top + 2 && n.top < t.bottom - 2) over++
+      }
+      return over`),
+  ).toBe(0)
+}, 150_000)
+
+test("with one chat, and so no Folder tabs, the list still says what needs me, in a low window too", async () => {
+  for (const [w, h] of [
+    [844, 390],
+    [390, 844],
+  ] as const) {
+    const app = await open("/?chats=one", w, h)
+    await until("what needs me", () => app.has("2 things need you"))
+  }
+}, 150_000)
+
+test(
+  "the line under a Group's name is whole in a narrow window with two panes",
+  async () => {
+    const app = await open("/g/g_team", 700, 900)
+    const line =
+      'const e = [...document.querySelectorAll("header a span")].find((x) => /^4 members/.test(x.textContent));'
+    await until("the line", () => app.read<boolean>(`${line} return e !== undefined`))
+    await until("its font", () => app.read<boolean>('return document.fonts.status === "loaded"'))
+    await sleep(SLIDE)
+    expect(
+      await app.read<number>(
+        `${line} const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width - e.getBoundingClientRect().width`,
+      ),
+    ).toBeLessThanOrEqual(0)
+  },
+  LONG,
+)
+
+test(
+  "from a Thread on a phone another chat is two presses, and my status, notifications and theme three",
+  async () => {
+    const thread = async () => {
+      const app = await open("/g/g_team", 390, 844)
+      await app.tap("general")
+      await sleep(SLIDE)
+      await app.read('[...document.querySelectorAll("[data-replies]")].filter(seen).at(-1).click()')
+      await until("the Thread", async () => (await app.path()).includes("thread="))
+      await sleep(SLIDE)
+      return app
+    }
+    const app = await thread()
+    await app.tap("Search this chat")
+    await until("a chat", async () => (await listed(app, "Recent chats and Rooms")).some((x) => x.includes("Hussein")))
+    await app.tap("Hussein Al-Hakim")
+    await comes(async () => (await app.path()).startsWith("/c/"), true)
+
+    const other = await thread()
+    const path = await other.path()
+    await other.tap("Thread actions")
+    await other.pick("My account")
+    await until("the notifications", () => other.has("Notifications"))
+    await until("a status", () => other.has("🍽️"))
+    await other.tap("Dark")
+    await comes(() => other.read<boolean>('return named("Dark").getAttribute("aria-checked") === "true"'), true)
+    expect(await other.path()).toBe(path)
+    // Beside the chat list, my photo is there, and the chat's own Search.
+    await other.key("Escape")
+    await other.resize(1440, 900)
+    await sleep(SLIDE)
+    await other.tap("Thread actions")
+    await sleep(400)
+    expect(
+      await other.read<boolean>(
+        'return [...document.querySelectorAll("[role^=menuitem]")].some((e) => e.textContent === "My account")',
+      ),
+    ).toBe(false)
+  },
+  LONG,
+)
+
+test(
+  "who picks a person in New Chat and types at once writes to them, while the chat still slides in too",
+  async () => {
+    for (const width of [390, 1440]) {
+      const app = await open("/", width, 844)
+      await app.tap("New Chat, Group or Bot")
+      await until("a person", () =>
+        app.read<boolean>(
+          'return [...document.querySelectorAll("[role=dialog] button")].some((e) => e.textContent.includes("Mama"))',
+        ),
+      )
+      await sleep(500)
+      const box = 'pane("main").querySelector("[role=textbox][contenteditable]")'
+      await app.read(
+        '[...document.querySelectorAll("[role=dialog] button")].find((e) => e.textContent.includes("Mama")).click()',
+      )
+      // As fast as somebody types, from the moment of the press.
+      for (const key of "Hi there, how are you") {
+        await app.view.cdp("Input.dispatchKeyEvent", { type: "keyDown", key, text: key, unmodifiedText: key })
+        await app.view.cdp("Input.dispatchKeyEvent", { type: "keyUp", key })
+        await sleep(45)
+      }
+      await comes(() => app.read<string>(`return ${box}?.textContent ?? ""`), "Hi there, how are you")
+      await comes(() => app.read<boolean>(`return document.activeElement === ${box}`), true)
+      await app.key("Enter")
+      await until("my message", () =>
+        app.read<boolean>(
+          'return [...pane("main").querySelectorAll("[data-message-id]")].some((e) => e.textContent.includes("Hi there, how are you"))',
+        ),
+      )
+    }
+    // From the list nothing takes the keyboard: the messages stay whole on a phone.
+    const list = await open("/", 390, 844)
+    await list.tap("Mama")
+    await sleep(SLIDE)
+    expect(await list.read<boolean>("return document.activeElement.isContentEditable")).toBe(false)
   },
   LONG,
 )

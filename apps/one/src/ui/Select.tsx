@@ -2,6 +2,7 @@ import { useRef, useState } from "react"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
 import { MenuSurface } from "./Menu.tsx"
+import { own } from "./own.tsx"
 import { press } from "./press.ts"
 
 export interface SelectOption {
@@ -28,7 +29,7 @@ export function Select({
   return (
     <div className="flex flex-col gap-1.5">
       <span aria-hidden="true" className="px-1 text-sub font-semibold text-ink">
-        {label}
+        {own(label)}
       </span>
       <button
         ref={el}
@@ -47,7 +48,7 @@ export function Select({
           setOpen("key")
         }}
       >
-        <span className="min-w-0 flex-1 truncate">{current}</span>
+        <span className="min-w-0 flex-1 truncate">{own(current)}</span>
         <Icon name="chevronDown" size={18} className="text-muted" />
       </button>
       <MenuSurface

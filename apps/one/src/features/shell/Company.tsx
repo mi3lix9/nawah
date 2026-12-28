@@ -3,7 +3,7 @@
 import { can, type GroupView, orderedRooms } from "@nawah/client"
 import { Link } from "one"
 import { useState } from "react"
-import { useMobile } from "../../app/layout.ts"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import { openGroupSettings, roomHref } from "../../app/nav.ts"
 import { STRIP } from "../../app/panes.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -34,7 +34,9 @@ const CompanyLogo = ({ view, size }: { view: GroupView; size: number }) => {
 
 /** The company at the top: a tap opens Group settings and, for who may, Invite people. */
 export const Company = ({ view }: { view: GroupView }) => {
-  const mobile = useMobile()
+  // On the narrowest phones the name has the size it has beside a conversation: it would be cut.
+  const narrow = useLayout().width < 360
+  const mobile = useMobile() && !narrow
   const items: ReadonlyArray<MenuItem> = [
     { value: "settings", label: t("settings.title"), icon: "gear" },
     ...(can(view.myPermissions, "CreateInvites")
@@ -55,7 +57,7 @@ export const Company = ({ view }: { view: GroupView }) => {
           className={cn(
             "flex max-w-full min-w-0 items-center rounded-control text-start text-ink",
             mobile
-              ? "min-h-hit gap-3 text-title font-bold"
+              ? "min-h-hit gap-3 text-heading font-bold"
               : "min-h-hit gap-2.5 px-1.5 text-name font-semibold hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
           )}
         >

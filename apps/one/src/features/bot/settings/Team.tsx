@@ -50,7 +50,7 @@ export const Team = ({ bot, titleRef }: PageProps) => {
       <PageHead titleRef={titleRef} title={t("bs.team")} lead={t("bs.teamLead")} />
       <div className="mb-4 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-card bg-surface-2 p-3.5 text-center text-meta">
         <span className="flex flex-col items-center gap-1">
-          <span className="flex h-[34px] w-[34px] items-center justify-center rounded-pill bg-rule-strong text-ink">
+          <span className="flex h-8.5 w-8.5 items-center justify-center rounded-pill bg-rule-strong text-ink">
             <Icon name="bot" size={18} />
           </span>
           <span className="font-semibold">{t("bs.otherBot")}</span>

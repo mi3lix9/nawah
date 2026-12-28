@@ -15,7 +15,7 @@ import type { Sticker, StickerDraft, StickerLibrary, StickerPack, StickerPackSha
 import { One } from "one"
 import { stickerPackHref } from "../../app/route.ts"
 import { setUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { namesOf, t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { inStore, saveInTurn } from "../../session/saveInTurn.ts"
 import { useToast } from "../../ui/index.ts"
@@ -98,7 +98,7 @@ export const useStickerActions = () => {
       session.call("stickers.copy", { stickerId: sticker.id, packIds: packIds as never }).then((copies) => {
         const after = set(copies.library)
         const names = after.packs.concat(after.groupPacks).flatMap((p) => (packIds.includes(p.id) ? [p.name] : []))
-        toast(t("stickers.addedTo", { name: names.join(", ") }), {
+        toast(t("stickers.addedTo", { name: namesOf(names) }), {
           label: t("stickers.undo"),
           onClick: () => void Promise.all(copies.created.map(remove)),
         })

@@ -3,16 +3,15 @@
 import type { ReactNode } from "react"
 import { back } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
-import { useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { cn, Icon, IconButton } from "../../ui/index.ts"
+import { cn, IconButton } from "../../ui/index.ts"
 import { pressRow, ringInside } from "../../ui/press.ts"
 import { GlassFill } from "../../ui/GlassFill"
-import { SearchBar } from "./Search.tsx"
+import { openFindIn } from "../shell/findState.ts"
 
 export { RoomGlyph } from "../group/RoomIcon.tsx"
 
-/** The glass itself, for what stands in the bar's place too (the selection, the search). */
+/** The glass itself, for what stands in the bar's place too (the selection). */
 export const BarGlass = ({
   below,
   children,
@@ -45,18 +44,16 @@ export const TopBar = ({
   pin?: ReactNode
   /** After the actions (a Bot chat's Threads, with one pane). */
   end?: ReactNode
-  /** Search in this conversation: its button, and the field that takes the bar's place. */
+  /** Search in this conversation. */
   search?: { readonly conversationId: string; readonly label: string }
   /** The actions have nothing with one pane. */
   actionsDesktopOnly?: boolean
 }) => {
-  const searching = useUi((u) => search !== undefined && u.search?.conversationId === search.conversationId)
-  if (search && searching) return <SearchBar {...search} />
   return (
     <BarGlass below={pin}>
       {back}
       <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
-      {search ? <SearchBar.Button {...search} /> : null}
+      {search ? <SearchHere {...search} /> : null}
       {actions === null ? null : (
         <div className={cn("flex shrink-0 items-center", actionsDesktopOnly && "max-md:hidden")}>{actions}</div>
       )}
@@ -64,6 +61,11 @@ export const TopBar = ({
     </BarGlass>
   )
 }
+
+/** Finds something in this chat, on the search's page. */
+export const SearchHere = ({ conversationId, label }: { conversationId: string; label: string }) => (
+  <IconButton label={label} icon="search" className="text-ink" onClick={() => openFindIn(conversationId)} />
+)
 
 /** The first thing in a page's top bar: Back with one pane, else the chat list's button. */
 export const BackPill = () => {
@@ -81,7 +83,8 @@ export const BackPill = () => {
 
 /**
  * Who the chat is with, the same in every bar: photo, name, one line under it. All of it is one button: it opens the
- * profile, or the settings of a Group, Room or Bot.
+ * profile, or the settings of a Group, Room or Bot. The heading of the page is around the button, not in it: what is in a
+ * button is only its name to a screen reader.
  */
 export const ChatTitle = (o: {
   avatar: ReactNode
@@ -96,38 +99,46 @@ export const ChatTitle = (o: {
   disabled?: boolean
   className?: string
 }) => (
-  <button
-    type="button"
-    data-chat-title=""
-    disabled={o.disabled}
-    className={cn(
-      "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-ink",
-      pressRow,
-      ringInside,
-      o.className,
-    )}
-    onClick={o.onClick}
-  >
-    <span aria-hidden="true" className="flex shrink-0">
-      {o.avatar}
-    </span>
-    <span className="flex min-w-0 flex-1 flex-col">
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span dir="auto" className="truncate text-name leading-tight font-semibold">
-          {o.name}
+  <>
+    <h1 aria-label={o.name} className="m-0 flex min-w-0 flex-1 text-body font-normal">
+      <button
+        type="button"
+        data-chat-title=""
+        disabled={o.disabled}
+        className={cn(
+          "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-control px-1 text-start text-ink",
+          pressRow,
+          ringInside,
+          o.className,
+        )}
+        onClick={o.onClick}
+      >
+        <span aria-hidden="true" className="flex shrink-0">
+          {o.avatar}
         </span>
-        {o.after}
-      </span>
-      {o.sub ? (
-        <span
-          dir="auto"
-          {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
-          className="block truncate text-meta leading-tight font-normal text-ink-2"
-        >
-          {o.sub}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span dir="auto" className="truncate text-head leading-tight font-semibold">
+              {o.name}
+            </span>
+            {o.after}
+          </span>
+          {o.sub ? (
+            <span
+              // Who is typing is a sentence of mine that starts with a name: the name mustn't turn it around. It is said
+              // by the line outside the button.
+              {...(o.live ? { "aria-hidden": true as const } : { dir: "auto" as const })}
+              className="block truncate text-headsub leading-tight font-normal text-ink-2"
+            >
+              {o.sub}
+            </span>
+          ) : null}
         </span>
-      ) : null}
+        <span className="sr-only">, {o.label}</span>
+      </button>
+    </h1>
+    <span role="status" className="sr-only">
+      {o.live ? o.sub : null}
     </span>
-    <span className="sr-only">, {o.label}</span>
-  </button>
+  </>
 )

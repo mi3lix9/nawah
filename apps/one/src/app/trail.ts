@@ -61,6 +61,14 @@ export const parentOf = (
   }
 }
 
+/** Photos, Pinned or Threads opened from a chat's details: the address of those. `self` may not be in the trail yet. */
+export const beforeInDetails = (trail: ReadonlyArray<string>, side: Side | null, bare: string): string | null => {
+  if (side?._tag !== "media" && side?._tag !== "pins" && side?._tag !== "threads") return null
+  const details = withSide(bare, { _tag: "members" })
+  const before = trail.at(-1) === withSide(bare, side) ? trail.at(-2) : trail.at(-1)
+  return before === details ? details : null
+}
+
 /** Where Group settings was opened from: the last address before it that was in the same Group. */
 export const beforeGroupSettings = (trail: ReadonlyArray<string>, groupId: string): string => {
   const group = groupHref(groupId)

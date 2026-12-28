@@ -5,7 +5,7 @@ import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { NEW, privacyKeyOf, type SettingsAt, type SettingsPage } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useSessionState } from "../../session/provider.tsx"
+import { useSession, useSessionState } from "../../session/provider.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
 import { BlockedPage, PrivacyPage, WhoPage } from "../privacy/PrivacyPages.tsx"
@@ -54,16 +54,18 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
 }
 
 export const SettingsView = ({ at }: { at: SettingsAt | null }) => {
-  const { me, server, myServer } = useSessionState().store
+  const session = useSession()
+  const { store, chats } = useSessionState()
+  const { me, server, myServer } = store
   const page = shownOf(at?.page ?? null)
   // The old Settings › Status page opens My status instead.
   useEffect(() => {
     if (at?.page === "status") openSheet({ _tag: "Status" })
   }, [at?.page])
-  // The app is still starting: a page opened by its address isn't empty meanwhile.
+  // The app is still starting, or it couldn't: a page opened by its address isn't empty meanwhile.
   if (!me)
     return (
-      <Page title={t("tabs.settings")} root state="loading">
+      <Page title={t("tabs.settings")} root state={chats === "failed" ? "failed" : "loading"} onRetry={session.reload}>
         {null}
       </Page>
     )

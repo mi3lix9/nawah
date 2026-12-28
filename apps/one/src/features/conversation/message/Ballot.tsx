@@ -19,7 +19,7 @@ import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Confirm, Icon, useToast } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { applyLive } from "@nawah/client"
-import { useContentWidth } from "./Album.tsx"
+import { useContentWidth } from "./room.ts"
 import { ContentButton } from "./ContentButton.tsx"
 import { filled, Mine } from "./mine.ts"
 

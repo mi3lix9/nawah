@@ -2,6 +2,7 @@ import { haptic } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { Icon, type IconName } from "./Icon.tsx"
 import { press } from "./press.ts"
+import { own } from "./own.tsx"
 import { useRadios } from "./radio.ts"
 
 export interface Segment<V extends string> {
@@ -51,15 +52,15 @@ export function Segmented<V extends string>({
             {...keys}
             {...(tabs ? { role: "tab" as const, "aria-selected": on } : { role: "radio" as const, "aria-checked": on })}
             className={cn(
-              "flex min-h-hit flex-1 items-center justify-center gap-2 rounded-pill px-3 text-center text-sub whitespace-nowrap text-ink",
+              "flex min-h-hit flex-1 items-center justify-center gap-2 rounded-pill px-3 text-center text-choice whitespace-nowrap text-ink",
               press,
               // The line is what tells the picked one apart in dark, where the two greys are close.
               on ? "bg-bg font-semibold ring-1 ring-control ring-inset" : "font-medium",
             )}
           >
             {o.icon ? <Icon name={o.icon} size={18} /> : null}
-            {o.label}
-            {o.count === undefined ? null : <span className="text-meta font-semibold text-muted">{o.count}</span>}
+            {own(o.label)}
+            {o.count === undefined ? null : <span className="text-headsub font-semibold text-muted">{o.count}</span>}
           </button>
         )
       })}

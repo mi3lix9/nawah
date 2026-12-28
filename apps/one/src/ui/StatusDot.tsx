@@ -17,7 +17,7 @@ export function StatusDot({ dot, size = 10 }: { dot: Dot; size?: number }) {
     <span
       role="img"
       aria-label={dotLabel(dot)}
-      className={cn("inline-block rounded-full ring-2 ring-[var(--bg)]", dot === "working" && "animate-pulse")}
+      className={cn("inline-block rounded-full ring-2 ring-bg", dot === "working" && "animate-pulse")}
       style={{ width: size, height: size, background: dotColor[dot] }}
     />
   )

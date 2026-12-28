@@ -8,3 +8,5 @@ export const busyElsewhere = () =>
 export const focusLost = () => document.activeElement === null || document.activeElement === document.body
 /** I am in a message box, or was until it went away. */
 export const writing = () => document.activeElement?.closest("[data-composer]") != null || focusLost()
+/** The keyboard has gone from the composer to something else on the page. */
+export const leftComposer = () => !focusLost() && document.activeElement?.closest("[data-composer]") == null

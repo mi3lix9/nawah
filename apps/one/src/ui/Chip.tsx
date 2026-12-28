@@ -1,5 +1,6 @@
 import { Badge } from "./Badge.tsx"
 import { cn } from "./cn.ts"
+import { own } from "./own.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
 
 /** A filter or a Folder: on or off; without `on`, a small button that does something. 36 to look at, 44 to press. */
@@ -10,6 +11,7 @@ export function Chip({
   icon,
   count,
   countLabel,
+  end,
   quiet = false,
 }: {
   label: string
@@ -19,6 +21,8 @@ export function Chip({
   count?: number
   /** What the count is ("6 unread"). */
   countLabel?: string
+  /** After the word: what a press takes away. */
+  end?: IconName
   /** Off, only its word: a row of tabs. */
   quiet?: boolean
 }) {
@@ -36,8 +40,9 @@ export function Chip({
         )}
       >
         {icon ? <Icon name={icon} size={18} /> : null}
-        {label}
-        {count ? <Badge count={count} label={countLabel ?? String(count)} tone={on ? "accent" : "muted"} /> : null}
+        {own(label)}
+        {end ? <Icon name={end} size={16} /> : null}
+        <Badge shown={!!count} count={count} label={countLabel ?? String(count ?? "")} tone={on ? "accent" : "muted"} />
       </span>
     </button>
   )

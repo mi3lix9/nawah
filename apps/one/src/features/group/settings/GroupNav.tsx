@@ -3,7 +3,7 @@
 import { can, isCapped, isWorkspace } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { goHome, groupSettingsHref, leaveGroupSettings, useAppRoute } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -22,19 +22,21 @@ import {
   SearchPill,
   Section,
   useToast,
+  useRowInSight,
 } from "../../../ui/index.ts"
 import { GroupAvatar } from "../../shell/avatars.tsx"
+import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
 import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
 import { useDeleteGroup } from "../deleted.ts"
 import { MuteSheet, useNotify } from "../MuteSheet.tsx"
 import { useMemberTotal } from "../members.ts"
 import { addWords, memberCount } from "../say.ts"
-import { Loading, Offline } from "./Page.tsx"
+import { Offline, WaitingGroup } from "./Page.tsx"
 import { useRoles } from "../useRoles.ts"
 
 const TILE = cn(
-  "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control bg-bubble px-2 py-2 text-center text-meta font-semibold text-accent-text",
+  "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control bg-bubble px-2 py-2 text-center text-headsub font-semibold text-accent-text",
   press,
 )
 const Face = ({ icon, label }: { icon: IconName; label: string }) => (
@@ -77,17 +79,17 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
   const ready = view !== undefined
   const named = route._tag === "GroupSettings" && route.page !== null
   // The open page's row is in sight, also when a link opened it. Without a page the list starts at its top.
-  useEffect(() => {
-    if (open && named && ready) list.current?.querySelector?.("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
-  }, [open, named, ready])
-  const top: ReactNode = <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} />
+  useRowInSight(list, named && ready ? open : null)
+  const top: ReactNode = (
+    <PageHeader title={t("gs.settings")} onBack={() => leaveGroupSettings(groupId)} end={<MyPhotoButton />} />
+  )
   if (!view)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {top}
-        <div className="flex flex-col gap-2 px-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3">
           <Offline />
-          <Loading />
+          <WaitingGroup groupId={groupId} />
         </div>
       </div>
     )
@@ -184,6 +186,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         title={t("gs.deleteGroupTitle", { name: iso(view.group.name) })}
         text={capped ? t("gs.deleteGroupTextAll") : t("gs.deleteGroupText", { count: people })}
         action={t("gs.deleteGroup")}
+        icon="trash"
         onConfirm={() => void remove(groupId)}
       />
       <Confirm
@@ -192,6 +195,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
         title={t("gs.leaveTitle")}
         text={t("gs.leaveText")}
         action={t("gs.leave")}
+        icon="logout"
         onConfirm={() =>
           session.call("groups.leave", { groupId: view.group.id }).then(goHome, (e: Error) => toast(e.message))
         }

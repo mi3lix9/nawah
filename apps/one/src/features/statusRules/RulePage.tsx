@@ -7,7 +7,19 @@ import { NEW, replace, ruleSetHref, settingsHref } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, Choice, Confirm, Empty, Row, RowGroup, Section, Select, Sheet, useToast } from "../../ui/index.ts"
+import {
+  Button,
+  Choice,
+  Confirm,
+  Empty,
+  Row,
+  RowGroup,
+  Section,
+  Select,
+  Sheet,
+  useInSight,
+  useToast,
+} from "../../ui/index.ts"
 import { EmojiField, NotSaved, Page, Says, useOffline, useSaveSoon } from "../settings/pieces.tsx"
 import { useSaves } from "../settings/save.ts"
 import { useStatusRulesActions } from "./actions.ts"
@@ -168,7 +180,9 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
   const [typed, setTyped] = useState("")
   const base = isNew ? blank : existing
   const rule = base ? edited(base, mine) : null
-  const [tried, setTried] = useState(false)
+  const [tries, setTries] = useState(0)
+  const tried = tries > 0
+  const said = useInSight<HTMLParagraphElement>(tries)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const { soon, cancel } = useSaveSoon((edits: Edits) => {
@@ -197,7 +211,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
   /** A rule of my own, in no set yet: turning it on makes its set. */
   const alone = inNewSet && draft.rules.length === 0 && draft.name === ""
   const turnOn = async () => {
-    setTried(true)
+    setTries((n) => n + 1)
     if (wrong || busy) return
     const r = settled(rule)
     setBusy(true)
@@ -228,7 +242,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
         </b>
       </Says>
       {wrong && (tried || !isNew) ? (
-        <p role="alert" className="m-0 px-3 text-sub wrap-anywhere text-danger">
+        <p ref={said} role="alert" className="m-0 px-3 text-sub wrap-anywhere text-danger">
           {isNew ? wrong : `${wrong} ${t("rules.notYetSaved")}`}
         </p>
       ) : null}
@@ -375,6 +389,7 @@ export const RulePage = ({ setId, ruleId }: { setId: string; ruleId: string }) =
         title={t("rules.deleteRuleTitle")}
         {...(!inNewSet && draft.rules.length === 1 ? { text: t("rules.lastRule") } : {})}
         action={t("rules.delete")}
+        icon="trash"
         onConfirm={() => void remove()}
       />
     </Page>

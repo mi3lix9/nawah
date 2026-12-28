@@ -23,11 +23,14 @@ import { cn, IconButton, type MenuItem, press } from "../../../ui/index.ts"
 import { MenuSurface } from "../../../ui/Menu.tsx"
 import type { Anchor } from "../../../ui/place.ts"
 import { useChannelActions } from "../../channels/data.ts"
-import { EmojiPanel } from "../../stickers/EmojiPanel.tsx"
+import { EmojiPanel } from "../../stickers/EmojiPanelLater.tsx"
 import { sourcesOf } from "../../stickers/source.ts"
 import { usePinActions } from "../pins/actions.ts"
 import type { MessageActions, Pane } from "./actions.ts"
 import { mayDelete, mayHide } from "./may.ts"
+
+/** A point (a right click), not an element. */
+const isPlace = (a: unknown) => typeof (a as { w?: unknown } | null | undefined)?.w === "number"
 
 const WEB = process.env.ONE_PLATFORM === "web"
 
@@ -261,7 +264,7 @@ export const MessageMenu = ({
             aria-pressed={on}
             aria-label={t("body.react", { emoji: e })}
             className={cn(
-              "flex h-12 w-12 min-w-0 items-center justify-center rounded-pill text-page",
+              "flex h-12 w-12 min-w-0 items-center justify-center rounded-pill text-emoji",
               on ? "bg-accent" : "bg-field",
               press,
             )}
@@ -326,8 +329,10 @@ export const MessageMenu = ({
         onPick={pick}
         open={shown}
         still={() => held.current}
-        opener={box}
+        // The button that opened it has the focus back, and so does what was opened from the menu; else the message.
+        opener={isPlace(at?.anchor) ? box : (at?.anchor ?? box)}
         lift={lifts ? content : undefined}
+        onLanded={() => setAway(false)}
         onGone={() => setAway(false)}
         onClose={() => {
           if (!held.current) close()

@@ -14,7 +14,7 @@ import { type Bot, MAX_INSTRUCTIONS, MAX_SOUL, type RuntimeMode, type TemplatePr
 import { type Ref, useEffect, useRef, useState } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Avatar, Button, cn, Field, Icon, type IconName, Skeleton, useRadios } from "../../ui/index.ts"
+import { Avatar, Button, cn, Failed, Field, Icon, type IconName, Skeleton, useRadios } from "../../ui/index.ts"
 import { press } from "../../ui/press.ts"
 import { loadModels, loadProjects, useLoad } from "../agents/data.ts"
 import { AvatarPicker } from "../bot/avatar/AvatarPicker.tsx"
@@ -38,7 +38,7 @@ import {
   Words,
 } from "../bot/settings/parts.tsx"
 import { pickPhoto } from "../settings/photo.ts"
-import { BOT_COLOR, lookOf } from "../shell/avatars.tsx"
+import { BOT_COLOR, useLook } from "../shell/avatars.tsx"
 import { ModelsNote, runSetting } from "./BotFields.tsx"
 import { useAllGroups } from "./parts.tsx"
 import { Shown } from "./TemplateText.tsx"
@@ -136,10 +136,10 @@ export const WhoStep = ({
   dropTemplate,
 }: StepProps & { dropTemplate: () => void }) => {
   const { store } = useSessionState()
-  const loading = useAllGroups()
+  const { loading, failed, retry } = useAllGroups()
   const groups = homeGroupChoices(store)
   // The only Group there is, once they are all here.
-  const only = loading ? null : (onlyChoice(groups)?.group.id ?? null)
+  const only = loading || failed ? null : (onlyChoice(groups)?.group.id ?? null)
   useEffect(() => {
     if (form.kind === "group" && form.homeGroupId === null && only) set({ homeGroupId: only })
   }, [form.kind, only])
@@ -175,6 +175,8 @@ export const WhoStep = ({
             <div role="status" aria-label={t("common.loading")}>
               <Skeleton className="h-14 rounded-card" />
             </div>
+          ) : groups.length === 0 && failed ? (
+            <Failed onRetry={retry} />
           ) : groups.length === 0 ? (
             <Note>{t("newBot.noGroups")}</Note>
           ) : (
@@ -259,7 +261,7 @@ export const NameStep = ({
           bot
           size={88}
           photo={photo ? `data:image/jpeg;base64,${photo}` : templatePhoto}
-          {...lookOf(form.avatar, "follow")}
+          {...useLook(form.avatar, "follow")}
         />
         <div className="min-w-0 flex-1">
           <Field

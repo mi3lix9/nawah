@@ -85,7 +85,8 @@ export const whenWords = (r: StatusRule, places: ReadonlyArray<Place>): string =
     case "place":
       return t("rules.atPlace", { place: placeWords(places, w.placeId) })
     case "between":
-      return `${placeWords(places, w.fromPlaceId)} → ${placeWords(places, w.toPlaceId)}`
+      // One piece, left to right as its arrow, also in an Arabic line.
+      return `\u2066${placeWords(places, w.fromPlaceId)} → ${placeWords(places, w.toPlaceId)}\u2069`
   }
 }
 

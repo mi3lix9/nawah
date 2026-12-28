@@ -1,6 +1,6 @@
 // An open Group's Rooms: its name on top, then its Sections with their Rooms, the Channels linked into it, and under
 // each Room the Threads I follow there. Every row has its menu on a right click, a long press and a button.
-import { can, type GroupView, isCapped, loadThreadList, myRoomPermissions, sameId, threadIsUnread } from "@nawah/client"
+import { can, type GroupView, isCapped, loadThreadList, threadIsUnread } from "@nawah/client"
 import {
   type ChannelLink,
   countsUnread,
@@ -10,9 +10,10 @@ import {
   type RoomWithUnread,
 } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
-import { Link, One } from "one"
+import { Link } from "one"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
+import { useGroupFailed } from "../../app/loads.ts"
 import {
   back,
   groupChannelHref,
@@ -21,12 +22,10 @@ import {
   openConversationId,
   openGroupSettings,
   openThread,
-  replace,
   roomHref,
   useAppRoute,
   withSide,
 } from "../../app/nav.ts"
-import { groupHref } from "../../app/route.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -35,29 +34,32 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   Badge,
   cn,
-  Confirm,
   ContextMenu,
   Empty,
+  Failed,
   Icon,
   IconButton,
   KeepLive,
   Menu,
   type MenuItem,
+  type MenuTitle,
   PageList,
+  pressRow,
   SearchPill,
   Skeleton,
   useToast,
 } from "../../ui/index.ts"
 import { reloadGroup } from "../group/data.ts"
-import { appOrigin } from "../group/origin"
-import { markRoomsRead, useRoomActions } from "../group/roomActions.ts"
+import { markRoomsRead } from "../group/roomActions.ts"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
+import { useRoomMenu } from "../group/RoomMenu.tsx"
 import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
 import { useMemberTotal } from "../group/members.ts"
 import { addWords, memberCount } from "../group/say.ts"
 import { Offline } from "../group/settings/Page.tsx"
 import { SectionSheet } from "../group/SectionSheet.tsx"
 import { useThreadActions } from "../thread/actions.ts"
+import { useThreadMenu } from "../thread/threadMenu.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 import { openFind } from "./findState.ts"
 import { SearchButton } from "./SearchButton.tsx"
@@ -86,11 +88,14 @@ const keep = (items: ReadonlyArray<MenuItem | null | false>): ReadonlyArray<Menu
 /** A row and its menu. The button shows on hover and focus, over the row's end; a finger holds the row. */
 const WithMenu = ({
   name,
+  title,
   items,
   onPick,
   children,
 }: {
   name: string
+  /** Over its items, in cards. */
+  title?: MenuTitle
   items: ReadonlyArray<MenuItem>
   onPick: (value: string) => void
   children: ReactNode
@@ -100,7 +105,7 @@ const WithMenu = ({
   const label = t("gs.optionsFor", { name })
   return (
     <div className="group/row relative px-2">
-      <ContextMenu label={label} items={items} onPick={onPick}>
+      <ContextMenu label={label} title={title} items={items} onPick={onPick}>
         {children}
       </ContextMenu>
       <div
@@ -111,6 +116,7 @@ const WithMenu = ({
       >
         <Menu
           label={label}
+          title={title}
           items={items}
           onPick={onPick}
           open={open}
@@ -122,14 +128,9 @@ const WithMenu = ({
   )
 }
 
-const ROW =
-  "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name transition-colors duration-snappy max-md:min-h-13"
+const ROW = "flex min-h-hit w-full items-center gap-3 rounded-control px-3 text-start text-name max-md:min-h-13"
 const look = (active: boolean, unread: boolean) =>
-  cn(
-    ROW,
-    active ? "bg-selected" : "hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
-    unread ? "font-semibold text-ink" : "text-ink-2",
-  )
+  cn(ROW, pressRow, active && "bg-selected", unread ? "font-semibold text-ink" : "text-ink-2")
 
 /** What is new: "@" when someone means me, else a dot. Said in words too. */
 const News = ({
@@ -141,68 +142,32 @@ const News = ({
   mentioned?: boolean
   /** Muted, or below its level: grey. */
   quiet?: boolean
-}) =>
-  mentioned ? (
-    <Badge mention label={t("common.mentionsYou")} />
-  ) : unread ? (
-    <>
-      <span
-        aria-hidden="true"
-        className={cn("h-2.5 w-2.5 shrink-0 rounded-pill", quiet ? "bg-control" : "bg-accent")}
-      />
-      <span className="sr-only">{t("common.unread")}</span>
-    </>
-  ) : null
+}) => (
+  <Badge
+    shown={mentioned || unread}
+    dot={!mentioned}
+    mention={mentioned}
+    tone={quiet ? "muted" : "accent"}
+    label={t(mentioned ? "common.mentionsYou" : "common.unread")}
+  />
+)
 
 const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread; active: boolean }) => {
-  const session = useSession()
-  const toast = useToast()
-  const act = useRoomActions(view.group.id)
-  const [deleting, setDeleting] = useState(false)
-  /** null: not opened yet, so a long list holds no sheet per Room. */
-  const [muting, setMuting] = useState<boolean | null>(null)
   const { room } = r
-  const notify = useNotify(view.group.id, r)
+  const menu = useRoomMenu(view, r, active)
+  const { notify } = menu
   const muted = notify?.muted === true
   /** New, but at this level, or while it is muted, it doesn't call for me. */
   const calls = countsUnread(r, notify?.level ?? notify?.groupLevel ?? "all", r.mutedUntil, Date.now())
   const href = roomHref(view.group.id, room.id)
-  const manage = can(view.myPermissions, "ManageRooms")
-  const roles = can(view.myPermissions, "ManageRoles")
-  const items = keep([
-    r.unread && { value: "read", label: t("gs.markRead"), icon: "check" },
-    { value: "copy", label: t("gs.copyLink"), icon: "link" },
-    notify && { value: "mute", label: t(muted ? "gs.unmute" : "gs.mute"), icon: muted ? "bell" : "bellOff" },
-    (manage || roles) && { value: "settings", label: t("gs.roomSettings"), icon: "gear", separated: true },
-    roles && { value: "can", label: t("gs.roomCan"), icon: "shield" },
-    manage && view.rooms.length > 1 && { value: "order", label: t("gs.orderRooms"), icon: "bullets" },
-    manage &&
-      view.rooms.length > 1 && {
-        value: "delete",
-        label: t("gs.deleteRoom"),
-        icon: "trash",
-        danger: true,
-        separated: true,
-      },
-  ])
-  const pick = (v: string) => {
-    if (v === "read") markRoomsRead(session, [r])
-    else if (v === "mute") {
-      if (muted) notify?.mute(null)
-      else setMuting(true)
-    } else if (v === "copy")
-      void One.Clipboard.setString(`${appOrigin()}${href}`).then(
-        () => toast(t("gs.linkCopied")),
-        () => toast(t("copyFailed")),
-      )
-    else if (v === "settings") openGroupSettings(view.group.id, "rooms", room.id)
-    else if (v === "can") openGroupSettings(view.group.id, "rooms", room.id, "can")
-    else if (v === "order") openGroupSettings(view.group.id, "rooms")
-    else if (v === "delete") setDeleting(true)
-  }
   return (
     <>
-      <WithMenu name={room.name} items={items} onPick={pick}>
+      <WithMenu
+        name={room.name}
+        title={menu.title}
+        items={[...menu.first, ...menu.admin, ...menu.remove]}
+        onPick={menu.pick}
+      >
         <Link href={href as never} asChild>
           <a
             href={href}
@@ -227,20 +192,7 @@ const RoomRow = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnread;
           </a>
         </Link>
       </WithMenu>
-      {muting === null ? null : (
-        <MuteSheet groupId={view.group.id} room={r} open={muting} onClose={() => setMuting(false)} />
-      )}
-      <Confirm
-        open={deleting}
-        onClose={() => setDeleting(false)}
-        title={t("gs.deleteRoomTitle", { name: room.name })}
-        text={t("gs.deleteRoomText")}
-        action={t("gs.deleteRoom")}
-        onConfirm={() => {
-          if (active) void replace(groupHref(view.group.id))
-          void act.deleteRoom(room.id)
-        }}
-      />
+      {menu.sheets}
     </>
   )
 })
@@ -250,6 +202,7 @@ const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnr
   const session = useSession()
   const { store } = useSessionState()
   const act = useThreadActions()
+  const threadMenu = useThreadMenu()
   const current = useUi((u) => u.threadRootId)
   const conversationId = r.room.conversationId as string
   useEffect(() => void loadThreads(session, conversationId), [session, conversationId])
@@ -258,7 +211,6 @@ const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnr
   )
   if (all.length === 0) return null
   const rest = all.length - Math.min(all.length, THREADS)
-  const moderates = can(myRoomPermissions(store, r.room.id), "ManageThreads")
   const open = (m: ChatMessage) => {
     act.markRead(m.id)
     if (active) openThread(m.id)
@@ -269,25 +221,10 @@ const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnr
     <ul aria-label={t("threads.of", { room: r.room.name })} className="m-0 list-none p-0">
       {all.slice(0, THREADS).map((m) => {
         const fresh = threadIsUnread(store, m.id)
-        const mine = moderates || sameId(m.authorId, store.me?.person.id)
-        const items = keep([
-          fresh && { value: "read", label: t("gs.markRead"), icon: "check" },
-          { value: "leave", label: t("gs.unfollow"), icon: "bellOff" },
-          mine && { value: "close", label: t("gs.closeThread"), icon: "lock", separated: true },
-          mine && { value: "delete", label: t("gs.deleteThread"), icon: "trash", danger: true },
-        ])
+        const menu = threadMenu(m, (side) => void navigate(withSide(roomHref(view.group.id, r.room.id), side)))
         return (
           <li key={m.id}>
-            <WithMenu
-              name={act.name(m)}
-              items={items}
-              onPick={(v) => {
-                if (v === "read") act.markRead(m.id)
-                else if (v === "leave") void act.follow(m.id, false)
-                else if (v === "close") void act.setClosed(m.id, true)
-                else if (v === "delete") act.askDelete(m.id)
-              }}
-            >
+            <WithMenu name={menu.title.name} title={menu.title} items={menu.items} onPick={menu.pick}>
               <button
                 type="button"
                 aria-current={current === m.id ? "true" : undefined}
@@ -492,8 +429,11 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const unread = view.rooms.filter((r) => r.unread)
   const groupId = view.group.id
   /** Too narrow for the name and two buttons: Search is in the menu. */
-  const { listWidth } = useLayout()
-  const slim = !single && listWidth < 340
+  const { listWidth, size } = useLayout()
+  // A column of its own beside the list (xlarge) is narrow whatever the list is.
+  const slim = size === "xlarge" || listWidth < 360
+  /** Beside the strip in a narrow list: a smaller photo, so that the line under the name fits. */
+  const tight = size !== "xlarge" && !single && listWidth < 320
   const items = keep([
     slim && { value: "search", label: t("list.search"), icon: "search" },
     invites && { value: "invite", label: addWords(store), icon: "userPlus" },
@@ -523,6 +463,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
     else if (v === "order") openGroupSettings(groupId, "rooms")
   }
   const settings = groupSettingsHref(groupId)
+  // Beside a Room that one has the heading of the page.
+  const Title = single ? "h1" : "h2"
   return (
     <header className="flex shrink-0 items-center gap-1 px-2 py-2">
       {/* Beside a conversation the way back is the strip's, or the list is there too. */}
@@ -530,17 +472,20 @@ const GroupHead = ({ view }: { view: GroupView }) => {
       <Link href={settings as never} asChild>
         <a
           href={settings}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-control px-1 text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]"
+          className={cn(
+            "flex min-h-12 min-w-0 flex-1 items-center rounded-control px-1 text-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]",
+            tight ? "gap-2" : "gap-3",
+          )}
         >
-          <GroupAvatar group={view.group} size={40} />
+          <GroupAvatar group={view.group} size={tight ? 32 : 40} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-0.5">
-              <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+              <Title dir="auto" className="m-0 min-w-0 truncate text-head leading-tight font-semibold">
                 {view.group.name}
-              </h1>
+              </Title>
               <Icon name="chevronRight" size={16} className="text-muted rtl:-scale-x-100" />
             </span>
-            <span className="block truncate text-meta text-muted">
+            <span className="block truncate text-headsub text-muted">
               {total === null
                 ? ""
                 : isCapped(view)
@@ -564,21 +509,48 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   )
 }
 
-const RoomsBack = () =>
-  useMobile() ? <IconButton label={t("common.backToChats")} icon="back" className="-m-2" onClick={back} /> : null
-
 const WIDTHS = ["w-1/2", "w-2/3", "w-2/5", "w-3/5"]
 
 export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   const view = useSessionState().store.groups[groupId]
   if (view) return <Rooms key={groupId} view={view} />
+  return <NoRoomsYet groupId={groupId} />
+}
+
+/** The Group isn't here: its Rooms are on their way, or they didn't load. Its name is known from the chat list. */
+const NoRoomsYet = ({ groupId }: { groupId: string }) => {
+  const single = useMobile()
+  const { store } = useSessionState()
+  const { failed, retry } = useGroupFailed(groupId)
+  const group = store.home.flatMap((r) => (r.type === "group" && r.group.id === groupId ? [r.group] : []))[0]
   return (
-    <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
-      <RoomsBack />
-      <Offline />
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
-      ))}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-1 px-2 py-2">
+        {single ? <IconButton label={t("common.backToChats")} icon="back" onClick={back} /> : null}
+        <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-1">
+          {group ? (
+            <>
+              <GroupAvatar group={group} size={40} />
+              <h1 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
+                {group.name}
+              </h1>
+            </>
+          ) : null}
+        </div>
+        <SearchButton />
+      </header>
+      <div className="px-3">
+        <Offline />
+      </div>
+      {failed ? (
+        <Failed title={t("gs.roomsFailed")} onRetry={retry} />
+      ) : (
+        <div role="status" aria-label={t("gs.roomsLoading")} className="flex flex-col gap-5 p-5">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <Skeleton key={i} className={cn("h-4", WIDTHS[i % WIDTHS.length])} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }

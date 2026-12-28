@@ -15,13 +15,14 @@ import {
   templateKey,
   type TemplatePlace,
 } from "@nawah/client"
-import type { TemplatePreview, TemplateRef } from "@nawah/contracts"
+import { type TemplatePreview, TemplateRef } from "@nawah/contracts"
+import { Schema } from "effect"
 import { useEffect, useRef, useState } from "react"
 import { conversationHref, goHome, navigate, roomHref } from "../../app/nav.ts"
 import { getUi, type NewBotPage, openSheet, type Sheet, setDraft } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Skeleton, useToast } from "../../ui/index.ts"
+import { cn, Empty, Skeleton, useToast } from "../../ui/index.ts"
 import { deviceZone } from "../agents/data.ts"
 import { anyAvatar } from "../bot/avatar/AvatarPicker.tsx"
 import { Note, Page, SmallButton } from "../bot/settings/parts.tsx"
@@ -32,6 +33,8 @@ import { Gallery, LinkPage, useGallery } from "./Gallery.tsx"
 import { usePageFocus, Window } from "./parts.tsx"
 import { Preview, ReadPage } from "./Preview.tsx"
 import { ComputerStep, JobStep, NameStep, WhoStep } from "./Steps.tsx"
+
+const isRef = Schema.is(TemplateRef)
 
 type NewBotSheet = Extract<Sheet, { _tag: "NewBot" }>
 
@@ -77,7 +80,9 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
   /** What was picked to make the Bot from, exactly as it was shown. */
   const [template, setTemplate] = useState<TemplatePreview | null>(null)
   /** Templates as they were last shown, by key. */
-  const [previews, setPreviews] = useState<Readonly<Record<string, TemplatePreview | { readonly error: string }>>>({})
+  const [previews, setPreviews] = useState<
+    Readonly<Record<string, TemplatePreview | "gone" | { readonly error: string }>>
+  >({})
   /** Previews that came with their content (a link, a file, a newer version): not asked for again. */
   const given = useRef(new Set<string>())
   /** The one that turned out to be another version when the Bot was made. */
@@ -101,11 +106,14 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
 
   const load = (ref: TemplateRef) => {
     const key = templateKey(ref)
+    // Not an address of a template: the server wouldn't take it, however often it is asked.
+    if (!isRef(ref)) return setPreviews((p) => ({ ...p, [key]: "gone" }))
     session
       .run((call) => loadTemplate(call, ref))
       .then(
         (got) => setPreviews((p) => ({ ...p, [key]: got })),
-        (e: Error) => setPreviews((p) => ({ ...p, [key]: { error: e.message } })),
+        (e: Error & { _tag?: string }) =>
+          setPreviews((p) => ({ ...p, [key]: e._tag === "NotFound" ? "gone" : { error: e.message } })),
       )
   }
   const open = (ref: TemplateRef) => {
@@ -130,7 +138,7 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
   useEffect(() => {
     if (ref && key && previews[key] === undefined && !given.current.has(key)) load(ref)
   }, [key, loaded === undefined])
-  const preview = loaded && !("error" in loaded) ? loaded : null
+  const preview = loaded && loaded !== "gone" && !("error" in loaded) ? loaded : null
 
   /** From the preview on: what it does is known, so who it is for comes next. */
   const use = (picked: TemplatePreview) => {
@@ -267,7 +275,9 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
         <LinkPage open={show} titleRef={titleRef} />
       ) : preview === null ? (
         <Page>
-          {loaded && "error" in loaded ? (
+          {loaded === "gone" ? (
+            <Empty icon="search" title={t("gal.gone")} text={t("gal.goneText")} />
+          ) : loaded && "error" in loaded ? (
             <Note action={<SmallButton onClick={() => load(page.ref)}>{t("bs.retry")}</SmallButton>}>
               {t("gal.cantOpen")} <span dir="auto">{loaded.error}</span>
             </Note>

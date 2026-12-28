@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { launch, newTab, type Look, type Tab } from "./browser.ts"
 import { howOf, type Line, lines } from "./inventory.ts"
-import { HEIGHTS, MODES } from "./sizes.ts"
+import { HEIGHTS, LARGE, MODES } from "./sizes.ts"
 import { axe, go, settle, until } from "./steps.ts"
 
 const { values: o } = parseArgs({
@@ -63,8 +63,10 @@ const look = async (
   for (const l of looks) {
     if (l !== looks[0]) {
       await tab.media(l)
-      await settle(tab, 1000)
+      await settle(tab, 5000)
     }
+    // On a busy machine a page with reduced motion is drawn in parts at first.
+    if (l.mode === "reduced") await Bun.sleep(300)
     await tab.shot(picture(l))
     const found: Found = {}
     all.push(found)
@@ -124,6 +126,7 @@ for (const line of await lines()) {
       const width = Number(size)
       const height = HEIGHTS[width] ?? 1024
       const modes = pick(o.mode, MODES).filter((mode) => {
+        if (mode === LARGE.mode && !LARGE.widths.some((w) => w === width)) return false
         const cell = { id: line.id, state, size: `${width}x${height}`, mode }
         if (done.has(keyOf(cell))) return false
         if (!line.only || line.only.includes(width)) return true

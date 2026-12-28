@@ -53,7 +53,7 @@ export const FormatBar = ({
         type="button"
         {...(web ? { title: x.key ? `${t(x.label)} (${shortcut(x.key)})` : t(x.label) } : {})}
         className={cn(
-          "flex min-h-13 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-control px-1 text-tiny font-medium hover:bg-selected",
+          "flex min-h-13 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-control px-1 text-label font-medium hover:bg-selected",
           press,
         )}
         onMouseDown={keepFocus}

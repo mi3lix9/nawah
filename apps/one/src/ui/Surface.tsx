@@ -18,6 +18,7 @@ import { useNoticePlace } from "./noticePlace.ts"
 import { NOTICE, Notices, useNotices } from "./Notices.tsx"
 import { type Anchor, anchorOf, liftTo, place, type Placed } from "./place.ts"
 import { useSheetDrag } from "./sheetDrag.ts"
+import { useKeyScroll } from "./useKeyScroll.ts"
 import { word } from "./words.ts"
 
 export interface SurfaceProps {
@@ -32,6 +33,8 @@ export interface SurfaceProps {
   readonly opener?: unknown
   /** With one pane: what was pressed, drawn again where it is, sharp over the blurred page and clear of the sheet. */
   readonly lift?: ReactNode
+  /** What was lifted is back in its place, which is before the sheet has left: show it there again. */
+  readonly onLanded?: (() => void) | undefined
   /** It has left the screen. */
   readonly onGone?: (() => void) | undefined
   readonly side?: "top" | "bottom" | undefined
@@ -163,14 +166,18 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   }, [slides, p.sizeKey, p.open])
 
   useLayoutEffect(() => {
-    if (!beside || !p.open) return setPlaced(null)
+    // On its way out it stays where it is.
+    if (!p.open) return
+    if (!beside) return setPlaced(null)
     const at = isAnchor(p.anchor) ? p.anchor : anchorOf(openerOf(p.anchor))
     const el = anchorOf(box.current)
+    const own = box.current as { readonly offsetWidth?: number; readonly offsetHeight?: number } | null
     const inner = body.current
-    // Its own size: neither the scale it is growing through nor what it was cut to last time.
+    // Its own size: neither the scale it is growing through nor what it was cut to last time. The browser knows it without
+    // the scale, which may not be drawn yet.
     const size = {
-      w: el.w / scale.get(),
-      h: el.h / scale.get() + (inner ? inner.scrollHeight - inner.clientHeight : 0),
+      w: own?.offsetWidth ?? el.w / scale.get(),
+      h: (own?.offsetHeight ?? el.h / scale.get()) + (inner ? inner.scrollHeight - inner.clientHeight : 0),
     }
     setPlaced(
       place(at, size, { w: win.width, h: win.height - keys, keep: room }, { rtl, side: p.side, align: p.align }),
@@ -182,7 +189,12 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     const at = lifted ?? anchorOf(opener)
     const to = liftTo(at, win.height - height.current - room)
     setLifted({ ...at, maxHeight: to.maxHeight })
-    void spring(rise, p.open ? to.top - at.y : 0, snappy)
+    void spring(rise, p.open ? to.top - at.y : 0, snappy).then((there) => {
+      // The copy goes as soon as it lies on the real one: what opens next may slide over that.
+      if (!there || p.open || live.current.open) return
+      setLifted(null)
+      live.current.onLanded?.()
+    })
   }, [lifts, p.open, p.sizeKey, win.height, room])
 
   useLayoutEffect(() => (p.open ? enter(box.current, opener, p.had) : undefined), [p.open])
@@ -200,6 +212,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   })
 
   const bodyRef = useRefs(body, drag.body)
+  useKeyScroll(body, p.open)
 
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
@@ -306,7 +319,7 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
               ref={bodyRef}
               // `flex-auto`, not `flex-1`: its basis is 0, and Android gives a sheet as tall as its content none.
               className={cn(
-                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
+                "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain focus-visible:-outline-offset-2",
                 docked && p.foot == null && !typing && "pb-[env(safe-area-inset-bottom)]",
               )}
             >

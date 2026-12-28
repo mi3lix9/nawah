@@ -11,24 +11,13 @@
     Inter, "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
     "Geeza Pro", Tahoma, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  /* shadcn radii from --radius (@nawah/ui tokens.css): rounded-sm 6, md 8, lg 10, xl 14. */
+  /* shadcn's small radius from --radius (@nawah/ui tokens.css): rounded-sm 6. */
   --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
 }
 
 html,
 body {
   height: 100%;
-}
-
-/* Phone type scale: one step up from the desktop's, as Telegram and WhatsApp read on a phone held at arm's length.
-   Tailwind's text-xs / text-sm / text-base read these, so every row, sheet and settings page follows. */
-:where([data-panes="1"]) {
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-base: 1.0625rem;
 }
 
 /* The app is one window: only its panes scroll. The shell root (old web: #app) clips with `overflow-clip`: panes may
@@ -48,6 +37,11 @@ body {
 }
 :root[dir="rtl"] [dir="auto"]:not([data-bubble], [data-bubble] *, .md-editor, .text-center *) {
   text-align: right;
+}
+
+/* A hint that is longer than its field ends in "…". */
+input:placeholder-shown {
+  text-overflow: ellipsis;
 }
 
 /* Native feel: UI chrome isn't selectable. Opt back in with `select-text` (message text, profiles); fields stay editable. */
@@ -124,7 +118,8 @@ button:not(:disabled) {
 }
 /* More text than fits: what scrolled away fades at the top. */
 .md-editor-more {
-  mask-image: linear-gradient(transparent, var(--ink) 22px);
+  /* The top padding stays empty: it would show the lower half of the line above. */
+  mask-image: linear-gradient(transparent 10px, var(--ink) 20px);
 }
 /* Past what one message holds. */
 .md-over {
@@ -161,6 +156,11 @@ button:not(:disabled) {
   color: var(--mention);
   background: var(--accent-soft);
   border-radius: 4px;
+}
+/* Looks like a mention and names nobody: plain words. Both classes, so it wins over .md-mention. */
+.md-mention.md-unknown {
+  color: inherit;
+  background: none;
 }
 .md-hashtag,
 .md-skill {
@@ -214,6 +214,22 @@ button:not(:disabled) {
 .talk-fade {
   mask-image: linear-gradient(to bottom, transparent 4px, #000 72px);
 }
+/* One cuts off what a list draws outside its rows, where a row on its way is for a moment (features/conversation/glide.ts).
+   Below them it may go as far as the list's own room under the last one: further, it would make the page longer, and the
+   list would go to that end. */
+.talk-fade [style*="overflow: clip"] {
+  overflow-clip-margin: var(--under, 0px);
+}
+.talk-fade [style*="overflow: clip"]:has([data-gliding="up"]) {
+  overflow-clip-margin: 100vh;
+}
+.talk-fade [data-one-list-key]:has(> [data-gliding], [data-arriving]) {
+  clip-path: none !important;
+}
+/* The buttons beside a message wait where it will be: seen before, they would lie on its words as it comes. */
+[data-one-list-key]:has([data-arriving]) [data-beside] {
+  opacity: 0;
+}
 /* The bar and the composer lie right over text: more of the page's color than the lists' glass. */
 [data-topbar].glass,
 .talk-foot .glass {
@@ -237,7 +253,7 @@ button:not(:disabled) {
   outline: 3px solid var(--accent-text);
   outline-offset: 2px;
 }
-/* features/conversation/message/atRest.ts */
+/* motion/atRest.ts */
 .at-rest {
   transform: none !important;
   opacity: 1 !important;
@@ -278,13 +294,8 @@ button:not(:disabled) {
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------
-   Brief and quiet: short ease-out, small distances, content fades rather than travels, nothing
-   overshoots. Reduce Motion turns it off. */
-:root {
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --dur-1: 120ms;
-  --dur-2: 200ms;
-}
+   Brief and quiet: small distances, content fades rather than travels, on the `snappy` spring. Reduce Motion turns it
+   off. */
 
 /* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
 @keyframes enter-rise {
@@ -300,14 +311,14 @@ button:not(:disabled) {
   }
 }
 .enter-rise {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 dialog[open],
 [role="dialog"] {
-  animation: enter-pop var(--dur-2) var(--ease-out) both;
+  animation: enter-pop var(--spring-snappy-time) var(--spring-snappy) both;
 }
 .fixed[role="status"][aria-live] {
-  animation: enter-rise var(--dur-2) var(--ease-out) both;
+  animation: enter-rise var(--spring-snappy-time) var(--spring-snappy) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -315,8 +326,8 @@ dialog[open],
   *::before,
   *::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    /* None at all: with any time, however short, everything that changes shows its old state for one more frame. */
+    transition-property: none !important;
   }
 }
 
@@ -366,7 +377,7 @@ dialog[open],
   }
 }
 .turn-caret > :last-child > :not(ul, ol, pre, div):last-child::after,
-.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child::after {
+.turn-caret > :last-child > :is(ul, ol):last-child > li:last-child > :last-child > :last-child::after {
   content: "";
   display: inline-block;
   width: 0.5em;

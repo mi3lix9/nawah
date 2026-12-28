@@ -108,7 +108,7 @@ export const usePhotos = (o: {
         })}
         <button
           type="button"
-          className="flex aspect-square flex-col items-center justify-center gap-1 bg-field p-1 text-center text-tiny font-semibold text-accent-text focus-visible:-outline-offset-2"
+          className="flex aspect-square flex-col items-center justify-center gap-1 bg-field p-1 text-center text-label font-semibold text-accent-text focus-visible:-outline-offset-2"
           onClick={o.onBrowse}
         >
           <Icon name="image" size={24} />

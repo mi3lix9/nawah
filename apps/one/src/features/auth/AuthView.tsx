@@ -79,6 +79,8 @@ const Page = ({ s }: { s: Start }) => {
           kind={s.linked!.kind}
           view={s.preview}
           onJoin={() => s.open("sign-up", { accepted: true })}
+          // A link opens this page first: Back leaves the invite for the server's own start.
+          onBack={s.forget}
           line={line}
         />
       )

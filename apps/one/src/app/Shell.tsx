@@ -4,17 +4,25 @@
 // what is open (./nav.ts); the panes only follow it.
 import { homeGroupId, isWorkspace } from "@nawah/client"
 import { router, Slot } from "one"
-import { type ReactNode, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  type ReactNode,
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { LiveRegion } from "../features/announce/LiveRegion.tsx"
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
-import { isBotThreads } from "../features/bot/mode.ts"
+import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
-import { ChannelSide } from "../features/channels/ChannelSide.tsx"
-import { MemberCard, MembersPanel } from "../features/conversation/MembersPanel.tsx"
+import { Details } from "../features/conversation/Details.tsx"
+import { MemberCard } from "../features/conversation/MembersPanel.tsx"
 import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
-import { SharedMediaPage } from "../features/media/SharedMediaPage.tsx"
 import { chatWith } from "../features/profile/chat.ts"
-import { SheetHost } from "../features/group/SheetHost.tsx"
 import { PushAgent } from "../features/settings/push.ts"
 import { ListPane } from "../features/shell/ListPane.tsx"
 import { PaneResize } from "../features/shell/PaneResize.tsx"
@@ -26,9 +34,12 @@ import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { ThreadPanel } from "../features/thread/ThreadPanel.tsx"
 import { ThreadsPanel } from "../features/thread/threads.tsx"
 import { t } from "../i18n.ts"
+import { reducedMotion } from "../motion/index.ts"
+import { fadeMs } from "@nawah/ui/tokens"
 import { useSessionState } from "../session/provider.tsx"
 import { cn } from "../ui/index.ts"
 import { bindBack, bindHistory } from "./bindBack"
+import { later, loadTheRest } from "./later.tsx"
 import { MAX_LIST, MIN_LIST, MIN_SIDE, useLayout } from "./layout.ts"
 import { useGroupLoad } from "./loads.ts"
 import {
@@ -56,20 +67,46 @@ import { usePaneMotion } from "./usePaneMotion.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 
-/** With one pane, a page that opens with a slide is drawn once the slide is nearly there (`smooth` is 90% there after 247 ms):
- *  Android runs this on the thread that draws, and a long task would freeze the movement. */
-const SETTLING = 220
+const ChannelSide = later(() => import("../features/channels/ChannelSide.tsx").then((m) => m.ChannelSide))
+const SharedMediaPage = later(() => import("../features/media/SharedMediaPage.tsx").then((m) => m.SharedMediaPage))
+const AllSheets = later(() => import("../features/group/SheetHost.tsx").then((m) => m.SheetHost))
+/** From the first sheet on, it stays: they leave with a movement of their own. */
+const SheetHost = () => {
+  const asked = useUi((u) => u.sheet !== null || u.newOpen)
+  const [some, setSome] = useState(asked)
+  if (asked && !some) setSome(true)
+  return some ? <AllSheets /> : null
+}
+/** The first screen stands and what it asked for has come. */
+const QUIET = 2500
 
-/** Whether what `key` names may be drawn now. */
+/** With one pane, a page that opens with a slide. On the web the browser plays the slide by itself (./glide.web.ts), so the page
+ *  is drawn as soon as that has begun; when it only fades, once it is there. Natively both run on the one thread: it is
+ *  drawn when the slide is nearly there (`smooth` is 90% there after 247 ms), or a long task would freeze the movement. */
+const SETTLING = 220
+/** Calls `ready` when the page may be drawn; returns how to call that off. */
+const whenSettled = (ready: () => void) => {
+  if (!web || reducedMotion()) {
+    const timer = setTimeout(ready, web ? fadeMs : SETTLING)
+    return () => clearTimeout(timer)
+  }
+  // The first frame hands the slide over; from the second on the page can take its time.
+  let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(ready)))
+  return () => cancelAnimationFrame(frame)
+}
+
+/** Whether what `key` names may be drawn now; without a key, whether what the closing pane keeps was drawn: a page that
+ *  turns back before it was isn't drawn on its way out. */
 const useSettled = (key: string | null, moving: boolean) => {
   const [ready, setReady] = useState(key)
+  const drawn = useRef(false)
   useEffect(() => {
     if (ready === key) return
     if (key === null || !moving) return setReady(key)
-    const timer = setTimeout(() => startTransition(() => setReady(key)), SETTLING)
-    return () => clearTimeout(timer)
+    return whenSettled(() => startTransition(() => setReady(key)))
   }, [ready, key, moving])
-  return ready === key || !moving
+  if (key !== null) drawn.current = ready === key || !moving
+  return drawn.current
 }
 
 /** What a closing pane still shows until it is gone. */
@@ -128,7 +165,7 @@ const SidePane = ({
     case "pins":
       return conversationId ? <PinsPanel /> : null
     case "members":
-      return conversationId ? <MembersPanel conversationId={conversationId} /> : null
+      return conversationId ? <Details conversationId={conversationId} /> : null
     case "media":
       return conversationId ? <SharedMediaPage key={conversationId} conversationId={conversationId} /> : null
     case "channel":
@@ -172,6 +209,11 @@ export const Shell = () => {
   )
   const { boxes, top, strip, closed, canDock, displaced } = placed
   const narrow = placed.mainWidth < NARROW
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadTheRest(), QUIET)
+    return () => clearTimeout(timer)
+  }, [])
 
   // ── where we are ──
   const drawn = useRef(false)
@@ -265,7 +307,10 @@ export const Shell = () => {
 
   // ── what each pane holds ──
   const shownSide: Side | null = want.side ? side : boxes.side.shown ? { _tag: "members" } : null
-  const pageKept = useKept<Page>(page, moving)
+  // Beside the list a page takes the other's place without a movement. It is built while the old one still stands, in
+  // pieces between the frames, and the pressed row is marked at once.
+  const next = useDeferredValue(page)
+  const pageKept = useKept<Page>(single || page === null || next === null ? page : next, moving)
   const sideKept = useKept<Side>(shownSide, moving)
   const roomsNow = useMemo(
     () => (want.rooms && open.rooms && groupId !== null ? { group: groupId } : null),
@@ -305,7 +350,7 @@ export const Shell = () => {
               strip={strip}
               closed={closed}
               width={layout.listWidth}
-              settingsOf={settings && !single ? groupId : null}
+              settingsOf={settings && !single && !finding ? groupId : null}
             />
           </Pane>
           <Pane
@@ -322,15 +367,15 @@ export const Shell = () => {
             ground={pageKept?.kind === "pane" && single ? "glass" : onCard(pageKept) ? "page" : "none"}
             grip={single && boxes.main.shown && top === "main"}
           >
-            {pageKept && (page === null || pageReady) ? (
+            {pageKept && pageReady ? (
               <PageFrame key={pageKept.key} card={onCard(pageKept) && !(pageKept.kind === "pane" && single)}>
                 {pageKept.node}
               </PageFrame>
-            ) : page?.kind === "chat" ? (
+            ) : pageKept?.kind === "chat" ? (
               // The slide carries the chat's name; its messages come as it lands.
               <TopBar
                 back={<BackPill />}
-                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{page.title}</h1>}
+                title={<h1 className="m-0 min-w-0 flex-1 truncate ps-3 text-name font-semibold">{pageKept.title}</h1>}
                 actions={null}
               />
             ) : null}
@@ -342,7 +387,7 @@ export const Shell = () => {
             ground={sideKept?._tag === "thread" && !sideKept.pins && !teamRun ? "none" : "glass"}
             grip={single && boxes.side.shown && top === "side"}
           >
-            {sideKept && (shownSide === null || sideReady) ? (
+            {sideKept && sideReady ? (
               <SidePane
                 side={sideKept}
                 conversationId={conversationId ?? (route._tag === "Person" ? chatWith(store, route.personId) : null)}
@@ -377,6 +422,7 @@ export const Shell = () => {
         <Outbox />
         <SheetHost />
         <PushAgent />
+        <LiveRegion />
         <StoryHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />
@@ -391,7 +437,7 @@ const sideLabel = (side: Side | null) =>
     : side?._tag === "media"
       ? t("media.shared")
       : side?._tag === "members"
-        ? t("members.title")
+        ? t("details.title")
         : side?._tag === "pins"
           ? t("pins.titleBare")
           : side?._tag === "threads"

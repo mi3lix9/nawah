@@ -6,6 +6,9 @@ import {
   channelOfConversation,
   charsLeft,
   directory,
+  groupMentionHandles,
+  highlightMarkdown,
+  rolesOf,
   emojiSuggestions,
   type Format,
   insertAt,
@@ -16,6 +19,7 @@ import {
   pushRecent,
   resolveStickers,
   roomOfConversation,
+  groupOfConversation,
   splitLong,
   stickerLibrary,
   type Store,
@@ -23,7 +27,8 @@ import {
   tClient,
   whoOf,
 } from "@nawah/client"
-import { MAX_BODY, type Sticker } from "@nawah/contracts"
+import { openGroupSettings } from "../../app/nav.ts"
+import { type GroupId, MAX_BODY, type RoomWithUnread, type Sticker } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
@@ -33,9 +38,10 @@ import { t } from "../../i18n.ts"
 import { haptic } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Check, cn, Icon, IconButton, press, Sheet, useDismiss } from "../../ui/index.ts"
+import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
 import { GlassFill } from "../../ui/GlassFill"
 import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
-import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
+import { EmojiPanel } from "../stickers/EmojiPanelLater.tsx"
 import { StickerButton } from "../stickers/Sticker.tsx"
 import { PermissionSheet } from "./attach/PermissionSheet.tsx"
 import { useAdding } from "./attach/useAdding.tsx"
@@ -43,6 +49,7 @@ import { release } from "./attach/release" // no extension: the platform file wi
 import { dropVoice, KeptPill, RecordingPill, useVoice, VoiceButton } from "./attach/Voice.tsx"
 import type { Mark, Sel } from "./composer/editing.ts"
 import { launch } from "./composer/flight.ts"
+import { Ground, type PillRaise, Raising, usePillRaise } from "./composer/raise.tsx"
 import "./composer/keyboardRoom" // no extension: the platform file wins
 import { LinkRow } from "./composer/LinkRow.tsx"
 import { LiveEditor } from "./composer/LiveEditor"
@@ -112,40 +119,50 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
 }
 
 /** At the top of the pill: what is being changed, what it replies to, that it starts a Thread, a link's preview. */
-const Rows = ({ draftKey, store }: { draftKey: string; store: Store }) => {
+const Rows = ({ draftKey, store, by: raise }: { draftKey: string; store: Store; by: PillRaise }) => {
   const replyId = useUi((u) => u.replyingTo[draftKey])
   const starting = useUi((u) => u.startingThread === draftKey)
   const editing = useUi((u) => u.editing !== null && editKey(u.editing.messageId) === draftKey)
-  if (editing) return <PillRow icon="edit" title={t("talk.editing")} />
+  if (editing)
+    return (
+      <Raising by={raise} more={null}>
+        <PillRow icon="edit" title={t("talk.editing")} />
+      </Raising>
+    )
   const q = replyId ? findMessage(store, replyId) : undefined
   const by = q ? whoOf(directory(store), q.authorId) : null
+  const rows =
+    starting || replyId ? (
+      <>
+        {starting ? (
+          <PillRow
+            data-starting-thread=""
+            icon="thread"
+            title={t("threads.starting")}
+            sub={t("threads.startingSub")}
+            close={t("threads.cancelStart")}
+            onClose={() => setUi({ startingThread: null })}
+          />
+        ) : null}
+        {replyId ? (
+          <PillRow
+            icon="reply"
+            title={
+              by
+                ? t("write.replyTo", { name: by.id === store.me?.person.id ? t("talk.you") : by.name })
+                : t("replyingToMessage")
+            }
+            sub={q ? oneLine(q.deletedAt === null ? messageText(q) : "") || tClient("message.deleted") : null}
+            close={t("composer.cancelReply")}
+            onClose={() => setReplyTo(draftKey, null)}
+          />
+        ) : null}
+      </>
+    ) : null
   return (
-    <>
-      {starting ? (
-        <PillRow
-          data-starting-thread=""
-          icon="thread"
-          title={t("threads.starting")}
-          sub={t("threads.startingSub")}
-          close={t("threads.cancelStart")}
-          onClose={() => setUi({ startingThread: null })}
-        />
-      ) : null}
-      {replyId ? (
-        <PillRow
-          icon="reply"
-          title={
-            by
-              ? t("write.replyTo", { name: by.id === store.me?.person.id ? t("talk.you") : by.name })
-              : t("replyingToMessage")
-          }
-          sub={q ? oneLine(q.deletedAt === null ? messageText(q) : "") || tClient("message.deleted") : null}
-          close={t("composer.cancelReply")}
-          onClose={() => setReplyTo(draftKey, null)}
-        />
-      ) : null}
-      <LinkRow draftKey={draftKey} />
-    </>
+    <Raising by={raise} more={<LinkRow draftKey={draftKey} />}>
+      {rows}
+    </Raising>
   )
 }
 
@@ -168,24 +185,84 @@ const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode 
   )
 }
 
+/** Only read here: at least I can say how much it tells me. */
+const RoomMute = ({ conversationId }: { conversationId: string }) => {
+  const at = groupOfConversation(useSessionState().store, conversationId)
+  return at ? <MuteButton groupId={at.view.group.id} room={at.room} /> : null
+}
+const MuteButton = ({ groupId, room }: { groupId: GroupId; room: RoomWithUnread }) => {
+  const notify = useNotify(groupId, room)
+  const [asking, setAsking] = useState(false)
+  if (!notify) return null
+  return (
+    <>
+      <Button className="shrink-0" onClick={() => (notify.muted ? notify.mute(null) : setAsking(true))}>
+        {t(notify.muted ? "gs.unmute" : "gs.mute")}
+      </Button>
+      <MuteSheet groupId={groupId} room={room} open={asking} onClose={() => setAsking(false)} />
+    </>
+  )
+}
+
+/** Who could let me write: the Group's Members, its owner and admins first. */
+const WhoCan = ({ conversationId }: { conversationId: string }) => {
+  const at = groupOfConversation(useSessionState().store, conversationId)
+  return at ? (
+    <Button className="shrink-0" onClick={() => openGroupSettings(at.view.group.id, "members")}>
+      {t("write.whoCan")}
+    </Button>
+  ) : null
+}
+
+/** The @words of a draft that name nobody, so they aren't drawn as mentions (CM09). */
+const unknownMentions = (
+  store: Store,
+  dir: ReturnType<typeof directory>,
+  conversationId: string | null,
+  text: string,
+) => {
+  if (!text.includes("@")) return []
+  const found = highlightMarkdown(text).filter((s) => s.kind === "mention")
+  if (found.length === 0) return []
+  const groupId = conversationId ? store.conversations[conversationId]?.conversation.groupId : null
+  const known = [
+    ...[...dir.values()].map((w) => w.handle),
+    ...(groupId ? groupMentionHandles(text, rolesOf(store, groupId)) : []),
+    ...(groupId ? (store.groups[groupId]?.rooms.map((r) => r.room.name) ?? []) : []),
+  ].map((h) => h.toLowerCase())
+  // A role of two words is marked by its first one.
+  const names = (word: string) => known.some((k) => k === word || k.startsWith(`${word} `))
+  return found
+    .filter((s) => !names(text.slice(s.from + 1, s.to).toLowerCase()))
+    .map((s) => ({ from: s.from, to: s.to, kind: "unknown" as const }))
+}
+
 /** In place of the composer, where I may not write. */
 const Locked = ({ store, conversationId, thread }: { store: Store; conversationId: string; thread: boolean }) => (
   <div className="shrink-0 p-2">
-    <p
+    <div
       role="status"
       data-glass=""
       className="glass relative m-0 flex min-h-13 items-center justify-center gap-2 rounded-card px-4 py-2 text-center text-sub text-ink-2"
     >
       <GlassFill radius={22} strong />
-      <Icon name="lock" size={18} />
-      {t(
-        thread
-          ? "perm.cantReply"
-          : roomOfConversation(store, conversationId)?.kind === "announcements"
-            ? "announce.locked"
-            : "perm.cantSend",
+      <Icon name="lock" size={18} className="shrink-0" />
+      <p className="m-0 min-w-0">
+        {t(
+          thread
+            ? "perm.cantReply"
+            : roomOfConversation(store, conversationId)?.kind === "announcements"
+              ? "announce.locked"
+              : "perm.cantSend",
+        )}
+      </p>
+      {thread || roomOfConversation(store, conversationId)?.kind !== "announcements" ? null : (
+        <RoomMute conversationId={conversationId} />
       )}
-    </p>
+      {thread || roomOfConversation(store, conversationId)?.kind === "announcements" ? null : (
+        <WhoCan conversationId={conversationId} />
+      )}
+    </div>
   </div>
 )
 
@@ -238,7 +315,9 @@ const Writing = (p: ComposerProps) => {
   const [tall, setTall] = useState(false)
   const [hint, setHint] = useState<"short" | "failed" | null>(null)
   const [micOff, setMicOff] = useState(false)
-  const pill = useRef<HTMLDivElement>(null)
+  const sent = useUi((u) => u.sentCounts[p.threadRootId ?? p.conversationId] ?? 0)
+  const raise = usePillRaise({ sent, editing: editing !== null })
+  const { pill } = raise
   const smile = useRef<HTMLButtonElement>(null)
   const dir = useMemo(() => directory(store), [store])
   const target = draftTarget(store, draftKey)
@@ -349,6 +428,12 @@ const Writing = (p: ComposerProps) => {
     setPanel(false)
     focusComposer(draftKey)
   }
+  /** Escape or Back from the panel: on the web the focus goes back to the button that opened it. */
+  const leavePanel = () => {
+    if (process.env.ONE_PLATFORM !== "web") return closePanel()
+    setPanel(false)
+    smile.current?.focus()
+  }
 
   const voice = useVoice({
     place: placeKey,
@@ -374,6 +459,7 @@ const Writing = (p: ComposerProps) => {
   const marks = (text: string): ReadonlyArray<Mark> => [
     ...stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const })),
     ...(overLimit(text) ? [{ from: MAX_BODY, to: text.length, kind: "over" as const }] : []),
+    ...unknownMentions(store, dir, target?.conversationId ?? null, text),
   ]
   const editor = (inFull: boolean) => (
     <LiveEditor
@@ -391,7 +477,7 @@ const Writing = (p: ComposerProps) => {
       focus={focus}
       quiet={inFull ? false : panel || full}
       className={cn(
-        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-6 wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
+        "md-editor min-w-0 flex-1 overflow-y-auto px-1.5 py-2.5 text-body leading-(--write-line) wrap-anywhere whitespace-pre-wrap outline-none focus-visible:outline-none",
         inFull ? "min-h-60 flex-auto" : cn("min-h-hit", size === "short" ? "max-h-17" : "max-h-35"),
         !inFull && tall && "md-editor-more",
       )}
@@ -551,8 +637,12 @@ const Writing = (p: ComposerProps) => {
         <div
           ref={pill}
           data-glass=""
-          className="write-pill glass relative flex min-h-13 min-w-0 flex-1 flex-col overflow-hidden rounded-sheet"
+          className={cn(
+            "write-pill relative flex min-h-13 min-w-0 flex-1 flex-col rounded-sheet",
+            process.env.ONE_PLATFORM !== "web" && "glass overflow-hidden",
+          )}
         >
+          <Ground lift={raise.lift} />
           <GlassFill radius={26} strong />
           {rec ? (
             <RecordingPill voice={voice} rec={rec} />
@@ -566,7 +656,7 @@ const Writing = (p: ComposerProps) => {
             />
           ) : (
             <>
-              <Rows draftKey={draftKey} store={store} />
+              <Rows draftKey={draftKey} store={store} by={raise} />
               {/* The text and its buttons, on one line until the text needs more. */}
               <div className="relative flex min-w-0 items-end p-1">
                 {editing !== null ? <span className="w-2.5 shrink-0" /> : adding.button}
@@ -605,11 +695,11 @@ const Writing = (p: ComposerProps) => {
         </div>
         {go}
       </div>
-      {panel && single ? <Dock onClose={closePanel}>{emojiPanel}</Dock> : null}
+      {panel && single ? <Dock onClose={leavePanel}>{emojiPanel}</Dock> : null}
       <Sheet
         label={t("write.panel")}
         open={panel && !single}
-        onCancel={closePanel}
+        onCancel={leavePanel}
         anchor={smile}
         side="top"
         align="end"

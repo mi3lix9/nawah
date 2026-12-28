@@ -17,7 +17,7 @@ import { memo, type ReactNode, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
-import { Button, cn, Icon, type IconName } from "../../../ui/index.ts"
+import { Button, cn, Icon, type IconName, pressRow } from "../../../ui/index.ts"
 import { ringInside } from "../../../ui/press.ts"
 import { sendText, threadKey } from "../../conversation/composer/send.ts"
 import { cardOf, isLatest, ownerOf, stepsOf } from "./steps.ts"
@@ -149,6 +149,8 @@ export const TurnStatus = ({ m, store }: { m: Message; store: Store }) => {
       {line.icon ? <Icon name={line.icon} size={18} className={line.warn ? "text-warn" : undefined} /> : <Live />}
       <span
         role="status"
+        // Its answer is said once it is whole, and what it asks (../../announce): not each step on the way.
+        aria-live="off"
         dir="auto"
         className={cn(
           "min-w-0 flex-1 leading-tight wrap-anywhere",
@@ -169,7 +171,7 @@ export const TurnStatus = ({ m, store }: { m: Message; store: Store }) => {
         type="button"
         disabled={!shows}
         {...(shows ? { "aria-expanded": open } : {})}
-        className={cn(box, "rounded-control", ringInside)}
+        className={cn(box, "rounded-control", pressRow, ringInside)}
         onClick={() => setOpen(!open)}
       >
         {inner}
@@ -201,14 +203,23 @@ interface PieceProps {
 }
 
 /** The Bot's own words, without the server's line about the end. */
-export const TurnText = ({ m, names, draw }: { m: Message } & Pick<PieceProps, "names" | "draw">) => {
+export const TurnText = ({
+  m,
+  names,
+  draw,
+  waits,
+}: {
+  m: Message
+  /** It waits for an answer: nothing is being written. */
+  waits: boolean
+} & Pick<PieceProps, "names" | "draw">) => {
   const { said } = turnEnd(m)
   if (said === "") return null
   const look = `${names.join()} ${m.mentions.length}`
   // Stickers are found by their place in the whole text, so that one isn't cut.
   if (m.stickers.length > 0) return <>{draw(parseMarkdown(said, names, m.stickers))}</>
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", m.streaming && "turn-caret")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", m.streaming && !waits && "turn-caret")}>
       {splitBlocks(said).map((text, i) => (
         // Pieces are only added at the end, so their place names them.
         <div key={i} dir="auto" className="flex min-w-0 flex-col gap-1.5">

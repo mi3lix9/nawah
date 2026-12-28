@@ -7,6 +7,7 @@ import { Button, IconButton, Row, RowGroup, Section, Sheet, useToast } from "../
 import { word } from "../../ui/words.ts"
 import { pickGallery, takePhoto } from "../conversation/attach/pick.ts"
 import type { Picked } from "../conversation/attach/picked.ts"
+import { useAllRooms } from "../shell/Places.tsx"
 import { GroupAvatar } from "../shell/avatars.tsx"
 import { openComposer, openStories, startStory, useNow } from "./data.ts"
 import { StoryPicture } from "./parts.tsx"
@@ -27,6 +28,8 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
   const { store } = useSessionState()
   const toast = useToast()
   const now = useNow()
+  // Which Groups I run is only known once they are loaded.
+  useAllRooms(open && groupId === null)
   // Mine shows a Group's too: a Group I run may be the only one.
   const unsent = useUnsent().filter((x) => groupId === null || x.groupId === groupId)
   const groups = store.home.flatMap((r) => (r.type === "group" ? [r.group] : []))
@@ -83,7 +86,13 @@ export const MyStory = ({ open, onClose, groupId }: { open: boolean; onClose: ()
             >
               {word("tryAgain")}
             </Button>
-            <IconButton label={t("sto.discard")} icon="trash" disabled={x.sending} onClick={() => discard(x.id)} />
+            <IconButton
+              label={t("sto.discard")}
+              icon="trash"
+              changes
+              disabled={x.sending}
+              onClick={() => discard(x.id)}
+            />
           </div>
         ))}
         {mine && store.me ? (

@@ -34,7 +34,7 @@ const usePhotoActions = (onError: (reason: string | null) => void) => {
         savedMe(session, person)
         markSaved()
       },
-      (e: Error) => onError(e.message),
+      () => onError(t("profile.photoNotSaved")),
     )
   return {
     change: async () => {
@@ -182,9 +182,14 @@ const HandleSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void
           markSaved()
           close()
         },
+        // Never the error's own words: they are the machine's, and don't say what to do.
         (e: Error & { _tag?: string }) =>
           setError(
-            e._tag === "Conflict" ? t("profile.handleTaken", { a: `${handle}_1`, b: `the_${handle}` }) : e.message,
+            e._tag === "Conflict"
+              ? t("profile.handleTaken", { a: `${handle}_1`, b: `the_${handle}` })
+              : e._tag === "Invalid"
+                ? t("mySettings.handleRule")
+                : t("profile.handleNotSaved"),
           ),
       )
       .finally(() => setBusy(false))

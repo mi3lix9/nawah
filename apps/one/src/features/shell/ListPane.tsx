@@ -6,14 +6,16 @@ import { STRIP } from "../../app/panes.ts"
 import { useUi } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
-import { FeedList } from "../channels/Feed.tsx"
-import { GroupNav } from "../group/settings/GroupNav.tsx"
-import { SettingsNav } from "../settings/SettingsNav.tsx"
 import { ContactsList } from "../contacts/ContactsList.tsx"
 import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
 import { TabBar } from "./TabBar.tsx"
 import type { Tab } from "./tabs.ts"
+import { later } from "../../app/later.tsx"
+
+const FeedList = later(() => import("../channels/Feed.tsx").then((m) => m.FeedList))
+const GroupNav = later(() => import("../group/settings/GroupNav.tsx").then((m) => m.GroupNav))
+const SettingsNav = later(() => import("../settings/SettingsNav.tsx").then((m) => m.SettingsNav))
 
 export const ListPane = ({
   tab,

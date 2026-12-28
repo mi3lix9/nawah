@@ -4,6 +4,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A hint in an empty field: cut to a few letters it says nothing. What is typed there grows all the way. */
+input::placeholder,
+textarea::placeholder,
+[data-placeholder]:empty::before {
+  font-size: min(1em, 20px);
+}
+
 body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -69,4 +76,26 @@ input[type="search"]::-webkit-search-cancel-button {
 /* The app's fonts have a one-color drawing of some emoji; those to pick or to count are the colored ones. */
 .color-emoji {
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+/* English on an Arabic page: Chrome puts the "…" of a clamped text after its last line, outside a box that ends there. The
+   margin takes the room back, so nothing moves, Arabic neither (what is centered or has room of its own stays as it is). Not by :dir(): the build makes that the page's language. */
+:root[dir="rtl"] [dir="auto"][class*="line-clamp-"]:not([data-bubble], [data-bubble] *, .text-center, [class*="px-"]) {
+  padding-right: 1em;
+  margin-right: -1em;
+}
+
+/* A text cut to one line or a few is cut at the foot of its last line too, and there Arabic has its dots: "علي" would read
+   "على". Room for them, which the margin takes back, so nothing moves. Not more: the line after a clamped one starts there. */
+.truncate:not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]),
+[class*="line-clamp-"]:not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  padding-bottom: 0.22em;
+  margin-bottom: -0.22em;
+}
+
+/* The hint in a field, too: Chrome makes its box as high as the first font's line, too low for the dots of "النادي". Still cut
+   at the sides, so that a long one ends in "…". */
+input::placeholder {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
 }

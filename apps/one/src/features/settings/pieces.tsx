@@ -18,6 +18,7 @@ import {
   press,
   Row,
   RowGroup,
+  useInSight,
   useRadios,
 } from "../../ui/index.ts"
 import { firstField } from "../../ui/firstField.ts"
@@ -270,7 +271,7 @@ export const EmojiButton = ({
           type="button"
           aria-label={t("chooseEmoji")}
           className={cn(
-            "flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-field text-page text-ink-2",
+            "flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-field text-emoji text-ink-2",
             press,
           )}
         >
@@ -317,6 +318,7 @@ export const EmojiField = ({
   max,
   autoFocus,
   error,
+  tries = 0,
 }: {
   emoji: string | null
   onEmoji: (emoji: string) => void
@@ -328,29 +330,35 @@ export const EmojiField = ({
   max: number
   autoFocus?: boolean
   error?: string | null
-}) => (
-  <div className="flex flex-col gap-1.5 px-3 py-2">
-    <div className="flex items-center gap-2">
-      <EmojiButton emoji={emoji} onPick={onEmoji} {...(onNone ? { onNone } : {})} />
-      <input
-        aria-label={label}
-        aria-invalid={error ? true : undefined}
-        placeholder={placeholder}
-        maxLength={max}
-        {...(value === "" ? {} : { dir: "auto" as const })}
-        {...(autoFocus ? { "data-autofocus": "", ...firstField({ "data-autofocus": "" }) } : {})}
-        className={cn(input, error && "border-danger")}
-        value={value}
-        onChange={(e) => onChange(e.currentTarget.value)}
-      />
+  /** How often its button was pressed: each time, what is wrong comes into sight. */
+  tries?: number
+}) => {
+  const said = useInSight<HTMLParagraphElement>(tries)
+  return (
+    <div className="flex flex-col gap-1.5 px-3 py-2">
+      <div className="flex items-center gap-2">
+        <EmojiButton emoji={emoji} onPick={onEmoji} {...(onNone ? { onNone } : {})} />
+        <input
+          aria-label={label}
+          aria-invalid={error ? true : undefined}
+          placeholder={placeholder}
+          maxLength={max}
+          {...(value === "" ? {} : { dir: "auto" as const })}
+          {...(autoFocus ? { "data-autofocus": "", ...firstField({ "data-autofocus": "" }) } : {})}
+          className={cn(input, error && "border-danger")}
+          value={value}
+          onChange={(e) => onChange(e.currentTarget.value)}
+        />
+      </div>
+      {error ? (
+        // Above it stands the field, which comes into sight with it.
+        <p ref={said} role="alert" className="m-0 scroll-mt-16 px-1 text-meta wrap-anywhere text-danger">
+          {error}
+        </p>
+      ) : null}
     </div>
-    {error ? (
-      <p role="alert" className="m-0 px-1 text-meta wrap-anywhere text-danger">
-        {error}
-      </p>
-    ) : null}
-  </div>
-)
+  )
+}
 
 const chip =
   "inline-flex min-h-hit items-center gap-1.5 rounded-pill px-4 text-start text-sub font-medium wrap-anywhere"
@@ -418,7 +426,7 @@ export const ChipButton = ({
 
 /** An emoji in the place of a row's icon. */
 export const EmojiLead = ({ emoji }: { emoji: string }) => (
-  <span aria-hidden="true" className="flex w-7 shrink-0 justify-center text-title leading-none">
+  <span aria-hidden="true" className="flex w-7 shrink-0 justify-center text-heading leading-none">
     {emoji}
   </span>
 )

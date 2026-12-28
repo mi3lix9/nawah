@@ -4,7 +4,7 @@ import type { Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { BotTag, cn } from "../../../ui/index.ts"
+import { BotTag, cn, press } from "../../../ui/index.ts"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
 import { reachName } from "./reach.ts"
@@ -30,11 +30,12 @@ export const SenderButton = ({
       ? { "aria-label": t("members.profileOf", { name: who.name }) }
       : { "aria-hidden": true as const, tabIndex: -1 })}
     data-sender-open={who.id}
-    className={className}
+    className={cn(press, className)}
     onClick={() => act.profile(who.id)}
     {...(process.env.ONE_PLATFORM === "web"
       ? {
-          onPointerEnter: (e: { clientX: number; clientY: number; pointerType: string }) =>
+          // Moved, not entered: a page that opens under a mouse at rest shows no card.
+          onPointerMove: (e: { clientX: number; clientY: number; pointerType: string }) =>
             e.pointerType === "mouse" && hoverSender(who.id, e.clientX, e.clientY),
           onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && leaveSender(),
         }
@@ -63,7 +64,7 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
       </SenderButton>
       {who.bot ? <BotTag /> : null}
       {!who.bot && role && role !== "member" ? (
-        <span className="ms-auto shrink-0 ps-2 text-tiny font-normal text-muted">{t(`role.${role}`)}</span>
+        <span className="ms-auto shrink-0 ps-2 text-label font-normal text-muted">{t(`role.${role}`)}</span>
       ) : null}
     </div>
   )

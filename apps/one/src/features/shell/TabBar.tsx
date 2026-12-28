@@ -15,7 +15,8 @@ import {
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { cn, Icon } from "../../ui/index.ts"
+import { haptic } from "../../motion/index.ts"
+import { Badge, cn, Icon, press } from "../../ui/index.ts"
 import { useMuteClock } from "./clock.ts"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
@@ -66,27 +67,31 @@ const TabLink = (o: {
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
-      {...(o.active ? { onClick: o.onAgain } : {})}
+      onClick={o.active ? o.onAgain : () => haptic("select")}
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-tiny",
+        "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-label",
+        press,
         o.stacked && "min-h-hit",
         o.active ? "font-bold text-accent-text" : "font-medium text-muted hover:text-ink",
       )}
     >
       <span aria-hidden="true" className="relative flex h-6 items-center justify-center">
         {o.icon}
-        {o.dot && !o.badge ? (
-          <span
-            aria-hidden="true"
-            data-tab-dot=""
-            className="absolute -top-0.5 -end-1.5 h-2.5 w-2.5 rounded-pill bg-accent ring-2 ring-bg"
-          />
-        ) : null}
-        {o.badge ? (
-          <span className="absolute -top-1.5 start-3.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1 text-tiny leading-none font-semibold text-accent-ink">
-            {o.badge > 99 ? "99+" : String(o.badge)}
-          </span>
-        ) : null}
+        <Badge
+          shown={o.dot === true && !o.badge}
+          dot
+          label=""
+          place="absolute -top-0.5 -end-1.5"
+          className="ring-2 ring-bg"
+        />
+        <Badge
+          shown={!!o.badge}
+          count={o.badge}
+          most={99}
+          label=""
+          place="absolute -top-1.5 start-3.5"
+          className="h-4.5 min-w-4.5 px-1 text-label"
+        />
       </span>
       <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>
       {o.badge ? <Said words={[t("list.unreadCount", { count: o.badge })]} /> : null}

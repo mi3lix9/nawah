@@ -1,4 +1,5 @@
 import { dotLabel, type Dot, initials } from "@nawah/ui/names"
+import { type } from "@nawah/ui/tokens"
 import type { ReactNode } from "react"
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
@@ -34,6 +35,7 @@ export function Photo({ name, color, kind = "person", size, src, emoji, face, ri
   const box = size ?? "var(--photo)"
   const line = ring === "new" ? "var(--accent)" : ring === "seen" ? "var(--control)" : ring
   const named = [alt, presence ? dotLabel(presence) : null].filter(Boolean).join(", ")
+  const text = px >= 72 ? "page" : px >= 44 ? "name" : px >= 32 ? "meta" : "tiny"
   const dot = Math.min(18, Math.max(9, Math.round(px * 0.22)))
   return (
     <span
@@ -44,9 +46,11 @@ export function Photo({ name, color, kind = "person", size, src, emoji, face, ri
       <span
         className={cn(
           "flex h-full w-full items-center justify-center overflow-hidden font-semibold text-on-color select-none",
-          px >= 72 ? "text-page" : px >= 44 ? "text-name" : px >= 32 ? "text-meta" : "text-tiny",
+          { page: "text-page", name: "text-name", meta: "text-meta", tiny: "text-tiny" }[text],
         )}
         style={{
+          // The photo keeps its size when the reader's text grows, and so do the initials in it.
+          fontSize: type[text],
           borderRadius: kind === "group" ? "30%" : 9999,
           background: color,
           boxShadow: line ? `0 0 0 2px var(--bg), 0 0 0 4px ${line}` : undefined,

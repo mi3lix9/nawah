@@ -121,7 +121,7 @@ export const TeamRunSheet = ({ rootId }: { rootId: string }) => {
     <section aria-label={t("team.title")} className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-bar shrink-0 items-center gap-1 px-2 pt-1">
         <IconButton label={t("common.back")} icon="back" onClick={close} />
-        <h2 className="m-0 min-w-0 flex-1 truncate text-title font-bold">{t("team.title")}</h2>
+        <h2 className="m-0 min-w-0 flex-1 truncate text-heading font-bold">{t("team.title")}</h2>
       </header>
       {!run ? (
         <SkeletonRows rows={3} />

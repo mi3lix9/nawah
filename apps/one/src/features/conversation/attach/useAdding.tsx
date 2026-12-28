@@ -274,7 +274,7 @@ const AddSheet = ({
                 key={x.label}
                 type="button"
                 className={cn(
-                  "flex min-h-21 flex-col items-center justify-start gap-1.5 rounded-control p-1 text-center text-meta leading-tight font-medium hover:bg-field",
+                  "flex min-h-21 flex-col items-center justify-start gap-1.5 rounded-control p-1 text-center text-aside leading-tight font-medium hover:bg-field",
                   press,
                 )}
                 onClick={x.go}

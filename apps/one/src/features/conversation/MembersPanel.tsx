@@ -1,12 +1,9 @@
-// Who is in a Room, in the shell's side pane: people by role and by who is here, then its Bots. Each has a card and a
-// menu. And the card a message's photo or name shows on hover (`hoverSender` / `leaveSender`).
+// Someone in a Room: their line in its details (Details.tsx), with a card and a menu. And the card a message's photo or name shows on hover (`hoverSender` / `leaveSender`).
 import {
   botDot,
   botStateWords,
   customOf,
-  knownMembers,
   mayOpenBotChat,
-  MEMBER_CAP,
   memberOf as memberIn,
   presenceOf,
   sameId,
@@ -14,39 +11,37 @@ import {
   type Store,
 } from "@nawah/client"
 import { One } from "one"
-import { memo, useMemo, useState } from "react"
+import { memo, useEffect, useRef } from "react"
 import { EDGE } from "../../app/layout.ts"
-import { closeSide, conversationHref, navigate, useAddress } from "../../app/nav.ts"
+import { closeSide, conversationHref, navigate } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
+import { reducedMotion } from "../../motion/index.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
   BotTag,
   Button,
+  chosenRow,
   cn,
   ContextMenu,
   IconButton,
-  KeepLive,
   Menu,
   type MenuItem,
-  PageList,
   pressRow,
   StatusDot,
   useToast,
 } from "../../ui/index.ts"
 import { useEscape } from "../../ui/escape.ts"
 import { homePlace } from "../bot/home.ts"
-import { AskMember, type Asked, useCanAct } from "../group/MemberActions.tsx"
-import { headWords, MemberFace, useMemberLine } from "../group/MemberFace.tsx"
+import { type Asked, useCanAct } from "../group/MemberActions.tsx"
+import { headWords, MemberFace } from "../group/MemberFace.tsx"
 import { type Member, type MemberItem, memberItems, memberRows } from "../group/memberList.ts"
 import { RoleTag } from "../group/RoleTag.tsx"
-import { useRoles } from "../group/useRoles.ts"
 import { BOT_COLOR, GroupAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
-import { SideHead } from "./SidePage.tsx"
 
-const roomOf = (store: Store, conversationId: string) => {
+export const roomOf = (store: Store, conversationId: string) => {
   const view = store.conversations[conversationId]
   return view?.conversation.kind === "room" ? view : undefined
 }
@@ -86,7 +81,17 @@ export const leaveSender = () => {
   setTimeout(() => token === hoverToken && getUi().memberCard?.x !== undefined && setUi({ memberCard: null }), 250)
 }
 const enterCard = () => void ++hoverToken
-const closeCard = () => setUi({ memberCard: null })
+
+/** The row whose card is open: a card from the list takes the focus, and gives it back. A hovered one never has it. */
+let opener: { focus?: (o: { preventScroll: boolean }) => void } | null = null
+const giveBack = () => {
+  if (getUi().memberCard?.x === undefined) opener?.focus?.({ preventScroll: true })
+  opener = null
+}
+const closeCard = () => {
+  giveBack()
+  setUi({ memberCard: null })
+}
 
 /** "Message": a chat with a person who isn't me, or with a Bot I own; null otherwise. */
 const useMessage = (store: Store, row: Member) => {
@@ -110,6 +115,8 @@ const useMessage = (store: Store, row: Member) => {
 /** The full profile, closing (and cancelling) any card. */
 export const openMemberProfile = (id: string) => {
   ++hoverToken
+  // First, so that the profile gives it back to the row in turn.
+  if (getUi().memberCard) giveBack()
   setUi({ memberCard: null, sheet: { _tag: "Profile", id } })
 }
 
@@ -147,13 +154,22 @@ const Card = ({
   const band = `linear-gradient(120deg, ${tint}, color-mix(in srgb, ${tint} 55%, var(--bot)))`
   const { sideWidth } = useShell()
   useEscape(closeCard)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (hover) return
+    box.current?.focus?.({ preventScroll: true })
+    // Opened under a row low on the page, it would end below the window.
+    if (over) box.current?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" })
+  }, [hover, over, row.id])
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       role="dialog"
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 overflow-hidden rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
+        "enter-rise z-40 w-72 scroll-mb-3 overflow-hidden outline-none rounded-card border border-rule bg-bg text-ink shadow-(--shadow)",
         over ? "mt-1" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
@@ -226,13 +242,13 @@ const Card = ({
             {bot ? <CardLine label={t("bs.runsOn")} value={homePlace(store, bot.bot)} /> : null}
           </div>
         ) : null}
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           {message ? (
-            <Button variant="main" className="flex-1" onClick={message}>
+            <Button variant="main" className="flex-auto" onClick={message}>
               {t(bot ? "botProfile.openChat" : "members.message")}
             </Button>
           ) : null}
-          <Button className="flex-1" onClick={() => openMemberProfile(row.id)}>
+          <Button className="flex-auto" onClick={() => openMemberProfile(row.id)}>
             {t("members.profile")}
           </Button>
         </div>
@@ -265,10 +281,10 @@ const MemberRow = ({
 }) => {
   const toast = useToast()
   const { canDock } = useShell()
-  const line = useMemberLine()
   const open = useUi((u) => u.memberCard?.id === m.id && u.memberCard.x === undefined)
   const custom = m.kind === "person" ? customOf(store, m.p) : null
-  const sub = custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : line(m)
+  const sub = custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null
+  const me = sameId(m.id, store.me?.person.id)
   const message = useMessage(store, m)
   const groupId = roomOf(store, conversationId)?.conversation.groupId
   const may = useCanAct(groupId ?? "")
@@ -302,34 +318,41 @@ const MemberRow = ({
     }
   }
   const label = t("gs.optionsFor", { name: m.name })
+  const button = useRef<HTMLButtonElement>(null)
   return (
-    <div className="group/row relative px-2">
+    <div className="group/row relative">
       <ContextMenu label={label} items={items} onPick={pick}>
         <button
+          ref={button}
           type="button"
           aria-expanded={open}
           data-member={m.id}
           className={cn(
-            "flex min-h-13 w-full items-center gap-3 rounded-control py-1.5 ps-2 pe-12 text-start text-ink",
+            "flex min-h-13 w-full items-center gap-3 rounded-control py-1.5 ps-3 pe-12 text-start text-ink",
             pressRow,
-            open && "bg-selected",
+            open && chosenRow,
           )}
-          onClick={(e) =>
+          onClick={(e) => {
+            opener = open ? null : button.current
             setUi({ memberCard: open ? null : { id: m.id, y: (e as unknown as { clientY: number }).clientY } })
-          }
+          }}
         >
           <MemberFace m={m} size={36} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span dir="auto" className="truncate text-sub font-medium">
+              <span dir="auto" className="truncate text-body">
                 {m.name}
               </span>
               {m.kind === "bot" ? <BotTag /> : null}
             </span>
-            <span dir="auto" className="block truncate text-meta text-muted">
-              {sub}
-            </span>
+            {sub ? (
+              <span dir="auto" className="block truncate text-meta text-muted">
+                {sub}
+              </span>
+            ) : null}
           </span>
+          {me ? <span className="shrink-0 text-sub text-muted">{t("talk.you")}</span> : null}
+          {m.kind === "person" && m.role !== "member" ? <RoleTag role={m.role} /> : null}
         </button>
       </ContextMenu>
       <div className="absolute end-2 top-1 flex items-center">
@@ -358,66 +381,21 @@ export const MemberCard = ({ conversationId }: { conversationId: string }) => {
   )
 }
 
-const PanelItem = memo(({ x, ...o }: { x: MemberItem } & Omit<Parameters<typeof MemberRow>[0], "m">) =>
+/** One line of the list, on the card its neighbours are on. */
+export const MemberLine = memo(({ x, ...o }: { x: MemberItem } & Omit<Parameters<typeof MemberRow>[0], "m">) =>
   x.kind === "head" ? (
-    <h3 dir="auto" className="m-0 px-4 pt-4 pb-1 text-meta font-semibold text-muted">
+    <h2 dir="auto" className="m-0 px-6 pt-4 pb-2 text-meta font-semibold text-muted">
       {headWords(x)}
-    </h3>
+    </h2>
   ) : (
-    <MemberRow {...o} m={x.m} />
+    <div
+      className={cn(
+        "mx-3 bg-bubble",
+        x.first && "rounded-t-card",
+        x.last ? "rounded-b-card" : "border-b border-glass-border",
+      )}
+    >
+      <MemberRow {...o} m={x.m} />
+    </div>
   ),
 )
-
-/** A Room's members, in the side pane. */
-export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
-  const { store } = useSessionState()
-  const { canDock } = useShell()
-  const { side } = useAddress()
-  const [asked, setAsked] = useState<Asked | null>(null)
-  const room = roomOf(store, conversationId)
-  const groupId = room?.conversation.groupId ?? null
-  const roles = useRoles(groupId)
-  const inGroup = groupId ? store.groups[groupId]?.members : undefined
-  const paged = groupId ? store.pageMembers[groupId] : undefined
-  // The server gives as many here; a Room can have more.
-  const capped = room !== undefined && room.members.people.length + room.members.bots.length >= MEMBER_CAP
-  const items = useMemo(
-    () =>
-      room ? memberItems(store, room.members, groupId ? knownMembers(store, groupId) : [], roles, "", capped) : [],
-    // Of the store it reads only who is here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [room?.members, inGroup, paged, capped, roles, store.presence],
-  )
-  if (!room) return null
-  const { rooms, group } = (groupId && store.groups[groupId]) || {}
-  const name =
-    rooms?.length === 1 ? group?.name : rooms?.find((r) => r.room.conversationId === conversationId)?.room.name
-  const hide = () => {
-    setUi({ memberCard: null, ...(canDock ? { membersOpen: false } : {}) })
-    if (side !== null) closeSide()
-  }
-  return (
-    <div data-members-panel="" className="flex min-h-0 flex-1 flex-col">
-      <SideHead title={t("members.title")} sub={name} closeLabel={t("members.hide")} onClose={hide} />
-      <PageList
-        items={items}
-        itemKey={(x) => x.key}
-        estimatedRowHeight={54}
-        overscan={4}
-        initialRowCount={20}
-        header={<KeepLive />}
-        end={
-          capped ? (
-            <p className="m-0 p-4 text-meta text-muted">{t("gs.firstMembers", { count: MEMBER_CAP })}</p>
-          ) : (
-            <div className="h-4" />
-          )
-        }
-        renderItem={(x) => (
-          <PanelItem x={x} store={store} conversationId={conversationId} over={!canDock} ask={setAsked} />
-        )}
-      />
-      {groupId ? <AskMember groupId={groupId} asked={asked} onClose={() => setAsked(null)} /> : null}
-    </div>
-  )
-}

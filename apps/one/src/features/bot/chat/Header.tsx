@@ -1,21 +1,21 @@
 // A Bot chat's header: Back, the Bot and what it does now (a tap opens its settings, or its profile), Stop when
-// the message box can't have it (./Stop.tsx), and a line under it: the open Thread (a tap lists them all) and New Thread, or New conversation in one chat.
+// the message box can't have it (./Stop.tsx), and a line under it: the open Thread (a tap lists them all) and New Thread (in one chat, New Thread alone).
 import { botStateFor, botStateWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { back, closeSide, openSide, useAddress } from "../../../app/nav.ts"
 import { useShell } from "../../../app/shellContext.ts"
 import { threadName } from "../../../app/select.ts"
-import { openSheet, setUi, useUi } from "../../../app/ui.ts"
+import { openSheet, setUi } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { BotTag, Capsule, cn, Icon, IconButton, useToast } from "../../../ui/index.ts"
 import { pressRow, ringInside } from "../../../ui/press.ts"
 import { NextRow } from "../../agents/NextRow.tsx"
 import { focusComposer } from "../../conversation/composer/send.ts"
-import { ChatMenu } from "../../conversation/Header.tsx"
+import { ChatMenu } from "../../conversation/ChatMenu.tsx"
 import { PinLine } from "../../conversation/pins/Pins.tsx"
-import { SearchBar } from "../../conversation/Search.tsx"
+import { SearchHere } from "../../conversation/topbar.tsx"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { findRoot, loadThread } from "../../thread/load.ts"
 import { ThreadMenuButton } from "../../thread/threads.tsx"
@@ -48,7 +48,8 @@ const NewButton = ({ label, disabled, onClick }: { label: string; disabled?: boo
     disabled={disabled === true}
     className={cn(
       line,
-      "min-w-hit shrink-0 justify-center rounded-control font-semibold text-accent-text disabled:opacity-50",
+      // Capped: the open Thread's name beside it needs the width.
+      "min-w-hit shrink-0 justify-center rounded-control text-headsub font-semibold text-accent-text disabled:opacity-50",
       pressRow,
       ringInside,
     )}
@@ -97,7 +98,6 @@ export const BotHeader = ({
   const { side } = useAddress()
   const toast = useToast()
   const view = store.conversations[conversationId]
-  const searching = useUi((u) => u.search?.conversationId === conversationId)
   const startNew = useNewThread(conversationId)
   const status = botStateFor(store, b.bot.id) ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
@@ -141,7 +141,6 @@ export const BotHeader = ({
       {rootId === null ? null : <NewButton label={t("chat.new")} onClick={startNew} />}
     </div>
   )
-  if (searching) return <SearchBar conversationId={conversationId} label={t("search.chat")} />
   return (
     <div className="relative z-10 px-2 pt-2 md:px-3" data-topbar="" data-narrow={narrow ? "" : undefined}>
       <Capsule
@@ -155,13 +154,24 @@ export const BotHeader = ({
         }
         photo={<BotAvatar bot={b.bot} size={40} live dot={status.state} />}
         title={b.bot.displayName}
-        tag={<BotTag />}
-        sub={
-          <span role="status" aria-live="polite">
-            {thread === null
-              ? botStateWords(status.state, status.detail)
-              : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}
+        // On the narrowest phones it stands before the status, or beside Stop it leaves the name one letter.
+        tag={
+          <span className="flex shrink-0 max-[359px]:hidden">
+            <BotTag />
           </span>
+        }
+        sub={
+          <>
+            <span className="me-1.5 hidden max-[359px]:inline">
+              <BotTag />
+            </span>
+            {/* What it asks, and its answer, are said by themselves (../../announce). */}
+            <span role="status" aria-live={status.state === "working" ? "polite" : "off"}>
+              {thread === null
+                ? botStateWords(status.state, status.detail)
+                : t(status.state === "needs-you" ? "chat.waitsIn" : "chat.worksIn", { thread })}
+            </span>
+          </>
         }
         onOpen={openBot}
         openLabel={settingsLabel}
@@ -178,6 +188,7 @@ export const BotHeader = ({
                 }
               />
             ) : null}
+            <SearchHere conversationId={conversationId} label={t("search.chat")} />
             {view ? (
               <ChatMenu
                 view={view}

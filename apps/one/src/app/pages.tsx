@@ -4,27 +4,33 @@
 import { channelById, groupOfConversation, homeRowTitle, type Store } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
 import { EmptyPane } from "../features/conversation/EmptyPane.tsx"
-import { ChannelPane } from "../features/channels/ChannelPane.tsx"
-import { FeedPane } from "../features/channels/Feed.tsx"
 import { NobodyPicked } from "../features/contacts/NobodyPicked.tsx"
-import { PersonPage } from "../features/profile/PersonPage.tsx"
-import { PastStoriesPage } from "../features/stories/PastStories.tsx"
 import { ConversationPane } from "../features/conversation/ConversationPane.tsx"
-import { ChannelJoin } from "../features/join/ChannelJoin.tsx"
-import { InboxPage } from "../features/shell/InboxPage.tsx"
-import { JoinView } from "../features/join/JoinView.tsx"
-import { PersonJoin } from "../features/join/PersonJoin.tsx"
-import { BotTemplateRoute } from "../features/new/NewBot.tsx"
-import { DeletedPage } from "../features/group/DeletedPage.tsx"
 import { GroupGone, RoomClosed } from "../features/group/Gone.tsx"
-import { GroupPages } from "../features/group/settings/GroupPages.tsx"
-import { SettingsView } from "../features/settings/SettingsView.tsx"
-import { StickerPackRoute } from "../features/stickers/PackSheet.tsx"
 import { ChannelsGate } from "../features/channels/ChannelsGate.tsx"
 import { t } from "../i18n.ts"
 import { useSession } from "../session/provider.tsx"
+import { BackPill, TopBar } from "../features/conversation/topbar.tsx"
+import { later } from "./later.tsx"
+import { Failed } from "../ui/index.ts"
+import { useGroupFailed } from "./loads.ts"
 import { NotFoundPane } from "./NotFoundPane.tsx"
 import { type AppRoute, back, channelHref, conversationHref, replace, withSide } from "./nav.ts"
+
+// A conversation is what the app opens with; the other pages come when they are asked for, or in a quiet moment.
+const ChannelPane = later(() => import("../features/channels/ChannelPane.tsx").then((m) => m.ChannelPane))
+const FeedPane = later(() => import("../features/channels/Feed.tsx").then((m) => m.FeedPane))
+const PersonPage = later(() => import("../features/profile/PersonPage.tsx").then((m) => m.PersonPage))
+const PastStoriesPage = later(() => import("../features/stories/PastStories.tsx").then((m) => m.PastStoriesPage))
+const ChannelJoin = later(() => import("../features/join/ChannelJoin.tsx").then((m) => m.ChannelJoin))
+const InboxPage = later(() => import("../features/shell/InboxPage.tsx").then((m) => m.InboxPage))
+const JoinView = later(() => import("../features/join/JoinView.tsx").then((m) => m.JoinView))
+const PersonJoin = later(() => import("../features/join/PersonJoin.tsx").then((m) => m.PersonJoin))
+const BotTemplateRoute = later(() => import("../features/new/NewBot.tsx").then((m) => m.BotTemplateRoute))
+const DeletedPage = later(() => import("../features/group/DeletedPage.tsx").then((m) => m.DeletedPage))
+const GroupPages = later(() => import("../features/group/settings/GroupPages.tsx").then((m) => m.GroupPages))
+const SettingsView = later(() => import("../features/settings/SettingsView.tsx").then((m) => m.SettingsView))
+const StickerPackRoute = later(() => import("../features/stickers/PackSheet.tsx").then((m) => m.StickerPackRoute))
 
 export interface Page {
   /** The same page in another address keeps the same key. */
@@ -48,6 +54,18 @@ const titleOf = (store: Store, conversationId: string): string => {
 }
 
 const card = (key: string, node: ReactNode): Page => ({ key, kind: "card", node })
+/** One thing to say or to answer: on a piece of glass over the wallpaper; with one pane it is the page. */
+const note = (key: string, node: ReactNode): Page => ({
+  key,
+  kind: "empty",
+  node: (
+    <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto md:p-4">
+      <div className="glass flex min-h-0 flex-1 flex-col md:m-auto md:w-full md:max-w-110 md:flex-none md:rounded-sheet">
+        {node}
+      </div>
+    </div>
+  ),
+})
 const pane = (key: string, node: ReactNode): Page => ({ key, kind: "pane", node })
 
 /** The page for `route`; null when its pane is closed (with one pane, a tab is its list alone). */
@@ -56,7 +74,10 @@ export const pageOf = (
   store: Store,
   o: { readonly single: boolean; readonly conversationId: string | null; readonly missing: boolean },
 ): Page | null => {
-  if (o.missing) return "groupId" in route ? pane("missing", <GroupGone />) : card("missing", <NotFoundPane />)
+  if (o.missing)
+    return "groupId" in route
+      ? { key: "missing", kind: "chat", node: <GroupGone /> }
+      : note("missing", <NotFoundPane />)
   if (o.conversationId !== null)
     return {
       key: `c:${o.conversationId}`,
@@ -78,8 +99,8 @@ export const pageOf = (
     case "Room": {
       const view = store.groups[route.groupId]
       return view && !view.rooms.some((r) => r.room.id === route.roomId)
-        ? pane(`r:${route.roomId}`, <RoomClosed view={view} />)
-        : { key: "loading", kind: "chat", node: <Loading /> }
+        ? { key: `r:${route.roomId}`, kind: "chat", node: <RoomClosed view={view} /> }
+        : { key: "loading", kind: "chat", node: <RoomLoading groupId={route.groupId} /> }
     }
     // Still loading.
     case "Conversation":
@@ -97,9 +118,9 @@ export const pageOf = (
         node: gated(<ChannelPane channelId={route.channelId} />),
       }
     case "ChannelInvite":
-      return card(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
+      return note(`cj:${route.code}`, gated(<ChannelJoin key={route.code} code={route.code} />))
     case "PersonInvite":
-      return card(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
+      return note(`u:${route.code}`, <PersonJoin key={route.code} code={route.code} />)
     case "Inbox":
       return { key: "inbox", kind: "chat", title: t("tabs.inbox"), node: <InboxPage /> }
     case "Settings":
@@ -109,7 +130,7 @@ export const pageOf = (
       if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return pane("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
     case "Join":
-      return card(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
+      return note(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
     case "GroupSettings":
       return pane(`gs:${route.groupId}`, <GroupPages key={pageKey(route)} route={route} />)
     case "StickerPack":
@@ -117,7 +138,7 @@ export const pageOf = (
     case "BotTemplate":
       return card(`bot:${route.templateId}`, <BotTemplateRoute id={route.templateId} />)
     case "NotFound":
-      return card("missing", <NotFoundPane />)
+      return note("missing", <NotFoundPane />)
   }
 }
 
@@ -125,6 +146,22 @@ export const pageOf = (
 const pageKey = (r: Extract<AppRoute, { _tag: "GroupSettings" }>) => [r.page, r.id, r.part].join("/")
 
 const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
+
+/** Nothing of the chat is here: what happened, on the glass that a chat's notes stand on, with the way back. */
+const ChatFailed = ({ onRetry }: { onRetry: () => void }) => (
+  <>
+    <TopBar back={<BackPill />} title={null} actions={null} />
+    <div className="glass m-auto rounded-sheet">
+      <Failed title={t("talk.failedTitle")} onRetry={onRetry} />
+    </div>
+  </>
+)
+
+/** A Room whose Group isn't here yet. */
+const RoomLoading = ({ groupId }: { groupId: string }) => {
+  const { failed, retry } = useGroupFailed(groupId)
+  return failed ? <ChatFailed onRetry={retry} /> : <Loading />
+}
 
 const Loading = () => (
   <div role="status" className="flex flex-1 items-center justify-center text-sub text-muted">
@@ -136,9 +173,11 @@ const Loading = () => (
  *  opens in its Channel, with its comments. */
 const ThreadLink = ({ rootId }: { rootId: string }) => {
   const session = useSession()
-  const [gone, setGone] = useState(false)
+  const [problem, setProblem] = useState<"gone" | "failed" | null>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
+    setProblem(null)
     session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 1 }).then(
       ({ root }) =>
         live &&
@@ -149,11 +188,12 @@ const ThreadLink = ({ rootId }: { rootId: string }) => {
             pins: false,
           }),
         ),
-      () => live && setGone(true),
+      (e: { _tag?: string }) => live && setProblem(e._tag === "NotFound" || e._tag === "Forbidden" ? "gone" : "failed"),
     )
     return () => {
       live = false
     }
-  }, [session, rootId])
-  return gone ? <NotFoundPane /> : <Loading />
+  }, [session, rootId, tries])
+  if (problem === "failed") return <ChatFailed onRetry={() => setTries((n) => n + 1)} />
+  return problem === "gone" ? note("missing", <NotFoundPane />).node : <Loading />
 }

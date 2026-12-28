@@ -2,7 +2,7 @@ import { directory, type ForwardTarget, forwardTargets, whoOf } from "@nawah/cli
 import { useEffect, useRef, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { getUi, openSheet, setUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { namesOf, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
@@ -61,7 +61,7 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
     if (forward.current === mine) setBusy(false)
     if (failed.length > 0) {
       if (here) setTo(failed)
-      return toast(t("talk.forwardFailed", { name: failed.map((x) => x.title).join(", ") }))
+      return toast(t("talk.forwardFailed", { name: namesOf(failed.map((x) => x.title)) }))
     }
     if (here) close()
     if (selecting !== null && getUi().selecting === selecting) setUi({ selecting: null })

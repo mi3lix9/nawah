@@ -200,6 +200,9 @@ export interface Ui {
   readonly newRules: NewRuleSet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
   readonly missing: string | null
+  /** The Group in the address that didn't load, while nothing of it is here; and how often it was asked for again. */
+  readonly groupFailed: string | null
+  readonly groupTries: number
   /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
@@ -245,20 +248,18 @@ export interface Ui {
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
   readonly startingThread: string | null
   /** Search from every screen, in the chat list's place; null while it is closed. */
-  readonly find: { readonly query: string; readonly kind: import("../features/shell/find.ts").FindKind | null } | null
+  readonly find: {
+    readonly query: string
+    readonly kind: import("../features/shell/find.ts").FindKind | null
+    /** Only in this chat. */
+    readonly inside?: import("../features/shell/find.ts").Inside | undefined
+  } | null
   /** What I looked for last, newest first. Kept on this device, and gone with the account. */
   readonly lastSearches: ReadonlyArray<string>
   /** Chats being selected in the list (`homeRowKey`); null when not selecting. */
   readonly picking: ReadonlyArray<string> | null
   /** Which chats the list shows. */
   readonly listKind: import("./select.ts").ListKind
-  /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
-  readonly search: {
-    readonly conversationId: string
-    readonly query: string
-    readonly results: ReadonlyArray<import("@nawah/contracts").Message> | null
-    readonly open: boolean
-  } | null
   /** A Bot chat's threads search, and its phone drawer. */
   readonly botThreadsQuery: string
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
@@ -371,6 +372,8 @@ let state: Ui = {
   sheet: null,
   newRules: null,
   missing: null,
+  groupFailed: null,
+  groupTries: 0,
   newOpen: false,
   drafts: {},
   stickerPicks: {},
@@ -382,7 +385,7 @@ let state: Ui = {
   listWidth: Number(readPref("listWidth")) || 350,
   sideWidth: Number(readPref("threadWidth")) || null,
   listOpen: readPref("listOpen") !== "0",
-  membersOpen: readPref("membersOpen") !== "0",
+  membersOpen: readPref("membersOpen") === "1",
   recentEmoji: parseRecent(readPref("emoji.recent")),
   theme: themePref === "light" || themePref === "dark" ? themePref : "system",
   chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () =>
@@ -397,7 +400,6 @@ let state: Ui = {
   lastSearches: parseRecent(readPref("searches")),
   picking: null,
   listKind: "all",
-  search: null,
   botThreadsQuery: "",
   replyingTo: {},
   voiceDrafts: {},

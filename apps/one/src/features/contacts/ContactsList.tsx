@@ -54,6 +54,7 @@ const Person = ({ p, open, offline }: { p: PersonWithStatus; open: boolean; offl
   const [menu, setMenu] = useState(false)
   const size = useRowAvatar()
   const name = shownName(p.person)
+  const title = { lead: <PersonAvatar person={p.person} size={28} />, name: shownName(p.person) }
   const items: ReadonlyArray<MenuItem> = [
     { value: "message", label: t("prof.message"), icon: "chat" },
     { value: "profile", label: t("profile.title"), icon: "user" },
@@ -78,7 +79,7 @@ const Person = ({ p, open, offline }: { p: PersonWithStatus; open: boolean; offl
   const label = t("con.menu", { name: iso(name) })
   return (
     <div className="group/row relative">
-      <ContextMenu label={label} items={items} onPick={pick}>
+      <ContextMenu label={label} title={title} items={items} onPick={pick}>
         <button
           type="button"
           data-contact={p.person.id}
@@ -108,6 +109,7 @@ const Person = ({ p, open, offline }: { p: PersonWithStatus; open: boolean; offl
       >
         <Menu
           label={label}
+          title={title}
           items={items}
           onPick={pick}
           open={menu}
@@ -181,7 +183,7 @@ export const ContactsList = () => {
       {searching ? (
         <>
           {rows.length === 0 ? (
-            <p role="status" className="m-0 px-4 py-8 text-center text-sub text-muted">
+            <p role="status" className="m-0 px-4 py-8 text-center text-sub text-balance text-muted">
               {t("con.nobody")}
             </p>
           ) : null}

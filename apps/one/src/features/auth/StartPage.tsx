@@ -10,7 +10,7 @@ import { Wallpaper } from "../../app/Pane.tsx"
 import { restart } from "../../app/restart" // no extension: the platform file wins
 import { iso, t } from "../../i18n.ts"
 import { writePref } from "../../session/storage.ts"
-import { cn, Icon, IconButton, type IconName, KeepLive, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
+import { cn, Icon, IconButton, type IconName, KeepLive, own, ownErrors, Photo, usePageBack } from "../../ui/index.ts"
 
 /** The server's name for a sentence: "Join Acme", or "Join this server" when it has none. */
 export const serverName = (info: ServerInfo) => info.name ?? t("start.thisServer")
@@ -202,7 +202,7 @@ export const StartPage = (p: StartPageProps) => {
               wide ? "text-title" : "text-page",
             )}
           >
-            {p.title}
+            {own(p.title)}
           </h1>
           {p.sub ? <p className="m-0 text-body text-pretty wrap-anywhere text-ink-2">{p.sub}</p> : null}
           {p.under}
@@ -218,7 +218,7 @@ export const StartPage = (p: StartPageProps) => {
     "relative flex w-full flex-col text-ink",
     card
       ? "glass w-110 rounded-sheet px-8 pt-4 pb-8"
-      : cn("px-5", !together && "min-h-full flex-auto", !inside && "bg-pane", inside && !wide && "m-auto max-w-110"),
+      : cn("px-5", !together && "min-h-full flex-auto", inside && !wide && "m-auto max-w-110"),
     wide && "mx-auto max-w-210",
   )
   const insets = card
@@ -252,12 +252,22 @@ export const StartPage = (p: StartPageProps) => {
       {body}
     </div>
   ) : (
-    <StartGround card={card}>{body}</StartGround>
+    <StartGround card={card} pane={!card}>
+      {body}
+    </StartGround>
   )
 }
 
-/** The wallpaper of the app, with a page that scrolls over it. */
-export const StartGround = ({ card, children }: { card: boolean; children: ReactNode }) => (
+/** The wallpaper of the app, with a page that scrolls over it. `pane`: the page covers it from edge to edge. */
+export const StartGround = ({
+  card,
+  pane = false,
+  children,
+}: {
+  card: boolean
+  pane?: boolean
+  children: ReactNode
+}) => (
   <main className="relative flex h-full min-h-0 flex-1 flex-col">
     <Wallpaper />
     <div
@@ -267,7 +277,11 @@ export const StartGround = ({ card, children }: { card: boolean; children: React
     >
       <KeepLive />
       <div
-        className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}
+        className={cn(
+          "flex min-h-full flex-auto shrink-0 flex-col",
+          card && "items-center justify-center p-6",
+          pane && "bg-pane",
+        )}
         // A page to the edges leaves the room for the system's bars itself.
         style={
           card

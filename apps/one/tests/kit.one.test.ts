@@ -5,6 +5,7 @@ import { cn } from "../src/ui/cn.ts"
 import { firstField } from "../src/ui/firstField.ts"
 import { menuKey } from "../src/ui/menuKeys.ts"
 import { liftTo, place } from "../src/ui/place.ts"
+import { chosenRow, pressRow } from "../src/ui/press.ts"
 import { makeToasts, TOAST_MS } from "../src/ui/toasts.ts"
 
 const items = [
@@ -64,7 +65,8 @@ test("popover: Arabic starts from the right edge, and it never leaves the window
 
 test("popover: taller than either side, it slides over its opener", () => {
   const p = place({ x: 100, y: 380, w: 80, h: 40 }, { w: 300, h: 700 }, win, { rtl: false })
-  expect([p.top, p.maxHeight]).toEqual([88, 776])
+  // To the edge and no further: what grows while it is open scrolls.
+  expect([p.top, p.maxHeight]).toEqual([88, 700])
 })
 
 test("popover: it leaves the foot of the window free where notices stand", () => {
@@ -110,6 +112,15 @@ const fake = () => {
     },
   }
 }
+
+test("the chosen row keeps its color under a mouse that rests on it", () => {
+  const hovers = (...classes: ReadonlyArray<string>) =>
+    cn(...classes)
+      .split(" ")
+      .filter((x) => x.startsWith("hover:bg-"))
+  expect(hovers(pressRow, chosenRow)).toEqual(["hover:bg-selected"])
+  expect(hovers("hover:bg-field", chosenRow)).toEqual(["hover:bg-selected"])
+})
 
 test("Undo: the real call waits for the toast, and Undo drops it", () => {
   const { clock, pass } = fake()

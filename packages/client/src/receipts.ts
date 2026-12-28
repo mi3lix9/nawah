@@ -1,4 +1,5 @@
 // Checks, read faces, first unread and preloading: derived from the store. Pure, no DOM.
+import { kept } from "./alike.ts"
 import { GROUP_EVENT_REF, isBotMember, type LiveEvent, type Message, type MessageReceipt } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
 import { timeLabel } from "./select.ts"
@@ -124,7 +125,8 @@ export const UNREAD_PAGES = 3
 export const newMessagesLabel = (n: number) => tClient("receipt.newMessages", { count: n })
 
 /** A conversation and its newest page, loaded or preloaded; the page wins on overlap. Older pages already loaded stay when
- *  it reaches them: past a hole, what is missing could never load. */
+ *  it reaches them: past a hole, what is missing could never load. What says the same as before stays the same: each visit
+ *  loads the page again, and mostly nothing has happened. */
 export const withLoaded = (
   store: Store,
   conversationId: string,
@@ -134,9 +136,15 @@ export const withLoaded = (
   const known = store.messages[conversationId] ?? []
   const first = messages[0]?.seq ?? 0
   const loaded = (known.at(-1)?.seq ?? 0) >= first ? known.filter((m) => m.seq < (first || Infinity)) : []
+  const before = new Map(known.map((m) => [m.id, m]))
+  const list = [...loaded, ...messages.map((m) => kept(before.get(m.id), m))]
+  const same = list.length === known.length && list.every((m, i) => m === known[i]) && conversationId in store.messages
+  const now = kept(store.conversations[conversationId], view)
+  const seen = now === store.conversations[conversationId]
+  if (same && seen) return store
   return {
     ...store,
-    conversations: { ...store.conversations, [conversationId]: view },
-    messages: { ...store.messages, [conversationId]: [...loaded, ...messages] },
+    conversations: seen ? store.conversations : { ...store.conversations, [conversationId]: now },
+    messages: same ? store.messages : { ...store.messages, [conversationId]: list },
   }
 }

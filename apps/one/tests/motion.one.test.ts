@@ -3,14 +3,27 @@ import { Values } from "one/values"
 import type { GestureEvent } from "one/gestures"
 import { bounce, fadeMs, layoutTokens, smooth, snappy } from "@nawah/ui/tokens"
 import { flight } from "../src/motion/box.ts"
+import { restsAfter, springAt } from "../src/motion/curve.ts"
 import { type Drag, dragHandlers, type DragRelease } from "../src/motion/dragHandlers.ts"
 import { readerSays, reducedMotion } from "../src/motion/reduced.ts"
 import { fadeOf, spring } from "../src/motion/spring.ts"
+import { steady } from "../src/motion/useRefs.ts"
 import { merge } from "../src/styles/merge.ts"
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(() => done(), ms))
 const near = (a: number, b: number, by: number) => {
   if (Math.abs(a - b) > by) throw new Error(`${a} is not within ${by} of ${b}`)
+}
+
+/** What `look` saw within `ms`. A busy machine stops the whole test for 100 ms and more, and the values go on meanwhile:
+ *  what is read after such a stop says nothing, so it looks again. */
+const within = async <A>(ms: number, look: () => Promise<A> | A): Promise<A> => {
+  for (let i = 0; i < 50; i++) {
+    const start = performance.now()
+    const seen = await look()
+    if (performance.now() - start < ms) return seen
+  }
+  throw new Error(`never ran for ${ms} ms without a stop`)
 }
 
 /** Runs `f` with the system's Reduce Motion on or off. */
@@ -58,25 +71,32 @@ test("a spring lands on its end and says so", () =>
 test("a spring starts at the finger's speed, in units per second", () =>
   withReduced(false, async () => {
     const x = Values.value(0)
-    void spring(x, 0, smooth, 1000)
-    await wait(20)
+    const gone = await within(100, async () => {
+      x.set(0)
+      void spring(x, 0, smooth, 1000)
+      await wait(20)
+      return x.get()
+    })
     // smooth from rest at its end: x(t) = v·t·e^(−ωt), so it goes the finger's way first, though its end is behind.
-    if (!(x.get() > 5)) throw new Error(`${x.get()} went nowhere`)
+    if (!(gone > 5)) throw new Error(`${gone} went nowhere`)
     x.stopAnimation()
   }))
 
 test("turned around in flight it keeps its speed, and the first promise says it was taken over", () =>
   withReduced(false, async () => {
     const x = Values.value(0)
-    const first = spring(x, 300, smooth)
-    await wait(60)
-    const speed = x.velocity()
+    const { first, speed, at, later, second } = await within(90, async () => {
+      x.set(0)
+      const first = spring(x, 300, smooth, 0)
+      await wait(60)
+      const [speed, at] = [x.velocity(), x.get()]
+      const second = spring(x, 0, smooth)
+      await wait(8)
+      return { first, speed, at, later: x.get(), second }
+    })
     if (!(speed > 500)) throw new Error(`too slow: ${speed}`)
-    const at = x.get()
-    const second = spring(x, 0, smooth)
+    if (!(later > at)) throw new Error("it stopped dead instead of slowing down")
     expect(await first).toBe(false)
-    await wait(12)
-    if (!(x.get() > at)) throw new Error("it stopped dead instead of slowing down")
     expect(await second).toBe(true)
   }))
 
@@ -86,10 +106,15 @@ test("reduced motion: spring jumps, and only the element that asked for it fades
     const [x, y] = [Values.value(0), Values.value(0)]
     const fade = fadeOf(x)
     expect(fade.get()).toBe(1)
-    expect(await spring(x, 200, smooth, 900)).toBe(true)
+    const { done, faded } = await within(fadeMs / 2, async () => {
+      x.set(0)
+      const done = spring(x, 200, smooth, 900)
+      return { done, faded: fade.get() }
+    })
+    expect(await done).toBe(true)
     expect(x.get()).toBe(200)
     expect(x.velocity()).toBe(0)
-    if (!(fade.get() < 1)) throw new Error("no fade")
+    if (!(faded < 1)) throw new Error("no fade")
     await wait(fadeMs + 40)
     expect(fade.get()).toBe(1)
     await spring(y, 10, snappy)
@@ -309,4 +334,59 @@ test("merge knows the token classes: a size and a color stay together, two of a 
   expect(merge("h-10 h-hit")).toBe("h-hit")
   expect(merge("max-w-md max-w-column")).toBe("max-w-column")
   expect(merge("duration-200 duration-snappy ease-out ease-snappy")).toBe("duration-snappy ease-snappy")
+})
+
+test("the curve handed to the browser is the one One's springs take, also begun late or with a finger's speed", () =>
+  withReduced(false, async () => {
+    for (const token of [smooth, snappy])
+      for (const velocity of [0, -2400]) {
+        const leg = { from: 390, to: 0, token, velocity }
+        expect(springAt(leg, 0).at).toBe(390)
+        near(springAt(leg, 0).velocity, velocity, 0.001)
+        near(springAt(leg, 700).at, 0, 0.5)
+        // Taken over after 80 ms by another that starts from there, it goes on the same way.
+        const then = springAt(leg, 80)
+        const late = { ...leg, from: then.at, velocity: then.velocity }
+        for (const ms of [20, 90, 200]) near(springAt(late, ms).at, springAt(leg, 80 + ms).at, 0.001)
+        // One's own, by the same clock.
+        const x = Values.value(390)
+        const soonest = Date.now()
+        void spring(x, 0, token, velocity)
+        const latest = Date.now()
+        await wait(60)
+        const [before, at, after] = [Date.now(), x.get(), Date.now()]
+        const [a, b] = [springAt(leg, before - latest - 1).at, springAt(leg, after - soonest + 1).at]
+        if (at > Math.max(a, b) + 0.5 || at < Math.min(a, b) - 0.5)
+          throw new Error(`${at} is not between ${a} and ${b}`)
+        x.stopAnimation()
+        const rest = restsAfter(leg, 0.4, 10)
+        near(springAt(leg, rest).at, 0, 0.4)
+      }
+  }))
+
+test("an element that is given back at once keeps its gesture; one that goes, or gets another gesture, loses it", async () => {
+  const log: Array<string> = []
+  const gesture = (name: string) => (el: unknown) => {
+    log.push(`${name} on ${String(el)}`)
+    return () => void log.push(`${name} off`)
+  }
+  const box: { current: unknown } = { current: null }
+  const [swipe, press] = [gesture("swipe"), gesture("press")]
+  const keep = steady()
+  let leave = keep(box, swipe)("row")
+  for (let draw = 0; draw < 3; draw++) {
+    leave()
+    leave = keep(box, swipe)("row")
+    await wait(1)
+  }
+  expect(log).toEqual(["swipe on row"])
+  leave()
+  leave = keep(box, press)("row")
+  await wait(1)
+  expect(log).toEqual(["swipe on row", "swipe off", "press on row"])
+  expect(box.current).toBe("row")
+  leave()
+  await wait(1)
+  expect(log.at(-1)).toBe("press off")
+  expect(box.current).toBe(null)
 })

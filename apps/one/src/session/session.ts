@@ -61,10 +61,11 @@ import {
   summariesOn,
   withSummariesRule,
 } from "@nawah/client"
-import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
+import type { LiveEvent, Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 import { oncePerFrame } from "./frames.ts"
+import { PATIENCE, patient, within } from "./patience.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -100,6 +101,8 @@ export interface Session {
   readonly followUps: FollowUpActions
   /** Disposed: what it still holds belongs to nobody. */
   readonly ended: () => boolean
+  /** Hears each live event, with the store as it was before it. What is loaded is none. */
+  readonly onLive: (listener: (event: LiveEvent, before: Store) => void) => () => void
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
@@ -129,6 +132,8 @@ export const makeSession = (o: {
   /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
   readonly info: ServerInfo
   readonly onInfo: (info: ServerInfo) => void
+  /** How long a read may stay without an answer, in ms. */
+  readonly patience?: number
   /** The chat list of the last visit (`saved.ts`), shown until the server answers. */
   readonly seed?: Store
   /** What this device keeps (`storage.ts`). */
@@ -138,7 +143,9 @@ export const makeSession = (o: {
   }
 }): Session => {
   const runtime = o.runtime
+  const patience = o.patience ?? PATIENCE
   const listeners = new Set<() => void>()
+  const hearers = new Set<(event: LiveEvent, before: Store) => void>()
   let state: SessionState = {
     store: { ...(o.seed ?? emptyStore), server: o.info },
     connection: "connecting",
@@ -160,9 +167,13 @@ export const makeSession = (o: {
     state = next
     tell[when]()
   }
-  const update = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) })
+  const updated = (f: (s: Store) => Store, when?: "soon") => {
+    const store = f(state.store)
+    if (store !== state.store) set({ ...state, store }, when)
+  }
+  const update = (f: (s: Store) => Store) => updated(f)
   /** For what arrives live: `getState` has it at once, the screen hears of it once a frame however much comes in. */
-  const updateLive = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) }, "soon")
+  const updateLive = (f: (s: Store) => Store) => updated(f, "soon")
 
   const withClient = <A, E>(f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
     Effect.gen(function* () {
@@ -180,7 +191,7 @@ export const makeSession = (o: {
         ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
         : new Error(t("common.error"))
     })
-  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => c.call(tag, payload))
+  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => patient(c.call, patience)(tag, payload))
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
     for (const part of chunks(mergeMarks(marks)))
@@ -306,7 +317,7 @@ export const makeSession = (o: {
     const heard = stickerChanges
     if (state.chats === "failed") set({ ...state, chats: "loading" })
     try {
-      const r = await run((c) => bootstrap(c.call))
+      const r = await run((c) => bootstrap(patient(c.call, patience)))
       const hadContacts = unconfirmed !== null && state.store.contacts.length > 0
       const clean = unconfirmed ? await confirmed(unconfirmed) : (s: Store) => s
       unconfirmed = null
@@ -379,9 +390,11 @@ export const makeSession = (o: {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
+          const before = state.store
           updateLive((s) =>
             applyLive(s, event, { openConversationId: o.visible() && atEnd ? openConversationId : null }),
           )
+          hearers.forEach((hear) => hear(event, before))
           follower.onLive(event)
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
@@ -430,6 +443,7 @@ export const makeSession = (o: {
     tell.stop()
     timers.forEach(clearTimeout)
     listeners.clear()
+    hearers.clear()
     disposing ??= Effect.runPromise(
       Effect.all([Fiber.interrupt(fiber), summaries ? Fiber.interrupt(summaries) : Effect.void], { discard: true }),
     )
@@ -441,13 +455,13 @@ export const makeSession = (o: {
     getState: () => state,
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
-    run: (action) => run((c) => action(c.call)),
+    run: (action) => run((c) => action(patient(c.call, patience))),
     update,
     upload: (file, meta, onProgress) => {
       const tooBig = fileTooBig(state.store.server.rules, file.size)
       return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))
     },
-    mediaUrl: (id) => run((c) => c.mediaUrl(id)),
+    mediaUrl: (id) => run((c) => within(c.mediaUrl(id), patience)),
     setOpenConversation: (id, end = false) => {
       openConversationId = id
       atEnd = end
@@ -457,6 +471,7 @@ export const makeSession = (o: {
     reload: () => void load(),
     summariesKnown,
     followUps,
+    onLive: (hear) => (hearers.add(hear), () => void hearers.delete(hear)),
     ended: () => disposed,
     dispose,
   }

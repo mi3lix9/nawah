@@ -144,15 +144,16 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
             )}
             <button
               type="button"
-              className="flex min-h-hit items-center gap-3 rounded-pill px-4 text-start text-sub"
+              // With large text "Change" stands under the words, which are never cut in the middle.
+              className="flex min-h-hit flex-wrap items-center gap-x-3 rounded-pill px-4 text-start text-sub"
               onClick={() => setAsking(true)}
             >
               <Icon name={groupId ? "users" : AUDIENCE_ICON[who.tag]} size={20} />
-              <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="min-w-min flex-1 wrap-break-word">
                 {groupId ? t("sto.everyMember") : t(`story.audience.${who.tag}`)} ·{" "}
                 {t("sto.hours", { count: who.hours })}
               </span>
-              <b className="font-semibold">{t("sto.change")}</b>
+              <b className="ms-auto font-semibold">{t("sto.change")}</b>
             </button>
             <Button variant="main" wide busy={posting} disabled={empty || connection === "offline"} onClick={post}>
               {t(posting ? "story.posting" : "story.post")}
@@ -169,10 +170,14 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
             )
           ) : (
             <div
-              className="flex h-full w-full items-center justify-center px-12"
-              style={{ background: storyBackground(draft.background) }}
+              // Clear of the bar over it, however large the text.
+              className="flex h-full w-full items-center justify-center px-10"
+              style={{
+                background: storyBackground(draft.background),
+                paddingBlock: "calc(var(--hit) + var(--space-4))",
+              }}
             >
-              <div className="relative flex w-full">
+              <div className="relative flex max-h-full w-full">
                 <textarea
                   value={draft.text}
                   maxLength={STORY_TEXT_MAX}
@@ -182,7 +187,7 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
                   aria-label={t("sto.text")}
                   {...hintOf(t("sto.type"))}
                   className={cn(
-                    "w-full resize-none bg-transparent text-center! text-page leading-snug font-semibold text-stage-ink outline-none",
+                    "max-h-full w-full resize-none bg-transparent text-center! text-page leading-snug font-semibold text-stage-ink outline-none",
                     HINT,
                   )}
                   onChange={(e) => setDraft({ ...draft, text: e.currentTarget.value })}

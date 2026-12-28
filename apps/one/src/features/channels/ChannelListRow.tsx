@@ -61,7 +61,7 @@ export const ChannelListRow = ({
                   <Icon name="bellOff" size={16} />
                 </span>
               ) : null}
-              <span className="ms-auto shrink-0 ps-2 text-meta text-muted">
+              <span className="ms-auto shrink-0 ps-2 text-aside text-muted">
                 {rowTime(channelActivity(row), Date.now())}
               </span>
             </div>
@@ -69,11 +69,7 @@ export const ChannelListRow = ({
               <span dir="auto" className="truncate text-muted">
                 {channelPreview(row)}
               </span>
-              {unread > 0 ? (
-                <span className="ms-auto flex shrink-0 ps-2">
-                  <Badge count={unread} tone="muted" label="" />
-                </span>
-              ) : null}
+              <Badge shown={unread > 0} count={unread} tone="muted" label="" place="ms-auto ps-2" />
             </div>
           </div>
         </a>

@@ -7,7 +7,7 @@ import { t } from "../../../i18n.ts"
 import { cn, Icon, press } from "../../../ui/index.ts"
 import { StickerPicture } from "../../stickers/Sticker.tsx"
 import type { MessageActions } from "./actions.ts"
-import { atRest } from "./atRest.ts"
+import { atRest } from "../../../motion/atRest.ts"
 import { reach } from "./reach.ts"
 
 const chip = cn(

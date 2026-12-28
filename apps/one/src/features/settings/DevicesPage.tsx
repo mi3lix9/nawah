@@ -106,6 +106,7 @@ export const DevicesPage = () => {
         title={asked?.id === "all" ? t("devices.endAllTitle") : t("devices.endTitle", { name: asked?.name ?? "" })}
         text={t(asked?.id === "all" ? "devices.endAllText" : "devices.endText")}
         action={t("common.signOut")}
+        icon="logout"
         onConfirm={() => asked && end(asked.id)}
       />
     </Page>

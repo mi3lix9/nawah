@@ -1,24 +1,17 @@
 // The photos and videos of a message in one frame: rows of tiles that share a height, each as wide as its own shape asks.
 import { albumLayout, formatDuration } from "@nawah/client"
 import type { Media, Message } from "@nawah/contracts"
-import { useWindowSize } from "one"
 import { type ReactNode, useRef, useState } from "react"
-import { useMobile } from "../../../app/layout.ts"
 import { t } from "../../../i18n.ts"
 import { type Box, boxOf } from "../../../motion/index.ts"
 import { cn, Icon } from "../../../ui/index.ts"
 import type { MessageActions } from "./actions.ts"
+import { useContentWidth } from "./room.ts"
 import { useMedia } from "./useMediaUrl.ts"
 import { VideoThumb } from "./Video"
 import { Viewer } from "./Viewer.tsx"
 
 const GAP = 3
-
-/** How wide what a message carries may be, here. */
-export const useContentWidth = (most: number) => {
-  const { width } = useWindowSize()
-  return Math.min(most, Math.round(width * (useMobile() ? 0.72 : 0.5)))
-}
 
 export const Mosaic = ({
   ratios,
@@ -77,11 +70,13 @@ const Tile = ({
   onOpen: () => void
 }) => {
   const { url, failed, insecure, retry } = useMedia(m.id)
+  const length = m.kind === "video" && m.durationMs !== null ? formatDuration(m.durationMs) : null
+  const name = length === null ? label : `${label}, ${length}`
   return (
     <button
       ref={place as never}
       type="button"
-      aria-label={insecure ? t("see.insecure") : failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : label}
+      aria-label={insecure ? t("see.insecure") : failed ? `${t("see.didntLoad")}. ${t("unsent.retry")}` : name}
       className="relative overflow-hidden bg-surface-2 focus-visible:-outline-offset-2"
       style={size}
       onClick={failed ? retry : onOpen}
@@ -101,9 +96,9 @@ const Tile = ({
       {m.kind === "video" && !failed ? (
         <>
           <PlayMark />
-          {m.durationMs !== null ? (
+          {length !== null ? (
             <span className="absolute start-2 bottom-2 rounded-pill bg-[color-mix(in_srgb,var(--stage)_60%,transparent)] px-1.5 py-0.5 text-tiny font-semibold text-stage-ink tabular-nums">
-              {formatDuration(m.durationMs)}
+              {length}
             </span>
           ) : null}
         </>

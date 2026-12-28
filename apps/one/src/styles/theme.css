@@ -2,10 +2,17 @@
    rounded-card, ease-snappy duration-snappy. `inline`: a class reads the token where it is used, so it follows the theme
    and the layout. A new name here goes into ./merge.ts too, or `cn` drops it beside another class. */
 @theme inline {
-  /* Space: Tailwind's own numbers, so p-3 is 12px as it was. */
+  /* Space: Tailwind's own numbers, so p-3 is 12px as it was. In px, sizes too (h-9, w-7): only text grows with the
+     reader's text size. */
+  --spacing: 4px;
+  /* Tailwind reads `p-1.5` from --spacing-1_5. */
+  --spacing-0_5: var(--space-0_5);
   --spacing-1: var(--space-1);
+  --spacing-1_5: var(--space-1_5);
   --spacing-2: var(--space-2);
+  --spacing-2_5: var(--space-2_5);
   --spacing-3: var(--space-3);
+  --spacing-3_5: var(--space-3_5);
   --spacing-4: var(--space-4);
   --spacing-5: var(--space-5);
   --spacing-6: var(--space-6);
@@ -31,6 +38,20 @@
   --text-meta--line-height: 1.4;
   --text-tiny: var(--type-tiny);
   --text-tiny--line-height: 1.4;
+  --text-label: var(--type-label);
+  --text-label--line-height: 1.4;
+  --text-head: var(--type-head);
+  --text-head--line-height: 1.25;
+  --text-headsub: var(--type-headsub);
+  --text-headsub--line-height: 1.25;
+  --text-aside: var(--type-aside);
+  --text-aside--line-height: 1.4;
+  --text-heading: var(--type-heading);
+  --text-heading--line-height: 1.25;
+  --text-choice: var(--type-choice);
+  --text-choice--line-height: 1.4;
+  --text-emoji: var(--type-emoji);
+  --text-emoji--line-height: 1.25;
 
   --radius-pill: var(--round-pill);
   --radius-card: var(--round-card);

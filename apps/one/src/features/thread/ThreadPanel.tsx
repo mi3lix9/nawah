@@ -11,6 +11,7 @@ import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Failed, IconButton, useToast } from "../../ui/index.ts"
+import { useAnnounced } from "../announce/useAnnounced.ts"
 import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
 import { boxStop } from "../bot/chat/Stop.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
@@ -26,7 +27,7 @@ import { Scroller } from "../conversation/Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "../conversation/select.tsx"
 import { Talk, TalkSpace } from "../conversation/Talk.tsx"
 import { TalkSkeleton } from "../conversation/TalkSkeleton.tsx"
-import { BarGlass, TopBar } from "../conversation/topbar.tsx"
+import { BarGlass, SearchHere, TopBar } from "../conversation/topbar.tsx"
 import { PostCard } from "../channels/PostCard.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
 import { markThreadRead, useThreadActions } from "./actions.ts"
@@ -140,7 +141,7 @@ const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
           }}
         />
         <IconButton label={t("common.cancel")} icon="close" onClick={() => setUi({ threadRename: null })} />
-        <IconButton label={t("settings.saveName")} icon="check" type="submit" className="text-accent-text" />
+        <IconButton label={t("settings.saveName")} icon="check" changes type="submit" className="text-accent-text" />
       </form>
     </BarGlass>
   )
@@ -202,6 +203,8 @@ export const ThreadPanel = ({
   const botPage = root !== undefined && isBotThreads(store, root.conversationId)
   const bot = botPage ? botOfChat(store, root.conversationId) : undefined
   const { failed, retry, onSeen, onTop, complete } = useOpenThread(rootId, root)
+  // As the side pane of a Bot chat with Threads it isn't there.
+  useAnnounced(botPage && !full ? null : (root?.conversationId ?? null), rootId)
   const replies = store.threads[rootId]
   const tail = useTailRows(root?.conversationId ?? "", rootId)
   const sent = useSentCount(root?.conversationId ?? "", rootId)
@@ -259,6 +262,8 @@ export const ThreadPanel = ({
       actions={
         <>
           <StopButton root={root} talk={talk} />
+          {/* Beside its chat, that one has it. Another chat or Room is two presses away by it. */}
+          {single && root ? <SearchHere conversationId={root.conversationId} label={t("search.chat")} /> : null}
           {root ? <ThreadMenuButton root={root} /> : null}
         </>
       }

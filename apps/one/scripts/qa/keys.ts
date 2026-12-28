@@ -51,7 +51,8 @@ const tasks: ReadonlyArray<readonly [name: string, start: string, run: (k: Keys)
     await k.press(" ")
     await k.open("Create Group")
     await k.see("Hiking")
-    await k.open("Hiking, Group settings")
+    // Its name in the bar, with how many are in it: the chat list has the name alone.
+    await k.open("Hiking2 members")
     await k.open("Add people")
     await k.open("Send an invite link")
     await k.to("Copy")
@@ -137,7 +138,9 @@ const STOP = `(() => {
 })()`
 
 const keysOf = (tab: Tab, wide: boolean, notes: Set<string>, count: { n: number }): Keys => {
-  const at = () => tab.run<string>("qa.describe(document.activeElement)")
+  // A pane that has just opened has the focus itself; all of its words are no control's name.
+  const at = () =>
+    tab.run<string>(`document.activeElement.matches("[data-pane]") ? "the pane" : qa.describe(document.activeElement)`)
   const press = async (key: string, times = 1) => {
     for (let i = 0; i < times; i++) {
       await tab.key(key)
