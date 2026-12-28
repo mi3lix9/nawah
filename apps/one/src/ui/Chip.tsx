@@ -3,6 +3,8 @@ import { cn } from "./cn.ts"
 import { own } from "./own.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
 
+const web = process.env.ONE_PLATFORM === "web"
+
 /** A filter or a Folder: on or off; without `on`, a small button that does something. 36 to look at, 44 to press. */
 export function Chip({
   label,
@@ -30,10 +32,13 @@ export function Chip({
     <button
       type="button"
       aria-pressed={on}
+      // In a row that scrolls sideways TalkBack stops at a button and then at the words in it: the name is said once.
+      {...(web ? {} : { "aria-label": count ? `${label}, ${countLabel ?? count}` : label })}
       className="group inline-flex min-h-hit shrink-0 items-center rounded-pill text-sub font-medium whitespace-nowrap"
       onClick={onClick}
     >
       <span
+        {...(web ? {} : { "aria-hidden": true as const })}
         className={cn(
           "flex h-9 items-center gap-1.5 rounded-pill px-3 transition-transform duration-snappy ease-snappy group-active:scale-[0.97] group-active:transition-none",
           on ? "bg-ink text-bg" : quiet ? "text-ink" : "bg-field text-ink",
