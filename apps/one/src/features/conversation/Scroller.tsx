@@ -21,6 +21,7 @@ import type { Insets } from "./Talk.tsx"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+const IOS = process.env.ONE_PLATFORM === "ios"
 
 /** What moves when a row comes, goes or changes its size: on the app's own spring, or `atOnce`. */
 const motionOf = (atOnce: () => boolean) => {
@@ -198,6 +199,13 @@ export const Scroller = ({
     const at = placeOf(el)
     return at.y + at.height <= height.current - latest.current.insets.bottom + 1
   }
+  /** How much lower than its place the list's end is let go: more than the space it ends with. */
+  const pastEnd = () => {
+    const el = drawn.get(latest.current.rows.at(-1)?.key ?? "")?.el
+    if (!el || height.current === 0) return 0
+    const at = placeOf(el)
+    return height.current - latest.current.insets.bottom - GAP - at.y - at.height
+  }
   const [away, setAway] = useState(false)
   /** The newest message that has been on screen, for the count on the way back. */
   const [seen, setSeen] = useState(0)
@@ -218,6 +226,15 @@ export const Scroller = ({
       if (rows.length === 0 || (web && index < 0)) return setSettled(true)
       const time = performance.now()
       const now = topOf(index < 0 ? rows.length - 1 : index)
+      // iOS scrolls past the end when asked to, and stays there, with nothing under the last message.
+      const past = IOS ? pastEnd() : 0
+      const scrolled = start.current && -placeOf(start.current).y
+      if (past > 1 && scrolled !== null && scrolled > 1) {
+        still = 0
+        list.current?.scrollTo({ y: Math.max(0, scrolled - past), animated: false })
+        frame = requestAnimationFrame(step)
+        return
+      }
       if (now !== undefined) {
         since ||= time
         // Standing still elsewhere is no arrival: a phone scrolls by rows it has only guessed, and measures them after.
@@ -228,7 +245,8 @@ export const Scroller = ({
       if (still >= (web ? 2 : 3) || (since > 0 && time - since > FIRST) || time - began > GIVE_UP)
         return setSettled(true)
       // To its end it goes by itself.
-      if (still === 0 && index >= 0) {
+      const atTheEnd = IOS && now !== undefined && now > latest.current.insets.top + GAP && atEnd()
+      if (still === 0 && index >= 0 && !atTheEnd) {
         const viewOffset = latest.current.insets.top + GAP
         const from = start.current && -placeOf(start.current).y
         // By its number it is a guess, and on a phone another one in every frame. Once it is drawn the way there is measured.
