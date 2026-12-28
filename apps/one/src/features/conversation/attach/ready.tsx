@@ -138,7 +138,7 @@ export const useReady = (o: {
                 <button
                   type="button"
                   className={cn(
-                    "flex h-21 w-21 flex-col items-center justify-center gap-1 rounded-control border-2 border-dashed border-rule-strong text-tiny font-semibold text-accent-text",
+                    "flex h-21 w-21 flex-col items-center justify-center gap-1 rounded-control border-2 border-dashed border-rule-strong text-label font-semibold text-accent-text",
                     press,
                   )}
                   onClick={o.onMore}

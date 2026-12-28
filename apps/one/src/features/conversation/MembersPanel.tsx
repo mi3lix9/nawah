@@ -242,7 +242,7 @@ const Card = ({
             {bot ? <CardLine label={t("bs.runsOn")} value={homePlace(store, bot.bot)} /> : null}
           </div>
         ) : null}
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           {message ? (
             <Button variant="main" className="flex-auto" onClick={message}>
               {t(bot ? "botProfile.openChat" : "members.message")}

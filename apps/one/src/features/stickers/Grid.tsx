@@ -38,7 +38,7 @@ export const MakeTile = ({ onClick }: { onClick: () => void }) => (
   <button
     type="button"
     className={cn(
-      "flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-control border-2 border-dashed border-rule-strong p-1 text-center text-tiny font-semibold text-accent-text",
+      "flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-control border-2 border-dashed border-rule-strong p-1 text-center text-label font-semibold text-accent-text",
       press,
     )}
     onClick={onClick}

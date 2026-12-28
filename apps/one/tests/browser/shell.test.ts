@@ -1284,6 +1284,19 @@ test("text at 200%: names of pages, tiles, choices and rows with a button keep t
       ),
     true,
   )
+  // The names under what can be added stay in their own columns.
+  const adding = await open("/g/g_family", 390, 844)
+  await adding.tap("Add photos, files and more")
+  await adding.read("document.documentElement.style.fontSize = '32px'")
+  await until("Location", () => adding.has("Location"))
+  await sleep(SLIDE)
+  expect(
+    await adding.read<string>(`
+      return [...document.querySelectorAll("[role=dialog] button")].filter((e) => {
+        const r = document.createRange(); r.selectNodeContents(e)
+        return ["File", "Location", "Contact", "Poll"].includes(e.textContent) && r.getBoundingClientRect().width > e.getBoundingClientRect().width
+      }).map((e) => e.textContent).join()`),
+  ).toBe("")
   const invite = await open("/g/g_team/settings/invite", 320, 640)
   await invite.read("document.documentElement.style.fontSize = '32px'")
   await until("Share", () => invite.has("Share"))
