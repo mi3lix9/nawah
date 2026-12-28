@@ -28,7 +28,8 @@ export const Talk = ({
   "data-thread"?: string
   "data-channel"?: string
 }) => {
-  const [top, headRef] = useHeight(72)
+  // What they are most of the time: a wrong guess moves the messages after the first frame.
+  const [top, headRef] = useHeight(process.env.ONE_PLATFORM === "web" ? 72 : 64)
   const [bottom, footRef] = useHeight(68)
   const [width, ref] = useWidth()
   useNoticeFoot(useVisible() ? bottom : 0)
