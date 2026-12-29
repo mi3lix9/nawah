@@ -155,6 +155,10 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **One calls every scroll the app's own** (Android): `userInitiated` is always false and no drag is told. `PageList` corrects it: the
   list has taken the finger (`pointercancel`), and moves by hand until it rests or the app scrolls (`src/ui/hand.ts`). A list that isn't
   a `PageList` has to do the same.
+- **A row over what is read that gets another height moves everything for one frame** (Android), before the list scrolls back. Give
+  what loads late its place from the start (a sticker, a card); a `<span>` with a width and height has none natively without `block`.
+  What is left comes with rows that are measured for the first time: the guess for the others is the average of the measured ones,
+  so each one moves them all. `measurement="exact"` ends that, but it measures through a fling too: 15 slow frames in place of 3.
 - **Rows that come on top in the middle of a fling throw the reader up** by hundreds of messages (Android): the fling goes on from the
   place it had. `Scroller.tsx` shows a page of older messages once the list stands still. To check it, fling through a chat of
   10,000 from its end and compare the numbers on screen: a fling passes about 30.
