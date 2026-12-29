@@ -21,8 +21,8 @@ export const FindField = ({ trailing }: { trailing?: ReactNode }) => {
     // Asked again for one chat while it is open: here too.
   }, [finding, find?.inside?.conversationId])
   return (
-    <div ref={field} className="relative flex min-w-0 flex-1 items-center gap-1">
-      {finding ? <IconButton label={t("find.close")} icon="back" className="-ms-1" onClick={closeFind} /> : null}
+    <div ref={field} className={cn("relative flex min-w-0 flex-1 items-center gap-1", finding && "-ms-1")}>
+      {finding ? <IconButton label={t("find.close")} icon="back" onClick={closeFind} /> : null}
       <SearchPill
         label={t(find?.inside ? "search.chat" : "list.search")}
         value={find?.query ?? ""}
