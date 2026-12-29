@@ -90,7 +90,8 @@ export const SwipeRow = ({
       },
     }),
   )
-  if (!enabled) return <>{children}</>
+  // Android keeps the box on the strip of photos too: with another tree every chat was built anew as the window unfolds.
+  if (!enabled && process.env.ONE_PLATFORM !== "android") return <>{children}</>
   return (
     <div ref={ref} className="relative overflow-clip" style={{ touchAction: "pan-y" }}>
       {side === "read" && mark.current ? (
