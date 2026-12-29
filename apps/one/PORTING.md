@@ -137,6 +137,13 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   every frame of a scroll. `PageList` keeps one screen there, whatever a page asks for.
 - **A window that folds gives the rows their new width a frame before the list holds its place** (Android), and nothing can be
   measured in between: `Scroller.tsx` draws that frame without its messages.
+- **A touch counts only inside the box a control stands in** (Android): what hangs over it by a negative margin is seen there but not
+  pressed, and TalkBack gets the smaller box. Make the parent reach as far (`-me-1 pe-1`).
+- **A text field keeps a press to itself** (Android): no `onClick`, no gesture on it or around it. `FindField` lays a button over it.
+- **An empty field's hint stands on the side of its first letter** (Android): `hintOf` (`src/ui/hint.ts`).
+- **Words over several lines are one box** (Android): a border under them runs along the last line's whole width. Underline them.
+  A span that may not break stands on a line of its own.
+- **A round border with one side of another color has gaps** (Android): draw the ring as an SVG.
 - **A scroller that One draws itself is drawn in every frame of whatever moves** (Android), on the UI thread, also under another
   page. The stories and folders of the chat list took more than half of that thread's median frame while a chat over them was scrolled.
   `<KeepLive />` ends that too; `ScrollRow` has it. To find one: `adb shell dumpsys activity <app>` lists a `PeachDrawnSurface`.
