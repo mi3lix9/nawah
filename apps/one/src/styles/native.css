@@ -88,8 +88,8 @@ button {
     transform var(--spring-snappy-time) var(--spring-snappy);
 }
 
-/* Down at once: the rule above comes over the `active:transition-none` of press.ts, and iOS faded every press in. */
-[data-wallpaper]:not([data-android]) :is(.side-row, a, button):active {
+/* Down at once: the rule above comes over the `active:transition-none` of press.ts, and every press faded in. */
+[data-wallpaper] :is(.side-row, a, button):active {
   transition: none;
 }
 
