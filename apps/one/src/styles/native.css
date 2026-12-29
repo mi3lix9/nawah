@@ -88,6 +88,11 @@ button {
     transform var(--spring-snappy-time) var(--spring-snappy);
 }
 
+/* Down at once: the rule above comes over the `active:transition-none` of press.ts, and iOS faded every press in. */
+[data-wallpaper]:not([data-android]) :is(.side-row, a, button):active {
+  transition: none;
+}
+
 /* The springs of tokens.css as cubic curves (within 5% and 3% of them): `linear()` is not documented for native. On the
    root <div>, since app.css, which sets them on `:root`, loads after this file. */
 [data-wallpaper] {
