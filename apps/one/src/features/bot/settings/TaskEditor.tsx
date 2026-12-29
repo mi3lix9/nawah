@@ -369,7 +369,17 @@ export const TaskEditor = ({
                 if (p.field) go(p.field)
               }}
             >
-              <span className="border-b-2 border-dotted border-accent font-semibold text-accent-text">{p.text}</span>
+              <span
+                className={cn(
+                  "font-semibold text-accent-text",
+                  // Natively words over several lines are one box, with one border under all of it.
+                  process.env.ONE_PLATFORM === "web"
+                    ? "border-b-2 border-dotted border-accent"
+                    : "underline underline-offset-4",
+                )}
+              >
+                {p.text}
+              </span>
             </span>
           ) : (
             <Fragment key={i}>{p.text}</Fragment>

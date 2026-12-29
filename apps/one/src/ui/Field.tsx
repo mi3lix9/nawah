@@ -2,6 +2,7 @@ import type { JSX } from "one/jsx"
 import { type ReactNode, useId } from "react"
 import { cn } from "./cn.ts"
 import { firstField } from "./firstField.ts"
+import { hintOf } from "./hint.ts"
 import { Icon } from "./Icon.tsx"
 import { useInSight } from "./useInSight.ts"
 
@@ -48,6 +49,8 @@ export function Field({
     value,
     // Empty, dir=auto is LTR: follow the page until something is typed.
     ...(before || code ? { dir: "ltr" as const } : value === "" ? {} : { dir: "auto" as const }),
+    // With "@" before it, or a code, the field itself goes from left to right.
+    ...(before || code ? {} : { placeholder: hintOf(input.placeholder) }),
     "aria-invalid": error ? true : undefined,
     "aria-describedby": about,
     // Android reads the placeholder in the place of a <label> ("name@example.com" for "Email"), and iOS nothing.

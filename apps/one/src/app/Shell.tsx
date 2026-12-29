@@ -369,9 +369,9 @@ export const Shell = () => {
           <Pane
             {...pane("main")}
             label={undefined}
-            // On an iPhone a note's glass goes to the edges, under the clock and the home bar.
+            // On a phone a note's glass goes to the edges, under the clock and the home bar.
             ground={
-              (pageKept?.kind === "pane" || (OWN_SIDES && pageKept?.kind === "empty")) && single
+              (pageKept?.kind === "pane" || (!web && pageKept?.kind === "empty")) && single
                 ? "glass"
                 : onCard(pageKept)
                   ? "page"

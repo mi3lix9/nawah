@@ -32,6 +32,7 @@ import { UnderTabs } from "./UnderTabs.tsx"
 const MemberRow = ({
   id,
   name,
+  me = false,
   avatar,
   tag,
   sub,
@@ -39,6 +40,8 @@ const MemberRow = ({
 }: {
   id: string
   name: string
+  /** It is me: said beside the name. In one line with it Android cut the Arabic word off, with room for it. */
+  me?: boolean
   avatar: ReactNode
   tag?: ReactNode
   sub: string
@@ -72,6 +75,7 @@ const MemberRow = ({
               <span dir="auto" className="truncate text-name font-medium">
                 {name}
               </span>
+              {me ? <span className="shrink-0 text-name font-medium">{`(${t("home.you")})`}</span> : null}
               {tag}
             </span>
             <span dir="auto" className="block truncate text-sub text-muted">
@@ -93,7 +97,8 @@ export const PersonRow = ({ p }: { p: PersonWithStatus }) => {
   return (
     <MemberRow
       id={p.person.id}
-      name={me ? `${shownName(p.person)} (${t("home.you")})` : shownName(p.person)}
+      name={shownName(p.person)}
+      me={me}
       avatar={<PersonAvatar person={p.person} size={useRowAvatar()} dot={presenceOf(store, p)} />}
       tag={role === "member" ? null : <RoleTag role={role} />}
       sub={statusWords(store, p, Date.now())}
