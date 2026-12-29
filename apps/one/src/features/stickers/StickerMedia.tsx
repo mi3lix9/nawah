@@ -16,6 +16,7 @@ export const StickerMedia = ({ sticker, size }: StickerMediaProps) => {
       onError={() => setFailed(true)}
     />
   ) : (
-    <span style={{ width: size, height: size }} />
+    // `block`: a span has no size of its own here, and the row would grow under the reader when the picture comes.
+    <span className="block" style={{ width: size, height: size }} />
   )
 }

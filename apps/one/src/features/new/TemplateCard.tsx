@@ -38,7 +38,7 @@ export const TemplateCard = ({ id, otherwise }: { id: string; otherwise: ReactNo
       live = false
     }
   }, [session, id])
-  if (template === undefined) return null
+  if (template === undefined) return <div aria-hidden="true" style={{ height: CARD }} />
   if (template === null) return otherwise
   const { package: pkg } = template
   return (
