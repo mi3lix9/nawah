@@ -51,7 +51,6 @@ export function ContextMenu({
     if (shown) return
     setAt({ anchor, byKey })
     setOwn(true)
-    setAway(lifts)
     onOpenChange?.(true)
   }
   /** The finger that opened it is still down: letting go picks nothing from the menu that is now under it. */
@@ -107,7 +106,7 @@ export function ContextMenu({
         still={() => held.current}
         opener={box}
         lift={lifts ? children : undefined}
-        onLanded={() => setAway(false)}
+        onLifted={setAway}
         onGone={() => setAway(false)}
         onClose={() => {
           if (held.current) return

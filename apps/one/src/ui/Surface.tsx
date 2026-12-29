@@ -34,8 +34,9 @@ export interface SurfaceProps {
   readonly opener?: unknown
   /** With one pane: what was pressed, drawn again where it is, sharp over the blurred page and clear of the sheet. */
   readonly lift?: ReactNode
-  /** What was lifted is back in its place, which is before the sheet has left: show it there again. */
-  readonly onLanded?: (() => void) | undefined
+  /** True: what was lifted is drawn over its place, which may be empty now. False: it is back there, before the sheet has
+   *  left: show it again. */
+  readonly onLifted?: ((up: boolean) => void) | undefined
   /** It has left the screen. */
   readonly onGone?: (() => void) | undefined
   readonly side?: "top" | "bottom" | undefined
@@ -219,9 +220,14 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
       // The copy goes as soon as it lies on the real one: what opens next may slide over that.
       if (!there || p.open || live.current.open) return
       setLifted(null)
-      live.current.onLanded?.()
+      live.current.onLifted?.(false)
     })
   }, [lifts, p.open, p.sizeKey, win.height, room])
+  // With the copy, not as the menu is asked for: this is drawn a frame later, and the message was gone in between.
+  const copied = lifted !== null
+  useLayoutEffect(() => {
+    if (copied) live.current.onLifted?.(true)
+  }, [copied])
 
   useLayoutEffect(() => (p.open ? enter(box.current, opener, p.had) : undefined), [p.open])
   useEffect(() => (p.open ? pushDismiss(() => live.current.onClose()) : undefined), [p.open])
