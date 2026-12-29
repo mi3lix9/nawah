@@ -448,7 +448,13 @@ const Playing = ({
             aria-label={t("sto.loading")}
             className="absolute inset-0 flex items-center justify-center bg-stage-ctl"
           >
-            <span className="h-9 w-9 animate-spin rounded-pill border-3 border-stage-ctl border-t-stage-ink motion-reduce:animate-none" />
+            {/* Not a border with one side of another color: Android leaves gaps between the sides. */}
+            <span className="h-9 w-9 animate-spin text-stage-ink motion-reduce:animate-none">
+              <svg viewBox="0 0 36 36" width={36} height={36} fill="none" stroke="currentColor" strokeWidth={3}>
+                <circle cx={18} cy={18} r={16.5} opacity={0.2} />
+                <path d="M6.33 6.33a16.5 16.5 0 0 1 23.34 0" />
+              </svg>
+            </span>
           </div>
         ) : null}
       </>
