@@ -152,6 +152,13 @@ button {
   white-space: normal;
   word-break: break-all;
 }
+/* What is cut is clipped at its line, and Arabic hangs lower: a final "ي" lost its dots and read "ى". Room for them under the line,
+   which takes none (browser.web.css has the same for the web). */
+[data-android]
+  :is(.truncate, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  padding-bottom: 0.3em;
+  margin-bottom: -0.3em;
+}
 
 /* With larger text the words of a row need the room more than the value beside them, or they break inside a word. */
 [data-text-scaled] [data-row-value] {
