@@ -139,7 +139,7 @@ const Place = ({ bot, titleRef, place }: PageProps & { place: BotGroupPlace }) =
           <Button
             variant="ghost"
             aria-label={t("bs.resetName", { name: o.title })}
-            className="me-2 h-8 px-2.5 text-meta text-accent-text"
+            className="me-2 h-hit px-2.5 text-meta text-accent-text"
             onClick={() => change({ [o.key]: null })}
           >
             {t("bs.reset")}

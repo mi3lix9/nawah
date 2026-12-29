@@ -449,7 +449,7 @@ export const ApprovalCard = ({ m, store }: { m: Message; store: Store }) => {
         </p>
       ) : null}
       {why ? (
-        <p className="m-0 text-meta text-muted">
+        <p className="m-0 -mb-3 pb-3 text-meta text-muted">
           {why}
           {setting ? (
             <button
