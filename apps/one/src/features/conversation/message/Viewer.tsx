@@ -110,6 +110,8 @@ const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; fl
   </button>
 )
 
+const LANDED = { x: 0, y: 0, scaleX: 1, scaleY: 1 }
+
 export const Viewer = ({
   photos,
   start,
@@ -152,7 +154,8 @@ export const Viewer = ({
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const closing = useRef(false)
+  /** `away`: on its way back into the bubble, where a finger may still catch it. */
+  const closing = useRef<false | "away" | "sure">(false)
   const had = useRef(focused())
   const holds = useNoticePlace(true)
   const notices = useNotices().length
@@ -214,13 +217,14 @@ export const Viewer = ({
       fly.sy.set(f.scaleY)
     }
     void darken(1)
-    void flyTo({ x: 0, y: 0, scaleX: 1, scaleY: 1 })
+    void flyTo(LANDED)
   }, [])
   const close = (then?: () => void) => {
     if (closing.current) return
-    closing.current = true
+    closing.current = then || still ? "sure" : "away"
     const f = item.kind === "video" ? null : away(at)
-    const done = () => {
+    const done = (landed: boolean) => {
+      if (!landed) return
       onClose()
       then?.()
     }
@@ -231,7 +235,7 @@ export const Viewer = ({
     void spring(zoom, 1, smooth)
     void spring(pan.x, 0, smooth)
     void spring(pan.y, 0, smooth)
-    void flyTo(f).then(done)
+    void flyTo(f).then((all) => done(all.every(Boolean)))
   }
   const live = useRef(close)
   live.current = close
@@ -258,11 +262,11 @@ export const Viewer = ({
     if (zoomed) rest()
     // The neighbour is already drawn beside it: the row goes there, then it is the open one, at the same place.
     void spring(row, side * d * win.width, snappy, velocity).then((ok) => {
-      if (!ok) return
-      row.set(0)
-      setAt(to)
+      if (ok) setAt(to)
     })
   }
+  // With the draw that has it in the middle, not before: the one before it would flash there.
+  useLayoutEffect(() => row.set(0), [at])
 
   const [speed] = useState(() => speedometer())
   const held = useRef({ x: 0, y: 0, axis: null as "x" | "y" | null })
@@ -270,6 +274,11 @@ export const Viewer = ({
     onBegin: speed.start,
     onStart: () => {
       for (const v of [row, pull, pan.x, pan.y]) v.stopAnimation()
+      if (closing.current === "away") {
+        closing.current = false
+        void darken(1)
+        void flyTo(LANDED)
+      }
       held.current = zoomed
         ? { x: pan.x.get(), y: pan.y.get(), axis: null }
         : { x: row.get(), y: pull.get(), axis: null }
