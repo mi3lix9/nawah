@@ -149,6 +149,8 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   const dim = beside ? 0.4 : 1
   const scrim = useDerive(() => dim * alpha.get() * Math.max(0, 1 - y.get() / Math.max(1, height.current)), [dim])
 
+  const bar = useSafeAreaInsets().bottom
+
   // In and out, always from where it is: opened again on its way out, it turns round.
   const started = useRef(false)
   useLayoutEffect(() => {
@@ -195,9 +197,15 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
       h: (own?.offsetHeight ?? el.h / scale.get()) + (inner ? inner.scrollHeight - inner.clientHeight : 0),
     }
     setPlaced(
-      place(at, size, { w: win.width, h: win.height - keys, keep: room }, { rtl, side: p.side, align: p.align }),
+      place(
+        at,
+        size,
+        // Clear of the home bar, which is under the keyboard while that is up.
+        { w: win.width, h: win.height - keys, keep: room + (keys > 0 ? 0 : bar) },
+        { rtl, side: p.side, align: p.align },
+      ),
     )
-  }, [beside, p.open, p.sizeKey, win.width, win.height, keys, room])
+  }, [beside, p.open, p.sizeKey, win.width, win.height, keys, room, bar])
 
   useLayoutEffect(() => {
     if (!lifts) return setLifted(null)
@@ -232,7 +240,6 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
   // Android shrinks the window itself; elsewhere the keyboard covers it, and the sheet stands on it.
   const keyboard = useKeyboardValues()
   // A bottom sheet's own space for the home bar goes under the keyboard.
-  const bar = useSafeAreaInsets().bottom
   const under = docked ? bar : 0
   const lift = useDerive(() => (ANDROID ? 0 : Math.max(0, keyboard.height.get() - under)), [keyboard, under])
   const field = useRef<{ scrollIntoView?: (o: { block: "center" }) => unknown } | null>(null)
