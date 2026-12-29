@@ -11,9 +11,17 @@ import type { MessageActions } from "./actions.ts"
 import { atRest } from "../../../motion/atRest.ts"
 import { reach } from "./reach.ts"
 
-/** What a finger presses. The web lays 44 over it (`reach`); on iOS the button itself is that high, around the chip. */
-const TALL = process.env.ONE_PLATFORM === "ios"
-const button = cn("group relative inline-flex min-w-hit rounded-pill", TALL ? "h-hit items-center" : "h-8", reach)
+/** What a finger presses. The web lays 44 over it (`reach`); natively the button itself is that high, around the chip. On Android
+ *  those of two lines overlap, so that the bubble is no taller, and the row holds all of them: a touch ends at the parent's box. */
+const IOS = process.env.ONE_PLATFORM === "ios"
+const ANDROID = process.env.ONE_PLATFORM === "android"
+const row = IOS ? "mt-0 -mb-1.5" : ANDROID ? "mt-0 -mb-1.5 gap-y-1.5 py-1.5" : "gap-y-1.5"
+const button = cn(
+  "group relative inline-flex min-w-hit rounded-pill",
+  IOS || ANDROID ? "h-hit items-center" : "h-8",
+  ANDROID && "-my-1.5",
+  reach,
+)
 const chip = cn(
   "inline-flex h-8 min-w-hit flex-1 items-center justify-center gap-1.25 rounded-pill px-2.5 text-sub font-semibold",
   pressInside,
@@ -95,7 +103,7 @@ export const Reactions = ({
   const may = canIn(store, m.conversationId, "React")
   if (m.reactions.length === 0) return null
   return (
-    <div className={cn("flex flex-wrap gap-x-1.5", className, TALL ? "mt-0 -mb-1.5" : "gap-y-1.5")}>
+    <div className={cn("flex flex-wrap gap-x-1.5", className, row)}>
       {m.reactions.map((r) => {
         const picked = r.memberIds.some((id) => sameId(id, store.me?.person.id))
         return (

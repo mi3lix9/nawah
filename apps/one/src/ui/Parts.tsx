@@ -23,7 +23,7 @@ export const Parts = ({
   const [first = "", ...rest] = text.split(DOT)
   if (web || rest.length === 0)
     return (
-      <span dir={dir} className={cn("truncate", className)}>
+      <span dir={dir} className={cn("parts truncate", className)}>
         {after && rest.length > 0 ? (
           <>
             {first}
@@ -35,7 +35,7 @@ export const Parts = ({
       </span>
     )
   return (
-    <span className={cn("flex min-w-0 overflow-hidden", className)}>
+    <span className={cn("parts flex min-w-0 overflow-hidden", className)}>
       <span dir="auto" className="parts-part max-w-full shrink-0 truncate">
         {first}
       </span>
