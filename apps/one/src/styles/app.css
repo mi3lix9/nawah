@@ -339,6 +339,8 @@ dialog[open],
   *::before,
   *::after {
     animation-duration: 1ms !important;
+    /* Once: what goes round and round would be caught at another place in every frame, and flicker. */
+    animation-iteration-count: 1 !important;
     /* None at all: with any time, however short, everything that changes shows its old state for one more frame. */
     transition-property: none !important;
   }
