@@ -131,6 +131,8 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
   part a box of its own. `<bdi>` does nothing: `apart()` puts the marks into a name inside a sentence.
 - **TalkBack walks a line from the side the window starts at**, the phone's language: `useWindowDirection` tells it the app's.
 - **A list under another pane doesn't follow its end** (Android) when its width changes: `stayAtEnd` in `Scroller.tsx`.
+- **A window that gets another density is thrown away and built again** (Android): One's manifest doesn't name `density` among its
+  `configChanges`. A foldable whose screens differ in it pays that as it unfolds; an app can't set it.
 - **`overscan` counts screens** (Android), and every row it keeps is laid out again when the window folds or turns, and moved in
   every frame of a scroll. `PageList` keeps one screen there, whatever a page asks for.
 - **A window that folds gives the rows their new width a frame before the list holds its place** (Android), and nothing can be
