@@ -27,7 +27,8 @@ export const FindField = ({ trailing }: { trailing?: ReactNode }) => {
         label={t(find?.inside ? "search.chat" : "list.search")}
         value={find?.query ?? ""}
         onChange={setFind}
-        onClick={openFind}
+        // Not on Android: a tap beside the filter's menu reached it through the field's label, and opened the search.
+        {...(android ? {} : { onClick: openFind })}
         className="flex-1"
         trailing={finding ? null : trailing}
         autoComplete="off"
