@@ -60,7 +60,7 @@ const note = (key: string, node: ReactNode): Page => ({
   kind: "empty",
   node: (
     <div className="flex min-h-0 flex-1 flex-col md:overflow-y-auto md:p-4">
-      <div className="glass flex min-h-0 flex-1 flex-col md:m-auto md:w-full md:max-w-110 md:flex-none md:rounded-sheet">
+      <div className="note glass flex min-h-0 flex-1 flex-col md:m-auto md:w-full md:max-w-110 md:flex-none md:rounded-sheet">
         {node}
       </div>
     </div>
