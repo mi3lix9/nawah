@@ -138,7 +138,7 @@ button {
     .md-editor,
     .text-center,
     .text-center *,
-    .truncate:not(.flex-1, .w-full, .block)
+    .truncate:not(.flex-1, .w-full, .block, .parts)
   ) {
   text-align: right;
 }

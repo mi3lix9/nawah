@@ -23,7 +23,7 @@ export const Parts = ({
   const [first = "", ...rest] = text.split(DOT)
   if (web || rest.length === 0)
     return (
-      <span dir={dir} className={cn("truncate", className)}>
+      <span dir={dir} className={cn("parts truncate", className)}>
         {after && rest.length > 0 ? (
           <>
             {first}
