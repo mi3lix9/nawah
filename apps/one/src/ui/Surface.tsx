@@ -192,20 +192,23 @@ function Open(p: SurfaceProps & { had: unknown; onGone: () => void }) {
     const inner = body.current
     // Its own size: neither the scale it is growing through nor what it was cut to last time. The browser knows it without
     // the scale, which may not be drawn yet.
+    const tall = own?.offsetHeight ?? el.h / scale.get()
+    // Only where it was cut: Android counts what a list inside it scrolls too, and the emoji were 1986 tall.
+    const cut = placed !== null && tall > placed.maxHeight - 1
     const size = {
       w: own?.offsetWidth ?? el.w / scale.get(),
-      h: (own?.offsetHeight ?? el.h / scale.get()) + (inner ? inner.scrollHeight - inner.clientHeight : 0),
+      h: tall + (cut && inner ? inner.scrollHeight - inner.clientHeight : 0),
     }
     setPlaced(
       place(
         at,
         size,
         // Clear of the home bar, which is under the keyboard while that is up.
-        { w: win.width, h: win.height - keys, keep: room + (keys > 0 ? 0 : bar) },
+        { w: win.width, h: win.height - keys, keep: room + (keys > 0 || typing ? 0 : bar) },
         { rtl, side: p.side, align: p.align },
       ),
     )
-  }, [beside, p.open, p.sizeKey, win.width, win.height, keys, room, bar])
+  }, [beside, p.open, p.sizeKey, win.width, win.height, keys, typing, room, bar])
 
   useLayoutEffect(() => {
     if (!lifts) return setLifted(null)
