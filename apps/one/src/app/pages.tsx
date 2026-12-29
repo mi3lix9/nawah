@@ -151,7 +151,7 @@ const gated = (node: ReactNode) => <ChannelsGate>{node}</ChannelsGate>
 const ChatFailed = ({ onRetry }: { onRetry: () => void }) => (
   <>
     <TopBar back={<BackPill />} title={null} actions={null} />
-    <div className="glass m-auto rounded-sheet">
+    <div className="glass m-auto max-w-full rounded-sheet">
       <Failed title={t("talk.failedTitle")} onRetry={onRetry} />
     </div>
   </>
