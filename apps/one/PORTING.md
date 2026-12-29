@@ -138,6 +138,8 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - **A scroller that One draws itself is drawn in every frame of whatever moves** (Android), on the UI thread, also under another
   page. The stories and folders of the chat list took more than half of that thread's median frame while a chat over them was scrolled.
   `<KeepLive />` ends that too; `ScrollRow` has it. To find one: `adb shell dumpsys activity <app>` lists a `PeachDrawnSurface`.
+- **A box as wide as its words may be a pixel too narrow** (Android) once it stands on whole pixels, and "…" takes the last word. A
+  pixel after the words helps (`.parts`), but on every line it costs a scroll 5%: only where it is seen.
 - **`opacity` on words is a layer each** (Android): a screen of messages had thirty. Fainter words are a color (`.talk-small`).
 - **What a row holds and hides is built with it** (Android), and building rows is most of a scroll: a closed menu, the swipe mark
   and the buttons for a pointer were 22% of the UI thread's time. They are built when they are asked for.

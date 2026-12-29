@@ -35,7 +35,7 @@ export const Parts = ({
       </span>
     )
   return (
-    <span className={cn("flex min-w-0 overflow-hidden", className)}>
+    <span className={cn("parts flex min-w-0 overflow-hidden", className)}>
       <span dir="auto" className="parts-part max-w-full shrink-0 truncate">
         {first}
       </span>

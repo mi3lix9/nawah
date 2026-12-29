@@ -155,9 +155,16 @@ button {
 /* What is cut is clipped at its line, and Arabic hangs lower: a final "ي" lost its dots and read "ى". Room for them under the line,
    which takes none (browser.web.css has the same for the web). */
 [data-android]
-  :is(.truncate, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  :is(.truncate, .parts, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
   padding-bottom: 0.3em;
   margin-bottom: -0.3em;
+}
+/* A box as wide as its words may stand a pixel too narrow once it is put on whole pixels, and then "…" takes the last of them.
+   Only in a line of parts, where that was seen: on every line it costs a scroll 5%. */
+[data-android] .parts > .truncate::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
 }
 
 /* With larger text the words of a row need the room more than the value beside them, or they break inside a word. */
