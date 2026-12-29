@@ -14,7 +14,7 @@ export const EmptyPane = () => {
   return (
     <div className="flex min-h-0 flex-1 flex-col p-4">
       <h1 className="sr-only">{homeTab(store).label}</h1>
-      <div className="glass m-auto rounded-sheet">
+      <div className="glass m-auto max-w-full rounded-sheet">
         <Empty
           icon="chat"
           title={t(workspace ? "ws.pick" : "pickChat")}
