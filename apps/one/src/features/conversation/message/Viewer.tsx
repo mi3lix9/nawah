@@ -256,17 +256,23 @@ export const Viewer = ({
 
   // Next is toward the end of the line: left in English, right in Arabic.
   const side = rtl ? 1 : -1
+  /** The one that stands where the row is at 0. Each has its place in the row and keeps it: moved back to 0 after every swipe,
+   *  the row and the pictures changed in two different frames, and one of them was black. */
+  const [first, setFirst] = useState(start)
+  const placeOf = (i: number) => side * (i - first) * win.width
+  useLayoutEffect(() => row.set(placeOf(at)), [win.width])
+  /** To another at once: the pictures move, not the row. */
+  const jump = (to: number) => {
+    setFirst(first + to - at)
+    setAt(to)
+  }
   const go = (d: 1 | -1, velocity = 0) => {
     const to = at + d
-    if (!items[to]) return void spring(row, 0, snappy, velocity)
+    if (!items[to]) return void spring(row, placeOf(at), snappy, velocity)
     if (zoomed) rest()
     // The neighbour is already drawn beside it: the row goes there, then it is the open one, at the same place.
-    void spring(row, side * d * win.width, snappy, velocity).then((ok) => {
-      if (ok) setAt(to)
-    })
+    void spring(row, placeOf(to), snappy, velocity).then((ok) => ok && setAt(to))
   }
-  // With the draw that has it in the middle, not before: the one before it would flash there.
-  useLayoutEffect(() => row.set(0), [at])
 
   const [speed] = useState(() => speedometer())
   const held = useRef({ x: 0, y: 0, axis: null as "x" | "y" | null })
@@ -296,9 +302,9 @@ export const Viewer = ({
       if (e.translation.x === 0 && e.translation.y === 0) return
       h.axis ??= Math.abs(e.translation.x) > Math.abs(e.translation.y) ? "x" : "y"
       if (h.axis === "y") return pull.set(h.y + e.translation.y)
-      const to = h.x + e.translation.x
+      const by = h.x + e.translation.x - placeOf(at)
       // Past the first and the last it gives, and comes back.
-      row.set(items[at + (to * side > 0 ? 1 : -1)] ? to : to / 3)
+      row.set(placeOf(at) + (items[at + (by * side > 0 ? 1 : -1)] ? by : by / 3))
     },
     onFinalize: (e, ok) => {
       if (zoomed || held.current.axis === null) return
@@ -307,10 +313,10 @@ export const Viewer = ({
         if (Math.abs(pull.get()) > 110 || Math.abs(v.y) > 900) return live.current()
         return void spring(pull, 0, snappy, v.y)
       }
-      const far = Math.abs(row.get()) > win.width / 4 || Math.abs(v.x) > 500
-      const d = row.get() * side > 0 ? 1 : -1
-      if (far) go(d, v.x)
-      else void spring(row, 0, snappy, v.x)
+      const by = row.get() - placeOf(at)
+      const far = Math.abs(by) > win.width / 4 || Math.abs(v.x) > 500
+      if (far) go(by * side > 0 ? 1 : -1, v.x)
+      else void spring(row, placeOf(at), snappy, v.x)
     },
   })
   const pinched = useRef(1)
@@ -339,7 +345,7 @@ export const Viewer = ({
     thumb.current?.scrollIntoView?.({ inline: "center", block: "nearest" })
   }, [at])
   useEffect(() => {
-    if (!items[at]) setAt(Math.max(0, items.length - 1))
+    if (!items[at]) jump(Math.max(0, items.length - 1))
   }, [items.length])
   const several = items.length > 1
   /** One of several goes alone, for everyone; the last one is the message itself, which has its own question. */
@@ -421,7 +427,7 @@ export const Viewer = ({
                     aria-hidden={i !== at}
                     inert={i !== at}
                     className="absolute inset-0"
-                    style={{ left: (i - at) * -side * win.width, right: (at - i) * -side * win.width }}
+                    style={{ left: -placeOf(i), right: placeOf(i) }}
                     motion={{ translateX: row }}
                   >
                     <div
@@ -484,7 +490,7 @@ export const Viewer = ({
                         )}
                         onClick={() => {
                           if (zoomed) rest()
-                          setAt(i)
+                          jump(i)
                         }}
                       >
                         <Thumb m={x} />
