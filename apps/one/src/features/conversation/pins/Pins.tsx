@@ -104,7 +104,7 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
           jumpToMessage(session, pin.message)
         }}
       >
-        <span dir="auto" className="max-w-full truncate text-sub font-semibold">
+        <span dir="auto" className="block truncate text-sub font-semibold">
           {whoOf(dir, pin.message.authorId).name}
         </span>
         <span dir="auto" className="line-clamp-2 text-body wrap-anywhere">
