@@ -150,7 +150,7 @@ export const Viewer = ({
   const album = photos.flatMap((x) => (x.m.id === m.id ? [x.media.kind] : []))
   const own = album.length
   const kinds = album.every((k) => k === "video") ? "videos" : album.includes("video") ? "mixed" : "photos"
-  const url = useMediaUrl(item.id)
+  const { url, failed: noFile } = useMedia(item.id)
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -513,22 +513,23 @@ export const Viewer = ({
                 label={t("see.forward")}
                 onClick={() => close(() => act.forward([m.id]))}
               />
-              {canShare && url ? (
+              {canShare && !noFile ? (
                 <Act
                   flat={size === "short"}
                   icon="share"
                   label={t("see.share")}
-                  onClick={() => void shareMedia(url, item.name, item.contentType).catch(fail)}
+                  onClick={() => url && void shareMedia(url, item.name, item.contentType).catch(fail)}
                 />
               ) : null}
-              {url ? (
+              {/* Also while its address is on the way: at each swipe they went for a frame. */}
+              {noFile ? null : (
                 <Act
                   flat={size === "short"}
                   icon="download"
                   label={t("see.download")}
-                  onClick={() => void openUrl(url, item.name)}
+                  onClick={() => url && void openUrl(url, item.name)}
                 />
-              ) : null}
+              )}
               {mine ? (
                 <Act
                   flat={size === "short"}
