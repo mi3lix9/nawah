@@ -4,10 +4,11 @@
 import { applyLive, dayLabel, directory, sameId, timeLabel, whoOf } from "@nawah/client"
 import type { Media, Message } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
+import { fadeMs } from "@nawah/ui/tokens"
 import { useWindowSize } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import * as UI from "one/ui"
-import { useDerive, useValue } from "one/values"
+import { useDerive, useValue, Values } from "one/values"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../../app/layout.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -109,6 +110,8 @@ const Act = ({ icon, label, flat, onClick }: { icon: IconName; label: string; fl
   </button>
 )
 
+const LANDED = { x: 0, y: 0, scaleX: 1, scaleY: 1 }
+
 export const Viewer = ({
   photos,
   start,
@@ -151,7 +154,8 @@ export const Viewer = ({
   const mine = sameId(m.authorId, store.me?.person.id)
   const box = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const closing = useRef(false)
+  /** `away`: on its way back into the bubble, where a finger may still catch it. */
+  const closing = useRef<false | "away" | "sure">(false)
   const had = useRef(focused())
   const holds = useNoticePlace(true)
   const notices = useNotices().length
@@ -161,6 +165,10 @@ export const Viewer = ({
   const pull = useValue(0)
   const fly = { x: useValue(0), y: useValue(0), sx: useValue(1), sy: useValue(1) }
   const dark = useValue(0)
+  /** Under reduced motion nothing flies: the picture and the dark fade, in and out. */
+  const [still] = useState(reducedMotion)
+  const darken = (to: 0 | 1) =>
+    still ? dark.setSource(Values.timing(to, { duration: fadeMs })) : spring(dark, to, smooth)
   const zoom = useValue(1)
   const pan = { x: useValue(0), y: useValue(0) }
   const y = useDerive(() => fly.y.get() + pull.get() + pan.y.get(), [])
@@ -208,24 +216,26 @@ export const Viewer = ({
       fly.sx.set(f.scaleX)
       fly.sy.set(f.scaleY)
     }
-    void spring(dark, 1, smooth)
-    void flyTo({ x: 0, y: 0, scaleX: 1, scaleY: 1 })
+    void darken(1)
+    void flyTo(LANDED)
   }, [])
   const close = (then?: () => void) => {
     if (closing.current) return
-    closing.current = true
+    closing.current = then || still ? "sure" : "away"
     const f = item.kind === "video" ? null : away(at)
-    const done = () => {
+    const done = (landed: boolean) => {
+      if (!landed) return
       onClose()
       then?.()
     }
-    void spring(dark, 0, smooth)
+    const darkened = darken(0)
+    if (still) return void darkened.then(done)
     if (!f) return void spring(pull, win.height * (pull.get() < 0 ? -1 : 1), smooth).then(done)
     void spring(pull, 0, smooth)
     void spring(zoom, 1, smooth)
     void spring(pan.x, 0, smooth)
     void spring(pan.y, 0, smooth)
-    void flyTo(f).then(done)
+    void flyTo(f).then((all) => done(all.every(Boolean)))
   }
   const live = useRef(close)
   live.current = close
@@ -246,16 +256,22 @@ export const Viewer = ({
 
   // Next is toward the end of the line: left in English, right in Arabic.
   const side = rtl ? 1 : -1
+  /** The one that stands where the row is at 0. Each has its place in the row and keeps it: moved back to 0 after every swipe,
+   *  the row and the pictures changed in two different frames, and one of them was black. */
+  const [first, setFirst] = useState(start)
+  const placeOf = (i: number) => side * (i - first) * win.width
+  useLayoutEffect(() => row.set(placeOf(at)), [win.width])
+  /** To another at once: the pictures move, not the row. */
+  const jump = (to: number) => {
+    setFirst(first + to - at)
+    setAt(to)
+  }
   const go = (d: 1 | -1, velocity = 0) => {
     const to = at + d
-    if (!items[to]) return void spring(row, 0, snappy, velocity)
+    if (!items[to]) return void spring(row, placeOf(at), snappy, velocity)
     if (zoomed) rest()
     // The neighbour is already drawn beside it: the row goes there, then it is the open one, at the same place.
-    void spring(row, side * d * win.width, snappy, velocity).then((ok) => {
-      if (!ok) return
-      row.set(0)
-      setAt(to)
-    })
+    void spring(row, placeOf(to), snappy, velocity).then((ok) => ok && setAt(to))
   }
 
   const [speed] = useState(() => speedometer())
@@ -264,6 +280,11 @@ export const Viewer = ({
     onBegin: speed.start,
     onStart: () => {
       for (const v of [row, pull, pan.x, pan.y]) v.stopAnimation()
+      if (closing.current === "away") {
+        closing.current = false
+        void darken(1)
+        void flyTo(LANDED)
+      }
       held.current = zoomed
         ? { x: pan.x.get(), y: pan.y.get(), axis: null }
         : { x: row.get(), y: pull.get(), axis: null }
@@ -277,11 +298,13 @@ export const Viewer = ({
         pan.y.set(most(h.y + e.translation.y, (win.height * (zoom.get() - 1)) / 2))
         return
       }
+      // Android's first word is 0, 0: that is no direction yet.
+      if (e.translation.x === 0 && e.translation.y === 0) return
       h.axis ??= Math.abs(e.translation.x) > Math.abs(e.translation.y) ? "x" : "y"
       if (h.axis === "y") return pull.set(h.y + e.translation.y)
-      const to = h.x + e.translation.x
+      const by = h.x + e.translation.x - placeOf(at)
       // Past the first and the last it gives, and comes back.
-      row.set(items[at + (to * side > 0 ? 1 : -1)] ? to : to / 3)
+      row.set(placeOf(at) + (items[at + (by * side > 0 ? 1 : -1)] ? by : by / 3))
     },
     onFinalize: (e, ok) => {
       if (zoomed || held.current.axis === null) return
@@ -290,10 +313,10 @@ export const Viewer = ({
         if (Math.abs(pull.get()) > 110 || Math.abs(v.y) > 900) return live.current()
         return void spring(pull, 0, snappy, v.y)
       }
-      const far = Math.abs(row.get()) > win.width / 4 || Math.abs(v.x) > 500
-      const d = row.get() * side > 0 ? 1 : -1
-      if (far) go(d, v.x)
-      else void spring(row, 0, snappy, v.x)
+      const by = row.get() - placeOf(at)
+      const far = Math.abs(by) > win.width / 4 || Math.abs(v.x) > 500
+      if (far) go(by * side > 0 ? 1 : -1, v.x)
+      else void spring(row, placeOf(at), snappy, v.x)
     },
   })
   const pinched = useRef(1)
@@ -322,7 +345,7 @@ export const Viewer = ({
     thumb.current?.scrollIntoView?.({ inline: "center", block: "nearest" })
   }, [at])
   useEffect(() => {
-    if (!items[at]) setAt(Math.max(0, items.length - 1))
+    if (!items[at]) jump(Math.max(0, items.length - 1))
   }, [items.length])
   const several = items.length > 1
   /** One of several goes alone, for everyone; the last one is the message itself, which has its own question. */
@@ -369,12 +392,15 @@ export const Viewer = ({
               onClick={() => close()}
             />
             <span className="flex min-w-0 flex-1 flex-col leading-snug">
-              <b dir="auto" className="truncate font-semibold">
+              <b dir="auto" className="block truncate font-semibold">
                 {by.name}
               </b>
               <span className="text-meta opacity-75">
                 {dayLabel(m.createdAt, Date.now())} ·{" "}
-                <span className="whitespace-nowrap">{timeLabel(m.createdAt)}</span>
+                {/* Natively a span that may not break stands on a line of its own. */}
+                <span className={process.env.ONE_PLATFORM === "web" ? "whitespace-nowrap" : undefined}>
+                  {timeLabel(m.createdAt)}
+                </span>
               </span>
             </span>
             {several ? (
@@ -393,7 +419,7 @@ export const Viewer = ({
           </div>
 
           <div ref={stage} className="relative min-h-0 flex-1">
-            <div ref={touch} className="absolute inset-0 touch-none">
+            <div ref={touch} className="absolute inset-0 touch-none" {...(still ? { motion: { opacity: dark } } : {})}>
               {[at - 1, at, at + 1].map((i) =>
                 items[i] ? (
                   <div
@@ -401,7 +427,7 @@ export const Viewer = ({
                     aria-hidden={i !== at}
                     inert={i !== at}
                     className="absolute inset-0"
-                    style={{ left: (i - at) * -side * win.width, right: (at - i) * -side * win.width }}
+                    style={{ left: -placeOf(i), right: placeOf(i) }}
                     motion={{ translateX: row }}
                   >
                     <div
@@ -464,7 +490,7 @@ export const Viewer = ({
                         )}
                         onClick={() => {
                           if (zoomed) rest()
-                          setAt(i)
+                          jump(i)
                         }}
                       >
                         <Thumb m={x} />

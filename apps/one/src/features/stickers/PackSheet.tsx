@@ -243,7 +243,7 @@ export const PackCard = ({ packId, otherwise }: { packId: string; otherwise: Rea
       <span aria-hidden="true" className="absolute inset-0 bg-current opacity-10" />
       {pack.stickers[0] ? <StickerPicture sticker={pack.stickers[0]} size={52} /> : <Icon name="sticker" size={32} />}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span dir="auto" className="truncate font-semibold">
+        <span dir="auto" className="block truncate font-semibold">
           {pack.name}
         </span>
         <span className="truncate text-meta opacity-75">

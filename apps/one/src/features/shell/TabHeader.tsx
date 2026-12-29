@@ -51,14 +51,15 @@ export const TabHeader = ({
           <SearchButton />
         </span>
       ) : null}
+      {/* What stands first and last hangs 4 over the edge, and Android takes a touch only inside the row: it reaches that far. */}
       {stacked ? (
-        <div className="flex min-h-hit items-center gap-2 pb-2">
+        <div className="-me-1 flex min-h-hit items-center gap-2 pe-1 pb-2">
           <Title className="m-0 min-w-0 flex-1 text-title font-bold">{title}</Title>
           {menu}
           {action}
         </div>
       ) : null}
-      <div className={cn("flex min-w-0 items-center gap-2", rail && "hidden")}>
+      <div className={cn("-mx-1 flex min-w-0 items-center gap-2 px-1", rail && "hidden")}>
         {lead}
         {/* The search stands in its place: said, not shown. */}
         {children && !stacked ? <Title className="sr-only">{title}</Title> : null}

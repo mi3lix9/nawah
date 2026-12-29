@@ -9,6 +9,8 @@ import { runsRtl } from "./bubble.ts"
 import { Markdown } from "./Markdown.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+/** Its beginning. Android gives a bubble around `max-height` the height of all its words, under the messages that follow. */
+const BEGINNING = process.env.ONE_PLATFORM === "android" ? "h-60" : "max-h-60"
 /** Letters that surely leave room for the time after them, on a narrow phone too. */
 const SHORT = 20
 
@@ -44,7 +46,7 @@ export const BubbleWords = ({
     (web || (body.length <= SHORT && !body.includes("\n")))
   return (
     <>
-      <div className={cn("relative min-w-0", folded && "max-h-60 overflow-hidden")}>
+      <div className={cn("relative min-w-0", folded && [BEGINNING, "overflow-hidden"])}>
         <div className={cn("flex min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text", writing && "caret")}>
           <Markdown
             {...words}

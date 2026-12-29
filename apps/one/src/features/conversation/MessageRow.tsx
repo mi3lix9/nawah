@@ -500,15 +500,27 @@ const Talking = (p: MessageRowProps) => {
     >
       <div
         ref={swipe.ref}
-        className={cn("talk-row group relative flex min-w-0 items-end", mine && "flex-row-reverse", swipe.still)}
+        className={cn(
+          "talk-row group relative flex min-w-0 items-end",
+          mine && "flex-row-reverse",
+          // Room for the photo's press, which Android takes only inside the row.
+          !web && named && "-ms-1.5 ps-1.5",
+          swipe.still,
+        )}
         motion={swipe.motion}
       >
         {swipe.mark}
         {named ? (
           // The name says the same. On iOS a button that is hidden itself is still found: what it is in hides it.
-          <div aria-hidden="true" className={cn("me-2 w-8 shrink-0", OWN_VIEW)}>
+          // On a phone it is 44 to press, up and into the gaps beside it.
+          <div aria-hidden="true" className={cn("shrink-0", web ? "me-2 w-8" : "-ms-1.5 -mt-3 me-0.5 w-hit", OWN_VIEW)}>
             {last ? (
-              <SenderButton who={who} act={act} tab={false} className={cn("relative block rounded-pill", reach)}>
+              <SenderButton
+                who={who}
+                act={act}
+                tab={false}
+                className={cn("relative block", web ? cn("rounded-pill", reach) : "px-1.5 pt-3")}
+              >
                 <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
               </SenderButton>
             ) : null}

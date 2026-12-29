@@ -76,7 +76,7 @@ const useOlder = (conversationId: string, none: boolean) => {
 
 /** In the place of a chat that went away while it was open: a request taken back, a Room I can't see any more. */
 const Gone = ({ room }: { room: boolean }) => (
-  <div className="glass m-auto rounded-sheet">
+  <div className="glass m-auto max-w-full rounded-sheet">
     <Empty
       icon={room ? "lock" : "chat"}
       title={t(room ? "gs.roomClosed" : "talk.goneTitle")}
@@ -97,7 +97,7 @@ const Nothing = ({ conversationId }: { conversationId: string }) => {
   const groupId = view?.conversation.groupId
   const alone = groupId && view.members.people.length <= 1 && !isWorkspace(store)
   return (
-    <div className="glass m-auto rounded-sheet">
+    <div className="glass m-auto max-w-full rounded-sheet">
       <Empty
         icon="chat"
         title={t("talk.emptyTitle")}
@@ -237,7 +237,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
           </TalkSpace>
         ) : failed || older.failed ? (
           <TalkSpace insets={insets}>
-            <div className="glass m-auto rounded-sheet">
+            <div className="glass m-auto max-w-full rounded-sheet">
               <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={failed ? retry : older.load} />
             </div>
           </TalkSpace>

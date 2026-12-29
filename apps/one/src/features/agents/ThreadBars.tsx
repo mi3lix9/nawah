@@ -155,7 +155,7 @@ export const TeamRunSheet = ({ rootId }: { rootId: string }) => {
                       {t("team.asked", { asker: iso(asker), bot: iso(bot?.displayName ?? "?") })}
                     </span>
                     {said ? (
-                      <span dir="auto" className="truncate text-meta text-muted">
+                      <span dir="auto" className="block truncate text-meta text-muted">
                         {said}
                       </span>
                     ) : null}

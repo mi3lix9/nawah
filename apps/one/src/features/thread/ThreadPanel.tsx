@@ -312,7 +312,7 @@ export const ThreadPanel = ({
       {(insets) =>
         failed ? (
           <TalkSpace insets={insets}>
-            <div className="glass m-auto rounded-sheet">
+            <div className="glass m-auto max-w-full rounded-sheet">
               <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={retry} />
             </div>
           </TalkSpace>

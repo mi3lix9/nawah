@@ -378,7 +378,7 @@ export const useContact = (send: Send, active: boolean): StepParts => {
               >
                 <WhoAvatar who={w} size={36} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span dir="auto" className="truncate">
+                  <span dir="auto" className="block truncate">
                     {w.name}
                   </span>
                   {w.handle ? (

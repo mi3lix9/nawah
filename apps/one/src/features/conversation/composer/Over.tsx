@@ -82,11 +82,11 @@ export const PillRow = ({
   >
     {lead ?? (icon ? <Icon name={icon} size={20} className="text-accent-text" /> : null)}
     <span className="flex min-w-0 flex-1 flex-col">
-      <b dir="auto" className="truncate font-semibold">
+      <b dir="auto" className="block truncate font-semibold">
         {title}
       </b>
       {sub ? (
-        <span dir="auto" className="truncate text-meta text-ink-2">
+        <span dir="auto" className="block truncate text-meta text-ink-2">
           {sub}
         </span>
       ) : null}
@@ -148,11 +148,11 @@ export const OfferList = ({
           >
             {o.lead}
             <span className="flex min-w-0 flex-1 flex-col leading-snug">
-              <b dir="auto" className="truncate font-semibold">
+              <b dir="auto" className="block truncate font-semibold">
                 {o.label}
               </b>
               {o.sub ? (
-                <span dir="auto" className="truncate text-meta text-muted">
+                <span dir="auto" className="block truncate text-meta text-muted">
                   {o.sub}
                 </span>
               ) : null}

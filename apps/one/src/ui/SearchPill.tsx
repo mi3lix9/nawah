@@ -3,6 +3,7 @@ import { type ReactNode, useRef } from "react"
 import { useRefs } from "../motion/index.ts"
 import { cn } from "./cn.ts"
 import { firstField } from "./firstField.ts"
+import { hintOf } from "./hint.ts"
 import { Icon } from "./Icon.tsx"
 import { IconButton } from "./IconButton.tsx"
 import { word } from "./words.ts"
@@ -42,7 +43,7 @@ export function SearchPill({
         ref={both}
         type="search"
         aria-label={label}
-        placeholder={placeholder}
+        placeholder={hintOf(placeholder)}
         // Empty, dir=auto is LTR: follow the page until something is typed.
         dir={value === "" ? undefined : "auto"}
         className="h-full w-full min-w-0 flex-1 appearance-none overflow-hidden bg-transparent text-name text-ink outline-none placeholder:text-muted placeholder:opacity-100"

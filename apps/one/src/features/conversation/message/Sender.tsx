@@ -55,14 +55,14 @@ export const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store
       data-sender=""
       className={cn(
         "relative z-1 flex min-w-0 items-center gap-1.5 text-sub leading-snug font-semibold",
-        // On a phone the name is 44 to press, over the bubble's edge and the top of the first line: it takes 24.
-        web ? "mb-px" : "-mt-2.5 -mb-2.5",
+        // On a phone the name is 44 to press, from the bubble's edge to the first line's middle: it takes 24.
+        web ? "mb-px" : "-mt-2 -mb-3",
       )}
     >
       <SenderButton
         who={who}
         act={act}
-        className={cn("relative min-w-hit text-start", web ? "min-h-6" : "flex min-h-hit items-center", reachName)}
+        className={cn("relative min-w-hit text-start", web ? "min-h-6" : "flex min-h-hit items-center pb-1", reachName)}
       >
         <span
           dir="auto"

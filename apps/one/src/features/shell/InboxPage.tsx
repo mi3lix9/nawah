@@ -38,7 +38,7 @@ const ApprovalItem = ({ approval }: { approval: Approval }) => {
       <div className={`${card} flex-row! items-center gap-3!`}>
         <WhoAvatar who={who} size={40} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span dir="auto" className="truncate text-body font-bold">
+          <span dir="auto" className="block truncate text-body font-bold">
             {who.name}
           </span>
           <span className="text-meta text-muted">
@@ -158,11 +158,11 @@ export const InboxPage = () => {
             <SkeletonRows rows={4} photo />
           </div>
         ) : chats === "failed" ? (
-          <div className="glass m-auto rounded-sheet">
+          <div className="glass my-auto max-w-full self-center rounded-sheet">
             <Failed title={t("need.failed")} onRetry={session.reload} />
           </div>
         ) : all.length === 0 ? (
-          <div className="glass m-auto rounded-sheet">
+          <div className="glass my-auto max-w-full self-center rounded-sheet">
             <Empty
               icon="bell"
               title={t("need.emptyTitle")}
