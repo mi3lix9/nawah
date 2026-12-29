@@ -31,11 +31,11 @@ export const SideHead = ({
         onClick={onClose}
       />
       <div className="flex min-w-0 flex-1 flex-col px-1">
-        <h2 dir="auto" className="m-0 truncate text-heading leading-tight font-bold">
+        <h2 dir="auto" className="m-0 block truncate text-heading leading-tight font-bold">
           {title}
         </h2>
         {sub ? (
-          <span dir="auto" className="truncate text-meta text-muted">
+          <span dir="auto" className="block truncate text-meta text-muted">
             {sub}
           </span>
         ) : null}

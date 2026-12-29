@@ -57,7 +57,7 @@ export const TemplateCard = ({ id, otherwise }: { id: string; otherwise: ReactNo
         photo={pkg.photo ? `data:${pkg.photo.mediaType};base64,${pkg.photo.data}` : null}
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span dir="auto" className="truncate text-sub font-semibold">
+        <span dir="auto" className="block truncate text-sub font-semibold">
           <Shown text={pkg.name} />
         </span>
         <span className="truncate text-meta opacity-75">{t("gal.card")}</span>

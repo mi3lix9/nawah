@@ -369,7 +369,7 @@ export const Viewer = ({
               onClick={() => close()}
             />
             <span className="flex min-w-0 flex-1 flex-col leading-snug">
-              <b dir="auto" className="truncate font-semibold">
+              <b dir="auto" className="block truncate font-semibold">
                 {by.name}
               </b>
               <span className="text-meta opacity-75">

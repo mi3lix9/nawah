@@ -53,7 +53,7 @@ const PrivateCard = ({
         <div className="flex items-center gap-2 ps-2">
           <WhoAvatar who={{ ...who, name: bot.botName, bot: true }} size={32} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <b dir="auto" className="truncate text-sub font-semibold">
+            <b dir="auto" className="block truncate text-sub font-semibold">
               {bot.botName}
             </b>
             <span className="flex items-center gap-1 text-meta text-muted">

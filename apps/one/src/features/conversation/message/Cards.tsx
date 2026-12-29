@@ -66,7 +66,7 @@ export const ContactCard = ({ c, act }: { c: Contact; act: MessageActions }) => 
         <div className="flex items-center gap-3">
           {who ? <WhoAvatar who={who} size={44} /> : <Avatar name={c.name} color={colorFor(c.name)} size={44} />}
           <span className="flex min-w-0 flex-1 flex-col">
-            <b dir="auto" className="truncate font-semibold">
+            <b dir="auto" className="block truncate font-semibold">
               {c.name}
             </b>
             {[who?.handle ? `@${who.handle}` : null, c.phone, c.email].filter(Boolean).map((x) => (

@@ -163,7 +163,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
       <div className="flex shrink-0 items-center gap-3 px-3 pb-2">
         <BotAvatar bot={bot} size={40} />
         <span className="flex min-w-0 flex-col">
-          <b dir="auto" className="truncate text-name font-semibold">
+          <b dir="auto" className="block truncate text-name font-semibold">
             {bot.displayName}
           </b>
           <span className="text-meta text-muted">{t(bot.paused ? "bs.isPaused" : "bs.isWorking")}</span>
