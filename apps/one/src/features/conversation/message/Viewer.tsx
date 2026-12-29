@@ -374,7 +374,10 @@ export const Viewer = ({
               </b>
               <span className="text-meta opacity-75">
                 {dayLabel(m.createdAt, Date.now())} ·{" "}
-                <span className="whitespace-nowrap">{timeLabel(m.createdAt)}</span>
+                {/* Natively a span that may not break stands on a line of its own. */}
+                <span className={process.env.ONE_PLATFORM === "web" ? "whitespace-nowrap" : undefined}>
+                  {timeLabel(m.createdAt)}
+                </span>
               </span>
             </span>
             {several ? (
