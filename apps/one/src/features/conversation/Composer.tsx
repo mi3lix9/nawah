@@ -30,7 +30,8 @@ import {
 import { openGroupSettings } from "../../app/nav.ts"
 import { type GroupId, MAX_BODY, type RoomWithUnread, type Sticker } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
-import { One } from "one"
+import { One, useKeyboardValues } from "one"
+import { useDerive } from "one/values"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
@@ -169,9 +170,16 @@ const Rows = ({ draftKey, store, by: raise }: { draftKey: string; store: Store; 
 /** The keyboard lies over a long message there: its text starts lower, and grows, or the formats over it would scroll away. */
 const IOS = process.env.ONE_PLATFORM === "ios"
 
+/** The clock, the chat's bar and the message box. */
+const ABOVE = 210
+
 /** With one pane the emoji panel stands under the composer, in the keyboard's place. Back closes it. */
 const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
   const { height } = useLayout()
+  const tall = Math.max(200, Math.min(330, height * 0.44))
+  // iOS lays the keyboard of its search over the window: between that and the chat's bar there is less room.
+  const keyboard = useKeyboardValues().height
+  const low = useDerive(() => Math.max(150, Math.min(tall, height - keyboard.get() - ABOVE)), [tall, height, keyboard])
   useDismiss(onClose)
   useEffect(() => void One.Keyboard.dismiss(), [])
   return (
@@ -180,7 +188,7 @@ const Dock = ({ onClose, children }: { onClose: () => void; children: ReactNode 
         role="dialog"
         aria-label={t("write.panel")}
         className="relative mt-2 flex flex-col overflow-hidden rounded-card bg-bg shadow-(--glass-shadow)"
-        style={{ height: Math.max(200, Math.min(330, height * 0.44)) }}
+        {...(IOS ? { motion: { height: low } } : { style: { height: tall } })}
       >
         {children}
       </div>
