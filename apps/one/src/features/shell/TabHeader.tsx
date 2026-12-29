@@ -58,7 +58,8 @@ export const TabHeader = ({
           {action}
         </div>
       ) : null}
-      <div className={cn("flex min-w-0 items-center gap-2", rail && "hidden")}>
+      {/* The action hangs 4 over the edge, and Android takes a touch only inside the row: it reaches that far. */}
+      <div className={cn("-me-1 flex min-w-0 items-center gap-2 pe-1", rail && "hidden")}>
         {lead}
         {/* The search stands in its place: said, not shown. */}
         {children && !stacked ? <Title className="sr-only">{title}</Title> : null}

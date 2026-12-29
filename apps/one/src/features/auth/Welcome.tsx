@@ -126,6 +126,8 @@ export const Welcome = ({
                   label={t(stopped ? "start.play" : "start.pause")}
                   icon={stopped ? "play" : "pause"}
                   size={18}
+                  // The row hangs 8 over its box, where Android takes no touch: it is that much wider on the other side.
+                  className={process.env.ONE_PLATFORM === "web" ? undefined : "-ms-2 w-13 ps-2"}
                   onClick={toggle}
                 />
               )}
