@@ -4,10 +4,11 @@
 import { applyLive, dayLabel, directory, sameId, timeLabel, whoOf } from "@nawah/client"
 import type { Media, Message } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
+import { fadeMs } from "@nawah/ui/tokens"
 import { useWindowSize } from "one"
 import { Gestures, useGesture } from "one/gestures"
 import * as UI from "one/ui"
-import { useDerive, useValue } from "one/values"
+import { useDerive, useValue, Values } from "one/values"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useLayout } from "../../../app/layout.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -161,6 +162,10 @@ export const Viewer = ({
   const pull = useValue(0)
   const fly = { x: useValue(0), y: useValue(0), sx: useValue(1), sy: useValue(1) }
   const dark = useValue(0)
+  /** Under reduced motion nothing flies: the picture and the dark fade, in and out. */
+  const [still] = useState(reducedMotion)
+  const darken = (to: 0 | 1) =>
+    still ? dark.setSource(Values.timing(to, { duration: fadeMs })) : spring(dark, to, smooth)
   const zoom = useValue(1)
   const pan = { x: useValue(0), y: useValue(0) }
   const y = useDerive(() => fly.y.get() + pull.get() + pan.y.get(), [])
@@ -208,7 +213,7 @@ export const Viewer = ({
       fly.sx.set(f.scaleX)
       fly.sy.set(f.scaleY)
     }
-    void spring(dark, 1, smooth)
+    void darken(1)
     void flyTo({ x: 0, y: 0, scaleX: 1, scaleY: 1 })
   }, [])
   const close = (then?: () => void) => {
@@ -219,7 +224,8 @@ export const Viewer = ({
       onClose()
       then?.()
     }
-    void spring(dark, 0, smooth)
+    const darkened = darken(0)
+    if (still) return void darkened.then(done)
     if (!f) return void spring(pull, win.height * (pull.get() < 0 ? -1 : 1), smooth).then(done)
     void spring(pull, 0, smooth)
     void spring(zoom, 1, smooth)
@@ -277,6 +283,8 @@ export const Viewer = ({
         pan.y.set(most(h.y + e.translation.y, (win.height * (zoom.get() - 1)) / 2))
         return
       }
+      // Android's first word is 0, 0: that is no direction yet.
+      if (e.translation.x === 0 && e.translation.y === 0) return
       h.axis ??= Math.abs(e.translation.x) > Math.abs(e.translation.y) ? "x" : "y"
       if (h.axis === "y") return pull.set(h.y + e.translation.y)
       const to = h.x + e.translation.x
@@ -396,7 +404,7 @@ export const Viewer = ({
           </div>
 
           <div ref={stage} className="relative min-h-0 flex-1">
-            <div ref={touch} className="absolute inset-0 touch-none">
+            <div ref={touch} className="absolute inset-0 touch-none" {...(still ? { motion: { opacity: dark } } : {})}>
               {[at - 1, at, at + 1].map((i) =>
                 items[i] ? (
                   <div
