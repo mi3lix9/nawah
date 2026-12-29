@@ -142,7 +142,6 @@ export const MessageMenu = ({
     if (shown) return
     setAt({ anchor, byKey })
     setShown(true)
-    setAway(lifts)
   }
   const close = () => {
     setShown(false)
@@ -334,7 +333,7 @@ export const MessageMenu = ({
           // The button that opened it has the focus back, and so does what was opened from the menu; else the message.
           opener={isPlace(at.anchor) ? box : (at.anchor ?? box)}
           lift={lifts ? content : undefined}
-          onLanded={() => setAway(false)}
+          onLifted={setAway}
           onGone={() => setAway(false)}
           onClose={() => {
             if (!held.current) close()

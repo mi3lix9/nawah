@@ -230,7 +230,8 @@ export const PackSheet = ({ s, open }: { s: Of<"StickerPack">; open: boolean }) 
 /** A pack link in a message, as a card that opens the pack; `otherwise` for one I can't have: private, or gone. */
 export const PackCard = ({ packId, otherwise }: { packId: string; otherwise: ReactNode }) => {
   const { pack } = usePack(packId)
-  if (pack === null) return null
+  // Its place from the start: a row that grows later moves what is being read.
+  if (pack === null) return <div aria-hidden="true" style={{ height: CARD }} />
   if (typeof pack === "string") return otherwise
   return (
     // A div with a clear button over it, of a fixed height: Android sizes a <button> to its content, and the bubble
