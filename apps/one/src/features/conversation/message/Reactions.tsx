@@ -4,15 +4,27 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useValue } from "one/values"
 import { bounce, fadeOf, haptic, spring } from "../../../motion/index.ts"
 import { t } from "../../../i18n.ts"
-import { cn, Icon, press } from "../../../ui/index.ts"
+import { cn, Icon } from "../../../ui/index.ts"
+import { pressInside } from "../../../ui/press.ts"
 import { StickerPicture } from "../../stickers/Sticker.tsx"
 import type { MessageActions } from "./actions.ts"
 import { atRest } from "../../../motion/atRest.ts"
 import { reach } from "./reach.ts"
 
-const chip = cn(
-  "relative inline-flex h-8 min-w-hit items-center justify-center gap-1.25 rounded-pill px-2.5 text-sub font-semibold",
+/** What a finger presses. The web lays 44 over it (`reach`); natively the button itself is that high, around the chip. On Android
+ *  those of two lines overlap, so that the bubble is no taller, and the row holds all of them: a touch ends at the parent's box. */
+const IOS = process.env.ONE_PLATFORM === "ios"
+const ANDROID = process.env.ONE_PLATFORM === "android"
+const row = IOS ? "mt-0 -mb-1.5" : ANDROID ? "mt-0 -mb-1.5 gap-y-1.5 py-1.5" : "gap-y-1.5"
+const button = cn(
+  "group relative inline-flex min-w-hit rounded-pill",
+  IOS || ANDROID ? "h-hit items-center" : "h-8",
+  ANDROID && "-my-1.5",
   reach,
+)
+const chip = cn(
+  "inline-flex h-8 min-w-hit flex-1 items-center justify-center gap-1.25 rounded-pill px-2.5 text-sub font-semibold",
+  pressInside,
 )
 
 /** One emoji and how many chose it. It bounces when it comes and when I choose it; the ones that were there stand still. */
@@ -45,21 +57,26 @@ const Reaction = ({
     void spring(scale, 1, bounce).then((rested) => rested && setMoving(false))
   }, [picked])
   return (
-    <span className={cn("inline-flex", !moving && atRest)} motion={{ scale, opacity: fadeOf(scale) }}>
-      <button
-        type="button"
-        aria-pressed={picked}
-        aria-label={label}
-        disabled={disabled}
-        className={cn(chip, press, picked ? "bg-accent text-accent-ink" : "talk-chip")}
-        onClick={() => {
-          haptic("select")
-          onClick()
-        }}
+    // Only what is in the button moves: VoiceOver doesn't find a button that grew into its place.
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={label}
+      disabled={disabled}
+      className={button}
+      onClick={() => {
+        haptic("select")
+        onClick()
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className={cn("inline-flex flex-1", !moving && atRest)}
+        motion={{ scale, opacity: fadeOf(scale) }}
       >
-        {children}
-      </button>
-    </span>
+        <span className={cn(chip, picked ? "bg-accent text-accent-ink" : "talk-chip")}>{children}</span>
+      </span>
+    </button>
   )
 }
 
@@ -86,7 +103,7 @@ export const Reactions = ({
   const may = canIn(store, m.conversationId, "React")
   if (m.reactions.length === 0) return null
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)}>
+    <div className={cn("flex flex-wrap gap-x-1.5", className, row)}>
       {m.reactions.map((r) => {
         const picked = r.memberIds.some((id) => sameId(id, store.me?.person.id))
         return (
@@ -108,10 +125,12 @@ export const Reactions = ({
           type="button"
           aria-label={t("talk.addReaction")}
           aria-haspopup="dialog"
-          className={cn(chip, press, "talk-chip")}
+          className={button}
           onClick={(e) => onAdd(e.currentTarget)}
         >
-          <Icon name="smile" size={18} />
+          <span aria-hidden="true" className={cn(chip, "talk-chip")}>
+            <Icon name="smile" size={18} />
+          </span>
         </button>
       ) : null}
     </div>

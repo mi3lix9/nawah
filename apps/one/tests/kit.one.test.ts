@@ -209,6 +209,11 @@ test(
   "the kit page: a menu opens, runs an item and goes; Undo brings the button back",
   async () => {
     const app = await open({ path: "/kit", width: 390, height: 844 })
+    // The page comes drawn: until its script runs a press is lost, or late. This one may come twice.
+    for (let i = 0; i < 20 && (await app.getByText("4 Rooms").count()) === 0; i++) {
+      await app.getByRole("tab", { name: "Rooms" }).tap()
+      await app.clock.advance(250)
+    }
     await app.getByRole("button", { name: "Menu" }).tap()
     await app.clock.advance(800)
     await expect(app.getByRole("menuitem", { name: "Copy" })).toExist()

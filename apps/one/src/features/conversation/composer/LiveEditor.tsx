@@ -14,6 +14,9 @@ type Field = { value: string; selectionStart: number | null; selectionEnd: numbe
   focus(): void
 }
 
+/** iOS puts an Arabic hint on the left until somebody writes: there the one behind the field is seen, and the field has none. */
+const IOS = process.env.ONE_PLATFORM === "ios"
+
 /** The phone sets a line with Arabic in it a quarter higher than one without: 30 for 24, measured. */
 const lineOf = (text: string) => (/[\u0600-\u06ff]/.test(text) ? "calc(var(--write-line) * 1.25)" : "var(--write-line)")
 
@@ -113,7 +116,10 @@ export function LiveEditor(p: EditorProps) {
         <div
           ref={hintRef}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 px-1.5 py-2.5 whitespace-pre-wrap wrap-anywhere opacity-0"
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 px-1.5 py-2.5 whitespace-pre-wrap wrap-anywhere",
+            IOS && !narrow ? "text-muted" : "opacity-0",
+          )}
           style={{ lineHeight: lineOf(p.placeholder) }}
         >
           {p.placeholder}
@@ -125,7 +131,7 @@ export function LiveEditor(p: EditorProps) {
         }}
         value={p.text}
         aria-label={p.label}
-        placeholder={narrow ? t("write.here") : p.placeholder}
+        placeholder={narrow ? t("write.here") : IOS ? "" : p.placeholder}
         dir={p.text === "" ? undefined : "auto"}
         className="absolute inset-0 h-full w-full resize-none bg-transparent px-1.5 py-2.5 text-ink placeholder:text-muted"
         onFocus={p.onFocus}

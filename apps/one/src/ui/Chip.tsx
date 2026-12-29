@@ -2,6 +2,7 @@ import { Badge } from "./Badge.tsx"
 import { cn } from "./cn.ts"
 import { own } from "./own.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
+import { pressInside } from "./press.ts"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -40,7 +41,8 @@ export function Chip({
       <span
         {...(web ? {} : { "aria-hidden": true as const })}
         className={cn(
-          "flex h-9 items-center gap-1.5 rounded-pill px-3 transition-transform duration-snappy ease-snappy group-active:scale-[0.97] group-active:transition-none",
+          "flex h-9 items-center gap-1.5 rounded-pill px-3",
+          pressInside,
           on ? "bg-ink text-bg" : quiet ? "text-ink" : "bg-field text-ink",
         )}
       >

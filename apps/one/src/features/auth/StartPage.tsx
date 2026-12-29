@@ -225,7 +225,7 @@ export const StartPage = (p: StartPageProps) => {
   const insets = card
     ? {}
     : {
-        paddingTop: inside ? 8 : "max(8px, env(safe-area-inset-top))",
+        paddingTop: inside ? 8 : START_TOP,
         // Clear of the system's bar, not on it.
         paddingBottom: inside ? 20 : "max(20px, calc(8px + env(safe-area-inset-bottom)))",
       }
@@ -259,6 +259,9 @@ export const StartPage = (p: StartPageProps) => {
   )
 }
 
+/** Over a page's first line: `StartGround` keeps the room for the clock, and at least this much is free. */
+export const START_TOP = "max(0px, calc(8px - env(safe-area-inset-top)))"
+
 /** The wallpaper of the app, with a page that scrolls over it. `pane`: the page covers it from edge to edge. */
 export const StartGround = ({
   card,
@@ -271,6 +274,12 @@ export const StartGround = ({
 }) => (
   <main className="relative flex h-full min-h-0 flex-1 flex-col" {...useFieldInSight()}>
     <Wallpaper />
+    {/* Outside what scrolls: no line runs through the clock. */}
+    <div
+      aria-hidden="true"
+      className={cn("relative shrink-0", pane && "bg-pane")}
+      style={{ height: "env(safe-area-inset-top)" }}
+    />
     <div
       className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
       // On its side, a phone has the system's buttons or its camera there.
@@ -283,11 +292,10 @@ export const StartGround = ({
           card && "items-center justify-center p-6",
           pane && "bg-pane",
         )}
-        // A page to the edges leaves the room for the system's bars itself.
+        // A page to the edges leaves the room for the system's lower bar itself.
         style={
           card
             ? {
-                paddingTop: "calc(24px + env(safe-area-inset-top))",
                 paddingBottom: "calc(24px + env(safe-area-inset-bottom))",
               }
             : {}

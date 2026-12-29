@@ -7,7 +7,7 @@ import { t } from "../../i18n.ts"
 import { useReducedMotion } from "../../motion/index.ts"
 import { Button, cn, IconButton } from "../../ui/index.ts"
 import { SCENES } from "./Scenes.tsx"
-import { LanguageButton, ServerMark, StartGround } from "./StartPage.tsx"
+import { LanguageButton, ServerMark, START_TOP, StartGround } from "./StartPage.tsx"
 import { useStoryKeys } from "./storyKeys.ts"
 
 const WORDS = [
@@ -83,7 +83,7 @@ export const Welcome = ({
           card && "glass max-h-180 w-110 rounded-sheet px-8 pb-8",
           wide && "mx-auto max-w-210",
         )}
-        style={card ? { paddingTop: 16 } : { paddingTop: "max(8px, env(safe-area-inset-top))" }}
+        style={card ? { paddingTop: 16 } : { paddingTop: START_TOP }}
       >
         <header className="-mx-2 flex min-h-hit shrink-0 items-center gap-2">
           <ServerMark info={info} />

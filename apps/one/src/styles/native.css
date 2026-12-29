@@ -88,6 +88,11 @@ button {
     transform var(--spring-snappy-time) var(--spring-snappy);
 }
 
+/* Down at once: the rule above comes over the `active:transition-none` of press.ts, and every press faded in. */
+[data-wallpaper] :is(.side-row, a, button):active {
+  transition: none;
+}
+
 /* The springs of tokens.css as cubic curves (within 5% and 3% of them): `linear()` is not documented for native. On the
    root <div>, since app.css, which sets them on `:root`, loads after this file. */
 [data-wallpaper] {
@@ -106,6 +111,23 @@ button {
 [data-wallpaper]:not([data-android]) .truncate[dir="auto"]:not(.text-center, .text-center *) {
   text-align: start;
 }
+/* iOS measures a line of several Arabic words a hair too narrow, and cut it in a box that fits it. This is that hair. */
+[data-wallpaper]:not([data-android]) .truncate:not(.text-center, .text-center *)::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+}
+/* A part with another after it ("2 replies · Offsite"): the hair takes no room between them. */
+[data-wallpaper][dir="ltr"]:not([data-android]) .parts-part {
+  margin-right: -5px;
+}
+[data-wallpaper][dir="rtl"]:not([data-android]) .parts-part {
+  margin-left: -5px;
+}
+/* On an Arabic page all of them stand on the right, a short English one too. */
+[data-wallpaper][dir="rtl"]:not([data-android]) .truncate[dir="auto"]:not(.text-center, .text-center *) {
+  text-align: right;
+}
 
 /* app.css's rule for Arabic, whose `:root` is a <div> here: text that picks its own direction keeps the page's side. Not
    text that is cut and only as wide as its words: aligned right, Android measures it too narrow and cuts it. */
@@ -116,7 +138,7 @@ button {
     .md-editor,
     .text-center,
     .text-center *,
-    .truncate:not(.flex-1, .w-full, .block)
+    .truncate:not(.flex-1, .w-full, .block, .parts)
   ) {
   text-align: right;
 }
@@ -133,9 +155,16 @@ button {
 /* What is cut is clipped at its line, and Arabic hangs lower: a final "ي" lost its dots and read "ى". Room for them under the line,
    which takes none (browser.web.css has the same for the web). */
 [data-android]
-  :is(.truncate, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
+  :is(.truncate, .parts, [class*="line-clamp-"]):not([class*="pb-"], [class*="py-"], [class*="mb-"], [class*="my-"]) {
   padding-bottom: 0.3em;
   margin-bottom: -0.3em;
+}
+/* A box as wide as its words may stand a pixel too narrow once it is put on whole pixels, and then "…" takes the last of them.
+   Only in a line of parts, where that was seen: on every line it costs a scroll 5%. */
+[data-android] .parts > .truncate::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
 }
 
 /* With larger text the words of a row need the room more than the value beside them, or they break inside a word. */

@@ -147,7 +147,7 @@ export const ChannelAvatar = ({
       <span
         aria-hidden="true"
         data-channel-badge=""
-        className="absolute -end-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-bg text-tiny leading-none shadow-xs ring-1 ring-rule"
+        className="absolute -end-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center overflow-hidden rounded-full bg-bg text-label leading-none shadow-xs ring-1 ring-rule"
       >
         📢
       </span>

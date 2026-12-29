@@ -4,12 +4,10 @@
 import { findStory, type Store } from "@nawah/client"
 import { type StoryRef, storyOwnerKey } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
-import { cn, Icon } from "../../ui/index.ts"
+import { Icon } from "../../ui/index.ts"
 import { QuoteFrame } from "../conversation/message/Quote.tsx"
 import { openStories, ownerView } from "./data.ts"
 import { StoryPicture } from "./parts.tsx"
-
-const IOS = process.env.ONE_PLATFORM === "ios"
 
 export const StoryQuote = ({ quote, store, mine }: { quote: StoryRef; store: Store; mine?: boolean }) => {
   const owner = ownerView(store, quote.owner)
@@ -41,8 +39,7 @@ export const StoryQuote = ({ quote, store, mine }: { quote: StoryRef; store: Sto
         )
       }
       name={owner.mine ? t("story.mine") : owner.name}
-      // Never cut on iOS, which takes Arabic with an emoji for wider than its box.
-      text={<span className={cn(IOS ? "whitespace-nowrap" : "truncate", "opacity-85")}>{what}</span>}
+      text={<span className="truncate opacity-85">{what}</span>}
     />
   )
 }

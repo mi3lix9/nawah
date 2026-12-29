@@ -1,4 +1,4 @@
-import { One, useKeyboardValues, useSafeAreaInsets } from "one"
+import { One, useKeyboardValues, useSafeAreaInsets, useWindowSize } from "one"
 import { useDerive } from "one/values"
 import { useEffect, useRef } from "react"
 import { useCovered } from "./behind" // no extension: the platform file wins
@@ -23,21 +23,32 @@ const Room = ({ of }: { of?: Overlay }) => {
   return <div aria-hidden="true" className="shrink-0" motion={{ height: room }} />
 }
 
-type Field = { scrollIntoView?: (o: { block: "nearest" }) => unknown }
+type Field = {
+  scrollIntoView?: (o: { block: "center" }) => unknown
+  getBoundingClientRect?: () => { bottom: number }
+}
+/** The strong-password panel says it is some 40 lower than it stands. */
+const CLEAR = 56
 
 /** For the box around a page that scrolls: what is typed in comes into sight over the keyboard, also when iOS makes that
  *  taller (its strong passwords). Spread what it gives. */
 export const useFieldInSight = () => {
   const field = useRef<Field | null>(null)
+  const win = useRef(0)
+  win.current = useWindowSize().height
   useEffect(() => {
     if (!IOS) return
     let again: ReturnType<typeof setTimeout> | undefined
-    const look = () => void field.current?.scrollIntoView?.({ block: "nearest" })
-    const show = () => {
-      look()
+    const look = (top: number) => {
+      const bottom = field.current?.getBoundingClientRect?.().bottom
+      if (bottom !== undefined && bottom + CLEAR > top) field.current?.scrollIntoView?.({ block: "center" })
+    }
+    const show = (e: { endCoordinates: { height: number } }) => {
+      const top = win.current - e.endCoordinates.height
+      look(top)
       // The room under the page may still be growing.
       clearTimeout(again)
-      again = setTimeout(look, 300)
+      again = setTimeout(() => look(top), 300)
     }
     const ends = [One.Keyboard.onEvent("keyboardDidShow", show), One.Keyboard.onEvent("keyboardDidChangeFrame", show)]
     return () => {
