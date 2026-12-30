@@ -215,7 +215,7 @@ export const makeSender = (io: SenderIo) => {
     const waits = io.get().pending[clientId]
     // Before anything of it leaves the device.
     if (waits && io.holds(session, waits.conversationId, [waits.body], () => void start(session, clientId)))
-      return setPending(clientId, () => ({ failed: true, waiting: false, tried: false, error: t("ask.unsent") }))
+      return setPending(clientId, () => ({ failed: true, waiting: false, tried: false, error: t("consent.unsent") }))
     if (io.get().pending[clientId]?.files?.some((f) => f.uri === "")) await io.opened()
     let p = io.get().pending[clientId]
     if (!p || run.stopped) return
@@ -248,7 +248,7 @@ export const makeSender = (io: SenderIo) => {
       if (stops(run, clientId)) return
       const { _tag: tag, message, code } = e as { _tag?: string; message?: string; code?: string }
       if (code === "bot-consent") {
-        setPending(clientId, () => ({ failed: true, tried: false, error: t("ask.unsent") }))
+        setPending(clientId, () => ({ failed: true, tried: false, error: t("consent.unsent") }))
         return io.refused(session, p.conversationId, p.body, () => void start(session, clientId))
       }
       const lost = tag === "Offline" || offline()

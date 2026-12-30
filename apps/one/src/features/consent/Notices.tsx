@@ -23,9 +23,11 @@ export const ConsentStrip = ({ conversationId }: { conversationId: string }) => 
     >
       <GlassFill radius={22} strong />
       <Icon name="bot" size={20} className="relative shrink-0" />
-      <span className="relative min-w-0 flex-1 wrap-anywhere">{t("ask.groupStrip", { count: ask.bots.length })}</span>
+      <span className="relative min-w-0 flex-1 wrap-anywhere">
+        {t("consent.groupStrip", { count: ask.bots.length })}
+      </span>
       <Button className="relative shrink-0 px-4" onClick={() => openConsent(conversationId, ask)}>
-        {t("ask.choose")}
+        {t("consent.choose")}
       </Button>
     </div>
   )
@@ -48,7 +50,7 @@ export const ConsentNotice = ({ message: m }: { message: Message }) => {
       >
         <GlassFill line />
         <span className="relative min-w-0 py-1 text-center wrap-anywhere">
-          {t("ask.unread", { bot: iso(who.name) })}
+          {t("consent.unread", { bot: iso(who.name) })}
         </span>
         {ask ? (
           <button
@@ -59,7 +61,7 @@ export const ConsentNotice = ({ message: m }: { message: Message }) => {
             )}
             onClick={() => openConsent(m.conversationId, ask)}
           >
-            {t("ask.unreadMine")}
+            {t("consent.unreadMine")}
           </button>
         ) : null}
       </span>

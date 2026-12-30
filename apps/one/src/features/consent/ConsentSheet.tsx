@@ -6,7 +6,7 @@ import { useState } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
-import { Button, Icon, type IconName, Row, RowGroup, Sheet } from "../../ui/index.ts"
+import { Button, Icon, IconButton, type IconName, Row, RowGroup, Sheet } from "../../ui/index.ts"
 import { openUrl } from "../conversation/message/open" // no extension: the platform file wins
 import { useOffline } from "../settings/pieces.tsx"
 import { BotAvatar } from "../shell/avatars.tsx"
@@ -30,7 +30,7 @@ export const BotLinks = ({ bot }: { bot: Pick<Bot, "privacyUrl" | "websiteUrl"> 
             <Row
               key={key}
               icon={key === "privacyUrl" ? "shield" : "globe"}
-              label={t(key === "privacyUrl" ? "ask.policy" : "ask.website")}
+              label={t(key === "privacyUrl" ? "consent.policy" : "consent.website")}
               sub={<bdi dir="ltr">{url.replace(/^https:\/\//, "").replace(/\/$/, "")}</bdi>}
               onClick={() => void openUrl(url)}
             />
@@ -38,7 +38,7 @@ export const BotLinks = ({ bot }: { bot: Pick<Bot, "privacyUrl" | "websiteUrl"> 
         })}
       </RowGroup>
     ) : null}
-    {bot.privacyUrl ? null : <p className="m-0 px-1 text-meta text-muted">{t("ask.noPolicy")}</p>}
+    {bot.privacyUrl ? null : <p className="m-0 px-1 text-meta text-muted">{t("consent.noPolicy")}</p>}
   </>
 )
 
@@ -53,11 +53,11 @@ const One = ({ bot, ask }: { bot: Bot; ask: ConsentAsk }) => (
         <span className="text-sub text-muted">{iso(`@${bot.handle}`)}</span>
       </div>
     </div>
-    {ask.changed ? <p className="m-0 text-sub text-ink-2">{t("ask.changed")}</p> : null}
+    {ask.changed ? <p className="m-0 text-sub text-ink-2">{t("consent.changed")}</p> : null}
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      <Fact icon="laptop">{t("ask.runs", { owner: iso(bot.ownerName) })}</Fact>
-      <Fact icon="send">{t("ask.sends", { company: companyWords(bot.aiCompany, bot.ownerName) })}</Fact>
-      <Fact icon="eye">{t(ask.guest ? "ask.readsGuest" : "ask.reads")}</Fact>
+      <Fact icon="laptop">{t("consent.runs", { owner: iso(bot.ownerName) })}</Fact>
+      <Fact icon="send">{t("consent.sends", { company: companyWords(bot.aiCompany, bot.ownerName) })}</Fact>
+      <Fact icon="eye">{t(ask.guest ? "consent.readsGuest" : "consent.reads")}</Fact>
     </ul>
     <BotLinks bot={bot} />
   </>
@@ -65,13 +65,13 @@ const One = ({ bot, ask }: { bot: Bot; ask: ConsentAsk }) => (
 
 const Several = ({ bots }: { bots: ReadonlyArray<Bot> }) => (
   <>
-    <RowGroup label={t("ask.bots")} className="bg-field">
+    <RowGroup label={t("consent.bots")} className="bg-field">
       {bots.map((bot) => (
         <Row
           key={bot.id}
           lead={<BotAvatar bot={bot} size={40} />}
           label={<bdi>{bot.displayName}</bdi>}
-          sub={t("ask.sendsShort", {
+          sub={t("consent.sendsShort", {
             owner: iso(bot.ownerName),
             company: companyWords(bot.aiCompany, bot.ownerName),
           })}
@@ -80,20 +80,14 @@ const Several = ({ bots }: { bots: ReadonlyArray<Bot> }) => (
       ))}
     </RowGroup>
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      <Fact icon="eye">{t("ask.readsGroup")}</Fact>
+      <Fact icon="eye">{t("consent.readsGroup")}</Fact>
     </ul>
-    {bots.every((b) => b.privacyUrl) ? null : <p className="m-0 px-1 text-meta text-muted">{t("ask.noPolicy")}</p>}
+    {bots.every((b) => b.privacyUrl) ? null : <p className="m-0 px-1 text-meta text-muted">{t("consent.noPolicy")}</p>}
   </>
 )
 
 const Policy = ({ bot, url }: { bot: Bot; url: string }) => (
-  <Button
-    className="shrink-0 px-3"
-    aria-label={`${t("ask.policy")}: ${bot.displayName}`}
-    onClick={() => void openUrl(url)}
-  >
-    {t("ask.policy")}
-  </Button>
+  <IconButton icon="shield" label={`${t("consent.policy")}: ${bot.displayName}`} onClick={() => void openUrl(url)} />
 )
 
 export const ConsentSheet = ({ ask, open }: { ask: ConsentAsk; open: boolean }) => {
@@ -111,8 +105,8 @@ export const ConsentSheet = ({ ask, open }: { ask: ConsentAsk; open: boolean }) 
       .finally(() => setBusy(null))
   }
   const title = group
-    ? t("ask.titleGroup", { count: ask.bots.length })
-    : t("ask.title", { bot: iso(bot?.displayName ?? "") })
+    ? t("consent.titleGroup", { count: ask.bots.length })
+    : t("consent.title", { bot: iso(bot?.displayName ?? "") })
   return (
     <Sheet
       open={open}
@@ -128,10 +122,10 @@ export const ConsentSheet = ({ ask, open }: { ask: ConsentAsk; open: boolean }) 
             </p>
           ) : null}
           <Button variant="main" wide busy={busy === "yes"} disabled={offline} onClick={() => choose(true)}>
-            {t("ask.allow")}
+            {t("consent.allow")}
           </Button>
           <Button wide busy={busy === "no"} disabled={offline} onClick={() => choose(false)}>
-            {t("ask.notNow")}
+            {t("consent.notNow")}
           </Button>
         </>
       }
@@ -139,7 +133,7 @@ export const ConsentSheet = ({ ask, open }: { ask: ConsentAsk; open: boolean }) 
       <div data-consent={ask.target._tag} className="flex flex-col gap-4 px-4 pt-1 pb-2">
         {group ? <Several bots={ask.bots} /> : bot ? <One bot={bot} ask={ask} /> : null}
         <p className="m-0 text-meta text-muted">
-          {t(group ? "ask.no" : "ask.noBot")} {t("ask.sent")}
+          {t(group ? "consent.no" : "consent.noBot")} {t("consent.later")} {t("consent.sent")}
         </p>
       </div>
     </Sheet>

@@ -35,7 +35,7 @@ export const ConsentPage = () => {
               key={keyOf(c)}
               icon={tag === "bot" ? "bot" : "users"}
               label={<bdi>{c.name}</bdi>}
-              sub={`${t("ask.to", { company: companyWords(c.company, c.ownerName) })}${c.allowed ? "" : ` · ${t("ask.off")}`}`}
+              sub={`${t("consent.to", { company: companyWords(c.company, c.ownerName) })}${c.allowed ? "" : ` · ${t("consent.off")}`}`}
               on={c.allowed}
               disabled={offline}
               onToggle={(on) =>
@@ -53,15 +53,15 @@ export const ConsentPage = () => {
     )
   }
   return (
-    <Page title={t("ask.settings")} state={state} onRetry={retry}>
-      <Lead>{t("ask.settingsLead")}</Lead>
+    <Page title={t("consent.settings")} state={state} onRetry={retry}>
+      <Lead>{t("consent.settingsLead")}</Lead>
       {all.length === 0 ? (
-        <Empty icon="bot" title={t("ask.settingsNone")} text={t("ask.settingsNoneText")} />
+        <Empty icon="bot" title={t("consent.settingsNone")} text={t("consent.settingsNoneText")} />
       ) : (
         <>
-          {part("bot", t("ask.bots"))}
-          {part("group", t("ask.inGroups"))}
-          <p className="m-0 px-3 text-meta text-muted">{t("ask.sent")}</p>
+          {part("bot", t("consent.bots"))}
+          {part("group", t("consent.inGroups"))}
+          <p className="m-0 px-3 text-meta text-muted">{t("consent.sent")}</p>
         </>
       )}
     </Page>

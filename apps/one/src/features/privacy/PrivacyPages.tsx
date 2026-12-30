@@ -71,7 +71,7 @@ export const PrivacyPage = () => {
         <RowGroup>
           <Row
             icon="bot"
-            label={t("ask.settings")}
+            label={t("consent.settings")}
             value={
               store.consents.some((c) => c.allowed) ? formatNumber(store.consents.filter((c) => c.allowed).length) : ""
             }

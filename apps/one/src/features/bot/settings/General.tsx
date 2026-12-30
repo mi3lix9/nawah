@@ -123,7 +123,7 @@ const LinkField = ({
   return (
     <div className="flex flex-col gap-2">
       <Field
-        label={t(what === "privacyUrl" ? "link.privacy" : "link.website")}
+        label={t(what === "privacyUrl" ? "consent.link.privacy" : "consent.link.website")}
         type="url"
         autoCapitalize="none"
         autoComplete="off"
@@ -132,8 +132,8 @@ const LinkField = ({
         maxLength={MAX_BOT_LINK}
         placeholder="https://"
         value={field.value}
-        hint={what === "privacyUrl" ? t("link.privacyHint") : undefined}
-        error={bad ? t("link.bad") : null}
+        hint={what === "privacyUrl" ? t("consent.link.privacyHint") : undefined}
+        error={bad ? t("consent.link.bad") : null}
         onChange={(v) => {
           setBad(false)
           field.set(v)
@@ -376,7 +376,7 @@ export const General = ({
 
       {bot.aiCompany ? (
         <>
-          <Heading>{t("link.title")}</Heading>
+          <Heading>{t("consent.link.title")}</Heading>
           <div className="flex flex-col gap-3">
             <LinkField bot={bot} what="privacyUrl" save={save} />
             <LinkField bot={bot} what="websiteUrl" save={save} />

@@ -249,7 +249,7 @@ const JoinCheck = ({ view, bot, add }: { view: GroupView; bot: Bot; add: () => v
         powers={powersOf(bot, modesHere(store, bot, null).mine)}
       />
       <Button variant="main" wide onClick={add}>
-        {t("gs.addBot")}
+        {t("gs.add")}
       </Button>
     </div>
   )

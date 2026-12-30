@@ -17,7 +17,7 @@ export const Powers = ({
     <ul aria-label={title} className="m-0 flex list-none flex-col gap-2.5 rounded-card bg-surface-2 p-4">
       {powers.map((p) => (
         <li key={p.text} className="flex items-start gap-3 text-sub leading-snug">
-          <Icon name={p.icon} size={20} className={cn("mt-px", p.strong ? "text-warn" : "text-ink-2")} />
+          <Icon name={p.icon} size={20} className={cn("mt-0.5", p.strong ? "text-warn" : "text-ink-2")} />
           <span className={cn("min-w-0 flex-1 wrap-anywhere", p.strong && "font-semibold")}>{p.text}</span>
         </li>
       ))}
