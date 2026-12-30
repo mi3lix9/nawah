@@ -65,6 +65,7 @@ import {
   MemberPage,
 } from "./groupLife.ts"
 import { LiveEvent } from "./events.ts"
+import { FilterText, FilterWord } from "./wordFilter.ts"
 import {
   MAX_RULE_GROUPS,
   Place,
@@ -264,6 +265,12 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+  // The server owner's own words and links for the filter; Forbidden for anyone else (specs/safety/FILTER-AND-BLOCK.md).
+  /** Newest first. */
+  rpc("filter.list", {}, Schema.Array(FilterWord)),
+  /** One that is there already answers the one there. */
+  rpc("filter.add", { text: FilterText }, FilterWord),
+  rpc("filter.remove", { id: Schema.String }, Schema.Void),
 
   // messages and Chat requests (here for the same depth limit)
   /**
