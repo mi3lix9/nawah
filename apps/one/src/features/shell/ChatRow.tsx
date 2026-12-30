@@ -7,7 +7,6 @@ import {
   rowCounts,
   homeRowPreview,
   homeRowTitle,
-  isWorkspace,
   nowLineOf,
   presenceOf,
   rowMuted,
@@ -293,16 +292,11 @@ export const ChatRow = memo(function ChatRow({
         enabled={touch}
         read={unread ? { label: t("list.read"), icon: "checkCheck", run: () => act.markRead([row]) } : null}
         actions={[
-          // A company's list has no pins.
-          ...(isWorkspace(store)
-            ? []
-            : [
-                {
-                  label: t(pinned ? "folders.unpin" : "folders.pin"),
-                  icon: pinned ? ("pinOff" as const) : ("pin" as const),
-                  run: () => act.pin([row], folderId, !pinned),
-                },
-              ]),
+          {
+            label: t(pinned ? "folders.unpin" : "folders.pin"),
+            icon: pinned ? "pinOff" : "pin",
+            run: () => act.pin([row], folderId, !pinned),
+          },
           {
             label: t(silenced ? "mute.unmute" : "mute.title"),
             icon: silenced ? "bell" : "bellOff",

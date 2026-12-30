@@ -72,7 +72,12 @@ const settingsOf = (r: ServerRules, name: string | null, push: boolean | null) =
     [
       "own.can",
       [
-        s("users", "own.groups", "NAWAH_CREATE_GROUPS", t(`own.who.${r.createGroups}`)),
+        s(
+          "users",
+          "own.groups",
+          "NAWAH_CREATE_GROUPS",
+          t(`own.who.${r.adminsCreateGroups && r.createGroups === "owner" ? "admins" : r.createGroups}`),
+        ),
         s("megaphone", "own.channels", "NAWAH_CHANNELS", onOff(r.channels)),
         s("camera", "story.settingsTitle", "NAWAH_STORIES", onOff(r.stories)),
       ],

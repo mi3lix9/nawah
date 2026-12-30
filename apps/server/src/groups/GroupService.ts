@@ -41,10 +41,13 @@ import { signalGroupEvent } from "../automations/signal.ts"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { GroupEvents } from "./GroupEvents.ts"
 import { GroupNotices } from "./GroupNotices.ts"
-import { dropRows, goneMember, joinBotRows, joinRows, memberPersons, tellBotJoined } from "./membership.ts"
+import { dropRows, goneMember, joinBotRows, joinRows, lockGroups, memberPersons, tellBotJoined } from "./membership.ts"
+import { handOver, nextOwner, tellHandOver } from "./ownership.ts"
+import { forgetParked, putAway } from "./parking.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
+import { StickerService } from "../stickers/StickerService.ts"
 import { unreadMain } from "../messages/hides.ts"
 import { publishMessage } from "../messages/publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
@@ -130,6 +133,8 @@ const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("")
 
+const notInWorkspace = new Forbidden({ message: "Only people in this workspace can be in its Groups" })
+
 /** Where a Group's photo is in the PhotoStore. */
 export const photoKey = (groupId: string) => `groups/${groupId}`
 
@@ -210,7 +215,8 @@ export class GroupService extends Context.Service<
     /**
      * The database half of a join, for a caller's own transaction (an account made with its membership); call
      * `announceJoin` once that commits. By invite code, whose use counts, or straight into a Group: no permission
-     * check there, callers decide. A banned person is refused either way. `addedBy`: someone else puts them in, which is
+     * check there, callers decide. A banned person is refused either way, and in a workspace whoever isn't in the main
+     * Group is refused by every other one. `addedBy`: someone else puts them in, which is
      * kept, and refused when they left by themselves; left out, they come by themselves.
      */
     admit(
@@ -229,7 +235,7 @@ export class GroupService extends Context.Service<
       groupId: GroupId,
       botId: BotId,
     ): Effect.Effect<GroupMember, NotFound | Forbidden | Conflict | Invalid>
-    /** Answers the "group" Bots that became "me" with it, like `leave` and `evict`: `settleBots` stops their turns. */
+    /** Answers the Bots that moved with it, like `leave` and `evict`: `settleBots` stops their turns. */
     removeMember(
       me: PersonId,
       groupId: GroupId,
@@ -238,15 +244,16 @@ export class GroupService extends Context.Service<
     leave(me: PersonId, groupId: GroupId): Effect.Effect<ReadonlyArray<BotId>, NotFound | Forbidden | Invalid>
     /**
      * Takes the member out of the Group (rooms, roles, their overwrites and Inbox items there) and tells people. The
-     * Bots a person made for this Group alone go with them. A person taken out of the workspace's Group is signed out
-     * and their computers disconnected at once, and every invite to the Group stops working.
-     * `alsoInTransaction` runs in the same transaction (a ban writes its row there). No permission check: callers decide.
+     * Bots a person made for this Group alone go with them; from a workspace's other Groups, all their Bots. A person
+     * taken out of the workspace's main Group is signed out and their computers disconnected at once, every invite to
+     * the Group stops working, and in the same transaction they leave every other Group (specs/workspace-groups §2).
+     * Invalid for the Group's owner. `alsoInTransaction` runs in the same transaction (a ban writes its row there). No permission check: callers decide.
      */
     evict(
       groupId: GroupId,
       memberId: string,
       alsoInTransaction?: Effect.Effect<unknown>,
-    ): Effect.Effect<ReadonlyArray<BotId>>
+    ): Effect.Effect<ReadonlyArray<BotId>, Invalid>
   }
 >()("@nawah/server/groups/GroupService") {
   static readonly layer = Layer.effect(
@@ -263,6 +270,7 @@ export class GroupService extends Context.Service<
       const groupEvents = yield* GroupEvents
       const notices = yield* GroupNotices
       const privacy = yield* Privacy
+      const stickers = yield* StickerService
 
       /** NotFound if the Group doesn't exist. */
       const loadGroup = Effect.fnUntraced(function* (groupId: GroupId) {
@@ -415,9 +423,8 @@ export class GroupService extends Context.Service<
         if (asked.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
         if (asked.length > 0) {
           const found = new Set(
-            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", asked)}`.pipe(Effect.orDie)).map(
-              (r) => r.id,
-            ),
+            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", asked)}
+                AND ${workspace.isMember(sql`people.id`)}`.pipe(Effect.orDie)).map((r) => r.id),
           )
           const missing = asked.filter((p) => !found.has(p))
           if (missing.length > 0) return yield* new NotFound({ what: "person", id: missing.join(",") })
@@ -428,12 +435,22 @@ export class GroupService extends Context.Service<
         const skipped = asked.filter((p) => !allowed.has(p))
         const room = yield* sql
           .withTransaction(
-            Effect.flatMap(insertGroup(me, name, others), (groupId) => insertRoom(groupId, firstRoomName, null, null)),
+            Effect.gen(function* () {
+              // Someone may have left the workspace just now.
+              const still = yield* workspace.hold([me, ...others])
+              if (!still.has(me)) return yield* notInWorkspace
+              const groupId = yield* insertGroup(
+                me,
+                name,
+                others.filter((p) => still.has(p)),
+              )
+              return yield* insertRoom(groupId, firstRoomName, null, null)
+            }),
           )
-          .pipe(Effect.orDie)
+          .pipe(Effect.catchTag(["SqlError", "Conflict"], Effect.die))
         const groupId = room.groupId
         const snap = yield* snapshot(groupId)
-        yield* Effect.forEach([me, ...others], (p) => publishHomeRow(p, groupId), { discard: true })
+        yield* Effect.forEach(yield* memberPersons(sql, groupId), (p) => publishHomeRow(p, groupId), { discard: true })
         return { group: snap.group, room, skipped }
       })
 
@@ -836,6 +853,9 @@ export class GroupService extends Context.Service<
           const groupId = "code" in by ? ((yield* loadInvite(by.code)).groupId as GroupId) : by.groupId
           const [banned] = yield* sql`SELECT 1 FROM group_bans WHERE group_id = ${groupId} AND member_id = ${me}`
           if (banned) return yield* new Forbidden({ message: "You're banned from this Group" })
+          const main = yield* workspace.homeGroupId
+          // Only the main Group is a way in.
+          if (main !== groupId && !(yield* workspace.hold([me])).has(me)) return yield* notInWorkspace
           const addedBy = "code" in by ? null : (by.addedBy ?? null)
           // Whoever left by themselves comes back by themselves: with a link.
           if (addedBy !== null) {
@@ -894,7 +914,6 @@ export class GroupService extends Context.Service<
       })
 
       const addBot = Effect.fn("GroupService.addBot")(function* (me: PersonId, groupId: GroupId, botId: BotId) {
-        yield* permissions.require(inGroup(groupId), me, "AddBots")
         const [bot] = yield* sql<{ ownerId: string }>`SELECT owner_id FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
         if (bot.ownerId !== me) return yield* new Forbidden({ message: "Only the Bot's owner can add it" })
@@ -902,6 +921,8 @@ export class GroupService extends Context.Service<
           .withTransaction(
             Effect.gen(function* () {
               yield* lockBots(sql, me)
+              // Under the lock: whoever leaves just now takes their Bots along, and adds none after.
+              yield* permissions.require(inGroup(groupId), me, "AddBots")
               yield* requireEverywhere(sql, botId, "Group")
               return yield* joinBotRows(sql, permissions, groupId, botId, me)
             }),
@@ -912,29 +933,22 @@ export class GroupService extends Context.Service<
         return member
       })
 
-      const dropMember = Effect.fnUntraced(function* (
-        groupId: GroupId,
-        memberId: string,
-        alsoInTransaction?: Effect.Effect<unknown>,
-      ) {
-        const leavesWorkspace = memberId.startsWith("p_") && (yield* workspace.homeGroupId) === groupId
-        const { home, along } = yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* lockBots(sql, memberId)
-            yield* dropRows(sql, groupId, memberId)
-            const home = yield* sendHome(sql, groupId, memberId)
-            const along = home.filter((b) => (b as string) !== memberId)
-            for (const botId of along) yield* dropRows(sql, groupId, botId)
-            // An invite they made or saw would let them straight back in: only one made from now on does.
-            if (leavesWorkspace) yield* sql`DELETE FROM invites WHERE group_id = ${groupId}`
-            if (alsoInTransaction) yield* alsoInTransaction
-            return { home, along }
-          }),
-        )
-        if (leavesWorkspace) {
-          yield* auth.endSessions(asPerson(memberId))
-          yield* connectors.disconnectAll(asPerson(memberId))
-        }
+      /** In a transaction: the member's rows, and the Bots that go with them. `home`: the "group" Bots that became "me". */
+      const takeOut = Effect.fnUntraced(function* (groupId: GroupId, memberId: string, withBots: boolean) {
+        yield* dropRows(sql, groupId, memberId)
+        const home = yield* sendHome(sql, groupId, memberId)
+        const theirs = withBots
+          ? yield* sql<{ id: BotId }>`
+              SELECT b.id FROM bots b JOIN group_members gm ON gm.member_id = b.id
+              WHERE b.owner_id = ${memberId} AND gm.group_id = ${groupId}`
+          : []
+        const along = dedupe([...home, ...theirs.map((b) => b.id)]).filter((b) => (b as string) !== memberId)
+        for (const botId of along) yield* dropRows(sql, groupId, botId)
+        return { along, bots: dedupe([...home, ...along]) }
+      })
+
+      /** After the commit: the Group's people and the one who left hear of it. */
+      const tellGone = Effect.fnUntraced(function* (groupId: GroupId, memberId: string, along: ReadonlyArray<BotId>) {
         const t = yield* now
         const gone = goneMember(groupId, memberId, t)
         const people = yield* memberPersons(sql, groupId)
@@ -947,8 +961,93 @@ export class GroupService extends Context.Service<
           yield* events.publish(people, { _tag: "MemberChanged", member: goneMember(groupId, botId, t), removed: true })
           yield* notices.post(groupId, { type: "left", member: asMember(botId) })
         }
-        return home
-      }, Effect.orDie)
+      })
+
+      /**
+       * In the transaction that takes a person out of the main Group, before anything else in it: the other Groups they
+       * or their Bots are in, deleted and hidden ones too, locked. Nobody can add them to one more: `hold` waits.
+       */
+      const lockOthers = Effect.fnUntraced(function* (main: GroupId, personId: PersonId) {
+        yield* lockGroups(sql, main, [main], "UPDATE")
+        yield* sql`SELECT 1 FROM group_members WHERE group_id = ${main} AND member_id = ${personId} FOR UPDATE`
+        const rows = yield* sql<{ id: GroupId }>`
+          WITH them AS (SELECT ${personId}::text AS id UNION SELECT id FROM bots WHERE owner_id = ${personId})
+          SELECT group_id AS id FROM group_members WHERE member_id IN (SELECT id FROM them)
+          UNION SELECT deleted_group_id FROM parked_rows WHERE data ->> 'member_id' IN (SELECT id FROM them)
+          UNION SELECT home_group_id FROM bots WHERE owner_id = ${personId} AND home_group_id IS NOT NULL
+          UNION SELECT id FROM groups WHERE owner_id = ${personId}`
+        const ids = rows.map((r) => r.id).filter((id) => id !== main)
+        yield* lockGroups(sql, main, ids, "UPDATE")
+        return ids
+      })
+
+      /**
+       * In that transaction: the person leaves this other Group, and its invites stop working. One they owned goes to
+       * `nextOwner`; with nobody left it is deleted, and nobody can bring it back. A hidden one is never deleted: with
+       * nobody else in it, it stays as it is.
+       */
+      const leaveOther = Effect.fnUntraced(function* (groupId: GroupId, personId: PersonId) {
+        const [was] = yield* sql<{ ownerId: PersonId; deleted: boolean; shown: boolean }>`
+          SELECT g.owner_id, EXISTS (SELECT 1 FROM deleted_groups WHERE deleted_group_id = g.id) AS deleted,
+                 ${workspace.groupShown(sql`g.id`)} AS shown
+          FROM groups g WHERE g.id = ${groupId}`
+        // Removed for good just now.
+        if (!was) return null
+        yield* sql`DELETE FROM invites WHERE group_id = ${groupId}`
+        if (!was.shown && !was.deleted && was.ownerId === personId) {
+          const others = yield* sql`
+            SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id LIKE 'p\\_%' AND member_id <> ${personId} LIMIT 1`
+          if (others.length === 0) return null
+        }
+        if (was.deleted) yield* forgetParked(sql, groupId, personId)
+        const { along, bots } = yield* takeOut(groupId, personId, true)
+        const left = { groupId, shown: was.shown, along, bots, heir: null, syncs: [], deleted: false }
+        if (was.deleted || was.ownerId !== personId) return left
+        const heir = yield* nextOwner(sql, workspace, groupId)
+        if (heir !== null)
+          return { ...left, heir, syncs: yield* handOver(sql, permissions, groupEvents, groupId, null, heir) }
+        const put = yield* putAway(sql, groupId, yield* now)
+        return { ...left, deleted: true, bots: dedupe([...bots, ...(put?.bots ?? [])]) }
+      })
+
+      const dropMember = Effect.fnUntraced(
+        function* (groupId: GroupId, memberId: string, alsoInTransaction?: Effect.Effect<unknown>) {
+          const main = yield* workspace.homeGroupId
+          const leavesWorkspace = memberId.startsWith("p_") && main === groupId
+          const { here, others } = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* lockBots(sql, memberId)
+              const ids = leavesWorkspace ? yield* lockOthers(groupId, asPerson(memberId)) : []
+              // It may have been handed to them since the caller looked. From here on nobody can.
+              const [group] = yield* sql<{ ownerId: string }>`
+              SELECT owner_id FROM groups WHERE id = ${groupId} FOR UPDATE`
+              if (group?.ownerId === memberId) return yield* new Invalid({ message: "The owner can't be removed" })
+              // Their Bots would go on reading another Group for them. In the main one a Bot rests while they are out.
+              const here = yield* takeOut(groupId, memberId, main !== null && main !== groupId)
+              // An invite they made or saw would let them straight back in: only one made from now on does.
+              if (leavesWorkspace) yield* sql`DELETE FROM invites WHERE group_id = ${groupId}`
+              if (alsoInTransaction) yield* alsoInTransaction
+              const others = yield* Effect.forEach(ids, (id) => leaveOther(id, asPerson(memberId)))
+              return { here, others: others.filter((o) => o !== null) }
+            }),
+          )
+          if (leavesWorkspace) {
+            yield* auth.endSessions(asPerson(memberId))
+            yield* connectors.disconnectAll(asPerson(memberId))
+          }
+          yield* tellGone(groupId, memberId, here.along)
+          // Nobody hears of a Group that is hidden or was deleted before.
+          for (const o of others.filter((o) => o.shown)) {
+            yield* tellGone(o.groupId, memberId, o.along)
+            if (o.heir !== null) yield* tellHandOver(groupEvents, o.groupId, null, o.heir, o.syncs)
+            if (o.heir !== null || o.deleted) yield* stickers.groupMoved(o.groupId, o.heir === null ? [] : [o.heir])
+            if (!o.deleted)
+              yield* notices.post(o.groupId, { type: "removed", member: asMember(memberId), banned: false })
+          }
+          return dedupe([...here.bots, ...others.flatMap((o) => o.bots)])
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
 
       /** Uninterruptible: once the member is gone their sessions end too, even if whoever removed them hangs up. */
       const evict = (...args: Parameters<typeof dropMember>) => Effect.uninterruptible(dropMember(...args))
@@ -982,16 +1081,17 @@ export class GroupService extends Context.Service<
 
       const leave = Effect.fn("GroupService.leave")(function* (me: PersonId, groupId: GroupId) {
         const { isOwner } = yield* permissions.requireMember(groupId, me)
-        if ((yield* workspace.homeGroupId) !== null)
+        if ((yield* workspace.homeGroupId) === groupId)
           return yield* new Forbidden({ message: "Ask an admin to remove you" })
-        if (isOwner) return yield* new Invalid({ message: "The owner can't leave their Group" })
+        const ownsIt = new Invalid({ message: "The owner can't leave their Group" })
+        if (isOwner) return yield* ownsIt
         const t = yield* now
         const home = yield* dropMember(
           groupId,
           me,
           sql`INSERT INTO group_leavers (group_id, person_id, left_at) VALUES (${groupId}, ${me}, ${t})
               ON CONFLICT DO NOTHING`.pipe(Effect.orDie),
-        )
+        ).pipe(Effect.mapError(() => ownsIt))
         yield* notices.post(groupId, { type: "left", member: asMember(me) })
         return home
       })

@@ -22,8 +22,10 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { asMember, newId, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { GroupEvents } from "./GroupEvents.ts"
 import { GroupNotices } from "./GroupNotices.ts"
+import { handOver, tellHandOver } from "./ownership.ts"
 
 interface RoleRow {
   readonly id: string
@@ -93,15 +95,20 @@ export class RoleService extends Context.Service<
       on: boolean,
     ): Effect.Effect<GroupMember, RoleFailure>
     transferOwnership(me: PersonId, groupId: GroupId, personId: PersonId): Effect.Effect<Group, RoleFailure>
+    /** The same, whoever owns it now. No permission check: callers decide. */
+    setOwner(groupId: GroupId, personId: PersonId): Effect.Effect<Group, NotFound | Forbidden>
   }
 >()("@nawah/server/groups/RoleService") {
   static readonly layer = Layer.effect(
     RoleService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const permissions = yield* GroupPermissions
       const groupEvents = yield* GroupEvents
       const notices = yield* GroupNotices
+
+      const notOwner = new Forbidden({ message: "Only the owner can transfer ownership" })
 
       const loadRole = Effect.fnUntraced(function* (roleId: string) {
         const [row] =
@@ -379,44 +386,46 @@ export class RoleService extends Context.Service<
         return changed
       })
 
+      /** `me`: who must own it now; null when that was not the question. */
+      const changeOwner = Effect.fnUntraced(function* (groupId: GroupId, personId: PersonId, me: PersonId | null) {
+        const { was, syncs } = yield* locked(
+          groupId,
+          Effect.gen(function* () {
+            // Read after the lock: the owner or the new one may have left just now.
+            const [g] = yield* sql<{ ownerId: PersonId; inside: boolean }>`
+              SELECT g.owner_id, EXISTS (SELECT 1 FROM group_members gm
+                WHERE gm.group_id = g.id AND gm.member_id = ${personId} AND gm.member_id LIKE 'p\\_%'
+                  AND ${workspace.isMember(sql`gm.member_id`)}) AS inside
+              FROM groups g WHERE g.id = ${groupId} AND ${workspace.groupShown(sql`g.id`)}`
+            if (!g) return yield* new NotFound({ what: "group", id: groupId })
+            if (me !== null && g.ownerId !== me) return yield* notOwner
+            if (!g.inside) return yield* new NotFound({ what: "member", id: personId })
+            const same = g.ownerId === personId
+            return {
+              was: g.ownerId,
+              syncs: same ? [] : yield* handOver(sql, permissions, groupEvents, groupId, g.ownerId, personId),
+            }
+          }),
+        )
+        return yield* tellHandOver(groupEvents, groupId, was === personId ? null : was, personId, syncs)
+      })
+
       const transferOwnership = Effect.fn("RoleService.transferOwnership")(function* (
         me: PersonId,
         groupId: GroupId,
         personId: PersonId,
       ) {
         const { isOwner } = yield* permissions.requireMember(groupId, me)
-        if (!isOwner) return yield* new Forbidden({ message: "Only the owner can transfer ownership" })
+        if (!isOwner) return yield* notOwner
         if (personId === me) return yield* new Invalid({ message: "You already own this Group" })
-        const [target] =
-          yield* sql`SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${personId}`.pipe(
-            Effect.orDie,
-          )
-        if (!target || !(personId as string).startsWith("p_"))
-          return yield* new NotFound({ what: "member", id: personId })
-        const syncs = yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
-              yield* sql`UPDATE groups SET owner_id = ${personId} WHERE id = ${groupId}`
-              yield* permissions.syncMemberRole(groupId, me).pipe(Effect.orDie)
-              yield* permissions.syncMemberRole(groupId, personId).pipe(Effect.orDie)
-              const out = [
-                ...(yield* permissions.syncMember(groupId, me)),
-                ...(yield* permissions.syncMember(groupId, personId)),
-              ]
-              yield* groupEvents.purgeInbox(out)
-              return out
-            }),
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die))
-        const group = yield* groupEvents.publish(groupId)
-        yield* groupEvents.afterSync(groupId, syncs)
-        yield* groupEvents.memberChanged(groupId, me as unknown as MemberId)
-        yield* groupEvents.memberChanged(groupId, personId as unknown as MemberId)
-        return group
+        return yield* changeOwner(groupId, personId, me)
       })
 
-      return RoleService.of({ list, create, update, remove, move, assign, transferOwnership })
+      const setOwner = Effect.fn("RoleService.setOwner")((groupId: GroupId, personId: PersonId) =>
+        changeOwner(groupId, personId, null),
+      )
+
+      return RoleService.of({ list, create, update, remove, move, assign, transferOwnership, setOwner })
     }),
   )
 }

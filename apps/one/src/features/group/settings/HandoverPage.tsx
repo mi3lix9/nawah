@@ -1,5 +1,5 @@
 // Group settings › Hand over the Group: its owner picks who owns it next, and is asked once.
-import { type GroupView, isWorkspace } from "@nawah/client"
+import { type GroupView, isHomeGroup } from "@nawah/client"
 import { useState } from "react"
 import { groupSettingsHref, replace } from "../../../app/nav.ts"
 import { openSheet } from "../../../app/ui.ts"
@@ -47,7 +47,7 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
     )
   return (
     <Page title={t("gs.handover")}>
-      <Lead>{t(isWorkspace(store) ? "gs.handoverWorkspace" : "gs.handoverLead")}</Lead>
+      <Lead>{t(isHomeGroup(store, groupId) ? "gs.handoverWorkspace" : "gs.handoverLead")}</Lead>
       {loading ? (
         <Waiting failed={failed} title={t("gs.membersFailed")} retry={retry} />
       ) : rows.length === 0 && find === "" ? (
@@ -57,7 +57,7 @@ export const HandoverPage = ({ view }: { view: GroupView }) => {
           text={t("gs.nobodyElseText")}
           action={
             <Button variant="main" onClick={() => openSheet({ _tag: "AddMembers", groupId })}>
-              {addWords(store)}
+              {addWords(store, groupId)}
             </Button>
           }
         />

@@ -1,6 +1,6 @@
 // The list of Group settings: who the Group is, what I do most, and every page by name. With one pane a page itself;
 // beside a page it fills the list pane.
-import { can, isCapped, isWorkspace } from "@nawah/client"
+import { can, isCapped, isHomeGroup } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useRef, useState } from "react"
@@ -127,7 +127,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
               <div className="flex gap-2 pb-1">
                 {can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots") ? (
                   <button type="button" className={TILE} onClick={() => openSheet({ _tag: "AddMembers", groupId })}>
-                    <Face icon="userPlus" label={addWords(store)} />
+                    <Face icon="userPlus" label={addWords(store, groupId)} />
                   </button>
                 ) : null}
                 <MuteTile groupId={view.group.id} />
@@ -172,7 +172,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
                     current={open === "handover"}
                   />
                 ) : null}
-                {owner && !isWorkspace(store) ? (
+                {owner && !isHomeGroup(store, groupId) ? (
                   <Row icon="trash" tone="danger" label={t("gs.deleteGroup")} onClick={() => setDeleting(true)} />
                 ) : null}
                 {leaves ? (
@@ -180,7 +180,7 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
                 ) : null}
               </RowGroup>
             </Section>
-          ) : isWorkspace(store) ? (
+          ) : isHomeGroup(store, groupId) ? (
             <p className="m-0 px-3 text-meta text-muted">{t("gs.leaveWorkspace")}</p>
           ) : null}
         </div>

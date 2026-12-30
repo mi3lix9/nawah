@@ -1,5 +1,5 @@
 // Group settings' pages in the order of their list, and which of them my role opens.
-import { can, connectionsOn, type GroupView, isWorkspace, type Store, summariesOn } from "@nawah/client"
+import { can, connectionsOn, type GroupView, isHomeGroup, type Store, summariesOn } from "@nawah/client"
 import type { Permission } from "@nawah/contracts"
 import type { GroupPage } from "../../../app/route.ts"
 import type { AllKey } from "../../../i18n.ts"
@@ -76,5 +76,5 @@ export const pagesFor = (view: GroupView, store: Store, find: string, say: (key:
 
 export const isOwner = (view: GroupView) => (view.group.ownerId as string) === view.me.memberId
 
-/** A company server's one Group: nobody leaves by themselves. */
-export const mayLeave = (view: GroupView, store: Store) => !isOwner(view) && !isWorkspace(store)
+/** A company's main Group: nobody leaves by themselves. */
+export const mayLeave = (view: GroupView, store: Store) => !isOwner(view) && !isHomeGroup(store, view.group.id)

@@ -23,6 +23,8 @@ import {
 
 test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/")).toEqual({ _tag: "Home" })
+  expect(parseRoute("/company")).toEqual({ _tag: "Company" })
+  expect(parseRoute("/company/x")).toEqual({ _tag: "NotFound" })
   expect(parseRoute("/c/c_1")).toEqual({ _tag: "Conversation", conversationId: "c_1" })
   expect(parseRoute("/g/g_1/r/r_2?fake=1")).toEqual({ _tag: "Room", groupId: "g_1", roomId: "r_2" })
   expect(parseRoute("/stickers/sp_1")).toEqual({ _tag: "StickerPack", packId: "sp_1" })

@@ -16,6 +16,7 @@ import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
 import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
 import { BotsPage } from "./BotsPage.tsx"
+import { CompanyGroupsPage } from "./CompanyGroupsPage.tsx"
 import { DevicesPage } from "./DevicesPage.tsx"
 import { NotificationsPage } from "./NotificationsPage.tsx"
 import { Page } from "./pieces.tsx"
@@ -49,6 +50,7 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
   bots: () => <BotsPage />,
   server: () => <ServerPage />,
   "server-settings": () => <ServerSettingsPage />,
+  "company-groups": () => <CompanyGroupsPage />,
   about: () => <AboutPage />,
   keys: () => <KeysPage />,
 }
@@ -56,7 +58,7 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
 export const SettingsView = ({ at }: { at: SettingsAt | null }) => {
   const session = useSession()
   const { store, chats } = useSessionState()
-  const { me, server, myServer } = store
+  const { me } = store
   const page = shownOf(at?.page ?? null)
   // The old Settings › Status page opens My status instead.
   useEffect(() => {
@@ -69,7 +71,7 @@ export const SettingsView = ({ at }: { at: SettingsAt | null }) => {
         {null}
       </Page>
     )
-  if (!pageShown(page, server, myServer.owner)) return <NotFoundPane />
+  if (!pageShown(page, store)) return <NotFoundPane />
   const key = privacyKeyOf(page)
   return key ? <WhoPage k={key} /> : (PAGES[page]?.({ ...at, page }) ?? <NotFoundPane />)
 }

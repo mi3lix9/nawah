@@ -1,12 +1,4 @@
-import {
-  Invalid,
-  NawahRpcs,
-  NotFound,
-  type BotId,
-  type ConversationId,
-  type GroupId,
-  type PersonId,
-} from "@nawah/contracts"
+import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { AuthService } from "../auth/AuthService.ts"
@@ -45,6 +37,7 @@ import { StoryService } from "../stories/StoryService.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
+import { makeGroupMoved } from "./groupMoved.ts"
 
 const MAX_HEARTBEAT_CLIENTS = 8
 
@@ -85,13 +78,7 @@ export const handlers = Effect.gen(function* () {
   const settle = yield* makeSettleBots
   /** Who came or went sees, or no longer sees, the Group's summaries. */
   const tellSummaries = (yield* SummaryChanges).drain.pipe(Effect.ignoreCause)
-  /** A Group was deleted or came back: its Bots' turns stop, and its sticker packs and summaries move. It stays so if that fails. */
-  const groupMoved = (groupId: GroupId, moved: { people: ReadonlyArray<PersonId>; bots: ReadonlyArray<BotId> }) =>
-    settle(moved.bots).pipe(
-      Effect.catchCause((cause) => Effect.logError(`stopping the Bots of ${groupId} failed`, cause)),
-      Effect.andThen(stickers.groupMoved(groupId, moved.people)),
-      Effect.andThen(tellSummaries),
-    )
+  const groupMoved = yield* makeGroupMoved
   const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.

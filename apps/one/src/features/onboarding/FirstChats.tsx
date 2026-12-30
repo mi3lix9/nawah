@@ -1,11 +1,11 @@
 // Nobody to talk to yet: who I am here, and the ways to someone. With one pane it is the chat list; beside a list it is
 // the page. Under the first few chats of a new person the same ways stay as rows.
-import { shownName } from "@nawah/client"
+import { isWorkspace, shownName } from "@nawah/client"
 import { useState } from "react"
 import { openNewBot, openSheet, useUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
+import { Button, cn, Empty, Icon, KeepLive, Row, RowGroup, Sheet } from "../../ui/index.ts"
 import { PasteInvite } from "../join/PasteInvite.tsx"
 import { Steps } from "./Steps.tsx"
 
@@ -67,7 +67,10 @@ const Ways = ({ more }: { more: boolean }) => {
 }
 
 export const FirstChats = ({ card = false }: { card?: boolean }) => {
-  const me = useSessionState().store.me?.person
+  const { store } = useSessionState()
+  const me = store.me?.person
+  // A company's people are there already: none has to be brought.
+  if (isWorkspace(store)) return <Empty icon="chat" title={t("ws.noChats")} />
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
       <KeepLive />
@@ -101,7 +104,8 @@ const FEW = 3
 export const MoreChats = () => {
   const { store } = useSessionState()
   const firstRun = useUi((u) => u.firstRun)
-  if (firstRun === null || firstRun !== store.me?.person.id || store.home.length > FEW) return null
+  if (firstRun === null || firstRun !== store.me?.person.id || store.home.length > FEW || isWorkspace(store))
+    return null
   // `FirstChats` is there then, with the same ways.
   if (store.home.length === 0) return null
   return (

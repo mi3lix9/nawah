@@ -1,5 +1,5 @@
 // Removing and banning someone: asked once, wherever it starts (a Member's sheet, the panel beside a Room).
-import { can, canActOn, type GroupView, isWorkspace } from "@nawah/client"
+import { can, canActOn, type GroupView, isHomeGroup } from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { useState } from "react"
 import { iso, t } from "../../i18n.ts"
@@ -56,7 +56,7 @@ export const AskMember = ({
   }
   const name = iso(last?.name ?? "")
   const bot = last !== null && isBotMember(last.id as never)
-  const company = isWorkspace(store) && !bot
+  const company = isHomeGroup(store, groupId) && !bot
   const run = (call: Promise<unknown>, done: string) =>
     void call.then(
       () => {

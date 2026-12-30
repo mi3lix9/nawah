@@ -6,13 +6,13 @@ A server that sets nothing behaves exactly as before.
 
 ## 1. Settings
 
-A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`. Empty counts as unset. A wrong value stops the start and names the setting.
+A setting of its own wins over the mode's default. A workspace with other Groups: [`workspace-groups`](../workspace-groups/SPEC.md). Empty counts as unset. A wrong value stops the start and names the setting.
 
 | Variable | Values (default first) | Workspace default |
 |---|---|---|
 | `NAWAH_MODE` | `open`, `workspace` | |
 | `NAWAH_HOME_GROUP` | a Group id; needed only when the server already has several | |
-| `NAWAH_CREATE_GROUPS` | `everyone`, `owner`, `off` | always `off` |
+| `NAWAH_CREATE_GROUPS` | `everyone`, `admins`, `owner`, `off` | `off` |
 | `NAWAH_CHANNELS` | `on`, `off` (Channels and the Feed) | `off` |
 | `NAWAH_STORIES` | `on`, `off` | `off` |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` |

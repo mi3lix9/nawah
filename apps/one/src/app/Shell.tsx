@@ -2,7 +2,7 @@
 // tabs, an open Group's Rooms, the conversation (or page), and the side (a Thread, Threads, Pinned, Members). With one
 // pane each slides over the last; with more they stand beside each other (./panes.ts has the rule). The address says
 // what is open (./nav.ts); the panes only follow it.
-import { homeGroupId, isWorkspace } from "@nawah/client"
+import { feedTabShown, homeGroupId, isHomeGroup } from "@nawah/client"
 import { router, Slot } from "one"
 import {
   type ReactNode,
@@ -16,6 +16,7 @@ import {
 } from "react"
 import { LiveRegion } from "../features/announce/LiveRegion.tsx"
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
+import { CatchUpHost } from "../features/catchup/CatchUpHost.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
 import { Details } from "../features/conversation/Details.tsx"
@@ -30,7 +31,8 @@ import { PaneResize } from "../features/shell/PaneResize.tsx"
 import { useFindShortcut, useListShortcut } from "../features/shell/platform.ts"
 import { closeFind, openFind } from "../features/shell/findState.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
-import { tabLabel, tabOf } from "../features/shell/TabBar.tsx"
+import { ROOTS, tabOf } from "../features/shell/TabBar.tsx"
+import { type Tab, tabLabel } from "../features/shell/tabs.ts"
 import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { ThreadPanel } from "../features/thread/ThreadPanel.tsx"
 import { ThreadsPanel } from "../features/thread/threads.tsx"
@@ -47,8 +49,11 @@ import {
   arrived,
   back,
   closeSide,
+  companyHref,
   groupOf,
   hasRooms,
+  homeHref,
+  inCompany,
   leavePane,
   openConversationId,
   popped,
@@ -180,7 +185,7 @@ const SidePane = ({
 export const Shell = () => {
   const layout = useLayout()
   const { path, route, side } = useAddress()
-  const { store } = useSessionState()
+  const { store, chats } = useSessionState()
   const listOpen = useUi((u) => u.listOpen)
   const membersOpen = useUi((u) => u.membersOpen)
   const gone = useUi((u) => u.missing)
@@ -190,7 +195,7 @@ export const Shell = () => {
   const finding = useUi((u) => u.find !== null)
   const single = layout.panes === 1
   const groupId = groupOf(route)
-  const home = groupId !== null && isWorkspace(store) && homeGroupId(store) === groupId
+  const home = groupId !== null && isHomeGroup(store, groupId)
   const conversationId = openConversationId(route, store, single)
   const missing = gone !== null && (gone === groupId || gone === conversationId)
   const rooms = groupId !== null && !home && !missing && hasRooms(store, groupId)
@@ -198,15 +203,40 @@ export const Shell = () => {
   const page = pageOf(route, store, { single, conversationId, missing })
 
   const isRoom = conversationId !== null && store.conversations[conversationId]?.conversation.kind === "room"
+  // ── the tab of the list ──
+  const company = inCompany(route, store)
+  const own = tabOf(route, company)
+  /** On a wide screen another tab stands beside the open conversation, which stays. */
+  const stays =
+    company !== null &&
+    !single &&
+    (conversationId !== null || route._tag === "Channel" || route._tag === "GroupChannel")
+  const picked = useUi((u) => u.listTab)
+  const beside = stays && picked?.path === path && picked.tab !== own ? picked.tab : null
+  /** These two are never a strip. */
+  const besideWhole = beside === "contacts" || beside === "settings"
+  // A workspace opens on the tab I used last.
+  const lastTab = useUi((u) => u.lastTab)
+  const opening = useRef(true)
+  const opensOn =
+    opening.current && company !== null && route._tag === "Home" && lastTab !== "chats"
+      ? lastTab === null || (lastTab === "feed" && !feedTabShown(store))
+        ? "company"
+        : lastTab
+      : null
+  const tab = finding ? ((beside ?? own) === "company" ? "company" : "chats") : (beside ?? opensOn ?? own)
+
   // The list's button is in a chat's top bar, so the list only hides where there is one.
   const canHide = page?.kind === "chat"
   // Beside its page, the list of Group settings takes the whole list pane; with one pane the Rooms stay under it.
   const settings = route._tag === "GroupSettings" && !missing
-  const address = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  const wanted = wantOf(route, side, { rooms, home, missing, botThreads: bot })
+  // An open Group's Rooms stand over the Chats, not over another tab.
+  const address = beside === null ? wanted : { ...wanted, rooms: false }
   const open = finding ? { rooms: false, main: address.main && !single, side: address.side && !single } : address
   const want = { ...open, rooms: open.rooms && !(settings && !single) }
   const dock = isRoom && membersOpen
-  const hidden = !listOpen && canHide && !finding
+  const hidden = !listOpen && canHide && !finding && !besideWhole
   const placed = useMemo(
     () => placePanes(layout, want, { dock, hidden }),
     [layout, want.rooms, want.main, want.side, dock, hidden],
@@ -221,7 +251,7 @@ export const Shell = () => {
 
   // ── where we are ──
   const drawn = useRef(false)
-  useLayoutEffect(() => arrived({ path, route, side, rooms }), [path, route, side, rooms])
+  useLayoutEffect(() => arrived({ path, route, side, rooms, company }), [path, route, side, rooms, company?.mine])
   useEffect(
     () =>
       bindHistory((already) => {
@@ -261,7 +291,27 @@ export const Shell = () => {
     })
   }, [conversationId, side, bot])
 
-  // A Group opened beside its list opens on its first Room, and a company server's Home on my last one: the address
+  useEffect(() => {
+    if (opensOn !== null) return void replace(ROOTS[opensOn])
+    if (company === null) {
+      // A link to a company's tab, on an open server.
+      if (route._tag === "Company" && chats === "ready") void replace(homeHref)
+      return
+    }
+    opening.current = false
+    if (tab !== "settings" && !finding) setUi({ lastTab: tab })
+  }, [opensOn, company === null, route._tag, chats, tab, finding])
+  useEffect(() => {
+    // Somewhere else the list shows that place's own tab.
+    if (getUi().listTab !== null && getUi().listTab?.path !== path) setUi({ listTab: null })
+  }, [path])
+  // With one pane a workspace's main Group is its company tab.
+  const mainAlone = home && route._tag === "Group" && single && !missing
+  useEffect(() => {
+    if (mainAlone) void replace(companyHref)
+  }, [mainAlone])
+
+  // A Group opened beside its list opens on its first Room, and a workspace's company tab on my last one: the address
   // says so, and folding the window keeps the conversation. Only on arriving: widening the window moves nobody.
   const arrival = useRef({ path: "", single })
   if (arrival.current.path !== path) arrival.current = { path, single }
@@ -269,7 +319,7 @@ export const Shell = () => {
     !single && !arrival.current.single && conversationId !== null && side === null
       ? route._tag === "Group"
         ? route.groupId
-        : route._tag === "Home"
+        : route._tag === "Company"
           ? homeGroupId(store)
           : null
       : null
@@ -280,13 +330,13 @@ export const Shell = () => {
   useEffect(() => {
     if (landing !== null && landingRoom !== undefined) void replace(roomHref(landing, landingRoom))
   }, [landing, landingRoom])
-  const lastRoomId = isWorkspace(store) && route._tag === "Room" ? route.roomId : null
+  const lastRoomId = home && route._tag === "Room" ? route.roomId : null
   useEffect(() => {
     if (lastRoomId !== null) setUi({ lastRoomId })
   }, [lastRoomId])
 
   // ── Back ──
-  const parent = parentOf(route, side, path, rooms)
+  const parent = parentOf(route, side, path, rooms, company)
   const selecting = useUi((u) => u.selecting !== null || u.picking !== null || u.find !== null)
   const goesBack = selecting || (web ? (single ? top !== "list" : side !== null) : parent !== null)
   useEffect(
@@ -303,6 +353,7 @@ export const Shell = () => {
   const listShown = !single && !closed && !displaced
   const sideWidth = placed.side?.width ?? 0
   const toggleList = () => {
+    if (besideWhole) return setUi({ listTab: null, listOpen: false })
     if (displaced) closeSide()
     setUi({ listOpen: displaced || !getUi().listOpen })
   }
@@ -326,13 +377,18 @@ export const Shell = () => {
 
   const covered = (id: PaneId) => single && boxes[id].shown && id !== top
   const pane = (id: PaneId) => ({ id, single, motion, box: boxes[id], covered: covered(id), onLeave: leavePane })
+  const showTab = (next: Tab) => {
+    // The Feed is what stands in the conversation's place.
+    if (!stays || next === "feed") return false
+    setUi({ listTab: next === own ? null : { path, tab: next } })
+    return true
+  }
   const context = useMemo(
-    () => ({ single, listShown, toggleList, canDock, narrow, sideWidth }),
-    // `toggleList` reads only `displaced`.
+    () => ({ single, listShown, toggleList, canDock, narrow, sideWidth, stays, showTab }),
+    // `toggleList` reads only `displaced` and `besideWhole`, `showTab` the last three.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [single, listShown, canDock, narrow, sideWidth, displaced],
+    [single, listShown, canDock, narrow, sideWidth, displaced, besideWhole, stays, own, path],
   )
-  const tab = finding ? "chats" : tabOf(route)
   const roomsLabel = roomsKept?.group
     ? t("groupRooms", { name: store.groups[roomsKept.group]?.group.name ?? "" })
     : t("groupRooms", { name: "" })
@@ -444,6 +500,7 @@ export const Shell = () => {
         <PushAgent />
         <LiveRegion />
         <StoryHost />
+        <CatchUpHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />
       </div>

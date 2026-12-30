@@ -17,6 +17,17 @@ export const memberPersons = (sql: Sql, groupId: GroupId) =>
     Effect.orDie,
   )
 
+/**
+ * Locks several Groups for the transaction, in the one order everybody takes them: the main one first, then by id. So
+ * two people leaving the company, or a Bot moving between Groups, never wait for each other in a circle.
+ */
+export const lockGroups = (sql: Sql, main: GroupId | null, ids: ReadonlyArray<GroupId>, how: "UPDATE" | "SHARE") =>
+  Effect.forEach(
+    [...new Set(ids)].sort((a, b) => (a === main ? -1 : b === main ? 1 : a < b ? -1 : 1)),
+    (id) => sql`SELECT 1 FROM groups WHERE id = ${id} FOR ${sql.unsafe(how)}`,
+    { discard: true },
+  ).pipe(Effect.orDie)
+
 /** null: already a member, or the Group was deleted just now. `addedBy`: who put them in; null when they came by themselves. */
 export const joinRows = Effect.fnUntraced(function* (
   sql: Sql,

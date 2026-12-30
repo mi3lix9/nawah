@@ -8,8 +8,9 @@ import { closeFind, firstFound, openFind, setFind } from "./findState.ts"
 
 const android = process.env.ONE_PLATFORM === "android"
 
-export const FindField = ({ trailing }: { trailing?: ReactNode }) => {
-  const find = useUi((u) => u.find)
+/** `off`: the list it stands over isn't on screen; the search is another list's. */
+export const FindField = ({ trailing, off = false }: { trailing?: ReactNode; off?: boolean }) => {
+  const find = useUi((u) => (off ? null : u.find))
   const field = useRef<HTMLDivElement>(null)
   const finding = find !== null
   // A text field on Android keeps a press to itself (One 3.11.1): it took the caret, and the search opened only with the

@@ -422,6 +422,10 @@ export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
       "server.mine": () => run(() => db.myServer()),
+      "server.groups": () => run(() => db.company.list()),
+      "server.groupPeople": ({ groupId }) => run(() => db.company.people(groupId)),
+      "server.setGroupOwner": ({ groupId, personId }) => run(() => db.company.setOwner(groupId, personId)),
+      "server.deleteGroup": ({ groupId }) => run(() => db.company.remove(groupId)),
       "messages.hide": ({ messageIds }) => run(() => db.hide(messageIds)),
       "messages.deleteItem": ({ messageId, mediaId }) => run(() => db.deleteItem(messageId, mediaId)),
       "messages.shared": ({ conversationId, kind, beforeSeq, limit }) =>

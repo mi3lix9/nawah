@@ -1,6 +1,6 @@
 // Where I can go from the search of an open chat, while the chat list isn't beside it: my recent chats and Rooms before
 // anything is typed, then the ones whose names have the words.
-import { applyGroupGet, eachFew, homeRowKey, homeRowTitle, isWorkspace, type Store } from "@nawah/client"
+import { applyGroupGet, eachFew, homeRowKey, homeRowTitle, isHomeGroup, type Store } from "@nawah/client"
 import { type ReactNode, useEffect } from "react"
 import { navigate, roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
@@ -112,7 +112,7 @@ export const Places = ({ places, query, onGo }: { places: ReadonlyArray<Place>; 
               lead={<RoomLead room={p.room} />}
               onClick={() => go(roomHref(p.groupId, p.room.id))}
             >
-              <RoomName {...p} company={isWorkspace(store)} />
+              <RoomName {...p} company={isHomeGroup(store, p.groupId)} />
             </PlaceLine>
           ) : (
             <PlaceLine
@@ -131,7 +131,7 @@ export const Places = ({ places, query, onGo }: { places: ReadonlyArray<Place>; 
   )
 }
 
-/** "general · Nawah Team". On a company server the Group goes without saying. */
+/** "general · Nawah Team". A company's main Group goes without saying (`company`). */
 export const RoomName = ({
   room,
   group,
