@@ -59,6 +59,7 @@ import { hiddenAndShared } from "./0058_hidden_and_shared.ts"
 import { chatRequests } from "./0059_chat_requests.ts"
 import { dndByHand } from "./0060_dnd_by_hand.ts"
 import { hideBotThreads } from "./0061_hide_bot_threads.ts"
+import { filterWords } from "./0072_filter_words.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -122,4 +123,5 @@ export const migrations = {
   "0059_chat_requests": chatRequests,
   "0060_dnd_by_hand": dndByHand,
   "0061_hide_bot_threads": hideBotThreads,
+  "0072_filter_words": filterWords,
 }

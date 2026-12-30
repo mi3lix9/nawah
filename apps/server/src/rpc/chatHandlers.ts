@@ -1,5 +1,6 @@
 import { ChatRpcs, type ConversationId, type MediaId, type MessageId, type SharedKind } from "@nawah/contracts"
 import { Effect } from "effect"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
@@ -16,7 +17,11 @@ export const chatHandlers = Effect.gen(function* () {
   const search = yield* MessageSearch
   const folders = yield* FolderService
   const invites = yield* PersonInvites
+  const filter = yield* WordFilter
   return ChatRpcs.of({
+    "filter.list": () => filter.list(me),
+    "filter.add": ({ text }) => filter.add(me, text),
+    "filter.remove": ({ id }) => filter.remove(me, id),
     "messages.searchAll": ({ query, before, limit }) => search.searchAll(me, query, before ?? null, limit),
     "chats.setLevel": ({ chat, level }) => folders.setLevel(me, chat, level),
     "people.inviteCode": () => invites.code(me),

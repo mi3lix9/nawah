@@ -1,4 +1,5 @@
 import {
+  type AgainstRules,
   bitOf,
   Conflict,
   Forbidden,
@@ -32,6 +33,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { AuthService } from "../auth/AuthService.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { activeMute, ConversationService } from "../conversations/ConversationService.ts"
 import { linksOfGroup } from "../channels/shared.ts"
@@ -141,8 +143,11 @@ export class GroupService extends Context.Service<
       name: string,
       firstRoomName: string,
       memberIds: ReadonlyArray<PersonId>,
-    ): Effect.Effect<{ group: Group; room: Room; skipped: Array<PersonId> }, NotFound | Invalid | Forbidden>
-    update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden>
+    ): Effect.Effect<
+      { group: Group; room: Room; skipped: Array<PersonId> },
+      NotFound | Invalid | Forbidden | AgainstRules
+    >
+    update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden | AgainstRules>
     /** `null` removes the photo. */
     setPhoto(
       me: PersonId,
@@ -254,6 +259,7 @@ export class GroupService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const filter = yield* WordFilter
       const auth = yield* AuthService
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
@@ -411,6 +417,7 @@ export class GroupService extends Context.Service<
       ) {
         if (!(yield* workspace.mine(me)).canCreateGroups)
           return yield* new Forbidden({ message: "You can't make Groups on this server" })
+        yield* filter.check([name])
         const asked = dedupe(memberIds).filter((p) => p !== me)
         if (asked.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
         if (asked.length > 0) {
@@ -440,6 +447,7 @@ export class GroupService extends Context.Service<
       const update = Effect.fn("GroupService.update")(function* (me: PersonId, groupId: GroupId, name: string) {
         yield* permissions.require(inGroup(groupId), me, "ManageGroup")
         const [was] = yield* sql<{ name: string }>`SELECT name FROM groups WHERE id = ${groupId}`.pipe(Effect.orDie)
+        if (was?.name !== name) yield* filter.check([name])
         yield* sql`UPDATE groups SET name = ${name} WHERE id = ${groupId}`.pipe(Effect.orDie)
         const group = yield* publishChange(groupId)
         if (was && was.name !== name) yield* notices.post(groupId, { type: "renamed", actor: asMember(me), name })

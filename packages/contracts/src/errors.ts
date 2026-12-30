@@ -82,7 +82,10 @@ export class AgainstRules extends Schema.TaggedError<AgainstRules>()("AgainstRul
  * An app from before `AgainstRules` can't read an answer with a tag it doesn't know, and would show no words for it. So it
  * travels as an `Invalid` with a code: that app shows its message, and this one reads it back.
  */
-const AgainstRulesWire = Schema.Struct({
+const AgainstRulesWire: Schema.Codec<
+  AgainstRules,
+  { readonly _tag: "Invalid"; readonly message: string; readonly code: "against-rules" }
+> = Schema.Struct({
   _tag: Schema.Literal("Invalid"),
   message: Schema.String,
   code: Schema.Literal("against-rules"),

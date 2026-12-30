@@ -1,4 +1,5 @@
 import {
+  type AgainstRules,
   Conflict,
   DEFAULT_FEED_PREFS,
   Forbidden,
@@ -44,6 +45,7 @@ import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows
 import { publishInConversation } from "../messages/publish.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, dedupe, newId, now, randomToken } from "../util.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { accessTo, audienceOf, loadChannels, topicFilter, type Access } from "./shared.ts"
 
@@ -79,7 +81,7 @@ export class ChannelService extends Context.Service<
         about: string | null
         visibility: "public" | "private"
       },
-    ): Effect.Effect<ChannelRow, Conflict | Invalid | Forbidden>
+    ): Effect.Effect<ChannelRow, Conflict | Invalid | Forbidden | AgainstRules>
     update(
       me: PersonId,
       input: {
@@ -91,7 +93,7 @@ export class ChannelService extends Context.Service<
         signPosts: boolean
         comments: boolean
       },
-    ): Effect.Effect<Channel, NotFound | Forbidden | Invalid | Conflict>
+    ): Effect.Effect<Channel, NotFound | Forbidden | Invalid | Conflict | AgainstRules>
     setPhoto(
       me: PersonId,
       channelId: ChannelId,
@@ -199,6 +201,7 @@ export class ChannelService extends Context.Service<
       const store = yield* PhotoStore
       const { rules } = yield* OwnerSettingsRef
       const workspace = yield* Workspace
+      const filter = yield* WordFilter
       /** Refuses when the server has no Channels; what is stored stays for when they are back. */
       const channelsOn = Effect.suspend(() => (rules.channels ? Effect.void : Effect.fail(channelsOff)))
 
@@ -356,6 +359,7 @@ export class ChannelService extends Context.Service<
           return yield* new Invalid({ message: "A public channel needs a handle" })
         if (input.handle !== null && !(yield* handleFree(input.handle, null).pipe(Effect.orDie)))
           return yield* new Conflict({ message: "That handle is taken" })
+        if (input.visibility === "public") yield* filter.check([input.name, input.handle, input.about])
         const t = yield* now
         const id = newId("ch")
         const conversationId = newId("c")
@@ -397,6 +401,12 @@ export class ChannelService extends Context.Service<
             return yield* new Invalid({ message: "A public channel needs a handle" })
           if (input.handle !== null && !(yield* handleFree(input.handle, input.channelId).pipe(Effect.orDie)))
             return yield* new Conflict({ message: "That handle is taken" })
+          if (input.visibility === "public") {
+            const was = (yield* loadChannels(sql, [input.channelId]).pipe(Effect.orDie)).get(input.channelId)
+            // All of it when it turns public, else only what changes: old words don't stop turning comments off.
+            const old = was?.visibility === "public" ? [was.name, was.handle, was.about] : []
+            yield* filter.check([input.name, input.handle, input.about].filter((x) => !old.includes(x)))
+          }
           yield* uniqueViolation(
             sql`
             UPDATE channels SET name = ${input.name}, handle = ${input.handle}, about = ${input.about},

@@ -51,8 +51,9 @@ export class Workspace extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const { rules, homeGroupId: configured, setupCode } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
-      /** An open server needs an owner only when a rule names one. */
-      const wantsOwner = workspace || rules.createGroups === "owner" || rules.createBots === "admins"
+      /** An open server needs an owner only when a rule names one, or when whoever runs it chose a setup code. */
+      const wantsOwner =
+        workspace || rules.createGroups === "owner" || rules.createBots === "admins" || setupCode !== null
       const code = setupCode ?? randomToken().slice(0, 12)
 
       const state = sql<{

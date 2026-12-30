@@ -6,6 +6,7 @@ import { ChatRef, NotifyLevel } from "./folders.ts"
 import { MemberId, Millis, MessageId, PersonId } from "./ids.ts"
 import { Message } from "./message.ts"
 import { DisplayName } from "./person.ts"
+import { FilterText, FilterWord } from "./wordFilter.ts"
 
 // Search in every chat, notification levels and my personal invite link. An RPC group of its own on the same socket,
 // like PushRpcs: NawahRpcs is at TypeScript's depth limit. A server from before it doesn't know these calls.
@@ -64,6 +65,12 @@ const rpc = <const Tag extends string, const P extends Schema.Struct.Fields, S e
 ) => Rpc.make(tag, { payload, success, error: ApiError })
 
 export const ChatRpcs = RpcGroup.make(
+  // Here for TypeScript's depth limit on the bigger groups. The server owner's own words and links for the filter; Forbidden for anyone else (specs/safety/FILTER-AND-BLOCK.md).
+  /** Newest first. */
+  rpc("filter.list", {}, Schema.Array(FilterWord)),
+  /** One that is there already answers the one there. */
+  rpc("filter.add", { text: FilterText }, FilterWord),
+  rpc("filter.remove", { id: Schema.String }, Schema.Void),
   /**
    * `messages.search` in every chat of mine at once, thread replies too, newest first: my Chats, Bot Chats and the
    * Rooms I can see, the Channels I subscribe to and those linked into my Groups (only the topics I may read). A public

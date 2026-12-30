@@ -1,4 +1,5 @@
 import {
+  type AgainstRules,
   known,
   Conflict,
   isReservedHandle,
@@ -31,6 +32,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
@@ -158,9 +160,13 @@ export class BotService extends Context.Service<
     load(botId: BotId): Effect.Effect<BotRow | null>
     list(me: PersonId): Effect.Effect<Array<BotWithStatus>>
     /** Owner of the connector only. The handle must be free among people and Bots. A "group" Bot needs `AddBots` there. */
-    create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
+    create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid | AgainstRules>
     /** Invalid for guest mode or a wider `chatAccess` on a Bot whose kind has none. */
-    update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden | Invalid>
+    update(
+      me: PersonId,
+      botId: BotId,
+      change: BotChange,
+    ): Effect.Effect<Bot, NotFound | Forbidden | Invalid | AgainstRules>
     /**
      * Checks a move (owner only; the entity does it). null: the Bot is already there. Invalid out of its own folder, or to
      * a computer that can't write skills, for a Bot with a template's skills.
@@ -196,6 +202,7 @@ export class BotService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const filter = yield* WordFilter
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
@@ -241,6 +248,7 @@ export class BotService extends Context.Service<
           })
         yield* withinCap(rules, input.runtimeMode)
         const kind = input.kind ?? "everywhere"
+        yield* filter.check([input.displayName, input.handle])
         const home = yield* homeOf(kind, input.homeGroupId)
         yield* requireOpen(kind, input)
         const avatar = input.avatar ? JSON.stringify(yield* drawable(input.avatar)) : null
@@ -286,6 +294,8 @@ export class BotService extends Context.Service<
         // A mode from before the cap may be saved again (its turns are capped anyway); a new one must fit.
         if (change.runtimeMode !== undefined && change.runtimeMode !== bot.runtimeMode)
           yield* withinCap(rules, change.runtimeMode)
+        if (change.displayName !== undefined && change.displayName !== bot.displayName)
+          yield* filter.check([change.displayName])
         const { soul = null, instructions = null } = change
         const model = change.model ? JSON.stringify(change.model) : null
         const avatar = change.avatar ? JSON.stringify(yield* drawable(change.avatar)) : null
