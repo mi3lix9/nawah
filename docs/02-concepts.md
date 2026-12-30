@@ -85,6 +85,8 @@ Rules of a turn:
 | See and decide approvals | The Bot's owner |
 | Edit a message | Its author |
 | Delete a message | Its author, or a Group admin |
+| Hand over a Group or Channel | Its owner, to a person in it |
+| Delete an account | The person, with their password. Groups and Channels with others in them need a new owner first |
 | Forward a message | Anyone in both its conversation and the target |
 | Create, update or delete a Bot, or link a computer | The owner |
 

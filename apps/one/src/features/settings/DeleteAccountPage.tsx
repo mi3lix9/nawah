@@ -58,7 +58,7 @@ export const DeleteAccountPage = () => {
               <Row
                 key={o.id}
                 icon={o.kind === "group" ? "users" : "megaphone"}
-                label={iso(o.name)}
+                label={<bdi>{o.name}</bdi>}
                 sub={t("del.ownerSub")}
                 href={newOwnerHref(o.id)}
               />

@@ -1,6 +1,6 @@
 // What goes and what stays when an account is deleted: the same words before signing in and after.
 import type { DeletionPlan } from "@nawah/contracts"
-import { iso, t } from "../../i18n.ts"
+import { t } from "../../i18n.ts"
 import { Row, RowGroup, Section } from "../../ui/index.ts"
 
 /** `goes`: my Groups and Channels with nobody else in them; null while nobody is signed in, or knows yet. */
@@ -18,7 +18,7 @@ export const DeletionFacts = ({ goes, className }: { goes: DeletionPlan["goes"] 
             <Row
               key={o.id}
               icon={o.kind === "group" ? "users" : "megaphone"}
-              label={iso(o.name)}
+              label={<bdi>{o.name}</bdi>}
               sub={t(o.kind === "group" ? "del.aloneGroup" : "del.aloneChannel")}
             />
           ))}
