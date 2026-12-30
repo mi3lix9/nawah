@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { OPEN_RULES, type ServerInfo, type ServerRules, WORKSPACE_RULES } from "@nawah/contracts"
+import { OPEN_RULES, type ServerInfo, type ServerRules, WORKSPACE_RULES, UNKNOWN_SERVER } from "@nawah/contracts"
 import {
   type AuthForm,
   canSignUp,
@@ -14,10 +14,11 @@ import {
   stepOfErrors,
   signUpSteps,
   signUpWith,
+  mustTick,
 } from "./authFlow.ts"
 
 const server = (rules: Partial<ServerRules> = {}, needsSetup = false): ServerInfo => ({
-  app: "nawah",
+  ...UNKNOWN_SERVER,
   name: "Acme",
   rules: { ...OPEN_RULES, ...rules },
   needsSetup,
@@ -34,6 +35,7 @@ const form: AuthForm = {
   inviteCode: "",
   setupCode: "",
   emailCode: "",
+  oldEnough: false,
 }
 
 describe("the first screen", () => {
@@ -122,14 +124,32 @@ describe("what is sent", () => {
   const typed = { ...form, inviteCode: "https://x.io/join/abc", setupCode: " s3cret ", emailCode: "123456" }
   it("sign-up sends only the proof its steps asked for", () => {
     const base = { email: "sara@acme.com", password: "long enough", displayName: "Sara" }
-    assert.deepStrictEqual(signUpWith(["account", "profile"], false, typed), base)
-    assert.deepStrictEqual(signUpWith(["invite", "account", "profile"], false, typed), { ...base, inviteCode: "abc" })
-    assert.deepStrictEqual(signUpWith(["setup", "account", "profile"], false, typed), { ...base, setupCode: "s3cret" })
-    assert.deepStrictEqual(signUpWith(["workEmail", "code", "last"], false, typed), {
+    assert.deepStrictEqual(signUpWith(server(), ["account", "profile"], false, typed), base)
+    assert.deepStrictEqual(signUpWith(server(), ["invite", "account", "profile"], false, typed), {
+      ...base,
+      inviteCode: "abc",
+    })
+    assert.deepStrictEqual(signUpWith(server(), ["setup", "account", "profile"], false, typed), {
+      ...base,
+      setupCode: "s3cret",
+    })
+    assert.deepStrictEqual(signUpWith(server(), ["workEmail", "code", "last"], false, typed), {
       ...base,
       emailCode: "123456",
     })
-    assert.deepStrictEqual(signUpWith(["account", "profile"], true, typed), { ...base, inviteCode: "abc" })
+    assert.deepStrictEqual(signUpWith(server(), ["account", "profile"], true, typed), { ...base, inviteCode: "abc" })
+  })
+  it("sign-up says what was agreed to, only where there is something, and only once the box is ticked", () => {
+    const info = { ...server(), policiesVersion: "1.1" }
+    const ticked = { ...typed, oldEnough: true }
+    const agreed = (i: ServerInfo, f: AuthForm) => signUpWith(i, ["account", "profile"], false, f).agreed
+    assert.isTrue(mustTick(info, typed))
+    assert.isFalse(mustTick(info, ticked))
+    assert.isFalse(mustTick(server(), typed))
+    assert.isUndefined(agreed(info, typed))
+    assert.deepStrictEqual(agreed(info, ticked), { version: "1.1", oldEnough: true })
+    // An older server is sent nothing it doesn't know.
+    assert.isUndefined(agreed(server(), ticked))
   })
   it("sign-in carries an invite only into a workspace, and the setup code only while setting up", () => {
     const base = { email: "sara@acme.com", password: "long enough" }

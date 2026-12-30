@@ -62,6 +62,7 @@ import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
 import { ContactsService } from "./people/ContactsService.ts"
+import { Policies } from "./policies/Policies.ts"
 import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { PersonInvites } from "./people/PersonInvites.ts"
@@ -231,6 +232,8 @@ export const makeAppLayer = <E, R>(
         Layer.provideMerge(Privacy.layer),
         // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
         Layer.provideMerge(Workspace.layer),
+        // Who runs the server and what people agreed to (specs/policies/SPEC.md).
+        Layer.provideMerge(Policies.layer),
         // What may notify people is written down with the message (specs/bot-summaries/PUSH.md).
         Layer.provideMerge(PushQueue.layer),
         Layer.provideMerge(Layer.succeed(PushKeysRef, options?.push ?? PUSH_OFF)),

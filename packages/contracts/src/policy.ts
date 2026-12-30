@@ -23,7 +23,11 @@ export const PolicyBlock = Schema.Union([
   Schema.Struct({ type: Schema.Literal("heading"), text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("text"), line: Line }),
   Schema.Struct({ type: Schema.Literal("list"), items: Schema.Array(Line) }),
-  Schema.Struct({ type: Schema.Literal("table"), head: Schema.Array(Schema.String), rows: Schema.Array(Schema.Array(Line)) }),
+  Schema.Struct({
+    type: Schema.Literal("table"),
+    head: Schema.Array(Schema.String),
+    rows: Schema.Array(Schema.Array(Line)),
+  }),
 ])
 export type PolicyBlock = typeof PolicyBlock.Type
 

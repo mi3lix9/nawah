@@ -14,6 +14,8 @@ export interface AuthForm extends SignUpForm {
   readonly inviteCode: string
   readonly setupCode: string
   readonly emailCode: string
+  /** They ticked "I am 16 or older", under the line about the policies. */
+  readonly oldEnough: boolean
 }
 
 /** What the person chose where the server gives a choice. */
@@ -127,14 +129,26 @@ export const stepErrors = (info: ServerInfo, step: SignUpStep, f: AuthForm): Aut
 export const stepOfErrors = (steps: ReadonlyArray<SignUpStep>, errors: AuthErrors): SignUpStep | null =>
   steps.find((s) => STEP_FIELDS[s].some((k) => errors[k] !== undefined)) ?? null
 
+/** The server has policies, and the box under them isn't ticked yet. */
+export const mustTick = (info: ServerInfo, f: AuthForm): boolean => info.policiesVersion !== null && !f.oldEnough
+
 /** What sign-up sends: the account, and the one proof its steps asked for (or the invite that skipped them). */
-export const signUpWith = (steps: ReadonlyArray<SignUpStep>, invited: boolean, f: AuthForm): SignUp => {
+export const signUpWith = (
+  info: ServerInfo,
+  steps: ReadonlyArray<SignUpStep>,
+  invited: boolean,
+  f: AuthForm,
+): SignUp => {
   const invite = inviteCodeOf(f.inviteCode)
   return {
     ...signUpRequest(f),
     ...(steps.includes("setup") ? { setupCode: f.setupCode.trim() } : {}),
     ...((invited || steps.includes("invite")) && invite ? { inviteCode: invite } : {}),
     ...(steps.includes("code") ? { emailCode: f.emailCode } : {}),
+    // The page sends it only once the box is ticked (`mustTick`).
+    ...(info.policiesVersion !== null && f.oldEnough
+      ? { agreed: { version: info.policiesVersion, oldEnough: true as const } }
+      : {}),
   }
 }
 

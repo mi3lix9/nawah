@@ -43,6 +43,7 @@ import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
+import { Policies } from "../policies/Policies.ts"
 import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
 
@@ -83,6 +84,8 @@ export const handlers = Effect.gen(function* () {
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
   const settle = yield* makeSettleBots
+  /** Nobody posts before they agree to the server's policies (specs/policies/SPEC.md §3). */
+  const posting = (yield* Policies).requireAgreed(me)
   /** Who came or went sees, or no longer sees, the Group's summaries. */
   const tellSummaries = (yield* SummaryChanges).drain.pipe(Effect.ignoreCause)
   /** A Group was deleted or came back: its Bots' turns stop, and its sticker packs and summaries move. It stays so if that fails. */
@@ -338,29 +341,36 @@ export const handlers = Effect.gen(function* () {
       visibility,
       stickers: spans,
     }) =>
-      inConversation(conversationId)
-        .Send({
-          conversationId,
-          authorId: me,
-          body,
-          content: content ?? null,
-          clientId,
-          threadRootId,
-          alsoSentToRoom,
-          replyToId: replyToId ?? null,
-          post: post ?? null,
-          topicId: topicId ?? null,
-          ...(linkPreview !== undefined ? { linkPreview } : {}),
-          ...(visibility !== undefined ? { visibility } : {}),
-          ...(spans !== undefined ? { stickers: spans } : {}),
-        })
-        .pipe(dieCluster),
+      Effect.andThen(
+        posting,
+        inConversation(conversationId)
+          .Send({
+            conversationId,
+            authorId: me,
+            body,
+            content: content ?? null,
+            clientId,
+            threadRootId,
+            alsoSentToRoom,
+            replyToId: replyToId ?? null,
+            post: post ?? null,
+            topicId: topicId ?? null,
+            ...(linkPreview !== undefined ? { linkPreview } : {}),
+            ...(visibility !== undefined ? { visibility } : {}),
+            ...(spans !== undefined ? { stickers: spans } : {}),
+          })
+          .pipe(dieCluster),
+      ),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
-      inConversation(toConversationId)
-        .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
-        .pipe(dieCluster),
+      Effect.andThen(
+        posting,
+        inConversation(toConversationId)
+          .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
+          .pipe(dieCluster),
+      ),
     "messages.edit": ({ messageId, body, stickers: spans }) =>
-      messages.conversationOf(messageId).pipe(
+      posting.pipe(
+        Effect.andThen(messages.conversationOf(messageId)),
         Effect.flatMap((c) =>
           inConversation(c)
             .Edit({ actor: me, messageId, body, ...(spans !== undefined ? { stickers: spans } : {}) })
@@ -409,12 +419,13 @@ export const handlers = Effect.gen(function* () {
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),
 
     "stories.feed": () => stories.feed(me),
-    "stories.post": (input) => stories.post(me, input),
+    "stories.post": (input) => Effect.andThen(posting, stories.post(me, input)),
     "stories.delete": ({ storyId }) => stories.delete(me, storyId),
     "stories.keep": ({ storyId, keep }) => stories.keep(me, storyId, keep),
     "stories.view": ({ storyId }) => stories.view(me, storyId),
     "stories.react": ({ storyId, emoji }) => stories.react(me, storyId, emoji),
-    "stories.reply": ({ storyId, body, clientId }) => stories.reply(me, storyId, body, clientId),
+    "stories.reply": ({ storyId, body, clientId }) =>
+      Effect.andThen(posting, stories.reply(me, storyId, body, clientId)),
     "stories.viewers": ({ storyId, offset, limit }) => stories.viewers(me, storyId, offset, limit),
     "stories.profile": ({ owner, offset, limit }) => stories.profile(me, owner, offset, limit),
     "stories.archive": ({ offset, limit }) => stories.archive(me, offset, limit),

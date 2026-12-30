@@ -266,7 +266,11 @@ export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
   /** Agrees to the policies of this server (specs/policies/SPEC.md §3). Invalid when they changed since `version`. */
-  rpc("server.agree", { version: PolicyAgreement.fields.version, oldEnough: PolicyAgreement.fields.oldEnough }, MyServer),
+  rpc(
+    "server.agree",
+    { version: PolicyAgreement.fields.version, oldEnough: PolicyAgreement.fields.oldEnough },
+    MyServer,
+  ),
 
   // messages and Chat requests (here for the same depth limit)
   /**

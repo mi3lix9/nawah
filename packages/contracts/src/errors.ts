@@ -27,7 +27,8 @@ export const FAILURES = {
   "rules-not-yours": "Only the Bot's owner can see or change its rules",
   "chat-request-waiting": "They haven't accepted your chat yet",
   "chat-request-open": "Accept the chat first",
-  "agree-first": "Before you post, agree to this server's Terms and Community Rules. If you don't see them, update Nawah.",
+  "agree-first":
+    "Before you post, agree to this server's Terms and Community Rules. If you don't see them, update Nawah.",
   "policies-changed": "This server's Terms changed. Read them again, then agree.",
 } as const
 export type FailureCode = keyof typeof FAILURES

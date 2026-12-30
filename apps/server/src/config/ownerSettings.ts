@@ -8,6 +8,7 @@ import {
   stricterMode,
   WORKSPACE_RULES,
 } from "@nawah/contracts"
+import { POLICY_TEXT_VERSION, type PolicyFacts } from "@nawah/contracts/policies"
 import { Config, Context, Effect, Redacted, Schema } from "effect"
 import { isEmailAddress } from "../connections/email.ts"
 import type { TemplateConfig } from "../templates/TemplateSettings.ts"
@@ -24,6 +25,14 @@ export interface OwnerSettings {
   readonly sessionDays: number
   /** `NAWAH_EMAIL_FROM`: the sender of codes; null when the server sends none. */
   readonly emailFrom: string | null
+  /** Who runs the server and its policies (specs/policies/SPEC.md); null when the owner hasn't said. */
+  readonly policies: PolicySettings | null
+}
+
+export interface PolicySettings {
+  /** `<text>.<owner>`: people agree again when it changes. */
+  readonly version: string
+  readonly facts: PolicyFacts
 }
 
 export const OPEN_SETTINGS: OwnerSettings = {
@@ -33,6 +42,7 @@ export const OPEN_SETTINGS: OwnerSettings = {
   setupCode: null,
   sessionDays: 30,
   emailFrom: null,
+  policies: null,
 }
 
 export const OwnerSettingsRef = Context.Reference<OwnerSettings>("@nawah/server/config/OwnerSettings", {
@@ -79,6 +89,64 @@ const matching = (name: string, takes: string, ok: (v: string) => boolean) =>
 const isHttpsUrl = (v: string) => URL.canParse(v) && new URL(v).protocol === "https:"
 const DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 
+const COUNTRY = /^[A-Z]{2}$/
+/** Two letters that name a country in both languages of the policies. */
+const isCountry = (v: string) => COUNTRY.test(v) && new Intl.DisplayNames(["en"], { type: "region" }).of(v) !== v
+const isDay = (v: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v)
+
+/** Who runs the server, and what fills in its policies (specs/policies/SPEC.md §1). */
+const policySettings = Effect.fnUntraced(function* (rules: ServerRules, sessionDays: number) {
+  const country = (name: string) => matching(name, "a country's two letters, like SA", isCountry)
+  const email = (name: string) => matching(name, "an email address", isEmailAddress)
+  const operator = yield* text("NAWAH_OPERATOR")
+  const contact = yield* email("NAWAH_CONTACT_EMAIL")
+  const privacyUrl = yield* matching("NAWAH_PRIVACY_URL", "an https address", isHttpsUrl)
+  const termsUrl = yield* matching("NAWAH_TERMS_URL", "an https address", isHttpsUrl)
+  const [site = "http://localhost:4411"] = ((yield* text("WEB_ORIGINS")) ?? "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean)
+  const facts = {
+    country: yield* country("NAWAH_OPERATOR_COUNTRY"),
+    childSafety: yield* email("NAWAH_CHILD_SAFETY_EMAIL"),
+    authority: yield* text("NAWAH_CHILD_SAFETY_AUTHORITY"),
+    host: yield* text("NAWAH_HOST"),
+    hostCountry: yield* country("NAWAH_HOST_COUNTRY"),
+    fileHost: yield* text("NAWAH_FILE_HOST"),
+    emailService: rules.email ? ((yield* text("NAWAH_EMAIL_SERVICE")) ?? "Resend") : null,
+    backupDays: yield* wholeNumber("NAWAH_BACKUP_DAYS", 3650),
+    logDays: yield* wholeNumber("NAWAH_LOG_DAYS", 3650),
+    liability: yield* text("NAWAH_LIABILITY"),
+    effective: yield* matching("NAWAH_POLICIES_DATE", "a day like 2027-01-31", isDay),
+    publisher: yield* onOff("NAWAH_APP_PUBLISHER", false),
+  }
+  const version = (yield* wholeNumber("NAWAH_POLICIES_VERSION", 1_000_000)) ?? 1
+  if (operator === null || contact === null) {
+    if (operator !== null || contact !== null || privacyUrl !== null || termsUrl !== null)
+      return yield* new BadSetting({
+        message: "This server's policies need both NAWAH_OPERATOR and NAWAH_CONTACT_EMAIL",
+      })
+    return null
+  }
+  return {
+    version: `${POLICY_TEXT_VERSION}.${version}`,
+    facts: {
+      ...facts,
+      operator,
+      contact,
+      childSafety: facts.childSafety ?? contact,
+      privacyUrl,
+      termsUrl,
+      site,
+      sessionDays,
+      keepDays: rules.keepMessagesDays,
+      channels: rules.channels,
+      stories: rules.stories,
+    },
+  } satisfies PolicySettings
+})
+
 /** Reads every owner setting: the mode picks the defaults, a setting of its own wins (`NAWAH_CREATE_GROUPS` excepted). */
 export const ownerSettings = Effect.gen(function* () {
   const mode = yield* oneOf("NAWAH_MODE", ["open", "workspace"], "open")
@@ -115,13 +183,15 @@ export const ownerSettings = Effect.gen(function* () {
     keepMessagesDays: keep === "forever" ? null : yield* wholeNumber("NAWAH_KEEP_MESSAGES_DAYS", 36_500),
     maxFileMb: (yield* wholeNumber("NAWAH_MAX_FILE_MB", OPEN_RULES.maxFileMb)) ?? base.maxFileMb,
   }
+  const sessionDays = (yield* wholeNumber("NAWAH_SESSION_DAYS", 365)) ?? OPEN_SETTINGS.sessionDays
   return {
     rules,
     serverName: yield* text("NAWAH_SERVER_NAME"),
     homeGroupId: (yield* text("NAWAH_HOME_GROUP")) as GroupId | null,
     setupCode: yield* matching("NAWAH_SETUP_CODE", "at least 12 characters", (v) => v.length >= 12),
-    sessionDays: (yield* wholeNumber("NAWAH_SESSION_DAYS", 365)) ?? OPEN_SETTINGS.sessionDays,
+    sessionDays,
     emailFrom: email ? emailFrom : null,
+    policies: yield* policySettings(rules, sessionDays),
   } satisfies OwnerSettings
 })
 

@@ -354,6 +354,7 @@ export const ar: PolicyText = {
     support: "الدعم",
   },
   effective: (date) => `تسري من: ${date}`,
-  elsewhere: (operator, title, url) => `يدير هذا الخادم ${operator}. ${title} الخاصة به في صفحة مستقلة:\n\n[${title}](${url})`,
+  elsewhere: (operator, title, url) =>
+    `يدير هذا الخادم ${operator}. ${title} الخاصة به في صفحة مستقلة:\n\n[${title}](${url})`,
   pages: { privacy, terms, rules, "child-safety": childSafety, support },
 }

@@ -10,6 +10,7 @@ import {
   NawahRpcs,
   PageMeta,
   personInvitePath,
+  PolicyDoc,
   ServerInfo,
   SessionResponse,
   SummariesRule,
@@ -310,6 +311,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           Effect.flatMap(infoOf),
           Effect.tap((info) => Effect.sync(() => (summariesOn = info.rules.summaries !== "off"))),
         ),
+        policy: (page, lang) => getPublic(`${baseUrl}/api/policies/${page}?lang=${lang}`, Schema.NullOr(PolicyDoc)),
         restore: tokens.get.pipe(
           Effect.flatMap((token) =>
             token === null

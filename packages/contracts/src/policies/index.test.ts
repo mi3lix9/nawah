@@ -71,7 +71,9 @@ describe("the policies of a server", () => {
 
   it("have the same parts in both languages", () => {
     const shape = (doc: PolicyDoc) =>
-      doc.blocks.map((b) => (b.type === "list" ? b.items.length : b.type === "table" ? b.rows.map((r) => r.length) : b.type))
+      doc.blocks.map((b) =>
+        b.type === "list" ? b.items.length : b.type === "table" ? b.rows.map((r) => r.length) : b.type,
+      )
     const links = (doc: PolicyDoc) => spans(doc).flatMap((s) => s.href ?? [])
     for (const facts of [least, all])
       for (const page of POLICY_PAGES) {
@@ -108,7 +110,9 @@ describe("the policies of a server", () => {
     const terms = said(policyDoc("terms", least, "en"))
     expect(terms).toContain("This server is run by Example Company")
     expect(terms).not.toContain("Apple")
-    expect(said(policyDoc("terms", all, "en"))).toContain("Nawah is made and published by Example Company, Saudi Arabia")
+    expect(said(policyDoc("terms", all, "en"))).toContain(
+      "Nawah is made and published by Example Company, Saudi Arabia",
+    )
   })
 
   it("say the date in the page's language", () => {
@@ -138,7 +142,10 @@ describe("the policies of a server", () => {
   it("reads headings, lists, tables, bold words and links", () => {
     expect(parsePolicy("## Hi\n\nOne **two**\n[three](/terms)\n\n- a\n- b\n\n| x | y |\n| 1 | 2 |")).toEqual([
       { type: "heading", text: "Hi" },
-      { type: "text", line: [{ text: "One " }, { text: "two", bold: true }, { text: " " }, { text: "three", href: "/terms" }] },
+      {
+        type: "text",
+        line: [{ text: "One " }, { text: "two", bold: true }, { text: " " }, { text: "three", href: "/terms" }],
+      },
       { type: "list", items: [[{ text: "a" }], [{ text: "b" }]] },
       { type: "table", head: ["x", "y"], rows: [[[{ text: "1" }], [{ text: "2" }]]] },
     ])

@@ -345,6 +345,7 @@ export const en: PolicyText = {
     support: "Support",
   },
   effective: (date) => `Effective: ${date}`,
-  elsewhere: (operator, title, url) => `This server is run by ${operator}. Its ${title} is on a page of its own:\n\n[${title}](${url})`,
+  elsewhere: (operator, title, url) =>
+    `This server is run by ${operator}. Its ${title} is on a page of its own:\n\n[${title}](${url})`,
   pages: { privacy, terms, rules, "child-safety": childSafety, support },
 }

@@ -34,6 +34,11 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "That handle is taken. Try another.": ["auth.err.handleTaken", "handle-taken"],
   "Wrong email or password": ["auth.err.wrong", "wrong-password"],
   "Your password changed again. Sign in.": ["auth.err.changedAgain"],
+  "To make an account here, agree to the Terms and Community Rules. If you don't see them, update Nawah.": [
+    "auth.err.agree",
+    "policies-changed",
+  ],
+  "This server's Terms changed. Read them again, then agree.": ["auth.err.policiesChanged", "policies-changed"],
   "Invalid sign-up details": ["auth.err.details"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],

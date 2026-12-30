@@ -29,7 +29,8 @@ export class Workspace extends Context.Service<
     allowed(personId: PersonId): Effect.Effect<boolean>
     /** The owner, and in a workspace whoever holds Administrator in its Group. */
     isAdmin(personId: PersonId): Effect.Effect<boolean>
-    mine(personId: PersonId): Effect.Effect<MyServer>
+    /** All of `MyServer` but what I agreed to, which `Policies` knows. */
+    mine(personId: PersonId): Effect.Effect<Omit<MyServer, "agreed">>
     /** A Group that people may see here: every Group that isn't deleted on an open server, only the workspace's own otherwise. */
     shows(groupId: string): Effect.Effect<boolean>
     // The same questions as SQL conditions, for a query to ask about every row at once. On an open server those about people are constants.

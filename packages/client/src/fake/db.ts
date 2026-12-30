@@ -31,6 +31,7 @@ import {
   OPEN_RULES,
   type GroupId,
   type MyServer,
+  type ServerInfo,
   type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
@@ -103,6 +104,7 @@ import {
   type TodoMark,
   type TurnStep,
 } from "@nawah/contracts"
+import type { PolicyFacts } from "@nawah/contracts/policies"
 import { messageText } from "../html.ts"
 
 /** links.preview in the fake: the same made-up card for any page, no fetch. */
@@ -313,6 +315,34 @@ export class FakeDb {
   get serverRules(): ServerRules {
     return this.options.rules ?? OPEN_RULES
   }
+  /** I agreed to the simulated server's policies. */
+  agreed: boolean
+  /** Who runs it (`?fake=1&policies`), as `Policies` on the server says it. */
+  get about(): Omit<ServerInfo, "app" | "name" | "rules" | "needsSetup"> {
+    const p = this.options.policies
+    return p
+      ? {
+          operator: p.operator,
+          contact: p.contact,
+          privacyUrl: p.privacyUrl ?? `${p.site}/privacy`,
+          termsUrl: p.termsUrl ?? `${p.site}/terms`,
+          policiesVersion: this.policiesVersion,
+          safety: false,
+        }
+      : { operator: null, contact: null, privacyUrl: null, termsUrl: null, policiesVersion: null, safety: false }
+  }
+  /** Raise it to play new policies. */
+  policiesVersion = "1.1"
+  agree(version: string) {
+    if (version !== this.policiesVersion)
+      throw new FakeError("Invalid", FAILURES["policies-changed"], "policies-changed")
+    this.agreed = true
+    return this.myServer()
+  }
+  /** Nobody posts before they agree. */
+  requireAgreed() {
+    if (!this.agreed) throw new FakeError("Forbidden", FAILURES["agree-first"], "agree-first")
+  }
   /** What I may do there: I own the demo server. */
   myServer(): MyServer {
     const r = this.serverRules
@@ -321,6 +351,7 @@ export class FakeDb {
       canCreateGroups: r.createGroups !== "off",
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
+      agreed: this.agreed,
     }
   }
   /** Speed of simulated people and Bots; tests can set it to 0. */
@@ -347,6 +378,10 @@ export class FakeDb {
       readonly longChat?: number
       /** `false`: a server without push keys. */
       readonly push?: boolean
+      /** Who runs the server and its policies; left out, it has none. */
+      readonly policies?: PolicyFacts
+      /** My account is from before the policies: I have to agree to them. */
+      readonly mustAgree?: boolean
       /** `false`: somebody else runs the server. */
       readonly owner?: boolean
       /** This many people I blocked, for long lists. */
@@ -357,6 +392,7 @@ export class FakeDb {
       readonly down?: boolean
     } = {},
   ) {
+    this.agreed = options.mustAgree !== true
     this.seed()
     if (options.longChat) this.seedLongChat(options.longChat)
     if (options.big) seedBigGroup(this)

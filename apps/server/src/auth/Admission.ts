@@ -13,6 +13,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { Policies } from "../policies/Policies.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { AuthService, normalEmail, Refused, type Taken } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
@@ -32,6 +33,11 @@ const notSetUp = new Refused({
   field: "setupCode",
   message: "This workspace isn't set up yet. Enter its setup code.",
 })
+
+const mustAgree = new Refused({
+  message: "To make an account here, agree to the Terms and Community Rules. If you don't see them, update Nawah.",
+})
+const policiesChanged = new Refused({ message: "This server's Terms changed. Read them again, then agree." })
 
 /**
  * Who gets in (specs/server-owner/SPEC.md §3, §4 and §6): decides, then has `AuthService` make the account or the
@@ -62,6 +68,7 @@ export class Admission extends Context.Service<
       const groups = yield* GroupService
       const space = yield* Workspace
       const codes = yield* EmailCodes
+      const policies = yield* Policies
       const { rules, serverName } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
 
@@ -154,7 +161,11 @@ export class Admission extends Context.Service<
         req: typeof SignUpRequest.Type,
         device: string | null = null,
       ) {
-        const { joined, ...who } = yield* auth.createAccount(req, yield* wayIn(req))
+        // No field is named: an older app can't read one it doesn't know, and would lose the sentence with it.
+        if (policies.version !== null && req.agreed?.version !== policies.version)
+          return yield* req.agreed === undefined ? mustAgree : policiesChanged
+        const way = yield* wayIn(req)
+        const { joined, ...who } = yield* auth.createAccount(req, (id) => Effect.andThen(policies.record(id), way(id)))
         if (joined) yield* groups.announceJoin(joined)
         // Only a password change since the account was made refuses the session.
         return yield* auth.startSession(who, device).pipe(Effect.catchTag("Unauthenticated", Effect.die))
