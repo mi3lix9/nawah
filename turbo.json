@@ -20,7 +20,8 @@
         "DOCKER_HOST",
         "TESTCONTAINERS_*",
         "ONE_PUBLIC_NAWAH_URL",
-        "ONE_PUBLIC_NAWAH_FAKE"
+        "ONE_PUBLIC_NAWAH_FAKE",
+        "ONE_PUBLIC_NAWAH_STORE"
       ]
     },
     "dev": {
@@ -35,7 +36,8 @@
         "DOCKER_HOST",
         "TESTCONTAINERS_*",
         "ONE_PUBLIC_NAWAH_URL",
-        "ONE_PUBLIC_NAWAH_FAKE"
+        "ONE_PUBLIC_NAWAH_FAKE",
+        "ONE_PUBLIC_NAWAH_STORE"
       ]
     }
   }

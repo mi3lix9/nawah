@@ -23,6 +23,10 @@ export const WebChatPost = Schema.Struct({
   name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
   /** Left out on the first message: the answer carries a new one to keep. */
   visitor: Schema.optionalKey(VisitorToken),
+  /** What they answered when they were asked: the companies (`GET …/bots`) the room's Bots may send their words to. */
+  allow: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).check(Schema.isMaxLength(20)),
+  ),
 })
 
 const signature = (secret: string, connectionId: string, id: string) =>
@@ -51,6 +55,14 @@ const webChatConnection = Effect.gen(function* () {
   const c: ConnectionRow | null = yield* (yield* ConnectionService).row(connectionId)
   return c && c.kind === "web-chat" && c.enabled ? c : null
 })
+
+/** The Bots that would read a visitor here, and where each sends what it reads (specs/bot-consent/SPEC.md §1). */
+const botsOf = (sql: SqlClient.SqlClient, roomId: string) =>
+  sql<{ name: string; owner: string; company: string; companyName: string | null }>`
+    SELECT a.display_name AS name, o.display_name AS owner, b.ai_company AS company, b.ai_company_name AS company_name
+    FROM rooms r JOIN participants p ON p.conversation_id = r.conversation_id JOIN bots b ON b.id = p.member_id
+      JOIN accounts a ON a.id = b.id JOIN accounts o ON o.id = b.owner_id
+    WHERE r.id = ${roomId} ORDER BY a.display_name, b.id LIMIT 20`.pipe(Effect.orDie)
 
 /** The visitor's messages and the replies that went out to them at or after `since`, oldest first. */
 const conversationOf = (sql: SqlClient.SqlClient, connectionId: string, externalId: string, since: number) =>
@@ -94,6 +106,7 @@ export const WebChatRoutes = Layer.unwrap(
           name: body.name?.trim() || "Web visitor",
           text: body.text,
           threadKey: externalId,
+          ...(body.allow ? { allows: body.allow } : {}),
         })
         .pipe(Effect.result)
       if (received._tag === "Failure") return refused(received.failure, "This chat is closed", OPEN)
@@ -119,6 +132,16 @@ export const WebChatRoutes = Layer.unwrap(
       return HttpServerResponse.jsonUnsafe({ messages }, { headers: OPEN })
     })
 
+    /** `GET /api/chat/:connectionId/bots`: whom the visitor's words would go to; the box asks them first. */
+    const bots = Effect.gen(function* () {
+      const c = yield* webChatConnection
+      if (!c) return HttpServerResponse.empty({ status: 404, headers: OPEN })
+      return HttpServerResponse.jsonUnsafe(
+        { bots: yield* botsOf(yield* SqlClient.SqlClient, c.roomId) },
+        { headers: OPEN },
+      )
+    })
+
     /** `GET /api/chat/:connectionId/widget.js`: a floating chat box for any page (`<script src=… async>`). */
     const widget = Effect.gen(function* () {
       const c = yield* webChatConnection
@@ -132,6 +155,7 @@ export const WebChatRoutes = Layer.unwrap(
     return Layer.mergeAll(
       HttpRouter.add("POST", "/api/chat/:connectionId/messages", post),
       HttpRouter.add("GET", "/api/chat/:connectionId/messages", list),
+      HttpRouter.add("GET", "/api/chat/:connectionId/bots", bots),
       HttpRouter.add("GET", "/api/chat/:connectionId/widget.js", widget),
     )
   }),
@@ -153,6 +177,21 @@ export const widgetScript = (connectionId: string, title: string): string => `((
   let since = -1;
   let timer = null;
   const seen = new Set();
+  // Before the first message: which Bots would read it, and which AI company gets it (GET …/bots).
+  const aiKey = key + "-ai";
+  let bots = [];
+  let answered = null;
+  try { answered = JSON.parse(localStorage.getItem(aiKey) || "null"); } catch {}
+  const ar = /^ar/i.test(document.documentElement.lang || navigator.language || "");
+  const say = ar
+    ? { title: "قد يجيبك بوت هنا", line: (b) => b.name + " يعمل على حاسوب " + b.owner + " ويرسل ما تكتبه إلى " + (b.companyName || "شركة ذكاء اصطناعي يختارها " + b.owner) + ".",
+        after: "ما أُرسل لا يمكن استرجاعه. إن لم تسمح، يقرأ رسائلك الأشخاص هنا فقط.", allow: "السماح", no: "ليس الآن",
+        on: "قد تقرأ البوتات هذه المحادثة", off: "لا تقرأ البوتات هذه المحادثة", change: "تغيير" }
+    : { title: "A Bot may answer you here", line: (b) => b.name + " works on " + b.owner + "'s computer and sends what you write to " + (b.companyName || "an AI company chosen by " + b.owner) + ".",
+        after: "What was sent can't be called back. If you don't allow it, only the people here read your messages.", allow: "Allow", no: "Not now",
+        on: "Bots may read this chat", off: "Bots don't read this chat", change: "Change" };
+  const companies = () => [...new Set(bots.map((b) => b.company))];
+  const mustAsk = () => companies().some((c) => !answered || !answered.asked.includes(c));
   const el = (tag, style, text) => { const e = document.createElement(tag); e.style.cssText = style; if (text) e.textContent = text; return e; };
   const root = el("div", "position:fixed;right:16px;bottom:16px;z-index:2147483000;font:14px/1.4 system-ui,sans-serif;");
   const button = el("button", "border:0;border-radius:24px;padding:12px 18px;background:#2c7dac;color:#fff;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.2);", "Chat with us");
@@ -168,7 +207,50 @@ export const widgetScript = (connectionId: string, title: string): string => `((
   input.maxLength = 4000;
   const send = el("button", "border:0;border-radius:8px;padding:8px 12px;background:#2c7dac;color:#fff;cursor:pointer;", "Send");
   form.append(input, send);
-  panel.append(head, list, form);
+  const ask = el("div", "display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid #e5e7eb;max-height:70%;overflow-y:auto;");
+  ask.setAttribute("role", "group");
+  ask.dir = ar ? "rtl" : "ltr";
+  const foot = el("div", "display:none;gap:6px;justify-content:center;padding:0 8px 6px;font-size:12px;color:#4b5563;");
+  foot.dir = ask.dir;
+  panel.append(head, list, ask, form, foot);
+  /** Resolves once they chose; what they wrote stays in the box meanwhile. */
+  const choose = () => new Promise((done) => {
+    ask.replaceChildren(el("b", "", say.title), ...bots.map((b) => el("div", "", say.line(b))), el("div", "color:#4b5563;", say.after));
+    const row = el("div", "display:flex;gap:8px;");
+    const pick = (yes) => () => {
+      answered = { asked: companies(), allow: yes ? companies() : [], sent: false };
+      try { localStorage.setItem(aiKey, JSON.stringify(answered)); } catch {}
+      ask.style.display = "none";
+      form.style.display = "flex";
+      showFoot();
+      done();
+    };
+    const yes = el("button", "flex:1;border:0;border-radius:8px;padding:10px;background:#2c7dac;color:#fff;font:inherit;cursor:pointer;", say.allow);
+    const no = el("button", "flex:1;border:1px solid #6b7280;border-radius:8px;padding:10px;background:#fff;color:#111;font:inherit;cursor:pointer;", say.no);
+    yes.type = no.type = "button";
+    yes.onclick = pick(true);
+    no.onclick = pick(false);
+    row.append(yes, no);
+    ask.append(row);
+    ask.setAttribute("aria-label", say.title);
+    ask.style.display = "flex";
+    form.style.display = "none";
+    yes.focus();
+  });
+  const showFoot = () => {
+    if (!answered || bots.length === 0) { foot.style.display = "none"; return; }
+    const change = el("button", "border:0;background:none;padding:0;font:inherit;color:#1f6591;text-decoration:underline;cursor:pointer;", say.change);
+    change.type = "button";
+    change.onclick = () => choose();
+    foot.replaceChildren(el("span", "", answered.allow.length > 0 ? say.on : say.off), change);
+    foot.style.display = "flex";
+  };
+  const loadBots = async () => {
+    try {
+      const r = await fetch(base + "/api/chat/" + id + "/bots");
+      if (r.ok) { bots = (await r.json()).bots; showFoot(); }
+    } catch {}
+  };
   root.append(panel, button);
   const show = (m) => {
     if (seen.has(m.id)) return;
@@ -193,7 +275,7 @@ export const widgetScript = (connectionId: string, title: string): string => `((
     panel.style.display = on ? "flex" : "none";
     button.style.display = on ? "none" : "inline-block";
     clearInterval(timer);
-    if (on) { since = -1; poll(); timer = setInterval(poll, 4000); input.focus(); }
+    if (on) { since = -1; loadBots(); poll(); timer = setInterval(poll, 4000); input.focus(); }
   };
   button.onclick = () => open(true);
   close.onclick = () => open(false);
@@ -201,11 +283,12 @@ export const widgetScript = (connectionId: string, title: string): string => `((
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
+    if (mustAsk()) await choose();
     input.value = "";
     try {
       const post = () => fetch(base + "/api/chat/" + id + "/messages", {
         method: "POST", headers: { "content-type": "text/plain" },
-        body: JSON.stringify(visitor ? { text, visitor } : { text }),
+        body: JSON.stringify({ text, ...(visitor ? { visitor } : {}), ...(answered ? { allow: answered.allow } : {}) }),
       });
       let r = await post();
       if (r.status === 401 && visitor) { forget(); r = await post(); }

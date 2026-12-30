@@ -119,6 +119,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
+import { consentFields, FakeConsents } from "./consents.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeCompany } from "./company.ts"
 import { FakeFilter } from "./filter.ts"
@@ -161,6 +162,11 @@ const BOT_ACCESS_DEFAULTS = {
   kind: "everywhere",
   homeGroupId: null,
   template: null,
+  // Filled in where the Bot is stored (`consentFields`).
+  ownerName: "",
+  aiCompany: null,
+  privacyUrl: null,
+  websiteUrl: null,
 } as const
 
 const NO_PLACE: Required<PlacePatch> = {
@@ -289,6 +295,8 @@ export class FakeDb {
   readonly chats: FakeChats = new FakeChats(this)
   /** Adding people, invite links, deleted Groups, members page by page (fake/groupLife.ts). */
   readonly groupLife: FakeGroupLife = new FakeGroupLife(this)
+  /** What I let Bots have of what I write (fake/consents.ts). */
+  readonly consents: FakeConsents = new FakeConsents(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -1119,6 +1127,11 @@ export class FakeDb {
       if (!sameFlow) throw new FakeError("Invalid", "You can only reply to a message here")
       if (q.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     }
+    const mentioned = findMentionTokens(input.body).flatMap((x) => this.memberByHandle(x.handle) ?? [])
+    this.consents.require(
+      [...(c.kind === "bot-chat" && c.botId ? [c.botId] : []), ...mentioned.filter((m) => this.bots.has(m))],
+      c.groupId,
+    )
     // Answering accepts.
     if (c.request?.to === this.meId) this.acceptRequest(c.id)
     if (c.request?.from === this.meId) this.requestSent.add(c.id)
@@ -1189,6 +1202,7 @@ export class FakeDb {
         throw new FakeError("Invalid", "This message can't be forwarded")
       return m
     })
+    if (target.kind === "bot-chat" && target.botId) this.consents.require([target.botId], null)
     if (target.request?.from === this.meId) {
       if (sources.length > 1 || this.requestSent.has(target.id)) throw refuse("Forbidden", "chat-request-waiting")
       this.requestSent.add(target.id)
@@ -3011,11 +3025,18 @@ export class FakeDb {
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
     this.saveBot(bot)
     if (kind.homeGroupId !== null) this.joinGroup(kind.homeGroupId, bot.id)
-    return input.template && from ? this.templates.finishNew(bot, input.template, from) : bot
+    const made = this.bots.get(bot.id)!
+    return input.template && from ? this.templates.finishNew(made, input.template, from) : made
+  }
+
+  /** I allowed the Bots of all my Groups before. */
+  answerForGroups() {
+    for (const groupId of this.groups.keys()) this.consents.allowGroup(groupId)
   }
 
   /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
-  saveBot(bot: Bot): Bot {
+  saveBot(changed: Bot): Bot {
+    const bot = { ...changed, ...consentFields(this, changed) }
     this.bots.set(bot.id, bot)
     this.emit({ _tag: "BotStatusChanged", status: this.botStatus.get(bot.id)!, bot })
     return bot
@@ -3549,7 +3570,7 @@ export class FakeDb {
         photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
-      this.bots.set(b.id, b)
+      this.bots.set(b.id, { ...b, ...consentFields(this, b) })
       this.botStatus.set(b.id, { botId: b.id, state: "idle", detail: null })
       return b.id as string
     }
@@ -4010,8 +4031,11 @@ export class FakeDb {
     readAll(atlasChat.id, ali)
 
     // Bot access: anyone may chat with Hussein's reviewer.
+    const codex = { ...this.bots.get(reviewer)!, model: { instanceId: "codex", model: "gpt-5.5" } }
     this.bots.set(reviewer, {
-      ...this.bots.get(reviewer)!,
+      ...codex,
+      ...consentFields(this, codex),
+      privacyUrl: "https://hussein.example/reviewer/privacy",
       chatAccess: "everyone",
       soul: "You are a precise, kind code reviewer.",
       instructions: "Review the change you are pointed at. Lead with what could break.",

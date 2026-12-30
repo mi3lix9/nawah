@@ -6,7 +6,8 @@
  *   const session = useSession()
  *   await session.call("conversations.send", {...})   // Promise; rejects with an Error whose message is
  *                                                     // `describeFailure` (show it with `toast(e.message)`) and
- *                                                     // whose `_tag` is the failure's ("NotFound", "Offline", …)
+ *                                                     // whose `_tag` is the failure's ("NotFound", "Offline", …),
+ *                                                     // with its `code` when the server gave one
  *   session.update((s) => markConversationRead(s, id, seq))  // local changes: loaded pages, optimistic sends
  *   session.setOpenConversation(id, atEnd) / (null)   // the conversation on screen: its live messages aren't unread
  *                                                     // while its newest message shows (`atEnd`)
@@ -190,7 +191,10 @@ export const makeSession = (o: {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
       throw Option.isSome(failure)
-        ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
+        ? Object.assign(new Error(describeFailure(failure.value)), {
+            _tag: failure.value._tag,
+            ...("code" in failure.value && failure.value.code ? { code: failure.value.code } : {}),
+          })
         : new Error(t("common.error"))
     })
   const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => patient(c.call, patience)(tag, payload))

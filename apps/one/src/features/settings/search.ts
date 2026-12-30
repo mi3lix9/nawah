@@ -56,6 +56,7 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "privacy.ask.search", under: "set.privacy", opens: "privacy-search", more: "find.whoMore" },
   { label: "privacy.ask.forwards", under: "set.privacy", opens: "privacy-forwards", more: "find.whoMore" },
   { label: "privacy.readReceipts", under: "set.privacy", opens: "privacy", more: "find.receiptsMore" },
+  { label: "consent.settings", under: "set.privacy", opens: "ai", more: "find.aiMore" },
   { label: "blocked.title", under: "set.privacy", opens: "blocked", more: "find.blockedMore" },
   { label: "set.devices", under: "set.privacy", opens: "devices", more: "find.devicesMore" },
   { label: "password", under: "set.privacy", opens: "ChangePassword", more: "find.passwordMore" },

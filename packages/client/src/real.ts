@@ -6,6 +6,7 @@ import {
   AgentRpcs,
   ApiError,
   ChatRpcs,
+  ConsentRpcs,
   InviteCard,
   NawahRpcs,
   PageMeta,
@@ -169,7 +170,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs), {
             flatten: true,
           }).pipe(Effect.provideContext(ctx), Scope.provide(scope))
           // Dropped before it ever opened (a refused session): nobody waits for this socket any more.

@@ -66,6 +66,7 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks.
 |---|---|---|
 | `ONE_PUBLIC_NAWAH_URL` | app build (`apps/one`) | Nawah server URL. Default: the page's own origin |
 | `ONE_PUBLIC_NAWAH_FAKE=1` | app build (`apps/one`) | Use the in-memory fake server |
+| `ONE_PUBLIC_NAWAH_STORE=1` | app build (`apps/one`) | For App Store and Google Play builds: hides the community templates and the GitHub import |
 | `T3_URL`, `T3CODE_HOME`, `NAWAH_CONNECTOR_CONFIG`, `NAWAH_MACHINE_NAME` | connector | See [Connect your computer](03-connect-your-computer.md) |
 
 ## 🐘 Postgres

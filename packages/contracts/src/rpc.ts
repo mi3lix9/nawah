@@ -53,6 +53,7 @@ import {
   MAX_CHANNEL_TOPICS,
 } from "./channel.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
+import { BotLink } from "./consent.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import {
@@ -1276,6 +1277,9 @@ export class NawahRpcs extends RpcGroup.make(
       model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
       /** null: back to its photo, or the Bot icon. Invalid when it can't be drawn. */
       avatar: Schema.optionalKey(Schema.NullOr(BotAvatar)),
+      /** Its own privacy policy and website; null takes one away. */
+      privacyUrl: Schema.optionalKey(Schema.NullOr(BotLink)),
+      websiteUrl: Schema.optionalKey(Schema.NullOr(BotLink)),
     },
     Bot,
   ),

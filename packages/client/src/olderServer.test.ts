@@ -1,4 +1,4 @@
-import { AgentRpcs, ChatRpcs, NawahRpcs } from "@nawah/contracts"
+import { AgentRpcs, ChatRpcs, ConsentRpcs, NawahRpcs } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Fiber, Layer, Stream } from "effect"
 import { FetchHttpClient, HttpEffect } from "effect/http"
@@ -31,8 +31,8 @@ const against = (...missing: ReadonlyArray<string>) =>
         RpcSerialization.layerNdjson,
       ]),
     )
-    // As `real.ts` makes it. The server has neither AgentRpcs nor ChatRpcs: one from before those too.
-    return yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, ChatRpcs), { flatten: true }).pipe(
+    // As `real.ts` makes it. The server has none of AgentRpcs, ChatRpcs and ConsentRpcs: one from before those too.
+    return yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, ChatRpcs, ConsentRpcs), { flatten: true }).pipe(
       Effect.provide(yield* Layer.build(http)),
     )
   })
@@ -59,7 +59,7 @@ describe("a server from before a method", () => {
     Effect.gen(function* () {
       const client = yield* against("folders.get", "statusRules.get", "channels.mine", "feed.savedIds", "stories.feed")
       const r = yield* bootstrap(client as unknown as Call)
-      assert.deepStrictEqual([r.channels, r.savedPosts, r.stories], [[], null, null])
+      assert.deepStrictEqual([r.channels, r.savedPosts, r.stories, r.consents], [[], null, null, null])
       assert.notStrictEqual(r.stickers, null)
     }),
   )

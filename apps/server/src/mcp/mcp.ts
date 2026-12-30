@@ -32,6 +32,7 @@ import {
   type McpTool,
 } from "./tools.ts"
 import { cardOf } from "./cards.ts"
+import { leaveOut } from "./leaveOut.ts"
 import { readsInternal, type Origin } from "../bots/threads.ts"
 import { agentTools, callAgentTool, isAgentTool, sawPrivate } from "./agentTools.ts"
 
@@ -504,6 +505,8 @@ const instructionsFor = (thread: BotThread) =>
     "Use messages_send only to write somewhere else, or a separate message on purpose.",
     "You see only the conversations and Groups you are a member of. Your tools fit this turn: Group tools only in a Group, admin tools only if you are an admin there.",
     "When someone other than your owner calls you, you may act only in that conversation and its Group.",
+    "People choose whether you may read what they write: messages of those who haven't allowed it are left out of what you see.",
+    "A page you show (html_render) loads nothing from other sites. Library files from cdn.jsdelivr.net/npm, unpkg.com or cdnjs.cloudflare.com work in <script src> and <link rel=stylesheet href> when the address has an exact version (chart.js@4.4.1/dist/chart.umd.js, not chart.js or @4): Nawah puts them into the page, at most 10 files and 3 MB. import statements, import maps, fetch, Google Fonts and other sites don't work: use system fonts and put your data in the page.",
     ...(thread.outside ? ["This turn answers an outside person: you may act only in their Thread."] : []),
   ].join(" ")
 
@@ -610,9 +613,12 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       }
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
       if (!outcome.ok) return reply(req.id, text(outcome.error, true))
-      if (!thread.outside && readsInternal(thread.origin)) return reply(req.id, text(outcome.value))
-      // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
-      return reply(req.id, text(forOutside(outcome.value, yield* receivedIn(thread))))
+      const value =
+        !thread.outside && readsInternal(thread.origin)
+          ? outcome.value
+          : // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
+            forOutside(outcome.value, yield* receivedIn(thread))
+      return reply(req.id, text(yield* leaveOut(thread.botId, value)))
     }
     default:
       return error(req.id, -32601, `Method not found: ${req.method}`)

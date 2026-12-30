@@ -101,6 +101,10 @@ export interface SenderIo {
   readonly opened: () => Promise<unknown>
   /** Nothing shows or sends this file any more. */
   readonly release: (uri: string) => void
+  /** These words would reach a Bot I haven't allowed: asks me, and answers true. `then` sends them after all. */
+  readonly holds: (session: Session, conversationId: string, bodies: ReadonlyArray<string>, then: () => void) => boolean
+  /** The server says so, whatever this app knew: asks me with what it knows. */
+  readonly refused: (session: Session, conversationId: string, body: string, then: () => void) => void
 }
 
 /** The link the draft under `key` previews: its first one, or null when the composer's × took that one away. */
@@ -209,6 +213,10 @@ export const makeSender = (io: SenderIo) => {
     }
     // Nothing to ask of a server that isn't there; the Outbox sends it.
     if (offline()) return setPending(clientId, () => ({ waiting: true }))
+    const waits = io.get().pending[clientId]
+    // Before anything of it leaves the device.
+    if (waits && io.holds(session, waits.conversationId, [waits.body], () => void start(session, clientId)))
+      return setPending(clientId, () => ({ failed: true, waiting: false, tried: false, error: t("consent.unsent") }))
     if (io.get().pending[clientId]?.files?.some((f) => f.uri === "")) await io.opened()
     let p = io.get().pending[clientId]
     if (!p || run.stopped) return
@@ -239,7 +247,11 @@ export const makeSender = (io: SenderIo) => {
       }
     } catch (e) {
       if (stops(run, clientId)) return
-      const { _tag: tag, message } = e as { _tag?: string; message?: string }
+      const { _tag: tag, message, code } = e as { _tag?: string; message?: string; code?: string }
+      if (code === "bot-consent") {
+        setPending(clientId, () => ({ failed: true, tried: false, error: t("consent.unsent") }))
+        return io.refused(session, p.conversationId, p.body, () => void start(session, clientId))
+      }
       const lost = tag === "Offline" || offline()
       setPending(clientId, (q) => ({
         ...(tag !== undefined && REFUSED.has(tag) ? { tried: false } : { tried: q.tried ?? false }),
@@ -324,11 +336,16 @@ export const makeSender = (io: SenderIo) => {
 
   /** Sends the draft under `key`; false when there is nothing to send. `split`: one too long goes as the few messages
    *  that carry it. */
-  const submitDraft = (session: Session, key: string, split = false) => {
+  const submitDraft = (session: Session, key: string, split = false): boolean => {
     const draft = io.get().drafts[key] ?? ""
     const store = session.getState().store
     const parts = (split ? splitLong(draft) : [draft]).map((x) => resolveDraft(store, key, x))
     if (parts.length === 0 || !parts.every((x) => x.body !== "" && !overLimit(x.body))) return false
+    // Held, it stays in the composer as it is.
+    const target = draftTarget(store, key)
+    const bodies = parts.map((x) => x.body)
+    if (target && io.holds(session, target.conversationId, bodies, () => void submitDraft(session, key, split)))
+      return false
     if (
       !queue(
         session,

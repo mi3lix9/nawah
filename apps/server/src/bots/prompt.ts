@@ -21,6 +21,10 @@ const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
 const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
 export const contextBlock = (context: ReadonlyArray<Line>): string => context.map(contextLine).join("\n")
 
+/** Said instead of messages whose authors haven't allowed the Bot to read them (specs/bot-consent/SPEC.md §1). */
+export const LEFT_OUT =
+  "(Some messages here are left out: the people who wrote them haven't allowed you to read them. Say so if it matters.)"
+
 /** At most this many pins (newest first) go into a turn, each cut to PIN_LINE_CHARS, all within PIN_CHARS. */
 export const PIN_LIMIT = 10
 export const PIN_LINE_CHARS = 300
@@ -49,6 +53,7 @@ export const pinnedBlock = (pins: ReadonlyArray<Line>): string => {
  */
 export const buildPrompt = (input: {
   readonly context: ReadonlyArray<Line>
+  readonly leftOut?: boolean
   readonly trigger: Line
   /** The flow's shared pins, newest first: standing context sent with every turn. */
   readonly pins?: ReadonlyArray<Line>
@@ -59,6 +64,7 @@ export const buildPrompt = (input: {
     rosterBlock(input.roster ?? []),
     pinnedBlock(input.pins ?? []),
     contextBlock(input.context),
+    input.leftOut ? LEFT_OUT : "",
     line(input.trigger),
   ]
   return blocks.filter((b) => b !== "").join("\n\n")

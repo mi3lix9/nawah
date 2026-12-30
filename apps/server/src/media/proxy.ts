@@ -87,6 +87,23 @@ export const fetchImage = (url: string, maxBytes = MAX_REMOTE_BYTES) =>
     }),
   )
 
+const FILE_TYPES = {
+  script: { accept: "text/javascript, application/javascript", type: "text/javascript", is: /javascript|ecmascript/i },
+  style: { accept: "text/css", type: "text/css", is: /^text\/css/i },
+} as const
+
+/** A library file of a Bot's page (`isLibraryFile`): only from the host it names, and of the kind the page uses it as. */
+export const fetchPageFile = (url: string, kind: keyof typeof FILE_TYPES, maxBytes: number) => {
+  const { accept, type, is } = FILE_TYPES[kind]
+  return fetchRemote(url, { accept, maxBytes, sameOrigin: true }).pipe(
+    Effect.flatMap(({ bytes, contentType }) =>
+      is.test(contentType ?? "")
+        ? Effect.succeed({ bytes, contentType: type })
+        : Effect.fail(new Invalid({ message: `Couldn't fetch ${url}: that is not a ${kind}` })),
+    ),
+  )
+}
+
 /** A fetched image's file name: the URL's last path segment, decoded when it can be (`%FF` stays as it is), else "image". */
 export const remoteName = (url: string): string => {
   const last = new URL(url).pathname.split("/").pop() || "image"

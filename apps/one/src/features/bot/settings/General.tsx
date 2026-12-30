@@ -1,7 +1,7 @@
 // Bot settings › General: who it is for, where it runs, its photo and name, threads or one chat, guest mode, working or
 // paused, when it replies in Groups, its model, and Delete. What its kind has no room for isn't there (./Kind.tsx says so).
 import { TemplateNotice } from "../TemplateNotice.tsx"
-import type { Bot, GuestAccess, ReplyIn } from "@nawah/contracts"
+import { type Bot, type GuestAccess, isBotLink, MAX_BOT_LINK, type ReplyIn } from "@nawah/contracts"
 import { botHome, kindHas, modelKey } from "@nawah/client"
 import { type ReactNode, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
@@ -95,6 +95,54 @@ const Name = ({ bot, save }: { bot: Bot; save: ReturnType<typeof useSaveBot> }) 
         }}
       />
       <KeptNote field={field} />
+    </div>
+  )
+}
+
+/** One of its two links, saved when the field is left. Not one that isn't https: it stays to be put right. */
+const LinkField = ({
+  bot,
+  what,
+  save,
+}: {
+  bot: Bot
+  what: "privacyUrl" | "websiteUrl"
+  save: ReturnType<typeof useSaveBot>
+}) => {
+  const [bad, setBad] = useState(false)
+  const field = useSavedText({
+    key: `${bot.id}:${what}`,
+    saved: bot[what] ?? "",
+    save: async (text) => {
+      const url = text.trim()
+      const good = url === "" || isBotLink(url)
+      setBad(!good)
+      return good && (await save({ [what]: url === "" ? null : url }))
+    },
+  })
+  return (
+    <div className="flex flex-col gap-2">
+      <Field
+        label={t(what === "privacyUrl" ? "consent.link.privacy" : "consent.link.website")}
+        type="url"
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={MAX_BOT_LINK}
+        placeholder="https://"
+        value={field.value}
+        hint={what === "privacyUrl" ? t("consent.link.privacyHint") : undefined}
+        error={bad ? t("consent.link.bad") : null}
+        onChange={(v) => {
+          setBad(false)
+          field.set(v)
+        }}
+        onBlur={() => void field.commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void field.commit()
+        }}
+      />
+      {bad ? null : <KeptNote field={field} />}
     </div>
   )
 }
@@ -310,6 +358,7 @@ export const General = ({
           </li>
         </List>
         <ModelsNote connectorId={connectorId} />
+        {bot.model === null && bot.kind !== "me" && bot.aiCompany ? <Hint>{t("bot.pickModel")}</Hint> : null}
         <div className="mt-3">
           <List>
             <li>
@@ -323,6 +372,16 @@ export const General = ({
           </List>
         </div>
       </More>
+
+      {bot.aiCompany ? (
+        <>
+          <Heading>{t("consent.link.title")}</Heading>
+          <div className="flex flex-col gap-3">
+            <LinkField bot={bot} what="privacyUrl" save={save} />
+            <LinkField bot={bot} what="websiteUrl" save={save} />
+          </div>
+        </>
+      ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
         <Button onClick={() => openSheet({ _tag: "ShareBotTemplate", botId: bot.id })}>

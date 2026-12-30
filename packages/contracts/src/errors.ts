@@ -31,6 +31,10 @@ export const FAILURES = {
   "filter-owner-only": "Only the server's owner can change its words and links",
   "filter-too-short": "Write a word of two letters or more, or a link",
   "filter-full": "The list is full. Remove a word or link first.",
+  // An app from before the question shows this as it is.
+  "bot-consent":
+    "Update Nawah to write to this Bot. It now asks you first, because the Bot sends what you write to an AI company.",
+  "bot-consent-changed": "The AI company changed in the meantime. Look at it again",
 } as const
 export type FailureCode = keyof typeof FAILURES
 /** The fields of a known failure: `new Invalid(known("computer-offline"))`. */

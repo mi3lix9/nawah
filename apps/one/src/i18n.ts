@@ -1,6 +1,6 @@
 // Words the web app shows. @nawah/ui and @nawah/client translate their own; user content, handles and commands stay as they are.
 import { writeAr, writeEn } from "./features/conversation/composer/words.ts"
-import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
+import { agentAr, agentEn, clientAr, clientEn, consentAr, consentEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
 import { botAr, botEn } from "./features/bot/words.ts"
 import { startAr, startEn } from "./features/auth/words.ts"
@@ -3222,6 +3222,7 @@ export const allEn = {
   ...clientEn,
   ...agentEn,
   ...templateEn,
+  ...consentEn,
   ...webEn,
   ...newBotEn,
   ...botEn,
@@ -3235,6 +3236,7 @@ export const allAr = {
   ...clientAr,
   ...agentAr,
   ...templateAr,
+  ...consentAr,
   ...webAr,
   ...newBotAr,
   ...botAr,

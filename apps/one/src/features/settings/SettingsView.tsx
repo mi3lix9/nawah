@@ -8,6 +8,7 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
+import { ConsentPage } from "../consent/ConsentPage.tsx"
 import { BlockedPage, PrivacyPage, WhoPage } from "../privacy/PrivacyPages.tsx"
 import { PlacePage, PlacesPage } from "../statusRules/PlacePages.tsx"
 import { RulePage } from "../statusRules/RulePage.tsx"
@@ -47,6 +48,7 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
   feed: () => <FeedSettingsPage />,
   privacy: () => <PrivacyPage />,
   blocked: () => <BlockedPage />,
+  ai: () => <ConsentPage />,
   devices: () => <DevicesPage />,
   bots: () => <BotsPage />,
   server: () => <ServerPage />,

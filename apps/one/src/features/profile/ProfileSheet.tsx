@@ -1,5 +1,5 @@
 // A person's or a Bot's profile over what is open: from a message, a member, a chat's top bar.
-import { botDot, botStateWords, mayOpenBotChat, sameId, type Store } from "@nawah/client"
+import { botDot, botStateWords, companyWords, mayOpenBotChat, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -8,6 +8,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotTag, Empty, Row, RowGroup, Sheet, Tiles, useToast } from "../../ui/index.ts"
 import { homePlace } from "../bot/home.ts"
 import { TemplateNotice } from "../bot/TemplateNotice.tsx"
+import { BotLinks } from "../consent/ConsentSheet.tsx"
 import { BotAvatar, photoKey } from "../shell/avatars.tsx"
 import { copyHandle, findPerson, Hero, PersonProfile, useRoleHere } from "./PersonProfile.tsx"
 
@@ -95,7 +96,15 @@ const BotProfile = ({ b }: { b: BotWithStatus }) => {
         />
         {owner ? <Row icon="user" label={t("profile.owner")} value={<bdi>{owner.person.displayName}</bdi>} /> : null}
         <Row icon="laptop" label={t("bs.runsOn")} value={homePlace(store, bot)} />
+        {bot.aiCompany ? (
+          <Row
+            icon="send"
+            label={t("bot.sendsTo")}
+            value={companyWords(bot.aiCompany, bot.ownerName, sameId(bot.ownerId, me))}
+          />
+        ) : null}
       </RowGroup>
+      {bot.aiCompany ? <BotLinks bot={bot} /> : null}
       <TemplateNotice bot={store.bots.find((x) => sameId(x.bot.id, bot.id))?.bot ?? bot} />
     </div>
   )

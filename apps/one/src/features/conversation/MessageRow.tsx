@@ -1,4 +1,5 @@
 // One message: its bubble with everything in it, who wrote it, and the ways to answer it. In a chat, a Room and a Thread.
+import { ConsentNotice, isConsentNotice } from "../consent/Notices.tsx"
 import {
   bigStickerOf,
   bodyWords,
@@ -216,6 +217,7 @@ const Beside = ({ icon, label, onClick }: { icon: IconName; label: string; onCli
 const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   const m = p.message
   if (m.kind === "system" && m.ref === "new-conversation") return <NewConversationLine />
+  if (isConsentNotice(m)) return <ConsentNotice message={m} />
   if (m.kind === "bot-request") return <RequestNotice message={m} />
   if (isAutomationPill(m))
     return (

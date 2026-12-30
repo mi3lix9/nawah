@@ -115,6 +115,12 @@ export type Sheet =
   /** My personal invite link (features/settings/InviteSheet.tsx). */
   | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
+  /** Before a Bot gets what I write there (features/consent). */
+  | {
+      readonly _tag: "BotConsent"
+      readonly conversationId: string
+      readonly ask: import("@nawah/client").ConsentAsk
+    }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
   /** A forum Post's tags. */

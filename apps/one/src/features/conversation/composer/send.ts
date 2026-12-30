@@ -5,6 +5,7 @@ import type { Message, Sticker } from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
+import { askRefused, holds } from "../../consent/ask.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { release } from "../attach/release" // no extension: the platform file wins
 import { makeSender, threadKey } from "./sender.ts"
@@ -109,6 +110,9 @@ export const { resolveDraft, submitDraft, sendText, sendSticker, sendContent, re
     sent,
     opened: filesOpened,
     release,
+    holds,
+    refused: (session, conversationId, body, then) =>
+      void askRefused(session, conversationId, body, then).catch(() => {}),
   })
 
 /** The composer's ×: the draft under `key` sends `url` without its preview. */

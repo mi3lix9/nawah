@@ -1,11 +1,14 @@
 import {
   type AgainstRules,
+  aiCompanyOf,
   known,
+  needsProviderName,
   Conflict,
   isReservedHandle,
   Forbidden,
   Invalid,
   NotFound,
+  type AiCompany,
   type Bot,
   type BotActivityItem,
   type BotAvatar,
@@ -35,6 +38,7 @@ import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
 import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { endT3Threads } from "../consent/mayRead.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { eraseConversation } from "../conversations/erase.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -75,6 +79,8 @@ export interface BotRow {
   readonly kind: BotKind
   /** The Group of a "group" Bot, null for the others. */
   readonly homeGroupId: GroupId | null
+  /** Where its text goes (specs/bot-consent/SPEC.md §1). */
+  readonly company: AiCompany
 }
 
 export interface NewBot {
@@ -120,7 +126,11 @@ export type BotChange = {
       | "runtimeMode"
       | "model"
   ]?: BotRow[K] | undefined
-} & { readonly avatar?: BotAvatar | null | undefined }
+} & {
+  readonly avatar?: BotAvatar | null | undefined
+  readonly privacyUrl?: string | null | undefined
+  readonly websiteUrl?: string | null | undefined
+}
 
 /** Where a Bot moves to, checked. */
 export interface BotMove {
@@ -129,6 +139,8 @@ export interface BotMove {
   readonly t3ProjectName: string | null
   /** The new computer lists the Bot's model; if not, the Bot goes back to the default one. */
   readonly keepModel: boolean
+  /** The AI company its text goes to there. */
+  readonly company: AiCompany
 }
 
 /** The home Group a kind goes with: a Group for "group", none for the others. */
@@ -186,6 +198,8 @@ export class BotService extends Context.Service<
     setStatus(botId: BotId, status: Pick<BotStatus, "state" | "detail">): Effect.Effect<void>
     /** The Bot changed: everyone who sees it replaces their copy, each with the fields they may see. Answers the owner's. */
     announce(botId: BotId): Effect.Effect<Bot>
+    /** Its text goes to this company from now on: its T3 threads with other people's words end (specs/bot-consent/SPEC.md §1). */
+    setCompany(botId: BotId, company: AiCompany): Effect.Effect<void>
     /** The people who see this Bot: its owner and everyone in a conversation it is in. */
     audience(botId: BotId): Effect.Effect<Array<PersonId>>
     /** Owner only: turns other people started, newest first; `before` is the `startedAt` of the last item of the previous page. */
@@ -218,7 +232,8 @@ export class BotService extends Context.Service<
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
                  chat_mode, guest_access, use_access, chat_access, level_caps, paused, hide_in_t3, soul, instructions,
-                 recipe_version, runtime_mode, model, gates_follow_mode, bots.kind, home_group_id
+                 recipe_version, runtime_mode, model, gates_follow_mode, bots.kind, home_group_id,
+                 jsonb_build_object('key', ai_company, 'name', ai_company_name) AS company
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
@@ -241,6 +256,30 @@ export class BotService extends Context.Service<
         )
       }, Effect.orDie)
 
+      /** The AI company behind a model. A provider only the computer can name is asked for, if the computer is on. */
+      const companyOf = Effect.fnUntraced(function* (
+        me: PersonId,
+        connectorId: ConnectorId,
+        model: ModelSelection | null,
+      ) {
+        const models = needsProviderName(model)
+          ? yield* connectors.models(me, connectorId).pipe(Effect.orElseSucceed(() => []))
+          : []
+        const provider = models.find((m) => m.selection.instanceId === model?.instanceId)?.provider ?? null
+        return aiCompanyOf(model, provider, me)
+      })
+
+      const setCompany = Effect.fn("BotService.setCompany")(function* (botId: BotId, company: AiCompany) {
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const changed = yield* sql`
+              UPDATE bots SET ai_company = ${company.key}, ai_company_name = ${company.name}
+              WHERE id = ${botId} AND ai_company <> ${company.key} RETURNING id`
+            if (changed.length > 0) yield* endT3Threads(sql, sql`${botId}`)
+          }),
+        )
+      }, Effect.orDie)
+
       const create = Effect.fn("BotService.create")(function* (me: PersonId, input: NewBot) {
         if (!(yield* workspace.mine(me)).canCreateBots)
           return yield* new Forbidden({
@@ -260,6 +299,7 @@ export class BotService extends Context.Service<
         const id = newId("b") as BotId
         const t = yield* now
         const from = input.template
+        const company = yield* companyOf(me, input.connectorId, input.model)
         const joined = yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -272,14 +312,14 @@ export class BotService extends Context.Service<
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
                                 soul, instructions, recipe_version, runtime_mode, model, avatar, kind, home_group_id, created_at,
-                                template_source, template_package, template_skills)
+                                template_source, template_package, template_skills, ai_company, ai_company_name)
               VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${projectName}, ${input.replyIn},
                       ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
                       ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0},
                       ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${avatar}::jsonb,
                       ${kind}, ${home}, ${t}, ${from ? JSON.stringify(from.source) : null}::jsonb,
                       ${from ? JSON.stringify(from.package) : null}::jsonb,
-                      ${JSON.stringify(from?.package.skills ?? [])}::jsonb)`
+                      ${JSON.stringify(from?.package.skills ?? [])}::jsonb, ${company.key}, ${company.name})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
               return home === null ? null : yield* joinRows(sql, permissions, home, id, "member", me)
             }),
@@ -303,6 +343,7 @@ export class BotService extends Context.Service<
         const model = change.model ? JSON.stringify(change.model) : null
         const avatar = change.avatar ? JSON.stringify(yield* drawable(change.avatar)) : null
         const levelCaps = change.levelCaps ? JSON.stringify(change.levelCaps) : null
+        const company = change.model === undefined ? null : yield* companyOf(me, bot.connectorId, change.model)
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -328,8 +369,12 @@ export class BotService extends Context.Service<
                                 soul = COALESCE(${soul}, soul),
                                 instructions = COALESCE(${instructions}, instructions),
                                 model = CASE WHEN ${change.model === undefined} THEN model ELSE ${model}::jsonb END,
-                                avatar = CASE WHEN ${change.avatar === undefined} THEN avatar ELSE ${avatar}::jsonb END
+                                avatar = CASE WHEN ${change.avatar === undefined} THEN avatar ELSE ${avatar}::jsonb END,
+                                privacy_url = CASE WHEN ${change.privacyUrl === undefined} THEN privacy_url ELSE ${change.privacyUrl ?? null}::text END,
+                                website_url = CASE WHEN ${change.websiteUrl === undefined} THEN website_url ELSE ${change.websiteUrl ?? null}::text END
                 WHERE id = ${botId}`
+              // In the same step as the model: no turn runs on the new one with the old company's answers.
+              if (company !== null) yield* setCompany(botId, company)
             }),
           )
           .pipe(Effect.catchTag("SqlError", Effect.die))
@@ -349,13 +394,18 @@ export class BotService extends Context.Service<
         )
         if (skilled) yield* connectors.requireSkills(me, connectorId, t3ProjectId)
         if (bot.connectorId === connectorId && bot.t3ProjectId === t3ProjectId) return null
-        const keepModel =
-          model === null ||
-          bot.connectorId === connectorId ||
-          (yield* connectors.models(me, connectorId)).some(
-            ({ selection }) => selection.instanceId === model.instanceId && selection.model === model.model,
-          )
-        return { connectorId, t3ProjectId, t3ProjectName, keepModel }
+        const there =
+          model === null || bot.connectorId === connectorId
+            ? null
+            : ((yield* connectors.models(me, connectorId)).find(
+                ({ selection }) => selection.instanceId === model.instanceId && selection.model === model.model,
+              ) ?? "missing")
+        const keepModel = there !== "missing"
+        const company =
+          bot.connectorId === connectorId
+            ? bot.company
+            : aiCompanyOf(keepModel ? model : null, there === null || !keepModel ? null : there.provider, bot.ownerId)
+        return { connectorId, t3ProjectId, t3ProjectName, keepModel, company }
       })
 
       const audience = Effect.fn("BotService.audience")(function* (botId: BotId) {
@@ -494,6 +544,7 @@ export class BotService extends Context.Service<
         remove,
         openChat,
         setStatus,
+        setCompany,
         announce,
         audience,
         requireOwner,
