@@ -1,12 +1,12 @@
 // The Inbox: everything that waits for me. An Approval is answered right here; a mention or a reply opens where it was
 // said, and is read then.
-import { directory, inboxVerbKey, rowTime, whoOf } from "@nawah/client"
+import { directory, inboxVerbKey, noticeOpens, noticeWords, rowTime, whoOf } from "@nawah/client"
 import type { Approval, InboxItem } from "@nawah/contracts"
-import { conversationHref, goHome, groupHref, navigate, withSide } from "../../app/nav.ts"
+import { conversationHref, goHome, groupHref, navigate, reportHref, settingsHref, withSide } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Badge, Button, Empty, Failed, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
+import { Badge, Button, Empty, Failed, Icon, SkeletonRows, useToast, KeepLive } from "../../ui/index.ts"
 import { HeldCard } from "../bot/turn/Held.tsx"
 import { revealMessage } from "../conversation/reveal"
 import { BackPill, TopBar } from "../conversation/topbar.tsx"
@@ -72,6 +72,37 @@ const ApprovalItem = ({ approval }: { approval: Approval }) => {
         }
         store={store}
       />
+    </li>
+  )
+}
+
+/** A word from the server about a report or a decision: nobody's face, and where it is explained. */
+const Notice = ({ item }: { item: InboxItem }) => {
+  const read = useReadItems()
+  const fresh = item.readAt === null
+  const to = noticeOpens(item)
+  const open = () => {
+    if (fresh) read([item.id])
+    if (to === "mine") void navigate(settingsHref("decisions"))
+    if (to === "reports") void navigate(item.caseId ? reportHref(item.caseId) : settingsHref("reports"))
+  }
+  return (
+    <li>
+      <button type="button" data-notice={item.notice} className={`${card} flex-row! gap-3!`} onClick={open}>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pill bg-accent-soft text-accent-text">
+          <Icon name={to === "reports" ? "flag" : "shield"} size={22} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex items-start gap-x-2">
+            <b className="min-w-0 flex-1 text-body font-bold">{t("report.n.from")}</b>
+            <span className="flex shrink-0 items-start gap-2">
+              <span className="pt-0.5 text-meta text-muted">{rowTime(item.createdAt, Date.now())}</span>
+              <Badge shown={fresh} dot label={t("common.unread")} place="mt-2" />
+            </span>
+          </span>
+          <span className="text-body wrap-anywhere">{noticeWords(item)}</span>
+        </span>
+      </button>
     </li>
   )
 }
@@ -179,6 +210,8 @@ export const InboxPage = () => {
             {all.map((w) =>
               w._tag === "approval" ? (
                 <ApprovalItem key={w.id} approval={w.approval} />
+              ) : w.item.notice !== null ? (
+                <Notice key={w.id} item={w.item} />
               ) : (
                 <Item key={w.id} item={w.item} />
               ),

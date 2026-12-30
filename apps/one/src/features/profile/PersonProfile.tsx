@@ -1,5 +1,6 @@
 // Who a person is and what I can do with them: on a page of its own, and in a sheet over a chat.
 import {
+  canReport,
   customOf,
   isBlockedByMe,
   isContact,
@@ -27,6 +28,7 @@ import { usePersonActions } from "../contacts/actions.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 import { openFindIn } from "../shell/findState.ts"
+import { openReport } from "../reports/open.ts"
 import { useRowActions } from "../shell/rowActions.ts"
 import { openStories, useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
@@ -303,6 +305,23 @@ export const PersonProfile = ({
           {blocked ? null : <Row icon="ban" tone="danger" label={t("con.block")} onClick={() => askBlock(true)} />}
         </RowGroup>
       )}
+      {canReport(store, person.id) ? (
+        <RowGroup>
+          <Row
+            icon="flag"
+            tone="danger"
+            label={t("report.do")}
+            onClick={() => openReport({ kind: "person", id: person.id }, { name, person: { id: person.id, name } })}
+          />
+          {store.reports?.reviewer ? (
+            <Row
+              icon="shield"
+              label={t("report.record")}
+              onClick={() => openSheet({ _tag: "PersonSafety", id: person.id, name })}
+            />
+          ) : null}
+        </RowGroup>
+      ) : null}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 // Watching Stories, one after another. Its buttons do everything; a finger may also tap the sides, hold to pause, drag down to
 // close and sideways to the next person; the keyboard has the arrows and Space (./keys.web.ts).
-import { findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/client"
+import { canReport, findStory, makeRing, ringOf, startIndex, viewerQueue } from "@nawah/client"
 import { MAX_STORY_VIDEO_MS, STORY_PHOTO_MS, type Story, storyOwnerKey } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { One } from "one"
@@ -34,6 +34,7 @@ import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { onStage, SHADE, Stage } from "../profile/Stage.tsx"
+import { openReport } from "../reports/open.ts"
 import { manages, openComposer, ownerView, storyActions, storyAgo, useNow } from "./data.ts"
 import { AUDIENCE_ICON, FIELD, hintOf, StageHint, StoryCard, StoryFrame } from "./frame.tsx"
 import { bindStoryKeys } from "./keys"
@@ -361,7 +362,12 @@ const Playing = ({
     ...(saves ? [{ value: "save", label: t("sto.saveDevice"), icon: "download" as const }] : []),
     ...(mine
       ? [{ value: "delete", label: t("story.delete"), icon: "trash" as const, danger: true, separated: true }]
-      : [{ value: "hide", label: t("sto.hide"), icon: "eyeOff" as const }]),
+      : [
+          { value: "hide", label: t("sto.hide"), icon: "eyeOff" as const },
+          ...(canReport(store, story.authorId)
+            ? [{ value: "report", label: t("report.do"), icon: "flag" as const, danger: true }]
+            : []),
+        ]),
   ]
   const pick = (v: string) => {
     switch (v) {
@@ -375,6 +381,12 @@ const Playing = ({
           : copyText(words, toast)
       case "save":
         return media.url && media.media ? void openUrl(media.url, media.media.name) : undefined
+      case "report":
+        close()
+        return openReport(
+          { kind: "story", id: story.id },
+          { person: { id: story.authorId, name: (author ?? owner).name } },
+        )
       case "delete":
         return setOver("delete")
       case "hide":

@@ -29,6 +29,14 @@ export const ServerPage = () => {
           {...(server?.kind === "real" ? { sub: iso(hostOf(server.url)) } : { sub: t("server.demoAbout") })}
           value={t("server.here")}
         />
+        {store.reports?.reviewer ? (
+          <Row
+            icon="flag"
+            label={t("report.screen")}
+            value={store.reports.waiting === 0 ? "" : formatNumber(store.reports.waiting)}
+            href={settingsHref("reports")}
+          />
+        ) : null}
         {store.myServer.owner ? (
           <Row
             icon="gear"

@@ -42,6 +42,7 @@ import { Button, Check, cn, Icon, IconButton, press, Sheet, useDismiss } from ".
 import { MuteSheet, useNotify } from "../group/MuteSheet.tsx"
 import { GlassFill } from "../../ui/GlassFill"
 import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
+import { SuspendedGate, useSuspension } from "../reports/Suspended.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanelLater.tsx"
 import { StickerButton } from "../stickers/Sticker.tsx"
 import { PermissionSheet } from "./attach/PermissionSheet.tsx"
@@ -279,6 +280,8 @@ const Locked = ({ store, conversationId, thread }: { store: Store; conversationI
 
 export const Composer = (p: ComposerProps) => {
   const { store } = useSessionState()
+  const suspended = useSuspension()
+  if (suspended) return <SuspendedGate until={suspended.until!} />
   // Without the Room's right to write here, a line in place of the composer (SPEC permissions §A).
   const replies = p.threadRootId ? (findMessage(store, p.threadRootId)?.replyCount ?? 0) : 0
   const flag = p.threadRootId ? (replies > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"

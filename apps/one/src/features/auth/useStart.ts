@@ -26,7 +26,7 @@ import {
   signUpSteps,
   signUpWith,
 } from "@nawah/client"
-import type { EmailCodePurpose, Person } from "@nawah/contracts"
+import type { EmailCodePurpose, Person, MyDecision } from "@nawah/contracts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { homeHref, replace, useAppRoute } from "../../app/nav.ts"
 import { setUi } from "../../app/ui.ts"
@@ -57,6 +57,8 @@ export interface Form extends AuthForm {
   readonly errors: AuthErrors
   /** A failure that names no field on screen. `offline`: trying again may be all it takes. */
   readonly error: { readonly text: string; readonly offline: boolean } | null
+  /** Signed in right, and banned: why. */
+  readonly ban: MyDecision | null
   readonly busy: boolean
   /** They pressed the button without "I am 16 or older". */
   readonly unticked: boolean
@@ -81,6 +83,7 @@ const empty: Form = {
   emailCode: "",
   errors: {},
   error: null,
+  ban: null,
   busy: false,
   oldEnough: false,
   unticked: false,
@@ -207,6 +210,7 @@ export const useStart = () => {
   }
   const failed = (e: unknown) => {
     const f = e as Partial<AuthFailed>
+    if (f.ban) return patch({ busy: false, ban: f.ban, error: null })
     const text = f.message ?? t("common.error")
     if (f.code === "needs-invite") return showErrors({ inviteCode: text }, { stage: "sign-in", askInvite: true })
     // The door tried this password already: it is another one's account, or theirs with another password.

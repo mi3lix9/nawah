@@ -25,9 +25,10 @@ import type { Anchor } from "../../../ui/place.ts"
 import { useChannelActions } from "../../channels/data.ts"
 import { EmojiPanel } from "../../stickers/EmojiPanelLater.tsx"
 import { sourcesOf } from "../../stickers/source.ts"
+import { reportMessage } from "../../reports/open.ts"
 import { usePinActions } from "../pins/actions.ts"
 import type { MessageActions, Pane } from "./actions.ts"
-import { mayDelete, mayHide } from "./may.ts"
+import { mayDelete, mayHide, mayReport } from "./may.ts"
 
 /** A point (a right click), not an element. */
 const isPlace = (a: unknown) => typeof (a as { w?: unknown } | null | undefined)?.w === "number"
@@ -96,6 +97,7 @@ const itemsOf = (store: Store, m: Message, pane: Pane, mine: boolean): ReadonlyA
         ? { value: "edit", label: t("body.edit"), icon: "edit", shortcut: "E" }
         : null,
       more.length > 0 ? { value: "more", label: t("talk.more"), icon: "more", children: more } : null,
+      mayReport(store, m) ? { value: "report", label: t("report.do"), icon: "flag", danger: true } : null,
       mayDelete(store, m) || mayHide(store, m)
         ? { value: "delete", label: t("talk.delete"), icon: "trash", danger: true, shortcut: "⌫" }
         : null,
@@ -238,6 +240,8 @@ export const MessageMenu = ({
         return openSheet({ _tag: "AlbumItems", messageId: m.id })
       case "removePreview":
         return act.removeLinkPreview(m.id)
+      case "report":
+        return reportMessage(store, m)
       case "delete":
         return openSheet({ _tag: "DeleteMessages", ids: [m.id] })
     }

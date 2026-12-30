@@ -10,7 +10,16 @@ import {
   type SignIn,
   type SignUp,
 } from "@nawah/client"
-import type { EmailCodePurpose, Message, Person, PolicyDoc, PolicyLang, PolicyPage, ServerInfo } from "@nawah/contracts"
+import type {
+  EmailCodePurpose,
+  Message,
+  Person,
+  PolicyDoc,
+  PolicyLang,
+  PolicyPage,
+  ServerInfo,
+  MyDecision,
+} from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { One } from "one"
 import {
@@ -72,6 +81,12 @@ export interface Auth {
   /** Asks the server again what it says of itself (`info`). */
   readonly learn: () => Promise<void>
   readonly signOut: () => Promise<void>
+  /** The one appeal of somebody banned; null when they aren't any more. Rejects with `AuthFailed`. */
+  readonly appealBan: (input: {
+    readonly email: string
+    readonly password: string
+    readonly text: string
+  }) => Promise<MyDecision | null>
   /** Deletes the account for good; `email` for someone who isn't signed in. Rejects with `AuthFailed`. */
   readonly deleteAccount: (input: { readonly password: string; readonly email?: string }) => Promise<void>
   /** It just happened, here: the pages say so until `afterDeleted`. */
@@ -251,6 +266,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         run(await getRuntime(), (c) => c.emailCode(input)),
       resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
         enter((c) => c.resetPassword(input)),
+      appealBan: async (input: { readonly email: string; readonly password: string; readonly text: string }) =>
+        run(await getRuntime(), (c) => c.appealBan(input)),
       signOut: async () => {
         const rt = await getRuntime()
         await settleUndo()
@@ -374,6 +391,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signIn: actions.signIn,
       emailCode: actions.emailCode,
       resetPassword: actions.resetPassword,
+      appealBan: actions.appealBan,
       inviteView: actions.inviteView,
       signUp: actions.signUp,
       policy: actions.policy,

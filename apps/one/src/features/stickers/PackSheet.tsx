@@ -1,7 +1,7 @@
 // A sticker's pack, opened by tapping a sticker or a pack link: its stickers and Add; a tap on one shows it large, with
 // what can be done with it. Of someone else's private pack only the tapped sticker shows, to save or copy. Also the pack
 // link's card in a chat, and the link's own route.
-import { isAddedPack, isSavedSticker, packOf, sameId, stickerLibrary } from "@nawah/client"
+import { canReport, isAddedPack, isSavedSticker, packOf, sameId, stickerLibrary } from "@nawah/client"
 import { type Sticker, type StickerPack, StickerPackId } from "@nawah/contracts"
 import { Schema } from "effect"
 import { One } from "one"
@@ -13,6 +13,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Failed, Icon, IconButton, Row, RowGroup, Sheet, Skeleton } from "../../ui/index.ts"
 import { mountedComposers, sendSticker, stickerInDraft } from "../conversation/composer/send.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
+import { openReport } from "../reports/open.ts"
 import { useStickerActions } from "./actions.ts"
 import { StickerGrid } from "./Grid.tsx"
 import { countWords, usePackPicker } from "./PackPicker.tsx"
@@ -146,6 +147,14 @@ export const PackSheet = ({ s, open }: { s: Of<"StickerPack">; open: boolean }) 
               onClick={() => run(act.save(sticker, !isSavedSticker(lib, sticker.id)))}
             />
             <Row icon="plus" label={t("stick.addMine")} onClick={() => setPicking(true)} />
+            {canReport(store, got?.owner._tag === "Person" ? got.owner.personId : null) ? (
+              <Row
+                icon="flag"
+                tone="danger"
+                label={t("report.do")}
+                onClick={() => openReport({ kind: "sticker", id: sticker.id })}
+              />
+            ) : null}
           </RowGroup>
         </div>
       </Sheet>

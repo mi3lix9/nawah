@@ -386,8 +386,9 @@ export class FakeReports {
       case: this.row(caseId, c),
       versions: [c.item],
       earlier: c.earlier,
-      entries: c.entries,
-      decisions: c.decisions,
+      // Copies, as an answer from a server is: a screen compares them.
+      entries: [...c.entries],
+      decisions: [...c.decisions],
       past: [...this.cases.values()]
         .filter((x) => x !== c && x.subjectId !== null && x.subjectId === c.subjectId)
         .flatMap((x) => x.decisions.filter((d) => d.action !== "dismiss")),

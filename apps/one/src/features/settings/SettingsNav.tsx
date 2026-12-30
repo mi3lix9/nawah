@@ -52,7 +52,11 @@ export const pageShown = (page: SettingsPage, store: Store) => {
           ? store.myServer.owner
           : page === "delete-account"
             ? store.server.accountDeletion
-            : true
+            : page === "reports"
+              ? store.reports?.reviewer === true
+              : page === "decisions"
+                ? store.reports !== null
+                : true
 }
 
 type Item = readonly [page: SettingsPage, icon: IconName, label: AllKey, value?: ReactNode, sub?: string]
@@ -109,6 +113,7 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
         ["privacy", "eye", "set.privacy"],
         ["blocked", "ban", "blocked.title", count(store.blocked.length)],
         ["devices", "laptop", "set.devices"],
+        ["decisions", "shield", "report.mine"],
         ["account", "user", "set.account"],
       ],
     ],

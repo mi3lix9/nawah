@@ -13,6 +13,7 @@ import { Agree, Agreed } from "../policies/Agree.tsx"
 import { usePush } from "../onboarding/usePush.ts"
 import { StatusRulesAgent } from "../statusRules/StatusRulesAgent.tsx"
 import { useNow } from "../stories/data.ts"
+import { Banned } from "./Banned.tsx"
 import { ServerLine, ServerSheet } from "./ServerSheet.tsx"
 import { Joining, Line, serverName, ServerTile, StartIcon, StartPage, TextButton } from "./StartPage.tsx"
 import { sessionStarted, type Start, useStart } from "./useStart.ts"
@@ -53,6 +54,16 @@ const Page = ({ s }: { s: Start }) => {
           s.auth.afterDeleted()
           s.forget()
         }}
+      />
+    )
+  if (s.a.ban)
+    return (
+      <Banned
+        info={info}
+        ban={s.a.ban}
+        email={s.a.email}
+        password={s.a.password}
+        onLeave={() => s.patch({ ban: null, password: "" })}
       />
     )
   // A silent server is said before anything is asked for. Later pages keep what was typed and say it there.
