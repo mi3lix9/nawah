@@ -27,9 +27,16 @@ const ar: Translation<typeof FAILURES> = {
   "rules-not-yours": "لا يرى قواعد البوت أو يغيّرها إلا مالكه",
   "chat-request-waiting": "لم يقبل محادثتك بعد",
   "chat-request-open": "اقبل المحادثة أولًا",
+  "bot-consent": "لم تُرسل: اسمح للبوت أولًا بأن يرسل ما تكتبه إلى شركة الذكاء الاصطناعي",
+  "bot-consent-changed": "تغيّرت شركة الذكاء الاصطناعي في هذه الأثناء. راجعها من جديد",
 }
 export const failureAr = ar
-const tFailure = makeT(FAILURES, ar)
+/** This app asks before, so what the server says to an older one isn't true here. */
+const en = {
+  ...FAILURES,
+  "bot-consent": "Not sent: allow the Bot first to send what you write to its AI company",
+}
+const tFailure = makeT(en, ar)
 
 export const failureWords = (e: { readonly message: string; readonly code?: string | undefined }): string =>
   e.code !== undefined && Object.hasOwn(FAILURES, e.code)

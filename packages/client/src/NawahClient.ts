@@ -5,6 +5,7 @@ import {
   type AgentRpcs,
   type ApiError,
   type ChatRpcs,
+  type ConsentRpcs,
   type EmailCodePurpose,
   type InviteCard,
   type LiveEvent,
@@ -22,13 +23,14 @@ import {
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
-/** Five groups (one would pass TypeScript's depth limit) on one socket. */
+/** Six groups (one would pass TypeScript's depth limit) on one socket. */
 type Rpcs =
   | RpcGroup.Rpcs<typeof NawahRpcs>
   | RpcGroup.Rpcs<typeof AgentRpcs>
   | RpcGroup.Rpcs<typeof SummaryRpcs>
   | RpcGroup.Rpcs<typeof PushRpcs>
   | RpcGroup.Rpcs<typeof ChatRpcs>
+  | RpcGroup.Rpcs<typeof ConsentRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
 export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>

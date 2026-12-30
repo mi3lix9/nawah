@@ -4,6 +4,7 @@ import {
   AgentRpcs,
   ChatRpcs,
   Conflict,
+  ConsentRpcs,
   DEFAULT_PUSH_SETTINGS,
   Forbidden,
   Invalid,
@@ -56,7 +57,7 @@ const toApiError = (e: unknown) => {
       case "Forbidden":
         return new Forbidden({ message: e.message, ...code })
       case "Conflict":
-        return new Conflict({ message: e.message })
+        return new Conflict({ message: e.message, ...code })
       case "Invalid":
         return new Invalid({ message: e.message, ...code })
     }
@@ -483,6 +484,15 @@ export const fakeChatHandlers = (db: FakeDb) =>
     }),
   )
 
+/** ConsentRpcs over the same FakeDb: fake/consents.ts. */
+export const fakeConsentHandlers = (db: FakeDb) =>
+  ConsentRpcs.toLayer(
+    ConsentRpcs.of({
+      "consents.list": () => run(() => db.consents.list()),
+      "consents.set": ({ target, companies, allow }) => run(() => db.consents.set(target, companies, allow)),
+    }),
+  )
+
 /** SummaryRpcs (specs/bot-summaries/SPEC.md) over the same FakeDb: fake/summaries.ts. */
 export const fakeSummaryHandlers = (db: FakeDb) => {
   const s = db.summaries
@@ -542,9 +552,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
-        flatten: true,
-      }).pipe(
+      const client = yield* RpcTest.makeClient(
+        NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs),
+        {
+          flatten: true,
+        },
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             fakeHandlers(db),
@@ -552,6 +565,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             fakeSummaryHandlers(db),
             fakePushHandlers(db),
             fakeChatHandlers(db),
+            fakeConsentHandlers(db),
           ),
         ),
       )
