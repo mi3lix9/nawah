@@ -973,6 +973,11 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /** The owner adds one of their own Bots as an admin: it posts and answers in comments when @mentioned. */
   rpc("channels.addBot", { channelId: ChannelId, botId: BotId }, Schema.Void),
+  /**
+   * The owner only; to a person who subscribes. I become a subscriber. Pushes ChannelUpserted to both. Answers the
+   * Channel as I see it now.
+   */
+  rpc("channels.transferOwnership", { channelId: ChannelId, personId: PersonId }, ChannelRow),
   /** Admins remove a subscriber (the owner also removes admins). */
   rpc("channels.remove", { channelId: ChannelId, memberId: MemberId }, Schema.Void),
   /**

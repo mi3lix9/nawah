@@ -196,6 +196,7 @@ export const handlers = Effect.gen(function* () {
     "channels.addBot": ({ channelId, botId }) => channels.addBot(me, channelId, botId),
     "channels.remove": ({ channelId, memberId }) => channels.remove(me, channelId, memberId),
     "channels.link": (p) => channels.link(me, p),
+    "channels.transferOwnership": ({ channelId, personId }) => channels.transferOwnership(me, channelId, personId),
     "channels.unlink": ({ channelId, groupId }) => channels.unlink(me, channelId, groupId),
     "channels.links": ({ channelId }) => channels.links(me, channelId),
     "feed.posts": ({ folderId, channelId, before, limit }) =>

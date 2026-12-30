@@ -387,16 +387,17 @@ export class RoleService extends Context.Service<
         const { isOwner } = yield* permissions.requireMember(groupId, me)
         if (!isOwner) return yield* new Forbidden({ message: "Only the owner can transfer ownership" })
         if (personId === me) return yield* new Invalid({ message: "You already own this Group" })
-        const [target] =
-          yield* sql`SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${personId}`.pipe(
-            Effect.orDie,
-          )
-        if (!target || !(personId as string).startsWith("p_"))
-          return yield* new NotFound({ what: "member", id: personId })
         const syncs = yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
+              const [g] = yield* sql<{ ownerId: string }>`
+                SELECT owner_id FROM groups WHERE id = ${groupId} FOR UPDATE`
+              if (g?.ownerId !== me) return yield* new Forbidden({ message: "Only the owner can transfer ownership" })
+              // Held: whoever is deleting their account right now can't get it.
+              const target = yield* sql`
+                SELECT 1 FROM people JOIN group_members gm ON gm.member_id = people.id AND gm.group_id = ${groupId}
+                WHERE people.id = ${personId} FOR KEY SHARE OF people`
+              if (target.length === 0) return yield* new NotFound({ what: "member", id: personId })
               yield* sql`UPDATE groups SET owner_id = ${personId} WHERE id = ${groupId}`
               yield* permissions.syncMemberRole(groupId, me).pipe(Effect.orDie)
               yield* permissions.syncMemberRole(groupId, personId).pipe(Effect.orDie)
