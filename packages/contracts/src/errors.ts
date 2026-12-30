@@ -37,6 +37,23 @@ export const FAILURES = {
   "bot-consent-changed": "The AI company changed in the meantime. Look at it again",
   "agree-first":
     "Before you post, agree to this server's Terms and Community Rules. If you don't see them, update Nawah.",
+  suspended: "Your account is suspended, so you can only read. Settings says why and until when.",
+  "report-open": "You already reported this. You'll hear the result in your Inbox.",
+  "report-limit":
+    "You sent many reports today. Try again tomorrow. If a child is in danger, you can still report that.",
+  "reports-closed": "Nobody answers reports on this server",
+  "report-own": "You can't report yourself or what is yours",
+  "report-not-yours": "Only the server's owner and the people they trust can see reports",
+  "report-owner-only": "Only the server's owner can do this",
+  "report-about-owner": "Only the server's owner can answer a report about them",
+  "report-owner-safe": "The server's owner can't be suspended or banned",
+  "report-self": "You can't do this to yourself",
+  "report-closed": "Someone answered this already",
+  "report-gone": "It isn't there any more",
+  "report-wrong-action": "That doesn't fit what was reported",
+  "report-needs-reason": "Write a reason. The person reads it.",
+  "already-banned": "They are banned already",
+  "appeal-over": "This can't be appealed any more",
   "policies-changed": "This server's Terms changed. Read them again, then agree.",
 } as const
 export type FailureCode = keyof typeof FAILURES
