@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { crc32 } from "node:zlib"
 import { cleanPhoto } from "./photo.ts"
 
 // Real 8×6 pictures; the metadata is put in by the tests.
@@ -97,5 +98,78 @@ describe("cleanPhoto", () => {
       }
     }
     expect(cleanPhoto(new TextEncoder().encode("<svg/>"))).toBeNull()
+  })
+})
+
+describe("cleanPhoto, keeping the look", () => {
+  const look = (photo: Uint8Array) => cleanPhoto(photo, "look")?.bytes
+  /** Little-endian EXIF as `exif`, without the name a JPEG puts before it. */
+  const tiff = (orientation: number) => text(new Uint8Array(exif(orientation))).slice(6)
+
+  it("a JPEG keeps its colour profile and which way is up, and loses the rest", () => {
+    const profile = segment(0xe2, ascii("ICC_PROFILE\0\x01\x01colours"))
+    const dirty = new Uint8Array([
+      ...insert(JPEG, 20, [
+        ...segment(0xe1, exif(6)),
+        ...segment(0xe1, ascii("http://ns.adobe.com/xap/1.0/\0SecretCam")),
+        ...profile,
+        ...segment(0xe2, ascii("MPF\0SecretCam")),
+        ...segment(0xed, ascii("Photoshop 3.0\0SecretCam")),
+        ...segment(0xfe, ascii("SecretCam")),
+      ]),
+      ...ascii("SecretCam after the end"),
+    ])
+    const clean = look(dirty)!
+    expect(text(clean)).not.toContain("Secret")
+    // JFIF first, then the orientation, then the profile: 36 bytes and the profile more than the picture.
+    expect(text(clean.subarray(6, 10))).toBe("JFIF")
+    expect(clean[20 + 10 + 18 + 1]).toBe(6)
+    expect(text(clean)).toContain(text(new Uint8Array(profile)))
+    expect(clean.length).toBe(JPEG.length + 36 + profile.length)
+    expect(look(clean)).toEqual(clean)
+    expect(look(JPEG)).toEqual(JPEG)
+  })
+
+  it("a PNG keeps its profile, animation and orientation", () => {
+    const kept = [...pngChunk("iCCP", "colours"), ...pngChunk("acTL", "frames")]
+    const dirty = insert(PNG, 33, [...kept, ...pngChunk("tEXt", "SecretCam"), ...pngChunk("eXIf", tiff(8))])
+    const clean = look(new Uint8Array([...dirty, ...ascii("SecretCam")]))!
+    expect(text(clean)).not.toContain("Secret")
+    expect(text(clean)).toContain(text(new Uint8Array(kept)))
+    // A chunk of 26 bytes and its frame of 12.
+    expect(clean.length).toBe(PNG.length + kept.length + 38)
+    // The CRC of `eXIf` with orientation 8, as zlib counts it.
+    const at = text(clean).indexOf("eXIf")
+    expect(new DataView(clean.buffer).getUint32(at + 30)).toBe(crc32(clean.subarray(at, at + 30)))
+    expect(look(clean)).toEqual(clean)
+  })
+
+  it("a WebP keeps its profile, animation and orientation", () => {
+    expect(look(ANIMATED)).toEqual(ANIMATED)
+    const dirty = new Uint8Array([...WEBP, ...webpChunk("EXIF", tiff(3)), ...webpChunk("XMP ", "SecretCam")])
+    new DataView(dirty.buffer).setUint32(4, dirty.length - 8, true)
+    dirty[20] = dirty[20]! | 0x0c
+    const clean = look(dirty)!
+    expect(text(clean)).not.toContain("Secret")
+    expect(clean[20]).toBe(WEBP[20]! | 0x08)
+    expect(clean.length).toBe(WEBP.length + 8 + 26)
+    expect(new DataView(clean.buffer).getUint32(4, true)).toBe(clean.length - 8)
+    expect(look(clean)).toEqual(clean)
+  })
+
+  it("a broken or cut photo is cleaned as far as it goes, without throwing", () => {
+    const dirty = insert(JPEG, 2, segment(0xe1, exif(6)))
+    // Without its end: every byte of the pixels is still there.
+    const cut = look(dirty.subarray(0, dirty.length - 2))!
+    expect(text(cut)).not.toContain("Secret")
+    expect([...cut.slice(-4)]).toEqual([...dirty.slice(-6, -2)])
+    for (const photo of [dirty, PNG, WEBP, ANIMATED]) {
+      for (let length = 0; length < photo.length; length++) look(photo.subarray(0, length))
+      for (let i = 0; i < photo.length; i++) {
+        const broken = photo.slice()
+        broken[i] = broken[i]! ^ 0xff
+        look(broken)
+      }
+    }
   })
 })
