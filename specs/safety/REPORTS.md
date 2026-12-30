@@ -4,7 +4,7 @@ Both stores want people to be able to report what breaks the rules, and somebody
 
 ## 1. Who answers
 
-The **server's owner**, and the **trusted people** they choose (Settings › Server › Reports). A server without an owner has nobody to answer, so the app shows no Report button there (`reports.status` says `open: false`) and `/api/info` doesn't say `safety`. A server with policies (`NAWAH_OPERATOR`) asks for an owner, like one with `NAWAH_SETUP_CODE`.
+The **server's owner**, and the **trusted people** they choose (Settings › Server › Reports). A server without an owner has nobody to answer, so the app shows no Report button there (`reports.status` says `open: false`; `reports.changes` tells an app to ask again) and `/api/info` doesn't say `safety`. A server with policies (`NAWAH_OPERATOR`) asks for an owner, like one with `NAWAH_SETUP_CODE`.
 
 | | Owner | Trusted person | Moderator of a Group (`ManageMessages`) |
 |---|---|---|---|

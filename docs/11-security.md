@@ -58,6 +58,8 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Old Stories | A Story that isn't kept on the profile is erased 30 days after it expires, with its viewers and reactions; a deleted one after about an hour |
 | Hidden location | Photos (JPEG, PNG, WebP) and videos (MP4, MOV, 3GP) lose their place, time and camera at upload, without a loss of quality. **What is sent as a File stays byte for byte, with any location in it.** So does HEIC, which is only ever a File, and a photo or video the server can't read |
 | Agreement | On a server with [policies](07-self-hosting.md#who-runs-it-policies), sign-up is refused without agreeing to the current version, and so are messages, edits, forwards and Stories of people who haven't. The version and time are stored (`policy_agreements`) |
+| Reports | Only the server's owner and trusted people read one, its copies and its files, never one about themselves (the owner reads theirs, without who sent it). A Group's moderators see reported messages of their Group, without who reported them. The reported person hears nothing until something is decided, and never by whom |
+| Suspended and banned | A suspended person can only read: every other call, upload, Bot turn and automation is refused. A banned one has no session, and their email can't sign up again: only an HMAC of it is kept (`banned_emails`) |
 | CORS | Only `WEB_ORIGINS` and `t3code://app` |
 | Pagination | Every list query is paged (up to 100) and scoped to the caller |
 | Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |
@@ -68,6 +70,7 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 |---|---|
 | No TLS in the server | Put it behind a TLS proxy if it leaves your machine |
 | No rate limit on sign-in | Email codes, messages, uploads and searches have limits, but a password guess is only slowed by argon2id |
+| A ban holds for one mailbox | Somebody banned can sign up with another address, unless sign-up is by invite |
 | Email is optional | Without `RESEND_API_KEY` and `NAWAH_EMAIL_FROM`, addresses are not checked and there is no password reset |
 | Bots act with their owner's access | Whoever may use a Bot can ask it for anything its permission mode allows on that computer |
 | Single Cluster runner | Not built for several server processes yet |

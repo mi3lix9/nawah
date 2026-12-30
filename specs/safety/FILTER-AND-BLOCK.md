@@ -67,4 +67,4 @@ Until I accept a stranger's Chat, its photos, videos, files and links are covere
 
 ## 4. Not in this
 
-Reports; hashing or scanning pictures; the filter on file names; a switch for Nawah's own list.
+Reports ([REPORTS.md](REPORTS.md)); hashing or scanning pictures; the filter on file names; a switch for Nawah's own list.
