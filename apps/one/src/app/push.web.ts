@@ -2,7 +2,7 @@
 // service worker in public/push-sw.web.js, which shows them. Safari on iPhone has it only for an installed app.
 import { dirOf, locale } from "@nawah/ui/i18n"
 import type { Session } from "../session/session.ts"
-import type { PushAnswer, PushState } from "./push.ts"
+import type { PushAnswer, PushRead, PushState, PushTo } from "./push.ts"
 
 const supported = () => "Notification" in globalThis && "serviceWorker" in navigator && "PushManager" in globalThis
 
@@ -14,6 +14,11 @@ export const pushState = (): PushState =>
       : Notification.permission === "denied"
         ? "blocked"
         : "ask"
+
+export const pushWorks = true
+
+/** The browser says it at once, every time (natively it has to be asked: push.ts). */
+export const lookAtPush = (): Promise<void> => Promise.resolve()
 
 const PATIENCE_MS = 20_000
 
@@ -86,11 +91,17 @@ export const keepPush = (session: Session): void => {
   if (pushState() === "on") void signUp(session).catch(() => {})
 }
 
-export const onPushOpened = (open: (path: string) => void): (() => void) => {
+// Natively, what I read is taken off the screen. A browser's service worker shows nothing while the app is in front.
+export const onPushArrived =
+  (_read: PushRead): (() => void) =>
+  () => {}
+export const clearPush = (_read: PushRead): Promise<void> => Promise.resolve()
+
+export const onPushOpened = (open: (to: PushTo) => void): (() => void) => {
   if (!("serviceWorker" in navigator)) return () => {}
   const heard = (e: MessageEvent) => {
     const path = (e.data as { nawahOpen?: unknown } | null)?.nawahOpen
-    if (typeof path === "string" && path.startsWith("/")) open(path)
+    if (typeof path === "string" && path.startsWith("/")) open({ path })
   }
   navigator.serviceWorker.addEventListener("message", heard)
   return () => navigator.serviceWorker.removeEventListener("message", heard)

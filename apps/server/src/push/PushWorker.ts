@@ -1,4 +1,4 @@
-import type { ApprovalId, ConversationId, MessageId, PersonId, PushReason } from "@nawah/contracts"
+import type { ApprovalId, ConversationId, MessageId, PersonId, PushLanguage, PushReason } from "@nawah/contracts"
 import { Cause, Effect } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
@@ -113,17 +113,18 @@ interface Delivery {
  * then the best of the messages the row covers that still qualifies, so a message that was deleted or read never takes
  * the others with it.
  */
-const chatNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, hideText: boolean) {
+const chatNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, hideText: boolean, language: PushLanguage) {
   const sql = yield* SqlClient.SqlClient
   const oldest = (yield* now) - MAX_AGE_MS
   if (d.messageId !== null && (d.reason === "about-me" || d.reason === "words") && d.createdAt >= oldest) {
     const [s] = yield* standings(sql, d.messageId, me)
-    const found = s && readingPasses(s, d.reason) ? yield* messageNotice(d, s, d.reason, d.body, me, hideText) : null
+    const found =
+      s && readingPasses(s, d.reason) ? yield* messageNotice(d, s, d.reason, d.body, me, hideText, language) : null
     if (found !== null) return found
   }
   for (const s of yield* covered(sql, me, d.messageIds, oldest)) {
     const reason = reasonFor(s)
-    const notice = reason === null ? null : yield* messageNotice(d, s, reason, null, me, hideText)
+    const notice = reason === null ? null : yield* messageNotice(d, s, reason, null, me, hideText, language)
     if (notice !== null) return notice
   }
   return null
@@ -137,6 +138,7 @@ const messageNotice = Effect.fnUntraced(function* (
   words: string | null,
   me: PersonId,
   hideText: boolean,
+  language: PushLanguage,
 ) {
   const sql = yield* SqlClient.SqlClient
   const conversations = yield* ConversationService
@@ -185,7 +187,7 @@ const messageNotice = Effect.fnUntraced(function* (
   const place = names?.roomName
     ? [names.groupName, names.roomName].filter((n) => n !== null).join(" · ")
     : (names?.channelName ?? null)
-  const said = words ?? messageText(message!)
+  const said = words ?? messageText(message!, language)
   return makeNotice(
     {
       tag: d.tag,
@@ -201,11 +203,17 @@ const messageNotice = Effect.fnUntraced(function* (
       approvalId: null,
     },
     hideText,
+    language,
   )
 })
 
 /** The notification of an approval, while its Bot is still theirs and still waits. A mute doesn't stop it. */
-const approvalNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, hideText: boolean) {
+const approvalNotice = Effect.fnUntraced(function* (
+  d: Delivery,
+  me: PersonId,
+  hideText: boolean,
+  language: PushLanguage,
+) {
   const sql = yield* SqlClient.SqlClient
   const workspace = yield* Workspace
   const [a] = yield* sql<{ approvalId: string; conversationId: string; preview: string; botName: string }>`
@@ -230,6 +238,7 @@ const approvalNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, h
       approvalId: a.approvalId as ApprovalId,
     },
     hideText,
+    language,
   )
 })
 
@@ -277,7 +286,7 @@ export const deliver = Effect.fn("PushWorker.deliver")(function* () {
     // A chat's old messages are left out one by one (`chatNotice`); an approval is old as a whole.
     if (d.attempts > MAX_ATTEMPTS || (d.reason === "approval" && d.createdAt < t - MAX_AGE_MS)) return yield* finish(d)
     const [device] = yield* sql<DeviceAddress & { personId: PersonId; enabled: boolean; hideText: boolean }>`
-      SELECT d.id, d.kind, d.address, d.p256dh, d.auth, d.person_id,
+      SELECT d.id, d.kind, d.address, d.p256dh, d.auth, d.person_id, d.language,
         COALESCE(ps.enabled, true) AS enabled, COALESCE(ps.hide_text, false) AS hide_text
       FROM push_devices d JOIN sessions s ON s.id = d.session_id AND s.expires_at > ${t}
       LEFT JOIN push_settings ps ON ps.person_id = d.person_id WHERE d.id = ${d.deviceId}`
@@ -285,8 +294,8 @@ export const deliver = Effect.fn("PushWorker.deliver")(function* () {
     if (!device || !(yield* workspace.allowed(device.personId))) return yield* forget(d.deviceId)
     if (!device.enabled) return yield* finish(d)
     const found = yield* d.reason === "approval"
-      ? approvalNotice(d, device.personId, device.hideText)
-      : chatNotice(d, device.personId, device.hideText)
+      ? approvalNotice(d, device.personId, device.hideText, device.language)
+      : chatNotice(d, device.personId, device.hideText, device.language)
     if (found === null) return yield* finish(d)
     // Stopping the server may cut the request short, but never between the answer and what it means for the row.
     return yield* Effect.uninterruptibleMask((restore) =>

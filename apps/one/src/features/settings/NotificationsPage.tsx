@@ -2,6 +2,7 @@
 // where they arrive. What stands in the way (this device, the server) is said first, with the way out.
 import { homeRowTitle, mutedNow, ownLevels, type OwnNotify, roomLevel, rowTime } from "@nawah/client"
 import { MUTE_FOREVER, type NotifyLevel } from "@nawah/contracts"
+import { One } from "one"
 import { useEffect, useState } from "react"
 import { navigate, settingsHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
@@ -30,6 +31,8 @@ import {
 } from "./push.ts"
 import { markSaved, useSaves } from "./save.ts"
 import { useVisible } from "../../app/visible.ts"
+
+const phone = process.env.ONE_PLATFORM !== "web"
 
 /** This device, looked at again whenever the app comes back: the browser's settings change it. */
 const useHereNow = () => {
@@ -108,12 +111,18 @@ const Here = ({ here }: { here: PushHere }) => {
           title={t("push.refused")}
           warn
           action={
-            <Button variant="main" onClick={() => setHow(true)}>
-              {t("push.showHow")}
-            </Button>
+            phone ? (
+              <Button variant="main" onClick={() => void One.openSettings()}>
+                {t("push.openPhone")}
+              </Button>
+            ) : (
+              <Button variant="main" onClick={() => setHow(true)}>
+                {t("push.showHow")}
+              </Button>
+            )
           }
         >
-          {t("push.refusedText")}
+          {t(phone ? "push.refusedPhone" : "push.refusedText")}
         </Note>
       ) : here === "none" ? (
         <Note icon="bellOff" title={t("push.unsupported")}>

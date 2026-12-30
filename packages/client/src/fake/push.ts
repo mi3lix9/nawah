@@ -31,8 +31,14 @@ export class FakePush {
     this.devices = [device(1, "Chrome on Windows", 24), device(2, "Firefox on Linux", 70)]
   }
 
+  list(ios: boolean) {
+    return this.devices.filter((d) => ios || d.kind !== "ios")
+  }
+
   get server(): PushServer {
-    return this.db.options.push === false ? { webKey: null, android: false } : { webKey: WEB_KEY, android: true }
+    return this.db.options.push === false
+      ? { webKey: null, android: false, ios: false, relay: null }
+      : { webKey: WEB_KEY, android: true, ios: true, relay: null }
   }
 
   /** One device a session: a new address replaces the old one. */
@@ -40,8 +46,8 @@ export class FakePush {
     const mine = this.devices.find((d) => d.current)
     const next: PushDevice = {
       id: mine?.id ?? ("pd_this" as PushDeviceId),
-      kind: device._tag,
-      name: "This browser",
+      kind: device._tag === "relay" ? device.phone : device._tag,
+      name: device._tag === "web" ? "This browser" : "This phone",
       current: true,
       createdAt: mine?.createdAt ?? (this.db.now() as PushDevice["createdAt"]),
     }

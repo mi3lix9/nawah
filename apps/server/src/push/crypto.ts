@@ -88,11 +88,11 @@ export const encrypt = async (
   return concat(header, ours, new Uint8Array(sealed))
 }
 
-/** `alg` ES256 (VAPID) or RS256 (Google), from the key it was imported with. */
-export const signJwt = async (key: CryptoKey, claims: Record<string, unknown>): Promise<string> => {
+/** `alg` ES256 (VAPID, Apple) or RS256 (Google), from the key it was imported with. `keyId`: Apple asks which key. */
+export const signJwt = async (key: CryptoKey, claims: Record<string, unknown>, keyId?: string): Promise<string> => {
   const ec = key.algorithm.name === "ECDSA"
   const part = (v: unknown) => toBase64Url(text.encode(JSON.stringify(v)))
-  const signed = `${part({ typ: "JWT", alg: ec ? "ES256" : "RS256" })}.${part(claims)}`
+  const signed = `${part({ typ: "JWT", alg: ec ? "ES256" : "RS256", ...(keyId ? { kid: keyId } : {}) })}.${part(claims)}`
   const algorithm = ec ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" }
   return `${signed}.${toBase64Url(new Uint8Array(await crypto.subtle.sign(algorithm, key, text.encode(signed))))}`
 }
@@ -111,15 +111,16 @@ export const importVapidKey = async (publicKey: string, privateKey: string): Pro
   return key
 }
 
+const pemBytes = (pem: string): Bytes =>
+  new Uint8Array(Buffer.from(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s/g, ""), "base64"))
+
 /** The private key of a Google service account (PKCS #8 PEM). */
 export const importServiceAccountKey = (pem: string): Promise<CryptoKey> =>
-  crypto.subtle.importKey(
-    "pkcs8",
-    new Uint8Array(Buffer.from(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s/g, ""), "base64")),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  )
+  crypto.subtle.importKey("pkcs8", pemBytes(pem), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"])
+
+/** Apple's `.p8` key (PKCS #8 PEM, P-256). */
+export const importAppleKey = (pem: string): Promise<CryptoKey> =>
+  crypto.subtle.importKey("pkcs8", pemBytes(pem), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"])
 
 /** A new VAPID pair, base64url, for `vapidKeys.ts` and tests. */
 export const newVapidKeys = async () => {

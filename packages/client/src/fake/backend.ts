@@ -533,7 +533,7 @@ export const fakePushHandlers = (db: FakeDb) =>
       "push.server": () => run(() => db.push.server),
       "push.register": ({ device }) => run(() => db.push.register(device)),
       "push.remove": ({ id }) => run(() => db.push.remove(id)),
-      "push.devices": () => run(() => db.push.devices),
+      "push.devices": ({ ios }) => run(() => db.push.list(ios ?? false)),
       "push.settings": () => run(() => db.push.settings),
       "push.setSettings": ({ patch }) => run(() => db.push.setSettings(patch)),
     }),

@@ -15,6 +15,7 @@ import { InviteRoutes } from "./groups/inviteRoutes.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { MediaRoutes } from "./media/routes.ts"
 import { MediaStore } from "./media/MediaStore.ts"
+import { PushRelayRoutes } from "./push/relayRoutes.ts"
 import { pushKeys } from "./push/settings.ts"
 import { RpcRoute } from "./rpc/route.ts"
 
@@ -31,6 +32,7 @@ const Routes = Layer.mergeAll(
   LinkRoutes,
   InviteRoutes,
   ConnectionRoutes,
+  PushRelayRoutes,
   Health,
 )
 

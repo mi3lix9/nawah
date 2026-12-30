@@ -9,3 +9,7 @@ playwright-report/
 .playwright-mcp/
 research/
 .data/
+# The publisher's Firebase and Apple keys (specs/bot-summaries/PUSH.md): never in Git
+google-services.json
+*.p8
+*firebase-adminsdk*.json

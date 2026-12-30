@@ -8,7 +8,7 @@ import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
-import { newBrowser, pushApp, sessionOf } from "./fixtures.ts"
+import { newBrowser, pushApp, RELAY, sessionOf } from "./fixtures.ts"
 import { pushHandlers } from "./handlers.ts"
 import { MAX_DEVICES, PushDevices } from "./PushDevices.ts"
 import { fanOut } from "./PushWorker.ts"
@@ -26,15 +26,20 @@ it.layer(app.layer, { timeout: 120_000 })("PushDevices", (it) => {
       const ann = yield* person("ann")
       const sessionId = yield* sessionOf(ann.id)
       const rpc = yield* pushHandlers.pipe(Effect.provideService(CurrentPerson, { personId: ann.id, sessionId }))
-      expect(yield* rpc["push.server"]()).toEqual({ webKey: app.keys.web!.publicKey, android: true })
+      expect(yield* rpc["push.server"]()).toEqual({
+        webKey: app.keys.web!.publicKey,
+        android: true,
+        ios: true,
+        relay: RELAY,
+      })
       const device = yield* rpc["push.register"]({ device: android("over-rpc") })
       expect(device).toMatchObject({ kind: "android", current: true })
-      expect(yield* rpc["push.devices"]()).toEqual([device])
+      expect(yield* rpc["push.devices"]({})).toEqual([device])
       expect(yield* rpc["push.settings"]()).toEqual({ enabled: true, hideText: false })
       expect(yield* rpc["push.setSettings"]({ patch: { hideText: true } })).toEqual({ enabled: true, hideText: true })
       expect(yield* rpc["push.setSettings"]({ patch: { enabled: false } })).toEqual({ enabled: false, hideText: true })
       yield* rpc["push.remove"]({ id: device.id })
-      expect(yield* rpc["push.devices"]()).toEqual([])
+      expect(yield* rpc["push.devices"]({})).toEqual([])
     }),
   )
 
@@ -47,6 +52,28 @@ it.layer(app.layer, { timeout: 120_000 })("PushDevices", (it) => {
       expect(yield* devices.register(ann.id, session, android("same-1"))).toEqual(first)
       const second = yield* devices.register(ann.id, session, android("same-2"))
       expect((yield* devices.list(ann.id, session)).map((d) => d.id)).toEqual([second.id])
+    }),
+  )
+
+  it.effect("iPhones are listed only to an app that asks for them, also one behind the relay", () =>
+    Effect.gen(function* () {
+      const ann = yield* person("ann")
+      const sessionId = yield* sessionOf(ann.id)
+      const rpc = yield* pushHandlers.pipe(Effect.provideService(CurrentPerson, { personId: ann.id, sessionId }))
+      const devices = [
+        { _tag: "ios" as const, token: "ab".repeat(32) },
+        { _tag: "relay" as const, address: `pr_${"i".repeat(43)}`, phone: "ios" as const },
+      ]
+      for (const device of devices) {
+        const mine = yield* rpc["push.register"]({ device })
+        expect(mine).toMatchObject({ kind: "ios", current: true })
+        expect(yield* rpc["push.devices"]({})).toEqual([])
+        expect(yield* rpc["push.devices"]({ ios: true })).toEqual([mine])
+      }
+      // An Android phone behind the relay is one any app can read.
+      const relay = { _tag: "relay" as const, address: `pr_${"a".repeat(43)}`, phone: "android" as const }
+      yield* rpc["push.register"]({ device: relay })
+      expect(yield* rpc["push.devices"]({})).toMatchObject([{ kind: "android" }])
     }),
   )
 
@@ -139,7 +166,7 @@ it.layer(TestApp, { timeout: 120_000 })("a server without keys", (it) => {
     Effect.gen(function* () {
       const devices = yield* PushDevices
       const [ann, ben] = [yield* person("ann"), yield* person("ben")]
-      expect(devices.server).toEqual({ webKey: null, android: false })
+      expect(devices.server).toEqual({ webKey: null, android: false, ios: false, relay: null })
       const refused = devices.register(ann.id, yield* sessionOf(ann.id), android("x"))
       expect(yield* Effect.flip(refused)).toMatchObject({ _tag: "Invalid" })
       const chat = yield* (yield* ConversationService).openChat(ann.id, ben.id)

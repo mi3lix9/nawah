@@ -3,7 +3,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { addDeliveries } from "./deliveries.ts"
 import { readingPasses, standings } from "./rules.ts"
-import { PushKeysRef } from "./settings.ts"
+import { PushKeysRef, pushOn } from "./settings.ts"
 
 /** What a reading found for one person in a chat they muted. */
 export interface Finding {
@@ -33,7 +33,7 @@ export class PushService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const keys = yield* PushKeysRef
-      const on = keys.web !== null || keys.fcm !== null
+      const on = pushOn(keys)
       return PushService.of({
         notify: Effect.fn("PushService.notify")(function* (f: Finding) {
           if (!on || f.text.trim() === "") return

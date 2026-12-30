@@ -3,7 +3,7 @@ import { expect, test } from "one/test"
 import { elsewhere, joinGroup, readServer } from "../src/features/join/links.ts"
 import { type FirstFacts, firstStep } from "../src/features/onboarding/firstStep.ts"
 
-const fresh: FirstFacts = { fresh: true, said: false, typing: false, alone: false, canAsk: true }
+const fresh: FirstFacts = { fresh: true, said: false, sent: false, typing: false, alone: false, canAsk: true }
 
 test("a new person's chat offers one thing at a time: hi, then notifications once", () => {
   expect(firstStep(fresh)).toBe("hi")
@@ -15,6 +15,11 @@ test("a new person's chat offers one thing at a time: hi, then notifications onc
 test("nothing stands over the message bar while they type, or for someone who isn't new", () => {
   expect(firstStep({ ...fresh, typing: true })).toBe(null)
   expect(firstStep({ ...fresh, said: true, fresh: false })).toBe(null)
+  // On a phone, somebody with an old account is asked after sending something from it, and only that.
+  const old = { ...fresh, fresh: false, said: true, sent: true, alone: true }
+  expect(firstStep(old)).toBe("notify")
+  expect(firstStep({ ...old, canAsk: false })).toBe(null)
+  expect(firstStep({ ...old, typing: true })).toBe(null)
 })
 
 test("an invite link typed as a server brings both", () => {

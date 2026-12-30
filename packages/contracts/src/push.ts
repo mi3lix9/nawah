@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { ApiError } from "./errors.ts"
 import { ApprovalId, ConversationId, MessageId, Millis } from "./ids.ts"
@@ -11,18 +11,39 @@ import { NotifyReason } from "./summaries.ts"
 export const PushDeviceId = Schema.String.pipe(Schema.brand("PushDeviceId"))
 export type PushDeviceId = typeof PushDeviceId.Type
 
-export const PushDeviceKind = Schema.Literals(["web", "android"])
+export const PushDeviceKind = Schema.Literals(["web", "android", "ios"])
 export type PushDeviceKind = typeof PushDeviceKind.Type
 
-/** What this server can send. Both off: its owner set no keys. */
+export const PushPhone = Schema.Literals(["android", "ios"])
+export type PushPhone = typeof PushPhone.Type
+
+/** What the server's own words on a phone are in ("New message"). */
+export const PushLanguage = Schema.Literals(["en", "ar"])
+export type PushLanguage = typeof PushLanguage.Type
+
+/** What this server can send. All off: its owner set no keys. */
 export const PushServer = Schema.Struct({
   /** The VAPID public key (`applicationServerKey`, base64url) for `pushManager.subscribe`; null: web push is off. */
   webKey: Schema.NullOr(Schema.String),
   android: Schema.Boolean,
+  ios: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** It reaches the phones it has no key for through this relay (an https origin); null: it doesn't. */
+  relay: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type PushServer = typeof PushServer.Type
 
-/** `web`: `PushSubscription.toJSON()`. `android`: the Firebase registration token. */
+/** `pr_…`: what a relay calls one phone. Whoever has it can make that phone say "New message", and nothing else. */
+export const RelayAddress = Schema.String.check(Schema.isPattern(/^pr_[A-Za-z0-9_-]{43}$/))
+export type RelayAddress = typeof RelayAddress.Type
+
+/** Apple's device token, in hex. */
+const AppleToken = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64,200}$/i))
+const FirebaseToken = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048))
+
+/**
+ * `web`: `PushSubscription.toJSON()`. `android`: the Firebase registration token. `ios`: Apple's device token. `relay`:
+ * the address the app got from its relay, instead of its token.
+ */
 export const NewPushDevice = Schema.Union([
   Schema.TaggedStruct("web", {
     endpoint: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)),
@@ -31,7 +52,9 @@ export const NewPushDevice = Schema.Union([
       auth: Schema.String.check(Schema.isMaxLength(100)),
     }),
   }),
-  Schema.TaggedStruct("android", { token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)) }),
+  Schema.TaggedStruct("android", { token: FirebaseToken }),
+  Schema.TaggedStruct("ios", { token: AppleToken }),
+  Schema.TaggedStruct("relay", { address: RelayAddress, phone: PushPhone }),
 ])
 export type NewPushDevice = typeof NewPushDevice.Type
 
@@ -61,7 +84,7 @@ export const PushReason = Schema.Union([NotifyReason, Schema.Literal("approval")
 export type PushReason = typeof PushReason.Type
 
 /**
- * What a device gets, as JSON: the body of a web push, and `data.notice` of an Android message. `title` and `body` can
+ * What a device gets, as JSON: the body of a web push, and `notice` in a phone's message. `title` and `body` can
  * be shown as they are (in English where the server wrote them); `reason`, `muted` and `hidden` let the app say it in
  * the person's language.
  */
@@ -85,6 +108,23 @@ export const PushNotice = Schema.Struct({
 })
 export type PushNotice = typeof PushNotice.Type
 
+// The relay (PUSH.md, Relay): plain HTTP on the server of whoever published the app. No sign-in.
+
+/** `POST /api/push-relay/register`, from the app. `address`: the one it has; it stays while the token is the same. */
+const relayRegister = { language: PushLanguage, address: Schema.optionalKey(RelayAddress) }
+export const RelayRegister = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("android"), token: FirebaseToken, ...relayRegister }),
+  // The token becomes a part of the path at Apple.
+  Schema.Struct({ kind: Schema.Literal("ios"), token: AppleToken, ...relayRegister }),
+])
+export type RelayRegister = typeof RelayRegister.Type
+
+/** What `register` answers, and all that a server sends to `/send`: there is no field for anything else. */
+export const RelayPhone = Schema.Struct({ address: RelayAddress })
+export type RelayPhone = typeof RelayPhone.Type
+
+export const RELAY_PATH = "/api/push-relay"
+
 const rpc = <const Tag extends string, const P extends Schema.Struct.Fields, S extends Schema.Top>(
   tag: Tag,
   payload: P,
@@ -97,10 +137,11 @@ export const PushRpcs = RpcGroup.make(
    * This app gets my notifications, until its session ends. Call it at every start: it is the same device while the
    * address is the same, and a new address replaces the session's old one.
    */
-  rpc("push.register", { device: NewPushDevice }, PushDevice),
+  rpc("push.register", { device: NewPushDevice, language: Schema.optionalKey(PushLanguage) }, PushDevice),
   /** One of mine; NotFound for another person's. */
   rpc("push.remove", { id: PushDeviceId }, Schema.Void),
-  rpc("push.devices", {}, Schema.Array(PushDevice)),
+  /** iPhones are left out unless `ios` asks for them: an app from before them can't read that kind. */
+  rpc("push.devices", { ios: Schema.optionalKey(Schema.Boolean) }, Schema.Array(PushDevice)),
   rpc("push.settings", {}, PushSettings),
   /** Left-out keys stay. */
   rpc(

@@ -63,6 +63,17 @@ Two tests drive a real local T3 Code. Both are skipped unless you set `NAWAH_E2E
 
 The skipped tests in the counts above are these two.
 
+## 🔔 Notifications on the Android emulator, without Firebase
+
+`apps/server/scripts/fakePush.ts` is a server that stands in for Google. What it would send goes to the emulator the way Google's service delivers it, so the app's own Android code runs, with the app open, in the background or closed.
+
+| Step | |
+|---|---|
+| Emulator | An image with `adb root` (`google_apis`, not Google Play). `EMULATOR` names it, default `emulator-5554` |
+| Database | `bun run db:up` |
+| Server | `bun apps/server/scripts/fakePush.ts` (port 4420; `--relay <origin>` for one without keys, that sends the app to another) |
+| App | Any `apps/one/google-services.json` of the right shape, and in a **throwaway** copy, `getDevicePushToken()` in `src/app/push.ts` replaced by a made-up token: Google gives none to a made-up project. Build with `ONE_PUBLIC_NAWAH_URL=http://10.0.2.2:4420` |
+
 ## 📱 The app (`apps/one`)
 
 ```sh

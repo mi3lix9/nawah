@@ -2,7 +2,7 @@ import type { InboxItem, MessageId } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { now } from "../util.ts"
-import { PushKeysRef } from "./settings.ts"
+import { PushKeysRef, pushOn } from "./settings.ts"
 
 const KINDS = new Set(["text", "bot-reply", "bot-html"])
 
@@ -24,7 +24,7 @@ export class PushQueue extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const keys = yield* PushKeysRef
-      const on = keys.web !== null || keys.fcm !== null
+      const on = pushOn(keys)
       const add = Effect.fnUntraced(function* (messageId: string | null, itemId: string | null) {
         const t = yield* now
         yield* sql`

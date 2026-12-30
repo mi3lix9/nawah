@@ -9,9 +9,9 @@ export const pushHandlers = Effect.gen(function* () {
   const devices = yield* PushDevices
   return PushRpcs.of({
     "push.server": () => Effect.succeed(devices.server),
-    "push.register": ({ device }) => devices.register(me, sessionId, device),
+    "push.register": ({ device, language }) => devices.register(me, sessionId, device, language),
     "push.remove": ({ id }) => devices.remove(me, id),
-    "push.devices": () => devices.list(me, sessionId),
+    "push.devices": ({ ios }) => devices.list(me, sessionId, ios),
     "push.settings": () => devices.settings(me),
     "push.setSettings": ({ patch }) => devices.setSettings(me, patch),
   })

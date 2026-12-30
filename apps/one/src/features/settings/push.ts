@@ -5,7 +5,14 @@ import { useEffect, useSyncExternalStore } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { saveInTurn } from "../../session/saveInTurn.ts"
 import type { Session } from "../../session/session.ts"
-import { dropPush, type PushAnswer, type PushState as PushHere, pushState, turnOnPush } from "../../app/push" // no extension: the platform file wins
+import {
+  dropPush,
+  lookAtPush,
+  type PushAnswer,
+  type PushState as PushHere,
+  pushState,
+  turnOnPush,
+} from "../../app/push" // no extension: the platform file wins
 import { setUi, useUi } from "../../app/ui.ts"
 
 export interface Push {
@@ -29,8 +36,11 @@ const of = (session: Session): PushState => (state.session === session ? state.p
 export const loadPush = async (session: Session) => {
   try {
     const server = await session.call("push.server", {})
-    if (server.webKey === null && !server.android) return set(session, "none")
-    const [settings, devices] = await Promise.all([session.call("push.settings", {}), session.call("push.devices", {})])
+    if (server.webKey === null && !server.android && !server.ios && server.relay === null) return set(session, "none")
+    const [settings, devices] = await Promise.all([
+      session.call("push.settings", {}),
+      session.call("push.devices", { ios: true }),
+    ])
     set(session, { server, settings, devices })
   } catch (e) {
     if ((e as { _tag?: string })._tag === "ServerOutdated") set(session, "none")
@@ -46,12 +56,16 @@ export const useHere = (): PushHere => {
   return now === "on" && !mine ? "ask" : now
 }
 
-/** The browser's own settings may have changed it. */
+/** The browser's or the phone's own settings may have changed it. */
 export const checkHere = () => {
-  for (const l of listeners) l()
+  const tell = () => {
+    for (const l of listeners) l()
+  }
+  tell()
+  void lookAtPush().then(tell)
 }
 
-/** Asks the browser, and signs this device up for me. */
+/** Asks the browser or the phone, and signs this device up for me. */
 export const turnOnHere = async (session: Session): Promise<PushAnswer> => {
   const said = await turnOnPush(session)
   if (said === "on") {
