@@ -11,6 +11,7 @@ import {
   inviteCodeOf,
   inviteEndWords,
   type InviteView,
+  mustTick,
   invitePath,
   RESEND_MS,
   resetErrors,
@@ -57,6 +58,8 @@ export interface Form extends AuthForm {
   /** A failure that names no field on screen. `offline`: trying again may be all it takes. */
   readonly error: { readonly text: string; readonly offline: boolean } | null
   readonly busy: boolean
+  /** They pressed the button without "I am 16 or older". */
+  readonly unticked: boolean
 }
 
 const empty: Form = {
@@ -79,6 +82,8 @@ const empty: Form = {
   errors: {},
   error: null,
   busy: false,
+  oldEnough: false,
+  unticked: false,
 }
 
 const without = (errors: AuthErrors, field: SignUpField): AuthErrors => {
@@ -206,6 +211,11 @@ export const useStart = () => {
     if (f.code === "needs-invite") return showErrors({ inviteCode: text }, { stage: "sign-in", askInvite: true })
     // The door tried this password already: it is another one's account, or theirs with another password.
     if (f.code === "email-taken") return showErrors({ password: text }, { stage: "sign-in", password: "" })
+    if (f.code === "policies-changed") {
+      // The policies are newer than this page: show those, and ask again.
+      void auth.learn()
+      return patch({ busy: false, oldEnough: false, error: { text, offline: false } })
+    }
     if (f.code === "wrong-password") return showErrors({ password: text })
     const shown = stage === "sign-up" ? steps.flatMap((s) => STEP_FIELDS[s]) : fields
     if (f.field && shown.includes(f.field)) return showErrors({ [f.field]: text })
@@ -320,9 +330,10 @@ export const useStart = () => {
     }
     const all = steps.reduce<AuthErrors>((x, s) => ({ ...x, ...stepErrors(info, s, form) }), {})
     if (Object.keys(all).length > 0) return showErrors(all)
+    if (mustTick(info, form)) return patch({ unticked: true })
     enter(
       () =>
-        auth.signUp(signUpWith(steps, invited, form)).then((person) => {
+        auth.signUp(signUpWith(info, steps, invited, form)).then((person) => {
           setUi({ firstRun: person.id })
           if (!linked) void replace(homeHref)
           return person

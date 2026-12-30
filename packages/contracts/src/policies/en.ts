@@ -31,7 +31,7 @@ ${
 
 ## # What we collect on our server
 
-| What | Why | Needed? |
+| What | Why | Needed |
 | Name, email, password (stored only as a one-way hash) | Your account and signing in | Yes |
 | Handle, profile photo, status | So people can find and recognise you | Optional |
 | Messages, comments, posts, polls, reactions, stickers | To deliver and show them | When you send them |
@@ -346,6 +346,6 @@ export const en: PolicyText = {
   },
   effective: (date) => `Effective: ${date}`,
   elsewhere: (operator, title, url) =>
-    `This server is run by ${operator}. Its ${title} is on a page of its own:\n\n[${title}](${url})`,
+    `This server is run by ${operator}, who has a page of their own for this:\n\n[${title}](${url})`,
   pages: { privacy, terms, rules, "child-safety": childSafety, support },
 }

@@ -1,7 +1,7 @@
 // Settings › Server: which server this is and, where the app lets me choose, another one. Its owner also sees what they set
 // on it: read only, with how to change each.
 import { isWorkspace } from "@nawah/client"
-import type { ServerRules } from "@nawah/contracts"
+import type { ServerInfo } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useState } from "react"
@@ -59,7 +59,7 @@ interface Setting {
 const onOff = (on: boolean) => t(on ? "set.on" : "set.off")
 
 /** What the server says of itself, in the words people use. What it doesn't tell (how long a sign-in lasts) isn't here. */
-const settingsOf = (r: ServerRules, name: string | null, push: boolean | null) => {
+const settingsOf = ({ rules: r, name, operator, contact }: ServerInfo, push: boolean | null) => {
   const s = (icon: IconName, label: AllKey, env: string, now: string): Setting => ({ icon, label, env, now })
   const list: ReadonlyArray<readonly [AllKey, ReadonlyArray<Setting>]> = [
     [
@@ -67,6 +67,13 @@ const settingsOf = (r: ServerRules, name: string | null, push: boolean | null) =
       [
         s("users", "own.signUp", "NAWAH_SIGN_UP", t(`own.signUp.${r.signUp}`)),
         s("globe", "own.domains", "NAWAH_EMAIL_DOMAINS", r.emailDomains.join(", ") || t("own.any")),
+      ],
+    ],
+    [
+      "own.policies",
+      [
+        s("user", "own.operator", "NAWAH_OPERATOR", operator ?? t("own.unset")),
+        s("info", "own.contact", "NAWAH_CONTACT_EMAIL", contact ?? t("own.unset")),
       ],
     ],
     [
@@ -122,28 +129,26 @@ export const ServerSettingsPage = () => {
   return (
     <Page title={t("set.ownerTitle")}>
       <Lead>{t("own.lead")}</Lead>
-      {settingsOf(
-        store.server.rules,
-        store.server.name,
-        push === "none" ? false : typeof push === "string" ? null : true,
-      ).map(([title, list]) => (
-        <Section key={title} title={t(title)}>
-          <RowGroup>
-            {list.map((s) => (
-              <Row
-                key={s.env}
-                icon={s.icon}
-                label={t(s.label)}
-                value={s.now}
-                onClick={() => {
-                  setPicked(s)
-                  setOpen(true)
-                }}
-              />
-            ))}
-          </RowGroup>
-        </Section>
-      ))}
+      {settingsOf(store.server, push === "none" ? false : typeof push === "string" ? null : true).map(
+        ([title, list]) => (
+          <Section key={title} title={t(title)}>
+            <RowGroup>
+              {list.map((s) => (
+                <Row
+                  key={s.env}
+                  icon={s.icon}
+                  label={t(s.label)}
+                  value={s.now}
+                  onClick={() => {
+                    setPicked(s)
+                    setOpen(true)
+                  }}
+                />
+              ))}
+            </RowGroup>
+          </Section>
+        ),
+      )}
       {picked ? (
         <Sheet
           open={open}

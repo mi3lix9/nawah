@@ -282,7 +282,9 @@ export const SettingsNav = () => {
   const top = useListTop("settings")
   const { single } = useShell()
   const [query, setQuery] = useState("")
-  const route = settingsRoute(useAppRoute())
+  const at = useAppRoute()
+  // The policies open from Help and about.
+  const route = at._tag === "Policy" ? ({ page: "about" } as const) : settingsRoute(at)
   // Beside the list, plain /settings shows Profile.
   const current = route && !single ? settingsRow(shownOf(route.page)) : null
   // A page opened from a link or from My account: its row comes into view.

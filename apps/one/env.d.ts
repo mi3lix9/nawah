@@ -4,5 +4,9 @@ declare namespace NodeJS {
     ONE_PUBLIC_NAWAH_FAKE?: string
     /** The Nawah server; web defaults to its own origin, native to the emulator's host (http://10.0.2.2:4410). */
     ONE_PUBLIC_NAWAH_URL?: string
+    /** Phones: "1" refuses a server without `safety` (specs/policies/SPEC.md §5). */
+    ONE_PUBLIC_NAWAH_REQUIRE_SAFETY?: string
+    /** Phones: the https address of the list of blocked servers. */
+    ONE_PUBLIC_NAWAH_BLOCKED_SERVERS?: string
   }
 }

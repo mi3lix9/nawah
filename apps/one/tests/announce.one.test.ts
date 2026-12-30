@@ -6,7 +6,7 @@ import { expect, test } from "one/test"
 import { heard, sayWords } from "../src/features/announce/heard.ts"
 import { together } from "../src/features/announce/say.ts"
 import { makeSession } from "../src/session/session.ts"
-import { OPEN_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER } from "@nawah/contracts"
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(() => r(), ms))
 const plain = (s: string) => s.replace(/[\u2066-\u2069]/g, "")
@@ -19,7 +19,7 @@ const start = async () => {
     runtime: rt as never,
     onEnded: () => {},
     visible: () => true,
-    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+    info: UNKNOWN_SERVER,
     onInfo: () => {},
     prefs: { read: () => null, write: () => {} },
   })

@@ -1,0 +1,88 @@
+// The words around a server's policies (specs/policies/SPEC.md). The policies themselves come from the server.
+import type { Translation } from "@nawah/ui/i18n"
+
+export const policyEn = {
+  "pol.privacy": "Privacy Policy",
+  "pol.terms": "Terms of Use",
+  "pol.rules": "Community Rules",
+  "pol.child-safety": "Child Safety",
+  "pol.support": "Support",
+  "pol.others": "More from this server",
+  "pol.loading": "Loading the page…",
+  "pol.failedTitle": "This page didn't load",
+  "pol.noneTitle": "This server has no policies",
+  "pol.noneText":
+    "Whoever runs it hasn't said who they are or how to reach them. If somebody invited you, ask them who runs it.",
+  // Agreeing. The words in brackets open the page after them.
+  "pol.agree":
+    "I agree to the [Terms](terms) and the [Community Rules](rules), and I have read the [Privacy Policy](privacy).",
+  "pol.age": "I am 16 or older",
+  "pol.ageNeeded": "Tick this box to go on.",
+  "pol.stopTitle": "Before you go on",
+  "pol.stopText": "{operator} runs this server and asks you to read and agree to this. You'll see it once.",
+  "pol.stopButton": "Agree and continue",
+  "pol.signOut": "Sign out",
+  "pol.dontAgree": "Don't agree?",
+  // Help and about
+  "pol.server": "This server",
+  "pol.runBy": "Run by",
+  "pol.contact": "Contact",
+  "pol.unsaid": "This server hasn't said who runs it or how to reach them.",
+  // Before joining a server
+  "server.checkTitle": "Is this the right server?",
+  "server.checkText": "Whoever runs a server can read what is stored on it, and makes its rules.",
+  "server.address": "Address",
+  "server.use": "Use this server",
+  "server.unsaid": "It doesn't say who runs it",
+  "server.unsaidText": "Only go on if you know and trust them.",
+  "server.blocked": "Nawah blocked this server because it breaks the rules or puts people at risk.",
+  "server.unsafe":
+    "You can't use this server here yet. It has to say who runs it, take reports, and let people block others and delete their account. Its owner can update it.",
+  "server.blockedTitle": "This server is blocked",
+  "server.blockedText": "It breaks Nawah's rules or puts people at risk, so the app no longer opens it.",
+  // The owner's own list
+  "own.policies": "Who runs it",
+  "own.operator": "Who runs it",
+  "own.contact": "Contact email",
+  "find.policiesMore": "terms rules contact support help report legal child safety",
+} as const
+
+export const policyAr: Translation<typeof policyEn> = {
+  "pol.privacy": "سياسة الخصوصية",
+  "pol.terms": "شروط الاستخدام",
+  "pol.rules": "قواعد المجتمع",
+  "pol.child-safety": "سلامة الأطفال",
+  "pol.support": "الدعم",
+  "pol.others": "المزيد من هذا الخادم",
+  "pol.loading": "جارٍ تحميل الصفحة…",
+  "pol.failedTitle": "لم تُحمَّل هذه الصفحة",
+  "pol.noneTitle": "ليس لهذا الخادم سياسات",
+  "pol.noneText": "لم يذكر من يديره من هو ولا كيف يمكن الوصول إليه. إن دعاك أحد إليه فاسأله عمّن يديره.",
+  "pol.agree": "أوافق على [الشروط](terms) و[قواعد المجتمع](rules)، وقد قرأت [سياسة الخصوصية](privacy).",
+  "pol.age": "عمري 16 عامًا أو أكثر",
+  "pol.ageNeeded": "علّم هذا المربع للمتابعة.",
+  "pol.stopTitle": "قبل أن تتابع",
+  "pol.stopText": "يدير {operator} هذا الخادم ويطلب منك قراءة ما يلي والموافقة عليه. لن يظهر لك إلا مرة واحدة.",
+  "pol.stopButton": "أوافق وأتابع",
+  "pol.signOut": "تسجيل الخروج",
+  "pol.dontAgree": "لا توافق؟",
+  "pol.server": "هذا الخادم",
+  "pol.runBy": "يديره",
+  "pol.contact": "للتواصل",
+  "pol.unsaid": "لم يذكر هذا الخادم من يديره ولا كيف يمكن الوصول إليه.",
+  "server.checkTitle": "هل هذا هو الخادم الصحيح؟",
+  "server.checkText": "من يدير الخادم يستطيع قراءة ما هو مخزّن عليه، وهو من يضع قواعده.",
+  "server.address": "العنوان",
+  "server.use": "استخدم هذا الخادم",
+  "server.unsaid": "لا يذكر من يديره",
+  "server.unsaidText": "لا تتابع إلا إن كنت تعرفه وتثق به.",
+  "server.blocked": "حظر Nawah هذا الخادم لأنه يخالف القواعد أو يعرّض الناس للخطر.",
+  "server.unsafe":
+    "لا يمكنك استخدام هذا الخادم هنا بعد. عليه أن يذكر من يديره، وأن يستقبل البلاغات، ويتيح للناس حظر غيرهم وحذف حساباتهم. يستطيع مالكه تحديثه.",
+  "server.blockedTitle": "هذا الخادم محظور",
+  "server.blockedText": "يخالف قواعد Nawah أو يعرّض الناس للخطر، فلم يعد التطبيق يفتحه.",
+  "own.policies": "من يديره",
+  "own.operator": "من يديره",
+  "own.contact": "بريد التواصل",
+  "find.policiesMore": "الشروط القواعد التواصل المساعدة بلاغ قانوني سلامة الأطفال",
+}
