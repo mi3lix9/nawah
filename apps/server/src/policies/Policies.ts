@@ -20,6 +20,7 @@ export class Policies extends Context.Service<
     readonly version: string | null
     /** Writes down that they agreed to the policies as they are now. Joins the transaction it is called in. */
     record(personId: PersonId): Effect.Effect<void>
+    /** True for a Bot, which posts as itself and is never asked: its tools run through the same handlers as a person's app. */
     agreed(personId: PersonId): Effect.Effect<boolean>
     /** Invalid when the policies changed since the person read them. */
     agree(personId: PersonId, agreement: PolicyAgreement): Effect.Effect<void, Invalid>
@@ -55,7 +56,7 @@ export class Policies extends Context.Service<
       }, Effect.orDie)
 
       const agreed = Effect.fn("Policies.agreed")(function* (personId: PersonId) {
-        if (version === null || sure.has(personId)) return true
+        if (version === null || !personId.startsWith("p_") || sure.has(personId)) return true
         const rows = yield* sql`SELECT 1 FROM policy_agreements WHERE person_id = ${personId} AND version = ${version}`
         if (rows.length > 0) sure.add(personId)
         return rows.length > 0

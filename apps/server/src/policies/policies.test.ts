@@ -9,7 +9,9 @@ import { BunHttpServer } from "@effect/platform-bun"
 import { expect } from "vitest"
 import { connect, post, wsTicket } from "../../scripts/client.ts"
 import { baseUrl } from "../../test/httpServer.ts"
-import { makeTestApp, signedUp } from "../../test/support.ts"
+import { botWorld, until } from "../../test/bots.ts"
+import { t3Of, tool } from "../../test/summaries.ts"
+import { makeAdmin, makeTestApp, send, signedUp } from "../../test/support.ts"
 import { AuthRoutes } from "../auth/routes.ts"
 import { OPEN_SETTINGS, type OwnerSettings } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -179,6 +181,15 @@ it.layer(serverWith(POLICIES), { timeout: 60_000 })("a server with policies", (i
             hideSender: false,
             clientId: "client-fwd",
           }),
+          client["stories.post"]({
+            groupId: null,
+            content: { _tag: "text", text: "p0rn", background: 1 },
+            caption: "",
+            audience: { _tag: "contacts", except: [] },
+            hours: 24,
+            keepOnProfile: false,
+            allowSaving: true,
+          }),
           client["stories.reply"]({
             storyId: "st_00000000-0000-0000-0000-000000000000" as never,
             body: "x",
@@ -200,6 +211,30 @@ it.layer(serverWith(POLICIES), { timeout: 60_000 })("a server with policies", (i
         expect((yield* client["messages.send"](hello(room.conversationId))).body).toBe("Hello")
       }),
     ),
+  )
+
+  it.effect("a Bot posts as itself and isn't asked, whatever its owner agreed to", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const groups = yield* GroupService
+      const { group, room } = yield* groups.create(w.owner.id, "Team", "general", [])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      yield* makeAdmin(group.id, w.bot.id)
+      yield* send(w.owner.id, w.chat.id, "say hello there")
+      yield* until(
+        () => w.fake.starts().length,
+        (c) => c === 1,
+      )
+      const said = yield* tool(w.token, yield* t3Of(w.fake.starts()[0]!.turnId), "messages_send", {
+        conversationId: room.conversationId,
+        body: "Hello from a Bot",
+        clientId: "bot-hello-1",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      })
+      expect(said.text).not.toContain("agree")
+      expect(said.isError, said.text).toBe(false)
+    }),
   )
 })
 
