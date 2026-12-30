@@ -15,6 +15,8 @@ export const pushState = (): PushState =>
         ? "blocked"
         : "ask"
 
+export const pushWorks = true
+
 /** The browser says it at once, every time (natively it has to be asked: push.ts). */
 export const lookAtPush = (): Promise<void> => Promise.resolve()
 

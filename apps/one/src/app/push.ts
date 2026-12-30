@@ -31,6 +31,9 @@ const able = (() => {
   }
 })()
 
+/** Notifications work in this app. False hides their page and rows in Settings. */
+export const pushWorks = able
+
 // The phone answers later, and the app asks in the middle of drawing: this is what it said last.
 let now: PushState = able ? "ask" : "none"
 const heard = (p: { readonly granted: boolean; readonly canAskAgain: boolean }) => {

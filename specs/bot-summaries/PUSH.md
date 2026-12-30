@@ -116,7 +116,7 @@ Treat the private values as passwords. The Android app must be built with the `g
 
 **Payload.** One reads an Android message's `data`, so everything is there and there is no `notification` part: `title`, `body`, `channelId` (`messages`), `tag`, `to` (the person's id) and `notice` (`PushNotice` as JSON). An iPhone gets `aps.alert` with `title` and `body`, a sound, `thread-id`, and `notice` beside `aps`; `apns-collapse-id` is a hash of the tag.
 
-**Android shows it itself, also with the app closed.** One's own receiver would add a new notification for every message and use the full app icon. So the app brings a small one, `NawahPushService` (`apps/one/native/android/push`), which hands the message to One with the chat's tag as its identifier. One then does the rest: showing, the tap, clearing. It:
+**Android shows it itself, also with the app closed.** One's own receiver would add a new notification for every message and use the full app icon. So the app brings a small one, `NawahPushService` (`apps/one/native/android/push`), which hands the message to One with the chat's tag as its identifier. One does the rest: showing, the tap, clearing. It:
 
 - replaces the chat's older notification;
 - shows the one-colour icon;
