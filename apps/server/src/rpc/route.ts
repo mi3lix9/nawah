@@ -1,9 +1,10 @@
-import { AgentRpcs, ChatRpcs, NawahRpcs, PushRpcs, SummaryRpcs } from "@nawah/contracts"
+import { AgentRpcs, ChatRpcs, ConsentRpcs, NawahRpcs, PushRpcs, SummaryRpcs } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
+import { consentHandlers } from "../consent/handlers.ts"
 import { pushHandlers } from "../push/handlers.ts"
 import { agentHandlers } from "./agentHandlers.ts"
 import { chatHandlers } from "./chatHandlers.ts"
@@ -14,8 +15,8 @@ import { summaryHandlers } from "./summaryHandlers.ts"
  * `GET /rpc?ticket=`: redeems the one-use ticket (refusing with 401 when it is missing, used or
  * expired), then serves `NawahRpcs` on the upgraded socket as that person.
  */
-/** NawahRpcs, AgentRpcs (specs/bot-platform/SPEC.md §9), SummaryRpcs and PushRpcs (specs/bot-summaries), and ChatRpcs on one socket. */
-const AllRpcs = NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs)
+/** NawahRpcs, AgentRpcs (specs/bot-platform/SPEC.md §9), SummaryRpcs and PushRpcs (specs/bot-summaries), ChatRpcs and ConsentRpcs on one socket. */
+const AllRpcs = NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs)
 
 const rpcSocket = Effect.gen(function* () {
   const auth = yield* AuthService
@@ -35,6 +36,7 @@ const rpcSocket = Effect.gen(function* () {
         SummaryRpcs.toLayer(summaryHandlers),
         PushRpcs.toLayer(pushHandlers),
         ChatRpcs.toLayer(chatHandlers),
+        ConsentRpcs.toLayer(consentHandlers),
       ).pipe(Layer.provide(person)),
     ),
     Effect.provide(RpcSerialization.layerJson),

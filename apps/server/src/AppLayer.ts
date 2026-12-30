@@ -28,6 +28,7 @@ import { OutsideOutbox } from "./connections/OutsideOutbox.ts"
 import { TelegramPoller } from "./connections/TelegramPoller.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "./connectors/ConnectorService.ts"
+import { BotConsent } from "./consent/BotConsent.ts"
 import { ConversationEntityLayer } from "./conversations/Conversation.ts"
 import { ConversationService } from "./conversations/ConversationService.ts"
 import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
@@ -192,6 +193,7 @@ export const makeAppLayer = <E, R>(
     BotPlaces.layer,
     BotKinds.layer,
     T3Hiding.layer,
+    BotConsent.layer,
     StoryService.layer,
     TeamRunService.layer,
     // Bot templates: the gallery, sharing, and Bots made from one (specs/bot-model/SPEC.md §3, §4).

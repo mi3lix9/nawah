@@ -26,6 +26,7 @@ import { dbLayer } from "../src/db/Db.ts"
 import { ConversationService } from "../src/conversations/ConversationService.ts"
 import { LiveEvents } from "../src/events/LiveEvents.ts"
 import { GroupService } from "../src/groups/GroupService.ts"
+import { ClusterSql } from "../src/db/Db.ts"
 import { PhotoStore } from "../src/groups/PhotoStore.ts"
 import { GroupPermissions } from "../src/permissions/GroupPermissions.ts"
 import type { PushHttp } from "../src/push/PushHttp.ts"
@@ -42,6 +43,26 @@ export const freshDatabaseUrl = Effect.gen(function* () {
   return uri.toString()
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
+const testDb = (url: string) => dbLayer(url, { idleTimeout: Duration.infinity, connectTimeout: Duration.infinity })
+
+/**
+ * Most tests are about what Bots do once people agreed: here nobody has to be asked, and a "no" still counts. The real
+ * `bot_may_read` runs in the tests with `consent: "asked"` (BotConsent.test.ts), on every path.
+ */
+const agreed = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sql = yield* ClusterSql
+    const [there] = yield* sql`SELECT 1 FROM pg_proc WHERE proname = 'bot_may_read_asked'`
+    if (there) return
+    yield* sql`ALTER FUNCTION bot_may_read(text, text, text) RENAME TO bot_may_read_asked`
+    yield* sql`
+      CREATE FUNCTION bot_may_read(bot text, author text, conversation text) RETURNS boolean LANGUAGE sql STABLE AS $$
+        SELECT bot_may_read_asked(bot, author, conversation) OR NOT EXISTS (
+          SELECT 1 FROM ai_consents a WHERE a.person_id = author AND NOT a.allowed)
+      $$`
+  }),
+)
+
 /** The whole app (services, entities, single-runner cluster) on one database: a second one on it is a restart. */
 export const testAppOn = (
   url: string,
@@ -56,11 +77,13 @@ export const testAppOn = (
     readonly owner?: OwnerSettings
     readonly push?: PushKeys
     readonly pushHttp?: Layer.Layer<PushHttp>
+    /** "asked": people have to allow a Bot first, as on a real server. Left out, whoever wasn't asked counts as agreed. */
+    readonly consent?: "asked"
   } = {},
 ) =>
   // By the TestClock, a jump of an hour would close and open every idle connection 60 times: enough of them to run the
   // machine out of ports, and one being opened would time out at once.
-  makeAppLayer(dbLayer(url, { idleTimeout: Duration.infinity, connectTimeout: Duration.infinity }), {
+  makeAppLayer(extra.consent === "asked" ? testDb(url) : agreed.pipe(Layer.provideMerge(testDb(url))), {
     photos,
     // Nothing reaches the real internet unless a test says so.
     remote:

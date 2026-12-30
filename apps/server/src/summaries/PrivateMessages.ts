@@ -2,6 +2,7 @@ import {
   Conflict,
   Forbidden,
   Invalid,
+  known,
   NotFound,
   type BotId,
   type ConversationId,
@@ -17,6 +18,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { mayRead } from "../consent/mayRead.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
@@ -365,6 +367,8 @@ export class PrivateMessages extends Context.Service<
           yield* permissions.require(inRoom(reader.roomId), me, "UseBots")
           const level = yield* access.require(reader.botId, me, "member", reader.groupId)
           if (reader.paused && level !== "owner") return yield* new Invalid({ message: `@${reader.handle} is paused` })
+          if (!(yield* mayRead(sql, reader.botId, me, conversationId)))
+            return yield* new Forbidden(known("bot-consent"))
           const question = text.trim()
           if (question === "") return yield* new Invalid({ message: "Type a question" })
           const id = newId("pm") as PrivateMessageId
@@ -405,6 +409,7 @@ export class PrivateMessages extends Context.Service<
         if (!row || row.botId !== botId) return false
         const reader = yield* settings.readerOf(row.conversationId)
         if (reader?.botId !== botId || !reader.followUps) return false
+        if (!(yield* mayRead(sql, botId, row.personId, row.conversationId))) return false
         const level = yield* access
           .levelOf(botId, row.personId, "member", reader.groupId)
           .pipe(Effect.orElseSucceed(() => "none" as const))
@@ -442,7 +447,7 @@ export class PrivateMessages extends Context.Service<
                         AND s.t3_thread_id = t.t3_thread_id AND s.delete_at IS NULL)
             AND NOT EXISTS (SELECT 1 FROM bot_turns later WHERE later.t3_thread_id = t.t3_thread_id AND later.id > t.id)
           ORDER BY p.created_at DESC, p.id DESC LIMIT 1`
-        const messages = yield* messagesFor(sql, conversationId, last?.throughSeq ?? 0, marks.throughSeq)
+        const messages = yield* messagesFor(sql, botId, conversationId, last?.throughSeq ?? 0, marks.throughSeq)
         const earlier = last
           ? []
           : yield* sql<{ question: string; answer: string; firstSeq: number }>`

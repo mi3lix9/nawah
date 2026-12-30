@@ -39,6 +39,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { accessToConversation, topicFilter, topicVisible, type Access } from "../channels/shared.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
+import { refusedBots } from "../consent/mayRead.ts"
 import { acceptedFirst, ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MAX_GUESTS } from "../bots/guest.ts"
@@ -49,7 +50,7 @@ import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermi
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
-import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
+import { fetchPageFiles, fetchPageImages, pageFileUrls, pageImageUrls } from "../media/pageImages.ts"
 import { trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
@@ -62,6 +63,12 @@ import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 type LocalId = typeof LocalIdSchema.Type
+
+/** What a page uses from other sites. */
+interface PageParts {
+  readonly images: ReturnType<typeof pageImageUrls>
+  readonly files: ReturnType<typeof pageFileUrls>
+}
 
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
 const MAX_REACTION_KINDS = 20
@@ -424,13 +431,17 @@ export class MessageService extends Context.Service<
             )
 
       /**
-       * Fetches a new page's remote images, puts them on the message and tells the conversation. In the background, like
+       * Fetches a new page's remote images and library files, puts them on the message and tells the conversation. In the background, like
        * a link preview: the page keeps its place in the flow, and the Bot's text, steps and Stop never wait on another
        * site. Until then the page reads `pageImages: null`; a fetch that finds nothing ends it with an empty list.
        */
       const fillPageImages = Effect.fnUntraced(
-        function* (authorId: string, messageId: MessageId, urls: ReadonlyArray<string>) {
-          const images = yield* fetchPageImages(mediaService, authorId, urls)
+        function* (authorId: string, messageId: MessageId, from: PageParts) {
+          const [files, found] = yield* Effect.all(
+            [fetchPageFiles(mediaService, authorId, from.files), fetchPageImages(mediaService, authorId, from.images)],
+            { concurrency: 2 },
+          )
+          const images = [...files, ...found]
           yield* sql.withTransaction(
             Effect.gen(function* () {
               const set = yield* sql`
@@ -717,7 +728,11 @@ export class MessageService extends Context.Service<
           if (q.notice) return yield* new Invalid({ message: "You can't reply to a notice" })
           quotedAuthor = q.authorId
         }
-        const pageUrls = input.kind === "bot-html" ? pageImageUrls(input.body) : []
+        const page: PageParts =
+          input.kind === "bot-html"
+            ? { images: pageImageUrls(input.body), files: pageFileUrls(input.body) }
+            : { images: [], files: [] }
+        const pageUses = page.images.length + page.files.length > 0
         const isReply = input.threadRootId !== null
         const alsoSent = isReply && input.alsoSentToRoom
         const mainFlow = !isReply || alsoSent
@@ -752,6 +767,14 @@ export class MessageService extends Context.Service<
                       // In a request nobody else speaks: a guest Bot would.
                       !asking && (perms === null || perms.includes("UseBots")),
                     )
+              // Before a word of it reaches a Bot: the people who write to one agreed to where it sends it.
+              const conversation = ctx?.conversation
+              const addressed = [
+                ...(conversation?.kind === "bot-chat" && conversation.botId ? [conversation.botId as string] : []),
+                ...mentions.map((m) => m.memberId as string).filter((m) => m.startsWith("b_")),
+              ]
+              if (isPerson && (yield* refusedBots(sql, addressed, input.authorId, input.conversationId)).length > 0)
+                return yield* new Forbidden(known("bot-consent"))
               const groupMentioned =
                 perms !== null &&
                 ctx?.conversation.roomId &&
@@ -778,7 +801,7 @@ export class MessageService extends Context.Service<
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
                         ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
                         ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null},
-                        ${input.kind === "bot-html" && pageUrls.length === 0 ? "[]" : null}::jsonb,
+                        ${input.kind === "bot-html" && !pageUses ? "[]" : null}::jsonb,
                         ${JSON.stringify(stickers)}::jsonb, ${rich?.mediaKind ?? null},
                         ${PREVIEWED_KINDS.has(input.kind ?? "text") && findLinks(input.body).length > 0})
                 ON CONFLICT DO NOTHING RETURNING id`
@@ -895,7 +918,7 @@ export class MessageService extends Context.Service<
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
         if (inChannel) yield* channels.changed(input.conversationId, !isReply)
         yield* fillPreview(input.authorId, result.id, linkUrl)
-        if (pageUrls.length > 0) yield* fillPageImages(input.authorId, result.id, pageUrls)
+        if (pageUses) yield* fillPageImages(input.authorId, result.id, page)
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
         const mutes = yield* threadMutes(sql, result.followed, result.followedRoot).pipe(Effect.orDie)
         for (const person of result.followed)

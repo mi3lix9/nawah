@@ -1,13 +1,15 @@
-import type { ConversationId } from "@nawah/contracts"
+import type { BotId, ConversationId } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { mayReadMessage } from "../consent/mayRead.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { fitting, MAX_MESSAGES, type PromptMessage } from "./prompt.ts"
 import { said } from "./shared.ts"
 
-/** The newest messages of a conversation after `fromSeq` up to `throughSeq` that fit in a turn, oldest first. */
+/** The newest messages `botId` may read of a conversation after `fromSeq` up to `throughSeq` that fit in a turn, oldest first. */
 export const messagesFor = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
+  botId: BotId,
   conversationId: ConversationId,
   fromSeq: number,
   throughSeq: number,
@@ -17,6 +19,7 @@ export const messagesFor = Effect.fnUntraced(function* (
            m.thread_title, m.created_at, m.body, m.content, m.poll_closed_at, m.deleted_at
     FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
     WHERE m.conversation_id = ${conversationId} AND m.seq > ${fromSeq} AND m.seq <= ${throughSeq} AND ${said(sql)}
+      AND ${mayReadMessage(sql, botId)}
     ORDER BY m.seq DESC LIMIT ${MAX_MESSAGES}`
   const texts = yield* textOf(sql, rows)
   return fitting(

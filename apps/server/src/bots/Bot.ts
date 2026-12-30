@@ -1,6 +1,8 @@
 import {
   known,
+  AiCompany,
   ApiError,
+  CONSENT_REF,
   Answers,
   AutomationId as AutomationIdSchema,
   AutomationRunId as AutomationRunIdSchema,
@@ -59,6 +61,7 @@ import { SKIP_WORDS, skipReason } from "../automations/schedule.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { mayRead, mayReadMessage } from "../consent/mayRead.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
@@ -82,7 +85,16 @@ import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { REASONS, type Reason } from "../teams/requestMachine.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterOfTurn } from "../teams/roster.ts"
-import { buildPrompt, CONTEXT_LIMIT, contextBlock, PIN_LIMIT, placeBlock, turnText, type Line } from "./prompt.ts"
+import {
+  buildPrompt,
+  CONTEXT_LIMIT,
+  contextBlock,
+  LEFT_OUT,
+  PIN_LIMIT,
+  placeBlock,
+  turnText,
+  type Line,
+} from "./prompt.ts"
 import { checkAnswers, prefixOf, wholeText } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
@@ -165,6 +177,7 @@ export const Bot = Entity.make("Bot", [
       t3ProjectId: Schema.NullOr(T3ProjectIdSchema),
       t3ProjectName: Schema.NullOr(Schema.String),
       keepModel: Schema.Boolean,
+      company: AiCompany,
     },
     /** How many Always-allow rules ended with it. */
     success: Schema.Int,
@@ -734,9 +747,11 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** Of a message `m`: this turn may read it. */
     const readable = ({ origin, contactId }: Run) =>
-      contactId === null
-        ? sql`(${readsInternal(origin)} OR m.visibility <> 'internal')`
-        : readableFor(sql, botId, contactId)
+      sql`(${mayReadMessage(sql, botId)} AND ${
+        contactId === null
+          ? sql`(${readsInternal(origin)} OR m.visibility <> 'internal')`
+          : readableFor(sql, botId, contactId)
+      })`
 
     /**
      * The prompt of a wake turn: "Woken by: …", the automation's prompt, scratch, notes and payload. The notes are the
@@ -753,14 +768,16 @@ export const BotEntityLayer = Bot.toLayer(
           follows: wake.follows?.turnId ?? null,
         })
         const [anchor] = yield* sql<{ seq: number }>`SELECT seq FROM messages WHERE id = ${run.triggerMessageId}`
-        const context = run.guest ? [] : yield* missed(run, root, thread, thread === null, anchor?.seq ?? 0)
+        const { context, leftOut } = run.guest
+          ? { context: [], leftOut: false }
+          : yield* missed(run, root, thread, thread === null, anchor?.seq ?? 0)
         return {
           bot,
           handle: bot.handle,
           t3ThreadId: thread?.t3ThreadId ?? null,
           title,
           titleSeed: null,
-          text: [contextBlock(context), buildFollowUpPrompt({ reason: wake.reason })]
+          text: [contextBlock(context), leftOut ? LEFT_OUT : "", buildFollowUpPrompt({ reason: wake.reason })]
             .filter((x) => x !== "")
             .join("\n\n"),
           own: null,
@@ -777,7 +794,12 @@ export const BotEntityLayer = Bot.toLayer(
         FROM automations au JOIN bots b ON b.id = au.bot_id JOIN conversations c ON c.id = ${run.conversationId}
           LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
         WHERE au.id = ${wake.automationId}`
-      const [r] = yield* sql<{ payload: string | null }>`SELECT payload FROM automation_runs WHERE id = ${wake.runId}`
+      // Whoever wrote what it reacts to may have taken their consent back while the run waited.
+      const [r] = yield* sql<{ payload: string | null }>`
+        SELECT CASE WHEN ar.place_thread_root_id IS NULL OR EXISTS (
+          SELECT 1 FROM messages m WHERE m.id = ar.place_thread_root_id AND ${mayReadMessage(sql, botId)})
+          THEN ar.payload END AS payload
+        FROM automation_runs ar WHERE ar.id = ${wake.runId}`
       if (a?.notes) yield* sql`UPDATE bot_turns SET saw_private = true WHERE id = ${run.turnId}`
       return {
         bot,
@@ -1139,8 +1161,25 @@ export const BotEntityLayer = Bot.toLayer(
             SELECT 1 FROM bot_turns o WHERE o.bot_id = ${botId} AND o.conversation_id = m.conversation_id
               AND (o.id = m.bot_turn_id OR o.trigger_message_id = m.id) AND o.t3_thread_id <> ${t3}))
         ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
-      return rows.reverse()
+      const since = conv?.since ?? 0
+      return { context: rows.reverse(), leftOut: yield* leftOutOf(run, root, since, beforeSeq) }
     })
+
+    /** Something was written here meanwhile that the Bot may not read: it is told so, or it would answer as if it knew all. */
+    const leftOutOf = (run: Run, root: MessageId | null, since: number, beforeSeq: number) =>
+      sql<{ any: boolean }>`
+        SELECT EXISTS (
+          SELECT 1 FROM (
+            SELECT m.id, m.author_id, m.conversation_id FROM messages m
+            WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${since} AND m.seq < ${beforeSeq}
+              AND (CASE WHEN ${root !== null} THEN m.id = ${root} OR m.thread_root_id = ${root}
+                        ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
+              AND m.deleted_at IS NULL AND m.kind = 'text' AND m.visibility <> 'internal'
+            ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}) m
+          WHERE NOT ${mayReadMessage(sql, botId)}) AS any`.pipe(
+        Effect.map((rows) => rows[0]?.any === true && run.contactId === null),
+        Effect.orDie,
+      )
 
     const promptFor = Effect.fnUntraced(function* (run: Run) {
       const bot = yield* requireBot()
@@ -1170,9 +1209,11 @@ export const BotEntityLayer = Bot.toLayer(
       const [root] = run.guest
         ? [trigger]
         : yield* sql<{ body: string }>`
-            SELECT CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
+            SELECT CASE WHEN NOT ${mayReadMessage(sql, botId)} THEN '' WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body
+            FROM messages m WHERE m.id = ${run.threadRootId ?? run.triggerMessageId}`
       const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
+      let leftOut = false
       if (run.guest && trigger) {
         // A guest sees the message that mentions it and the one that message quotes (Telegram's reference_messages).
         context = yield* lines(sql<LineRow>`
@@ -1193,7 +1234,7 @@ export const BotEntityLayer = Bot.toLayer(
         // A message in the main flow starts its own Thread: it follows on from the flow, which no outside person reads.
         const root =
           run.contactId === null && run.threadRootId === run.triggerMessageId && !carry ? null : run.threadRootId
-        context = yield* missed(run, root, thread, carry, trigger.seq)
+        ;({ context, leftOut } = yield* missed(run, root, thread, carry, trigger.seq))
       }
       // The flow's shared pins ride along as standing context. A turn started in the main flow runs in a new thread
       // of its trigger, but the conversation it answers is the main flow. A guest sees nothing beyond its trigger.
@@ -1225,6 +1266,7 @@ export const BotEntityLayer = Bot.toLayer(
         titleSeed: thread?.named ? null : snippet,
         text: buildPrompt({
           context,
+          leftOut,
           pins,
           roster,
           // Told that another Bot couldn't, the trigger is what it asked: only the reason counts.
@@ -1665,6 +1707,41 @@ export const BotEntityLayer = Bot.toLayer(
     })
 
     /**
+     * The Bot didn't read what this person wrote, because they haven't allowed it: said where it would have answered, once
+     * per person and Thread. About an outside person, only the members hear it.
+     */
+    const tellUnread = Effect.fnUntraced(function* (
+      bot: BotRow,
+      askerId: string,
+      at: Pick<Queued, "conversationId" | "threadRootId" | "guest">,
+    ) {
+      const ref = `${CONSENT_REF}${askerId}`
+      const [told] = yield* sql`
+        SELECT 1 FROM messages WHERE conversation_id = ${at.conversationId} AND author_id = ${botId} AND ref = ${ref}
+          AND thread_root_id IS NOT DISTINCT FROM ${at.threadRootId}::text AND deleted_at IS NULL LIMIT 1`.pipe(
+        Effect.orDie,
+      )
+      if (told) return
+      const outside = isOutsideMember(askerId)
+      yield* messages
+        .send({
+          conversationId: at.conversationId,
+          authorId: botId,
+          body: outside
+            ? `@${bot.handle} didn't read this: the visitor hasn't allowed it. Answer them yourself.`
+            : `@${bot.handle} didn't read this: whoever wrote it hasn't allowed it. To choose, mention @${bot.handle} in the newest Nawah.`,
+          clientId: null,
+          threadRootId: at.threadRootId,
+          alsoSentToRoom: false,
+          kind: "system",
+          ref,
+          guest: at.guest,
+          ...(outside ? { visibility: "internal" as const } : {}),
+        })
+        .pipe(Effect.ignoreCause)
+    })
+
+    /**
      * What a waiting turn may still do now that it starts: its level, never above the one it was queued at, or null to
      * drop it. Says so where the asker would have been told when they asked.
      */
@@ -1698,6 +1775,9 @@ export const BotEntityLayer = Bot.toLayer(
         const seen = yield* conversations.require(q.conversationId, q.askerId).pipe(Effect.option)
         if (seen._tag === "None") return null
       }
+      // Taken back while the turn waited, or the Bot moved to another company.
+      if (!(yield* mayRead(sql, botId, q.askerId, q.conversationId)))
+        return yield* tellUnread(bot, q.askerId, q).pipe(Effect.as(null))
       const [conv] = yield* sql<{ botChat: boolean; groupId: string | null }>`
         SELECT kind = 'bot-chat' AS bot_chat, group_id FROM conversations WHERE id = ${q.conversationId}`
       const level = yield* access.levelOf(
@@ -2054,6 +2134,13 @@ export const BotEntityLayer = Bot.toLayer(
               })
               return
             }
+            // The one who asks lets this Bot's AI company have their words (a team step's Bot asks for itself).
+            if (!(yield* mayRead(sql, botId, askerId, payload.conversationId)))
+              return yield* tellUnread(bot, askerId, {
+                conversationId: payload.conversationId,
+                threadRootId,
+                guest: trigger.guest,
+              })
             const own: TurnLevel =
               asked === "none" ? "user" : asked === "trusted" ? "trusted" : asked === "user" ? "user" : "owner"
             // Every step runs at the lower of the run's level and the starter's own level with this Bot: a `user`
@@ -2407,12 +2494,13 @@ export const BotEntityLayer = Bot.toLayer(
       Move: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            const { connectorId, t3ProjectId, t3ProjectName, keepModel } = payload
+            const { connectorId, t3ProjectId, t3ProjectName, keepModel, company } = payload
             const removed = yield* sql.withTransaction(
               Effect.gen(function* () {
                 yield* sql`
                   UPDATE bots SET connector_id = ${connectorId}, t3_project_id = ${t3ProjectId}, t3_project_name = ${t3ProjectName},
                                   model = CASE WHEN ${keepModel} THEN model END WHERE id = ${botId}`
+                yield* bots.setCompany(botId, company)
                 yield* sql`UPDATE bot_turns SET connector_id = ${connectorId} WHERE bot_id = ${botId} AND state = 'queued'`
                 yield* sql`UPDATE bot_turns SET moved_away = true WHERE bot_id = ${botId} AND state <> 'queued'`
                 // What the owner allowed on one computer says nothing about another; a prefix rule, about another folder.

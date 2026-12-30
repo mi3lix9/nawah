@@ -11,6 +11,7 @@ import {
 import { Context, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
+import { mayReadMessage } from "../consent/mayRead.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now } from "../util.ts"
@@ -121,6 +122,7 @@ export class ReadingService extends Context.Service<
               SELECT count(*) AS n, max(y.created_at) AS last_at FROM (
                 SELECT m.created_at FROM messages m
                 WHERE m.conversation_id = c.id AND m.seq > done.seq AND ${said(sql)}
+                  AND ${mayReadMessage(sql, sql`b.id`)}
                 ORDER BY m.seq DESC LIMIT 500) y) fresh
           WHERE NOT b.paused AND ${sql.in("k.id", online)} AND (${home}::text IS NULL OR g.id = ${home})
             AND (SELECT count(*) FROM readings x WHERE x.group_id = g.id AND x.bot_id = b.id
@@ -173,7 +175,7 @@ export class ReadingService extends Context.Service<
           FROM conversations c WHERE rd.id = ${id} AND rd.state IN ('queued', 'running') AND c.id = rd.conversation_id
           RETURNING rd.through_seq`
         if (!marks) return null
-        const messages = yield* messagesFor(sql, conversationId, since, marks.throughSeq)
+        const messages = yield* messagesFor(sql, botId, conversationId, since, marks.throughSeq)
         if (messages.length === 0) return null
         const items = yield* sql<PromptItem & { firstSeq: number }>`
           SELECT i.id, i.kind, i.title, i.text, i.people, i.due,
@@ -185,6 +187,8 @@ export class ReadingService extends Context.Service<
           WHERE i.conversation_id = ${conversationId} AND x.bot_id = ${botId} AND x.id <> ${id}
             AND i.settled_at IS NULL AND i.kind IN ('needs', 'coming', 'promise') AND i.created_at > ${t - OPEN_ITEM_MS}
             AND EXISTS (SELECT 1 FROM reading_item_sources s WHERE s.item_id = i.id)
+            AND NOT EXISTS (SELECT 1 FROM reading_item_sources s JOIN messages m ON m.id = s.message_id
+                            WHERE s.item_id = i.id AND NOT ${mayReadMessage(sql, botId)})
           ORDER BY i.created_at DESC, i.position LIMIT ${MAX_OPEN}`
         const from = messages[0]!.seq
         yield* sql`UPDATE readings SET from_seq = ${from - 1}, first_seq = ${Math.min(from, ...items.map((i) => i.firstSeq))}

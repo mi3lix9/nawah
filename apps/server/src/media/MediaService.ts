@@ -14,7 +14,7 @@ import { storyShown, storyVisible } from "../stories/visibility.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
-import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
+import { fetchImage, fetchPageFile, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
 import { Remote } from "./Remote.ts"
 
@@ -62,6 +62,13 @@ export class MediaService extends Context.Service<
     fromUrl(memberId: string, url: string): Effect.Effect<MediaRow, Invalid | RateLimited>
     /** `fromUrl` for an image in a Bot's page: at most `maxBytes`, under a rate limit of its own. */
     pageImage(memberId: string, url: string, maxBytes: number): Effect.Effect<MediaRow, Invalid | RateLimited>
+    /** The same for a library file, fetched once: its address names an exact version. */
+    pageFile(
+      memberId: string,
+      url: string,
+      kind: "script" | "style",
+      maxBytes: number,
+    ): Effect.Effect<MediaRow, Invalid | RateLimited>
   }
 >()("@nawah/server/media/MediaService") {
   static readonly layer = Layer.effect(
@@ -177,15 +184,16 @@ export class MediaService extends Context.Service<
         memberId: string,
         url: string,
         admitted: Effect.Effect<void, RateLimited>,
-        maxBytes?: number,
+        get: Effect.Effect<{ readonly bytes: Uint8Array; readonly contentType: string }, Invalid, Remote>,
+        { kind = "image", ttl = REMOTE_TTL_MS }: { readonly kind?: "image" | "file"; readonly ttl?: number } = {},
       ) {
         const hash = sha256(url)
         const t = yield* now
         const [cached] = yield* sql<MediaRow & { fetchedAt: number }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, fetched_at FROM media WHERE source_url_hash = ${hash}`.pipe(Effect.orDie)
-        if (cached && cached.fetchedAt > t - REMOTE_TTL_MS) return cached
+        if (cached && cached.fetchedAt > t - ttl) return cached
         yield* admitted
-        const image = yield* fetchImage(url, maxBytes).pipe(Effect.provideService(Remote, remote))
+        const image = yield* get.pipe(Effect.provideService(Remote, remote))
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
         const key = `${URL_KEY}${hash}`
         const name = remoteName(url)
@@ -197,7 +205,7 @@ export class MediaService extends Context.Service<
               yield* store.put(key, image.bytes)
               return yield* sql<MediaRow>`
           INSERT INTO media (id, uploader_id, kind, content_type, name, size, storage_key, source_url_hash, fetched_at, created_at)
-          VALUES (${newId("md")}, ${memberId}, 'image', ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
+          VALUES (${newId("md")}, ${memberId}, ${kind}, ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
           ON CONFLICT (source_url_hash) DO UPDATE
             SET content_type = EXCLUDED.content_type, size = EXCLUDED.size, fetched_at = EXCLUDED.fetched_at
           RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`
@@ -207,13 +215,23 @@ export class MediaService extends Context.Service<
         return row!
       })
       const fromUrl = Effect.fn("MediaService.fromUrl")((memberId: string, url: string) =>
-        keepRemote(memberId, url, admit(memberId), rules.maxFileMb * 1024 * 1024),
+        keepRemote(memberId, url, admit(memberId), fetchImage(url, rules.maxFileMb * 1024 * 1024)),
       )
       const pageImage = Effect.fn("MediaService.pageImage")((memberId: string, url: string, maxBytes: number) =>
-        keepRemote(memberId, url, count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE), maxBytes),
+        keepRemote(memberId, url, count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE), fetchImage(url, maxBytes)),
+      )
+      const pageFile = Effect.fn("MediaService.pageFile")(
+        (memberId: string, url: string, kind: "script" | "style", maxBytes: number) =>
+          keepRemote(
+            memberId,
+            url,
+            count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE),
+            fetchPageFile(url, kind, maxBytes),
+            { kind: "file", ttl: Number.POSITIVE_INFINITY },
+          ),
       )
 
-      return MediaService.of({ admit, upload, ticket, open, fromUrl, pageImage })
+      return MediaService.of({ admit, upload, ticket, open, fromUrl, pageImage, pageFile })
     }),
   )
 }

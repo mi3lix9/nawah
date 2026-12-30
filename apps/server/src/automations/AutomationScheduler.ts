@@ -11,8 +11,9 @@ import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { TeamRunService } from "../teams/TeamRunService.ts"
 import { newId, now } from "../util.ts"
+import { mayReadMessage } from "../consent/mayRead.ts"
 import { Workspace } from "../workspace/Workspace.ts"
-import { fold, inActiveHours, nextOpen, reasonOf } from "./schedule.ts"
+import { fold, inActiveHours, nextOpen, reasonOf, SKIP_UNREAD } from "./schedule.ts"
 
 export const SCHEDULER_EVERY = Duration.seconds(15)
 const BATCH = 100
@@ -88,8 +89,15 @@ export const checkNoReply = Effect.fn("AutomationScheduler.checkNoReply")(functi
   const sql = yield* SqlClient.SqlClient
   const workspace = yield* Workspace
   const t = yield* now
-  const rows = yield* sql<{ id: string; botId: string; rootId: string; conversationId: string; body: string }>`
-    SELECT a.id, a.bot_id, m.id AS root_id, m.conversation_id, m.body
+  const rows = yield* sql<{
+    id: string
+    botId: string
+    rootId: string
+    conversationId: string
+    body: string
+    mayRead: boolean
+  }>`
+    SELECT a.id, a.bot_id, m.id AS root_id, m.conversation_id, m.body, ${mayReadMessage(sql, sql`a.bot_id`)} AS may_read
     FROM automations a
     JOIN rooms r ON r.group_id = a.when_json ->> 'groupId'
                 AND (a.when_json ->> 'roomId' IS NULL OR r.id = a.when_json ->> 'roomId')
@@ -111,9 +119,10 @@ export const checkNoReply = Effect.fn("AutomationScheduler.checkNoReply")(functi
   for (const r of rows)
     yield* sql`
       INSERT INTO automation_runs (id, automation_id, bot_id, outcome, reason, payload, place_conversation_id,
-                                   place_thread_root_id, event_key, due_at, started_at)
-      VALUES (${newId("ar")}, ${r.id}, ${r.botId}, 'queued', 'No reply', ${r.body.slice(0, 8000)}, ${r.conversationId},
-              ${r.rootId}, ${r.rootId}, ${t}, ${t})
+                                   place_thread_root_id, event_key, due_at, started_at, ended_at, summary)
+      VALUES (${newId("ar")}, ${r.id}, ${r.botId}, ${r.mayRead ? "queued" : "skipped"}, 'No reply',
+              ${r.mayRead ? r.body.slice(0, 8000) : null}, ${r.conversationId}, ${r.rootId}, ${r.rootId}, ${t}, ${t},
+              ${r.mayRead ? null : t}, ${r.mayRead ? null : SKIP_UNREAD})
       ON CONFLICT DO NOTHING`
   return rows.length
 }, Effect.orDie)
