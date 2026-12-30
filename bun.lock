@@ -77,7 +77,7 @@
     },
     "packages/connector": {
       "name": "@nawah/connector",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "nawah-connector": "./src/bin.ts",
       },

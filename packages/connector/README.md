@@ -2,7 +2,7 @@
 
 Links one computer's local [T3 Code](https://t3.codes) to a Nawah server, so Nawah Bots can run turns in T3 projects on that computer. Spec: [`specs/v0/SPEC.md`](../../specs/v0/SPEC.md) §9.
 
-Needs [Bun](https://bun.sh) and a running T3 Code (desktop app or `t3 serve`).
+Needs a running T3 Code (desktop app or `t3 serve`), and [Bun](https://bun.sh) to run from this repo. The npm package made by `bun run build:npm` also runs on Node 22 or later; it is [not published yet](../../docs/13-publish-the-connector.md).
 
 ## Install and connect
 
@@ -28,8 +28,8 @@ The link code is one-time. If the claim fails, the T3 session just issued is rev
 | `start` | connect to Nawah and serve Bot turns; reconnects with backoff 1 s → 30 s (jittered) |
 | `status` | what you're linked to, T3 version, whether T3 accepts the session |
 | `install-service` | write `~/.config/systemd/user/nawah-connector.service` (Linux); on macOS print a launchd plist |
-| `forget` | delete the config and revoke the T3 session this connector issued |
-| `mcp` | the stdio MCP server T3 runs for each agent; `start` adds it to T3 (`settings.mcpServers.nawah`), never run it by hand |
+| `forget` | take the MCP server out of T3, revoke the T3 session this connector issued and delete the config |
+| `mcp` | the stdio MCP server T3 runs for each agent; `start` adds it to T3 (`settings.mcpServers`), never run it by hand |
 
 ### Bot threads in T3
 
@@ -44,11 +44,11 @@ systemctl --user enable --now nawah-connector
 loginctl enable-linger "$USER"      # keep it running after logout
 ```
 
-The unit uses the absolute path of `bun` and the connector script, so `bunx` must have installed it somewhere stable (a global install, or a clone).
+The unit, and T3's MCP entry, use the absolute path of Node or Bun and of the connector script. When it runs from the passing folder of `npx` or `bunx`, it copies itself to `nawah-connector.mjs` beside the config and names that copy (`src/stableScript.ts`).
 
 ## Revoke
 
-- **In Nawah:** remove the computer under Settings → My computers. The server closes the socket with `ConnectorRevoked`; the connector revokes the T3 session it issued, deletes `connector.json` and exits with code 78. The systemd unit has `RestartPreventExitStatus=78`, so it stays stopped. launchd cannot skip a specific exit code (`KeepAlive` only knows `SuccessfulExit`, `Crashed` and a few more), so on macOS the job keeps retrying every 10 s and failing with "Not linked yet" until you run `launchctl unload ~/Library/LaunchAgents/app.nawah.connector.plist`.
+- **In Nawah:** remove the computer under Settings → My computers. The server closes the socket with `ConnectorRevoked`; the connector takes its MCP server out of T3, revokes the T3 session it issued, deletes `connector.json` and exits with code 78. The systemd unit has `RestartPreventExitStatus=78`, so it stays stopped. launchd cannot skip a specific exit code (`KeepAlive` only knows `SuccessfulExit`, `Crashed` and a few more), so on macOS the job keeps retrying every 10 s and failing with "Not linked yet" until you run `launchctl unload ~/Library/LaunchAgents/app.nawah.connector.plist`.
 - **T3 side:** `nawah-connector forget`, or T3 → Settings → Sharing & access, or `t3 auth session revoke <id>`.
 
 A T3 session lasts 30 days by default. If `status` says T3 rejected the session, run `connect` again with a new code.
@@ -91,3 +91,5 @@ NAWAH_E2E_T3=1 bun run test test/e2e.t3.test.ts  # real local T3
 ```
 
 The e2e uses the scratch project `~/work/nawah-e2e/project`, titles every thread `Nawah e2e …`, archives them, and revokes the session it issued. It only accepts an approval that names a path inside that directory.
+
+`test/npm.test.ts` packs the npm package and connects a computer with it, through `npx` and with Bun; it is skipped without Node and npm. On Windows the `t3` CLI is npm's `t3.cmd` (`src/t3/t3Cli.ts`), which only unit tests cover.
