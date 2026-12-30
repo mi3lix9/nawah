@@ -17,7 +17,7 @@ import { expect } from "vitest"
 import { as, botWorld, everything, fakeConnector, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { done, item, outcome, summaryWorld, t3Of, tool } from "../../test/summaries.ts"
 import { benBot, teamWorld } from "../../test/teams.ts"
-import { flush, makeTestApp, person, send } from "../../test/support.ts"
+import { flush, makeAdmin, makeTestApp, person, send } from "../../test/support.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { Bot } from "../bots/Bot.ts"
@@ -284,6 +284,7 @@ it.layer(AskedApp, { timeout: 240_000 })("Bot consent", (it) => {
       yield* send(w.ben.id, w.cid, "ben quotes", { replyToId: secret.id })
       yield* send(w.ben.id, w.cid, "answer", { threadRootId: secret.id })
       yield* (yield* PinService).pin(w.owner.id, secret.id, true, true, false)
+      yield* makeAdmin(w.group.id, w.bot.id)
       yield* send(w.owner.id, w.cid, `@${w.bot.handle} look`)
       yield* startsAre(w, 1)
       const t3 = yield* t3Of(w.fake.starts()[0]!.turnId)
@@ -351,7 +352,13 @@ it.layer(AskedApp, { timeout: 240_000 })("Bot consent", (it) => {
       ): AutomationDraft => ({
         name,
         enabled: true,
-        when: { _tag: "event", event: "new-message", groupId: w.group.id, ...when } as AutomationDraft["when"],
+        when: {
+          _tag: "event",
+          event: "new-message",
+          groupId: w.group.id,
+          roomId: null,
+          ...when,
+        } as AutomationDraft["when"],
         prompt: "React",
         target: { _tag: "bot-chat" },
         activeHours: null,
@@ -393,7 +400,7 @@ it.layer(AskedApp, { timeout: 240_000 })("Bot consent", (it) => {
       yield* automations.save(w.owner.id, w.bot.id, null, {
         name: "On message",
         enabled: true,
-        when: { _tag: "event", event: "new-message", groupId: w.group.id, roomId: null, tag: null } as never,
+        when: { _tag: "event", event: "new-message", groupId: w.group.id, roomId: null },
         prompt: "React",
         target: { _tag: "bot-chat" },
         activeHours: null,
@@ -406,7 +413,7 @@ it.layer(AskedApp, { timeout: 240_000 })("Bot consent", (it) => {
       yield* send(w.ben.id, w.cid, "SECRET news")
       yield* waitFor(turnStates(w.bot.id), (s) => s.length === 2)
       yield* allow(w.ben, w.target, [w.company], false)
-      yield* finish(w)
+      yield* w.fake.emit(w.bot.id, done("ok"))
       yield* startsAre(w, 2)
       expect(w.fake.starts()[1]!.text).toContain("React")
       neverSent(w, "SECRET")

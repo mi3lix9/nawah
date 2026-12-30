@@ -28,6 +28,12 @@ const internet = Layer.succeed(
       fetched.push(url.href)
       const answer = (status: number, body: Uint8Array) =>
         Effect.succeed({ status, location: null, contentType: "image/png", body })
+      const file = (contentType: string, text: string, location: string | null = null) =>
+        Effect.succeed({ status: location ? 302 : 200, location, contentType, body: new TextEncoder().encode(text) })
+      if (url.pathname.includes("/chart.js@")) return file("application/javascript; charset=utf-8", "let chart")
+      if (url.pathname.includes("/style@")) return file("text/css", "p{}")
+      if (url.pathname.includes("/page@")) return file("text/html", "<html>")
+      if (url.pathname.includes("/away@")) return file("text/javascript", "", "https://evil.example/x.js")
       if (url.pathname.startsWith("/hang")) return Effect.never
       if (url.pathname.startsWith("/html")) return answer(200, new TextEncoder().encode("<html>"))
       if (url.pathname.startsWith("/mb"))
@@ -115,6 +121,31 @@ it.layer(makeTestApp(PhotoStore.layerMemory, { remote: internet }), { timeout: 1
       expect(
         (yield* history(ben.person as Person, room.conversationId)).find((x) => x.id === m.id)?.pageImages ?? [],
       ).toEqual([])
+    }),
+  )
+
+  it.effect("library files at an exact version are kept once; anything else is never asked for", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const js = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"
+      const css = "https://unpkg.com/style@1.0.0/style.css"
+      const never = ["https://cdn.jsdelivr.net/npm/chart.js@4/x.js", "https://evil.example/chart.js@4.4.1/x.js"]
+      // Not a script, and one that leads to another site.
+      const bad = ["https://unpkg.com/page@1.0.0/x.js", "https://unpkg.com/away@1.0.0/x.js"]
+      const body = `<link rel="stylesheet" href="${css}">${[js, ...never, ...bad].map((u) => `<script src="${u}"></script>`).join("")}`
+      const m = yield* post(w.bot.id, w.chat.id, body)
+      const page = yield* settled(w.owner, w.chat.id, m.id)
+      expect(page.pageImages!.map((i) => [i.url, i.media.kind, i.media.contentType])).toEqual([
+        [css, "file", "text/css"],
+        [js, "file", "text/javascript"],
+      ])
+      expect(page.body).toBe(body)
+      for (const url of [...never, "https://evil.example/x.js"]) expect(fetched).not.toContain(url)
+      // An exact version never changes: a month later it isn't fetched again.
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE media SET fetched_at = fetched_at - ${30 * 86_400_000}::float8`
+      yield* settled(w.owner, w.chat.id, (yield* post(w.bot.id, w.chat.id, body)).id)
+      expect(fetched.filter((u) => u === js)).toHaveLength(1)
     }),
   )
 

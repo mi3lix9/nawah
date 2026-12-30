@@ -4,16 +4,17 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { waitFor } from "../../test/bots.ts"
-import { connect, connectionsApp } from "../../test/connections.ts"
-import { groupWith, send } from "../../test/support.ts"
+import { botWorld, until, waitFor } from "../../test/bots.ts"
+import { connect, fakeOutside } from "../../test/connections.ts"
+import { groupWith, makeTestApp, send } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { PhotoStore } from "../groups/PhotoStore.ts"
 import { ConnectionService } from "./ConnectionService.ts"
 import { ConnectionRoutes } from "./routes.ts"
 import { MAX_HOOK_BODY } from "./http.ts"
 import { WEB_CHAT_LIMIT } from "./webChat.ts"
 
-const app = connectionsApp()
+const app = { layer: makeTestApp(PhotoStore.layerMemory, { outsideHttp: fakeOutside().layer, consent: "asked" }) }
 const Server = HttpRouter.serve(ConnectionRoutes).pipe(
   Layer.provideMerge(BunHttpServer.layer({ port: 0 })),
   Layer.provideMerge(app.layer),
@@ -212,13 +213,55 @@ it.layer(Server, { timeout: 120_000 })("Connection routes", (it) => {
   )
 })
 
-const proxied = connectionsApp(null, { trustProxy: true })
+const proxied = {
+  layer: makeTestApp(PhotoStore.layerMemory, {
+    outsideHttp: fakeOutside().layer,
+    inbound: { trustProxy: true },
+    consent: "asked",
+  }),
+}
 const ProxiedServer = HttpRouter.serve(ConnectionRoutes).pipe(
   Layer.provideMerge(BunHttpServer.layer({ port: 0 })),
   Layer.provideMerge(proxied.layer),
 )
 
 it.layer(ProxiedServer, { timeout: 120_000 })("Connection routes behind a trusted proxy", (it) => {
+  it.effect("web chat: no Bot reads a visitor who hasn't allowed its AI company; a yes and a no both count", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const w = yield* botWorld("mention-or-reply")
+      const groups = yield* GroupService
+      const { group, room } = yield* groups.create(w.owner.id, "Desk", "help", [])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      const c = yield* connect(w.owner.id, group.id, room.id, "web-chat")
+      const path = `/api/chat/${c.id}/messages`
+      const company = `owner:${w.owner.id}`
+      expect((yield* call(`/api/chat/${c.id}/bots`)).json).toEqual({
+        bots: [{ name: "Pony", owner: "ann", company, companyName: null }],
+      })
+
+      // An older box doesn't ask: people read it, the Bot doesn't, and only the members are told.
+      const first = yield* post(path, { text: "SECRET hello" }, "text/plain")
+      expect(first.status).toBe(200)
+      const visitor: string = first.json.visitor
+      yield* post(path, { text: "SECRET no", visitor, allow: [] })
+      const notices = yield* waitFor(
+        sql<{ visibility: string }>`
+          SELECT visibility FROM messages WHERE conversation_id = ${room.conversationId} AND ref LIKE 'bot-consent:x%'`,
+        (r) => r.length > 0,
+      )
+      expect(notices).toEqual([{ visibility: "internal" }])
+      expect((yield* call(`${path}?visitor=${visitor}`)).json.messages).toHaveLength(2)
+      expect(w.fake.starts()).toEqual([])
+
+      yield* post(path, { text: "now you may", visitor, allow: [company] })
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(w.fake.starts()[0]!.text).toContain("now you may")
+    }),
+  )
   it.effect("trustProxy: the web chat limit is per forwarded client IP", () =>
     Effect.gen(function* () {
       const {
