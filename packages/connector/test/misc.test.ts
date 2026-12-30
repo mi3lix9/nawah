@@ -10,7 +10,7 @@ import { DiscoverError, findT3 } from "../src/discover.ts"
 import { keepLinked, tagsThreads } from "../src/nawah.ts"
 import { launchdPlist, systemdUnit } from "../src/service.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
-import { CONNECTOR_TOKEN, FakeT3State, freePort, launch, t3Server } from "./fakes.ts"
+import { CONNECTOR_TOKEN, FakeT3State, freePort, launch, T3_TOKEN, t3Server } from "./fakes.ts"
 
 const tmp = () => Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
 
@@ -98,6 +98,31 @@ describe("a corrupt config file", () => {
       )
       expect(exists).toBe(false)
     }),
+  )
+})
+
+describe("forget", () => {
+  it.live("takes Nawah's MCP server out of T3 before it revokes the session, and leaves the others", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = new FakeT3State()
+        Object.assign(state.mcpServers, { nawah_0a1b2c3d4e5f: {}, mine: {} })
+        const port = freePort()
+        const scope = yield* launch(t3Server(state, port))
+        yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+        const path = join(yield* tmp(), "connector.json")
+        const link = { nawahUrl: "http://n", connectorToken: "c", t3Url: `http://127.0.0.1:${port}`, t3Token: T3_TOKEN }
+        yield* saveConfig({ ...link, t3SessionId: "s", mcpServer: "nawah_0a1b2c3d4e5f" }, path)
+        let atRevoke: Array<string> = []
+        yield* Effect.acquireUseRelease(
+          Effect.sync(() => void (process.env.NAWAH_CONNECTOR_CONFIG = path)),
+          () => forgetLink(() => Effect.sync(() => void (atRevoke = Object.keys(state.mcpServers)))),
+          () => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG),
+        )
+        expect(atRevoke).toEqual(["mine"])
+        expect(Option.isNone(yield* loadConfig(path))).toBe(true)
+      }),
+    ),
   )
 })
 

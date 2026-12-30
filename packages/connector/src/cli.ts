@@ -100,6 +100,19 @@ export const turnOnT3Hiding = Effect.gen(function* () {
   )
 })
 
+/** Takes Nawah's MCP server out of T3 again when the link ends. Never stops the caller. */
+const unregisterMcpServer = (name: string) =>
+  Effect.gen(function* () {
+    yield* (yield* T3Client).setMcpServers({ [name]: null })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() =>
+      Console.log(
+        `Could not remove the MCP server "${name}" from T3; it does nothing now, remove it in T3's settings.`,
+      ),
+    ),
+  )
+
 /** The path T3 and the service get for this script (`stableScript`). */
 const scriptToKeep = Effect.tryPromise({
   try: () => stableScript(),
@@ -128,7 +141,7 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
       })
       if (config.t3HidingOn !== true && tagsThreads(t3Version) && (yield* turnOnT3Hiding))
         yield* saveConfig({ ...config, mcpServer: name, t3HidingOn: true }).pipe(Effect.ignore)
-      return yield* keepLinked(
+      const end = yield* keepLinked(
         {
           nawahUrl: config.nawahUrl,
           connectorToken: config.connectorToken,
@@ -139,6 +152,8 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
         },
         Console.log,
       )
+      yield* unregisterMcpServer(name)
+      return end
     }).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token, threadSend: threadSendViaCli })))
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
@@ -324,6 +339,11 @@ export const forgetLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
     // A config that cannot be read has no session id to revoke, but must still be deletable.
     const config = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
+    // Before the revoke: it needs the session.
+    if (Option.isSome(config) && config.value.mcpServer !== undefined)
+      yield* unregisterMcpServer(config.value.mcpServer).pipe(
+        Effect.provide(T3Client.layer({ url: t3UrlOf(config.value), token: config.value.t3Token })),
+      )
     if (Option.isSome(config) && config.value.t3SessionId !== undefined) {
       yield* revoke(config.value.t3SessionId).pipe(
         Effect.tap(() => Console.log("Revoked the T3 session.")),
