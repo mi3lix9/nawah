@@ -12,6 +12,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { Privacy } from "./Privacy.ts"
 
@@ -81,6 +82,7 @@ export class BotAccess extends Context.Service<
         where: BotPlace,
         groupId: string | null,
       ) {
+        const t = yield* now
         const [bot] = yield* sql<{
           ownerId: string
           useAccess: UseAccess
@@ -92,8 +94,8 @@ export class BotAccess extends Context.Service<
         }>`
           SELECT b.owner_id, COALESCE(p.use_access, b.use_access) AS use_access, b.chat_access, b.guest_access, b.kind,
                  b.home_group_id,
-                 ${workspace.isMember(sql`b.owner_id`)}
-                   AND ${personId.startsWith("p_") ? workspace.isMember(sql`${personId}`) : sql`TRUE`} AS allowed
+                 ${workspace.mayAct(sql`b.owner_id`, t)}
+                   AND ${personId.startsWith("p_") ? workspace.mayAct(sql`${personId}`, t) : sql`TRUE`} AS allowed
           FROM bots b LEFT JOIN bot_places p ON p.bot_id = b.id AND p.group_id = ${groupId}
           WHERE b.id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })

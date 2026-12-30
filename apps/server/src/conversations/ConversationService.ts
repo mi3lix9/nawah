@@ -26,6 +26,7 @@ import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows
 import { accessToConversation } from "../channels/shared.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Privacy } from "../permissions/Privacy.ts"
+import { notWithheld } from "../reports/withheld.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, dedupe, newId, now } from "../util.ts"
 
@@ -424,6 +425,7 @@ export class ConversationService extends Context.Service<
             SELECT * FROM messages x WHERE x.conversation_id = c.id AND (x.thread_root_id IS NULL OR x.also_sent_to_room)
               AND (x.deleted_at IS NULL OR x.reply_count > 0)
               AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = ${me} AND mh.message_id = x.id)
+              AND ${notWithheld(sql, sql`x.id`, sql`x.author_id`, me)}
             ORDER BY x.seq DESC LIMIT 1
           ) m WHERE ${sql.in("c.id", ids)}`
         const lastMessages = new Map(

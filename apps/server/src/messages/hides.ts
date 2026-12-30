@@ -1,13 +1,15 @@
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { notWithheld, withheldAmong } from "../reports/withheld.ts"
 
 // "Delete only for me" (`message_hides`): what every read for one person leaves out, and how a message that points at a
 // hidden one looks to them.
 
-/** `m` isn't hidden for `me`. For a query with `messages m`. */
+/** `m` isn't hidden for `me`, by them or by a report. For a query with `messages m`. */
 export const notHidden = (sql: SqlClient.SqlClient, me: string) =>
-  sql`NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = ${me} AND mh.message_id = m.id)`
+  sql`(NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = ${me} AND mh.message_id = m.id)
+    AND ${notWithheld(sql, sql`m.id`, sql`m.author_id`, me)})`
 
 /** The main flow of `conversations c` has something unread for `participants p`, other than what they hid. */
 export const unreadMain = (sql: SqlClient.SqlClient) => sql`(c.last_main_seq > p.last_read_seq AND (
@@ -130,12 +132,33 @@ export const withoutHidden = Effect.fnUntraced(function* (
   return hidden ? messages.map((m) => without(m, hidden)) : [...messages]
 })
 
+/** The same for a Channel's posts and comments, which people hide only by reporting them, and for a Bot. */
+export const withoutWithheld = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  viewer: string,
+  messages: ReadonlyArray<Message>,
+  authors: ReadonlyArray<string>,
+) {
+  const withheld = yield* withheldAmong(sql, [...new Set(messages.flatMap((m) => [m.id as string, ...shownIn(m)]))])
+  if (withheld.size === 0) return [...messages]
+  return messages.map((m, i) =>
+    withheld.has(m.id) && authors[i] !== viewer
+      ? tombstone(m, m.createdAt)
+      : m.replyTo?.authorId === viewer
+        ? m
+        : without(m, { ids: withheld, replies: new Map() }),
+  )
+})
+
 /** Who of `persons` still gets a change of `m`, and as what: nothing for whoever hid it. Almost always one group. */
 export const perViewer = Effect.fnUntraced(function* <P extends string>(
   sql: SqlClient.SqlClient,
   persons: ReadonlyArray<P>,
-  m: Message,
+  message: Message,
 ) {
+  const withheld = yield* withheldAmong(sql, [message.id, ...shownIn(message)])
+  if (withheld.has(message.id)) return [{ persons: persons.filter((p) => p === (message.authorId as string)), message }]
+  const m = withheld.size > 0 ? without(message, { ids: withheld, replies: new Map() }) : message
   const hidden = yield* hiddenOf(sql, [m.id, ...shownIn(m)], m.replyCount > 0 ? [m.id] : [], null)
   if (hidden.size === 0) return [{ persons, message: m }]
   return [

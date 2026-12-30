@@ -5,6 +5,7 @@ import {
   NotFound,
   Unauthenticated,
   type GroupMember,
+  type MyDecision,
   type PersonId,
   type SessionId,
   type SessionInfo,
@@ -33,6 +34,8 @@ export class Taken extends Data.TaggedError("Taken")<{ readonly field: "email" |
 export class Refused extends Data.TaggedError("Refused")<{
   readonly field?: "inviteCode" | "emailCode" | "email" | "setupCode" | "displayName" | "handle"
   readonly message: string
+  /** Why, for someone banned whose password was right: they can appeal it. */
+  readonly ban?: MyDecision
 }> {}
 
 /** Whose password was just checked or set: `startSession` refuses it if the password changed since. */

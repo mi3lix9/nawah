@@ -15,7 +15,7 @@ export class PushQueue extends Context.Service<
   {
     /** A new message. Only what people and Bots say counts. */
     message(id: MessageId, kind: string): Effect.Effect<void>
-    /** New Inbox items: the approvals. Mentions and replies come with their message. */
+    /** New Inbox items: the approvals, and words about reports and decisions. Mentions and replies come with their message. */
     inbox(items: ReadonlyArray<InboxItem>): Effect.Effect<void>
   }
 >()("@nawah/server/push/PushQueue") {
@@ -36,7 +36,7 @@ export class PushQueue extends Context.Service<
         inbox: (items) =>
           on
             ? Effect.forEach(
-                items.filter((i) => i.kind === "approval"),
+                items.filter((i) => i.kind === "approval" || i.notice !== null),
                 (i) => add(null, i.id),
                 { discard: true },
               )

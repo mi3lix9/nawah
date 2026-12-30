@@ -95,6 +95,7 @@ const select = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, which: Sta
       AND NOT EXISTS (SELECT 1 FROM push_settings s WHERE s.person_id = p.member_id AND NOT s.enabled)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = p.member_id AND b.blocked_id = m.author_id)
       AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = p.member_id AND mh.message_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM withheld wh WHERE wh.item_id = m.id)
       AND ${which}`
   return rows.map((r): Standing => {
     const mutes: Array<Mute> = []

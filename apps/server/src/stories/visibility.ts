@@ -1,5 +1,6 @@
 import { storyOwnerKey, type StoryOwner } from "@nawah/contracts"
 import type { SqlClient, Statement } from "effect/sql"
+import { notWithheld } from "../reports/withheld.ts"
 
 /** A story row as the queries below read it (alias `s`). */
 export interface StoryRow {
@@ -49,16 +50,20 @@ export const storyShown = (sql: SqlClient.SqlClient, t: number) =>
  * the poster always; otherwise no block either way, and then a Group story goes to every member, a person's
  * story by audience (contacts minus `except`, the poster's Close friends now, selected, or a Group both share).
  * `viewer` is a person id or an SQL expression of one. `groupShown` is `Workspace.groupShown`: a story of a Group the
- * workspace hides is hidden from everyone.
+ * workspace hides is hidden from everyone. One that a report hides is its poster's alone; whoever reported it doesn't see it again.
  */
 export const storyVisible = (
   sql: SqlClient.SqlClient,
   viewer: string | Statement.Fragment,
   groupShown: (groupId: Statement.Fragment) => Statement.Fragment,
-) => sql`((s.owner_kind <> 'group' OR ${groupShown(sql`s.owner_id`)}) AND (
+) => sql`((s.owner_kind <> 'group' OR ${groupShown(sql`s.owner_id`)})
+  AND ${notWithheld(sql, sql`s.id`, sql`s.author_id`, viewer)} AND (
   s.author_id = ${viewer}
   OR (
     NOT EXISTS (
+      SELECT 1 FROM report_cases rc JOIN reports rp ON rp.case_id = rc.id
+      WHERE rc.kind = 'story' AND rc.target_id = s.id AND rp.reporter_id = ${viewer})
+    AND NOT EXISTS (
       SELECT 1 FROM blocks b
       WHERE (b.person_id = ${viewer} AND b.blocked_id = s.author_id)
          OR (b.person_id = s.author_id AND b.blocked_id = ${viewer}))

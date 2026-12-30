@@ -29,6 +29,7 @@ import { SqlClient } from "effect/sql"
 import { MediaStore } from "../media/MediaStore.ts"
 import { holdMedia, trashUnusedMedia } from "../media/trash.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
+import { onlyEvidence } from "../reports/files.ts"
 import { asPerson, dedupe, newId, now } from "../util.ts"
 import { checkStickerFile } from "./file.ts"
 import {
@@ -114,6 +115,8 @@ export class StickerService extends Context.Service<
       packIds: ReadonlyArray<StickerPackId>,
     ): Effect.Effect<StickerCopies, NotFound | Forbidden | Invalid>
     save(me: PersonId, stickerId: StickerId, saved: boolean): Effect.Effect<StickerLibrary, Forbidden | Invalid>
+    /** For a decision about a report: out of its pack, or back in it. Whether that is allowed was asked. */
+    setRemoved(id: string, removed: boolean): Effect.Effect<void>
     /** `stickers.changes`: an element each time my library may have changed. */
     changes(me: PersonId): Stream.Stream<"changed">
     /** The person joined or left the Group: they are told, if it has packs. */
@@ -418,8 +421,10 @@ export class StickerService extends Context.Service<
           durationMs: number | null
           storageKey: string
         }>`
-          SELECT content_type, size, width, height, duration_ms, storage_key FROM media
-          WHERE id = ${id} AND uploader_id = ${me} AND source_url_hash IS NULL`.pipe(Effect.orDie)
+          SELECT content_type, size, width, height, duration_ms, storage_key FROM media m
+          WHERE id = ${id} AND uploader_id = ${me} AND source_url_hash IS NULL AND NOT ${onlyEvidence(sql)}`.pipe(
+          Effect.orDie,
+        )
         if (!media) return yield* new NotFound({ what: "media", id })
         return media
       })
@@ -680,6 +685,16 @@ export class StickerService extends Context.Service<
         yield* tell(me, [packId])
       })
 
+      const setRemoved = Effect.fn("StickerService.setRemoved")(function* (id: string, removed: boolean) {
+        const t = removed ? yield* now : null
+        const rows = yield* sql<{ packId: string }>`
+          UPDATE stickers SET deleted_at = ${t}::float8 WHERE id = ${id} RETURNING pack_id`.pipe(Effect.orDie)
+        yield* tell(
+          null,
+          rows.map((r) => r.packId),
+        )
+      })
+
       const reorder = Effect.fn("StickerService.reorder")(function* (
         me: PersonId,
         packId: StickerPackId,
@@ -756,6 +771,7 @@ export class StickerService extends Context.Service<
         reorder,
         copy,
         save,
+        setRemoved,
         changes,
         memberMoved,
         groupMoved,

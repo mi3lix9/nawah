@@ -54,6 +54,7 @@ const Server = Layer.unwrap(
           resendApiKey: config.resendApiKey,
           templates: config.templates,
           owner: config.owner,
+          banSecret: config.banSecret,
           push: yield* pushKeys,
           inbound: {
             trustProxy: config.trustProxy,

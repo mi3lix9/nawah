@@ -48,7 +48,7 @@ export const claimDue = Effect.fn("AutomationScheduler.claimDue")(function* () {
       }>`
         SELECT id, bot_id, when_json::text AS when_json, active_hours::text AS active_hours, time_zone, next_at, silent_streak
         FROM automations WHERE enabled AND next_at IS NOT NULL AND next_at <= ${t}
-          AND ${workspace.isMember(sql`(SELECT b.owner_id FROM bots b WHERE b.id = automations.bot_id)`)}
+          AND ${workspace.mayAct(sql`(SELECT b.owner_id FROM bots b WHERE b.id = automations.bot_id)`, t)}
         ORDER BY next_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED`
       let queued = 0
       for (const a of due) {

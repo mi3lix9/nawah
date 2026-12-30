@@ -45,12 +45,22 @@ export const publishInConversation = Effect.fnUntraced(function* (
   conversationId: string,
   participants: Effect.Effect<ReadonlyArray<PersonId>>,
   message: Message,
+  /** Not told: a report hid or showed something of theirs, and they are not to know (reports/ItemVisibility.ts). */
+  except: string | null = null,
 ) {
   const channelId = yield* channelOfConversation(sql, conversationId).pipe(Effect.orDie)
-  if (channelId === null) return yield* publishMessage(sql, events, yield* participants, message)
+  if (channelId === null)
+    return yield* publishMessage(
+      sql,
+      events,
+      (yield* participants).filter((p) => p !== except),
+      message,
+    )
   const audience = yield* audienceOf(sql, channelId).pipe(Effect.orDie)
   const topic = yield* topicOfMessage(sql, message).pipe(Effect.orDie)
-  const eligible = audience.people.filter((p) => p.topics === null || (topic !== null && p.topics.includes(topic)))
+  const eligible = audience.people.filter(
+    (p) => p.person !== except && (p.topics === null || (topic !== null && p.topics.includes(topic))),
+  )
   const [row] =
     yield* sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${message.id}`.pipe(
       Effect.orDie,

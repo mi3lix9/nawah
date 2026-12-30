@@ -1,4 +1,6 @@
 import {
+  BannedAnswer,
+  BannedAppeal,
   DisplayName,
   Email,
   EmailCodeRequest,
@@ -15,6 +17,8 @@ import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { clientIp } from "../connections/http.ts"
 import { InboundSettings } from "../connections/InboundSettings.ts"
+import { ReportService } from "../reports/ReportService.ts"
+import { banOf } from "../reports/rows.ts"
 import { deviceLabel } from "../util.ts"
 import { Admission } from "./Admission.ts"
 import { AuthService, normalEmail, type Refused } from "./AuthService.ts"
@@ -24,7 +28,12 @@ import { EmailCodes } from "./EmailCodes.ts"
 const fail = (status: number, error: string, message: string, field?: string) =>
   HttpServerResponse.jsonUnsafe({ error, message, ...(field ? { field } : {}) }, { status })
 
-const refused = (e: Refused) => Effect.succeed(fail(403, "Forbidden", e.message, e.field))
+const refused = (e: Refused) =>
+  Effect.succeed(
+    e.ban
+      ? HttpServerResponse.jsonUnsafe({ error: "Forbidden", message: e.message, ban: e.ban }, { status: 403 })
+      : fail(403, "Forbidden", e.message, e.field),
+  )
 
 /** A form sends every field: codes trimmed, blank ones left out. */
 const trimCodes = (raw: unknown) => {
@@ -159,6 +168,28 @@ const resetPassword = Effect.gen(function* () {
   }),
 )
 
+/** `POST /api/auth/appeal`: the one appeal of someone banned, who has no session to make it with. */
+const appeal = Effect.gen(function* () {
+  const auth = yield* AuthService
+  const reports = yield* ReportService
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const req = Schema.decodeUnknownOption(BannedAppeal)(yield* request.json.pipe(Effect.orElseSucceed(() => null)))
+  if (req._tag === "None") return fail(400, "Invalid", "Write why the decision is wrong.")
+  const { personId } = yield* auth.verifyPassword(req.value.email, req.value.password)
+  const ban = yield* banOf(personId)
+  // Not banned (any more): they can sign in.
+  if (ban === null) return yield* HttpServerResponse.schemaJson(BannedAnswer)({ ban: null })
+  return yield* HttpServerResponse.schemaJson(BannedAnswer)({
+    ban: yield* reports.appeal(personId, ban.id, req.value.text),
+  })
+}).pipe(
+  Effect.catchTags({
+    Unauthenticated: () => Effect.succeed(fail(401, "Unauthenticated", "Wrong email or password")),
+    Forbidden: (e) => Effect.succeed(fail(403, "Forbidden", e.message)),
+    NotFound: () => Effect.succeed(fail(404, "NotFound", "This can't be appealed any more")),
+  }),
+)
+
 const signOut = Effect.gen(function* () {
   const auth = yield* AuthService
   const token = yield* bearer
@@ -178,6 +209,7 @@ const wsTicket = Effect.gen(function* () {
 export const AuthRoutes = Layer.mergeAll(
   HttpRouter.add("POST", "/api/auth/sign-up", signUp),
   HttpRouter.add("POST", "/api/auth/sign-in", signIn),
+  HttpRouter.add("POST", "/api/auth/appeal", appeal),
   HttpRouter.add("POST", "/api/auth/sign-out", signOut),
   HttpRouter.add("POST", "/api/auth/ws-ticket", wsTicket),
   HttpRouter.add("POST", "/api/auth/email-code", emailCode),

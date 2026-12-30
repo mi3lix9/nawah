@@ -40,6 +40,7 @@ import { loadBots } from "../bots/rows.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { dieCluster } from "../cluster.ts"
+import { now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
@@ -111,12 +112,13 @@ export const botHandlers = Effect.gen(function* () {
         // the `guest` place, as one query (my own Bots; no block either way; a person grant, else a Group grant, else the
         // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`; only an "everywhere" Bot
         // has guest mode at all, for its owner too).
+        const t = yield* now
         const found = yield* sql<{ id: string }>`
           SELECT b.id FROM bots b JOIN accounts a ON a.id = b.id
           WHERE (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
             AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
             AND b.kind = 'everywhere'
-            AND ${workspace.isMember(sql`b.owner_id`)}
+            AND ${workspace.mayAct(sql`b.owner_id`, t)}
             AND (b.owner_id = ${me} OR (
               NOT EXISTS (SELECT 1 FROM blocks k
                 WHERE (k.person_id = b.owner_id AND k.blocked_id = ${me}) OR (k.person_id = ${me} AND k.blocked_id = b.owner_id))

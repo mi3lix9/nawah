@@ -74,7 +74,8 @@ export const purgeGroups = Effect.fn("purgeGroups")(function* () {
   const cutoff = (yield* now) - DELETED_GROUP_MS
   const due = yield* sql<{ id: GroupId }>`
     SELECT deleted_group_id AS id FROM deleted_groups
-    WHERE deleted_at <= ${cutoff} AND deleted_group_id IS DISTINCT FROM ${home}::text ORDER BY deleted_at`
+    -- One closed by a decision waits until its report goes (ReportKeeper): an appeal can still open it.
+    WHERE deleted_at <= ${cutoff} AND decision_id IS NULL AND deleted_group_id IS DISTINCT FROM ${home}::text ORDER BY deleted_at`
   let gone = 0
   for (const { id } of due) {
     const done = yield* purgeGroup(id, cutoff).pipe(

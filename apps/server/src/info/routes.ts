@@ -13,9 +13,18 @@ export const InfoRoutes = Layer.unwrap(
     const { rules } = yield* OwnerSettingsRef
     const workspace = yield* Workspace
     const { about } = yield* Policies
-    const info = Effect.flatMap(workspace.needsSetup, (needsSetup) =>
-      HttpServerResponse.schemaJson(ServerInfo)({ app: "nawah", name: serverName, rules, needsSetup, ...about }),
-    ).pipe(Effect.orDie)
+    const info = Effect.gen(function* () {
+      const needsSetup = yield* workspace.needsSetup
+      const safety = about.safety && (yield* workspace.ownerId) !== null
+      return yield* HttpServerResponse.schemaJson(ServerInfo)({
+        app: "nawah",
+        name: serverName,
+        rules,
+        needsSetup,
+        ...about,
+        safety,
+      })
+    }).pipe(Effect.orDie)
     return HttpRouter.add("GET", "/api/info", info)
   }),
 )

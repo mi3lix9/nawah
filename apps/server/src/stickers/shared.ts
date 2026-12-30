@@ -80,7 +80,7 @@ export const visibleStickers = Effect.fnUntraced(function* (
   if (ids.length === 0) return new Map<string, Sticker>()
   const rows = yield* sql<StickerRow>`
     SELECT ${sql.unsafe(STICKER_COLUMNS)} FROM stickers s JOIN sticker_packs p ON p.id = s.pack_id
-    WHERE ${sql.in("s.id", dedupe(ids))} AND (
+    WHERE ${sql.in("s.id", dedupe(ids))} AND NOT EXISTS (SELECT 1 FROM withheld wh WHERE wh.item_id = s.id) AND (
       (s.deleted_at IS NULL AND ${packLive(sql)} AND (
         p.owner_id = ${viewer} OR p.share = 'link'
         OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = p.group_id AND gm.member_id = ${viewer})))

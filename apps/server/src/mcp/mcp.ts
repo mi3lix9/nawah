@@ -133,7 +133,7 @@ const botThread = Effect.fn("BotMcp.botThread")(function* (
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
     WHERE ${which(sql)} AND t.connector_id = ${connectorId}
-      AND ${workspace.isMember(sql`b.owner_id`)}
+      AND ${workspace.mayAct(sql`b.owner_id`, yield* now)}
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )

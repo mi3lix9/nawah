@@ -16,6 +16,8 @@ export const unusedMedia = (sql: SqlClient.SqlClient, t: number) => sql`(
   AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
   AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id)
   AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.sound_media_id = m.id)
+  -- The evidence of a report, for as long as the report is kept.
+  AND NOT EXISTS (SELECT 1 FROM report_files r WHERE r.media_id = m.id)
   AND NOT EXISTS (SELECT 1 FROM pending p WHERE strpos(p.action, m.id) > 0))`
 
 /** What open Approvals will do: the CTE `pending` that `unusedMedia` reads. */

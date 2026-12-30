@@ -54,6 +54,8 @@ import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageFiles, fetchPageImages, pageFileUrls, pageImageUrls } from "../media/pageImages.ts"
 import { dropMessageFiles, heldMedia, holdMedia, trashUnusedMedia } from "../media/trash.ts"
+import { onlyEvidence } from "../reports/files.ts"
+import { requireShown } from "../reports/withheld.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { WordFilter } from "../safety/WordFilter.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
@@ -184,6 +186,8 @@ export class MessageService extends Context.Service<
       itemId: LocalId,
       done: boolean,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** Deletes a message whatever its place says about who may: for a decision about a report. Gone already is fine. */
+    removeReported(messageId: MessageId): Effect.Effect<void>
     delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
     /** Takes one item out of the author's album; the last one deletes the message. */
     deleteItem(
@@ -522,7 +526,8 @@ export class MessageService extends Context.Service<
           return yield* new Invalid({ message: "The same file is in the album twice" })
         const uploaded = new Set(content.items.flatMap((i) => (i._tag === "upload" ? [i.mediaId as string] : [])))
         const rows = yield* sql<MediaRow & { uploaderId: string }>`
-          SELECT uploader_id, ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE ${sql.in("id", ids)}`.pipe(Effect.orDie)
+          SELECT uploader_id, ${sql.unsafe(MEDIA_COLUMNS)} FROM media m
+          WHERE ${sql.in("id", ids)} AND NOT ${onlyEvidence(sql)}`.pipe(Effect.orDie)
         const byMedia = new Map(rows.map((r) => [r.id, r]))
         for (const id of ids) {
           const m = byMedia.get(id)
@@ -991,6 +996,7 @@ export class MessageService extends Context.Service<
           Effect.gen(function* () {
             const row = yield* byId(id).pipe(Effect.catchTag("SqlError", Effect.die))
             yield* conversations.require(row.conversationId as ConversationId, me)
+            yield* requireShown(sql, row, me)
             if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
             if ((row.kind !== "text" && row.kind !== "bot-reply") || row.streaming)
               return yield* new Invalid({ message: "This message can't be forwarded" })
@@ -1083,6 +1089,7 @@ export class MessageService extends Context.Service<
       const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {
         const row = yield* byId(messageId).pipe(Effect.catchTag("SqlError", Effect.die))
         const ctx = yield* conversations.require(row.conversationId as ConversationId, actor)
+        yield* requireShown(sql, row, actor)
         return { row, ...ctx }
       })
 
@@ -1159,7 +1166,15 @@ export class MessageService extends Context.Service<
             return yield* new Forbidden({ message: "Only the author can delete a message here" })
           yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "ManageMessages")
         }
+        yield* erase(row, conversation.kind === "channel")
+        if (conversation.request?.from === actor)
+          yield* conversations.withdrawRequest(actor, row.conversationId as ConversationId)
+      })
+
+      /** Deletes the message for everyone. Whether that is allowed was asked. */
+      const erase = Effect.fnUntraced(function* (row: MessageRow, inChannel: boolean) {
         if (row.deletedAt !== null) return
+        const messageId = row.id as MessageId
         const t = yield* now
         yield* sql
           .withTransaction(
@@ -1183,8 +1198,18 @@ export class MessageService extends Context.Service<
         yield* publishQuoting(conversationId, messageId)
         if (row.threadRootId !== null)
           yield* publishMessage(conversationId, yield* view(row.threadRootId).pipe(Effect.orDie))
-        if (conversation.kind === "channel") yield* channels.changed(conversationId, row.threadRootId === null)
-        if (conversation.request?.from === actor) yield* conversations.withdrawRequest(actor, conversationId)
+        if (inChannel) yield* channels.changed(conversationId, row.threadRootId === null)
+      })
+
+      const removeReported = Effect.fn("MessageService.removeReported")(function* (messageId: MessageId) {
+        const row = yield* byId(messageId).pipe(
+          Effect.catchTags({ SqlError: Effect.die, NotFound: () => Effect.succeed(null) }),
+        )
+        if (row === null) return
+        const [c] = yield* sql<{ kind: string }>`SELECT kind FROM conversations WHERE id = ${row.conversationId}`.pipe(
+          Effect.orDie,
+        )
+        yield* erase(row, c?.kind === "channel")
       })
 
       const deleteItem = Effect.fn("MessageService.deleteItem")(
@@ -1475,6 +1500,7 @@ export class MessageService extends Context.Service<
         const { conversation } = yield* conversations
           .require(row.conversationId as ConversationId, actor)
           .pipe(Effect.catchTag("Forbidden", () => Effect.fail(new NotFound({ what: "message", id: messageId }))))
+        yield* requireShown(sql, row, actor)
         yield* acceptedFirst(conversation, actor)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
         const content = row.content
@@ -1707,6 +1733,7 @@ export class MessageService extends Context.Service<
         closePoll,
         mark,
         delete: del,
+        removeReported,
         deleteItem,
         shared,
         react,

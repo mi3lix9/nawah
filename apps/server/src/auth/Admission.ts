@@ -15,6 +15,8 @@ import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { Policies } from "../policies/Policies.ts"
+import { BanSecret, isEmailBanned } from "../reports/bans.ts"
+import { banOf } from "../reports/rows.ts"
 import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { AuthService, normalEmail, Refused, type Taken } from "./AuthService.ts"
@@ -29,6 +31,8 @@ const colleaguesOnly = new Refused({
   field: "inviteCode",
   message: "This invite is only for people in the company. Ask an admin for an invite link.",
 })
+/** Doesn't say why: whoever types somebody else's email would learn that they were banned. */
+const emailRefused = new Refused({ field: "email", message: "This email can't be used to sign up here." })
 const NOT_IN_WORKSPACE = "You're not in this workspace. Ask an admin for an invite link."
 const badInvite = new Refused({ field: "inviteCode", message: "This invite doesn't work. Ask for a new one." })
 const badEmailCode = new Refused({
@@ -79,6 +83,18 @@ export class Admission extends Context.Service<
       const policies = yield* Policies
       const { rules, serverName } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
+
+      const banSecret = yield* BanSecret
+
+      /** Once their password or email code was right: a banned person hears why, and gets no further. */
+      const refuseBanned = Effect.fnUntraced(function* (personId: PersonId) {
+        const ban = yield* banOf(personId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        if (ban)
+          return yield* new Refused({
+            message: `Your account is banned from this server. ${ban.reason ?? "It broke the server's rules."}`,
+            ban,
+          })
+      })
 
       const rightSetupCode = (code: string | undefined) =>
         code === undefined ? Effect.succeed(false) : space.checkSetupCode(code)
@@ -174,6 +190,13 @@ export class Admission extends Context.Service<
         if (policies.version !== null && req.agreed?.version !== policies.version)
           return yield* req.agreed === undefined ? mustAgree : policiesChanged
         const way = yield* wayIn(req)
+        if (
+          yield* isEmailBanned(req.email).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(BanSecret, banSecret),
+          )
+        )
+          return yield* emailRefused
         for (const field of ["displayName", "handle"] as const)
           if (yield* filter.breaks([req[field]]))
             return yield* new Refused({ field, message: FAILURES["against-rules"] })
@@ -209,6 +232,7 @@ export class Admission extends Context.Service<
         device: string | null = null,
       ) {
         const who = yield* auth.verifyPassword(req.email, req.password)
+        yield* refuseBanned(who.personId)
         if (yield* rightSetupCode(req.setupCode))
           yield* sql.withTransaction(claim(who.personId)).pipe(Effect.catchTag("SqlError", Effect.die))
         else if (!(yield* space.allowed(who.personId))) yield* comeBack(who.personId, req.inviteCode)
@@ -222,6 +246,7 @@ export class Admission extends Context.Service<
         const email = normalEmail(req.email)
         if (!(yield* codes.check(email, "reset", req.code))) return yield* badEmailCode
         const who = yield* auth.resetPassword(email, req.password, spendEmailCode(email, "reset", req.code))
+        yield* refuseBanned(who.personId)
         if (!(yield* space.allowed(who.personId))) return yield* new Refused({ message: NOT_IN_WORKSPACE })
         return yield* auth.startSession(who, device)
       })

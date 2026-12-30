@@ -5,6 +5,8 @@ import { AuthService } from "../auth/AuthService.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { liveConnector, resolveThread } from "../mcp/mcp.ts"
 import { T3_THREAD_HEADER } from "../mcp/routes.ts"
+import { asPerson } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { MediaService } from "./MediaService.ts"
 
 class TooBig extends Data.TaggedError("TooBig") {}
@@ -54,6 +56,8 @@ const upload = (maxFileMb: number) => {
     const media = yield* MediaService
     const member = yield* caller
     if (member === null) return HttpServerResponse.empty({ status: 401 })
+    // A Bot's owner was asked by `resolveThread`.
+    if (member.startsWith("p_")) yield* (yield* Workspace).requireActs(asPerson(member))
     // Refused before a byte is read: a stranger's body is never read, and the size and rate come first.
     if (Number(request.headers["content-length"] ?? 0) > maxBytes) return tooBig
     yield* media.admit(member)
@@ -81,6 +85,7 @@ const upload = (maxFileMb: number) => {
     Effect.catchTags({
       TooBig: () => Effect.succeed(tooBig),
       Invalid: (e) => Effect.succeed(fail(400, e.message)),
+      Forbidden: (e) => Effect.succeed(fail(403, e.message)),
       RateLimited: (e) =>
         Effect.succeed(
           fail(429, "Too many uploads, wait a moment", { "retry-after": String(Math.ceil(e.retryAfterMs / 1000)) }),

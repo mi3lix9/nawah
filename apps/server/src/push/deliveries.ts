@@ -8,9 +8,12 @@ export const NOTIFY_AFTER_MS = 5_000
 /** Each new message lets the notification wait NOTIFY_AFTER_MS again, but never longer than this from the first one. */
 export const MAX_WAIT_MS = 30_000
 
+/** `report`: a word about a report or a decision, which an app gets as a plain one. */
+export type DeliveryReason = PushReason | "report"
+
 export interface NewDelivery {
   readonly personId: string
-  readonly reason: PushReason
+  readonly reason: DeliveryReason
 }
 
 /** The newest messages a row keeps. More than anyone gets in seconds; it bounds a long retry in a busy Room. */

@@ -24,6 +24,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupNotices } from "../groups/GroupNotices.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
+import { requireShown } from "../reports/withheld.ts"
 import { asMember, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { contentSummary } from "./content.ts"
@@ -161,6 +162,7 @@ export class PinService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${messageId}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "message", id: messageId })
         const c = yield* access(actor, row.conversationId)
+        yield* requireShown(sql, row, actor)
         const conversationId = row.conversationId as ConversationId
         const flow = row.threadRootId as Flow
         const done = () => list(actor, conversationId, flow)

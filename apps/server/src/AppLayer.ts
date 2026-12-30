@@ -79,6 +79,13 @@ import { PushQueue } from "./push/PushQueue.ts"
 import { PushWorker } from "./push/PushWorker.ts"
 import { type PushKeys, PushKeysRef, PUSH_OFF } from "./push/settings.ts"
 import { WordFilter } from "./safety/WordFilter.ts"
+import { BanSecret } from "./reports/bans.ts"
+import { Decisions } from "./reports/Decisions.ts"
+import { ItemVisibility } from "./reports/ItemVisibility.ts"
+import { ReportKeeper } from "./reports/ReportKeeper.ts"
+import { ReportService } from "./reports/ReportService.ts"
+import { ReportSignals } from "./reports/ReportSignals.ts"
+import { ReportTeller } from "./reports/ReportTeller.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StickerService } from "./stickers/StickerService.ts"
@@ -150,6 +157,8 @@ export const makeAppLayer = <E, R>(
     readonly templates?: Partial<TemplateConfig>
     /** What the server owner set; left out, an open server (specs/server-owner/SPEC.md). */
     readonly owner?: OwnerSettings
+    /** `NAWAH_BAN_SECRET`: keys the hashes of banned emails; left out, one the database keeps. */
+    readonly banSecret?: string | null
     /** Push notifications: the keys (left out, push is off) and the network seam for the push services. */
     readonly push?: PushKeys
     readonly pushHttp?: Layer.Layer<PushHttp>
@@ -247,6 +256,7 @@ export const makeAppLayer = <E, R>(
         // What may notify people is written down with the message (specs/bot-summaries/PUSH.md).
         Layer.provideMerge(PushQueue.layer),
         Layer.provideMerge(Layer.succeed(PushKeysRef, options?.push ?? PUSH_OFF)),
+        Layer.provideMerge(Layer.succeed(BanSecret, options?.banSecret ?? null)),
         Layer.provideMerge(Layer.succeed(OwnerSettingsRef, options?.owner ?? OPEN_SETTINGS)),
       ),
     ),
@@ -265,6 +275,11 @@ export const makeAppLayer = <E, R>(
       ),
     ),
     Layer.provideMerge(db),
+  )
+  // Reports, and who hears of them (specs/safety/REPORTS.md); deciding needs `Sharding`, to stop Bots.
+  const reports = ReportService.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(ReportTeller.layer, ItemVisibility.layer)),
+    Layer.provideMerge(ReportSignals.layer),
   )
   // The hooks start Bot turns, so they need the cluster's `Sharding`, which the next layer provides.
   return Layer.mergeAll(
@@ -286,6 +301,8 @@ export const makeAppLayer = <E, R>(
     PushWorker,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
+    Decisions.layer,
+    ReportKeeper,
     // Polls Telegram for Connections, one poller in the cluster.
     TelegramPoller,
   ).pipe(
@@ -294,6 +311,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(OutsideInbox.layer.pipe(Layer.provide(options?.outsideHooks ?? AutomationOutsideHooks))),
     Layer.provide(BotMessageHooks),
     Layer.provideMerge(clusterLive(options?.shardingConfig)),
+    Layer.provideMerge(reports),
     Layer.provideMerge(services),
   )
 }

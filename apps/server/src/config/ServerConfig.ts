@@ -35,6 +35,11 @@ export const ServerConfig = Effect.gen(function* () {
     Config.withDefault(""),
     Config.map((k) => k.trim() || null),
   )
+  /** Keys the hashes of banned emails; unset, one the database keeps. Changing it lets banned emails sign up again. */
+  const banSecret = yield* Config.String("NAWAH_BAN_SECRET").pipe(
+    Config.withDefault(""),
+    Config.map((k) => k.trim() || null),
+  )
   /** Behind a reverse proxy you run: take the client IP from `x-forwarded-for`. Off, the socket's address. */
   const trustProxy = yield* Config.Boolean("TRUST_PROXY").pipe(Config.withDefault(false))
   /** What the server owner chose (specs/server-owner/SPEC.md): the mode, who gets in, what is on, limits. */
@@ -46,6 +51,7 @@ export const ServerConfig = Effect.gen(function* () {
     owner,
     templates,
     webChatSecret,
+    banSecret,
     trustProxy,
     mediaDir,
     resendApiKey,
