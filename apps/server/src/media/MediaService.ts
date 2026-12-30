@@ -7,6 +7,7 @@ import {
   type PersonId,
   type SessionId,
 } from "@nawah/contracts"
+import { cleanPhoto } from "@nawah/templates"
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
@@ -14,6 +15,7 @@ import { storyShown, storyVisible } from "../stories/visibility.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
+import { cleanVideo } from "./cleanVideo.ts"
 import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
 import { Remote } from "./Remote.ts"
@@ -43,6 +45,20 @@ const kindOf = (contentType: string): Media["kind"] =>
         ? "audio"
         : "file"
 
+/** Types a camera writes and this can take apart; GIF and WebM hold no place (specs/data-cleanup/SPEC.md §4). */
+const CLEANED = /^(image\/(jpeg|png|webp)|video\/(?!webm$|ogg$|x-matroska$).*)$/
+
+/**
+ * A photo or video without where and when it was taken and with what. One that can't be read is stored as it came:
+ * refusing it would lose pictures other apps still show. A file stays byte for byte.
+ */
+const withoutPlace = Effect.fnUntraced(function* (kind: Media["kind"], contentType: string, bytes: Uint8Array) {
+  if ((kind !== "image" && kind !== "video") || !CLEANED.test(contentType)) return bytes
+  const clean = kind === "image" ? (cleanPhoto(bytes, "look")?.bytes ?? null) : cleanVideo(bytes)
+  if (clean === null) yield* Effect.logWarning(`an upload of ${contentType} couldn't be read: its metadata stays in it`)
+  return clean ?? bytes
+})
+
 export interface MediaFile {
   readonly media: MediaRow & { readonly storageKey: string }
   readonly file: StoredFile
@@ -53,7 +69,7 @@ export class MediaService extends Context.Service<
   {
     /** Counts one upload against the member's 30 a minute. */
     admit(memberId: string): Effect.Effect<void, RateLimited>
-    /** Checks and stores uploaded bytes. Invalid when they are empty or aren't what they say they are. */
+    /** Checks and stores uploaded bytes, a photo or video without its hidden metadata. Invalid when they are empty or aren't what they say they are. */
     upload(memberId: string, contentType: string, bytes: Uint8Array, meta: MediaUpload): Effect.Effect<Media, Invalid>
     ticket(personId: PersonId, sessionId: SessionId): Effect.Effect<MediaTicket>
     /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it, or may see a story using it, or it is a link preview's image or a sticker's file or sound), else null. */
@@ -90,27 +106,29 @@ export class MediaService extends Context.Service<
       const upload = Effect.fn("MediaService.upload")(function* (
         memberId: string,
         rawType: string,
-        bytes: Uint8Array,
+        sent: Uint8Array,
         meta: MediaUpload,
       ) {
         const contentType = rawType.split(";")[0]!.trim().toLowerCase() || "application/octet-stream"
         // An image type we can't sniff (svg, bmp, tiff, ...) is only ever a file: stored, and served as a download.
         const sniffable = SNIFFED.has(contentType)
         const kind = contentType.startsWith("image/") && !sniffable ? "file" : (meta.kind ?? kindOf(contentType))
-        if (bytes.length === 0) return yield* new Invalid({ message: "The file is empty" })
+        if (sent.length === 0) return yield* new Invalid({ message: "The file is empty" })
         // The announced type must match the bytes for the images we sniff: the client's word isn't enough.
-        if (sniffable && sniffImage(bytes) !== contentType)
+        if (sniffable && sniffImage(sent) !== contentType)
           return yield* new Invalid({ message: `The file is not a ${contentType} image` })
         const fits = { image: "image/", video: "video/", audio: "audio/", voice: "audio/", file: "" }[kind]
         if (!contentType.startsWith(fits)) return yield* new Invalid({ message: `A ${kind} can't be ${contentType}` })
         if (meta.waveform?.some((v) => v > 31)) return yield* new Invalid({ message: "Waveform levels are 0 to 31" })
+        const bytes = yield* withoutPlace(kind, contentType, sent)
         const id = newId("md")
-        yield* store.put(id, bytes)
+        // The row first: if the store then fails, `MediaSweeper` finds it. A file without a row would stay for ever.
         yield* sql`
           INSERT INTO media (id, uploader_id, kind, content_type, name, size, width, height, duration_ms, waveform, storage_key, created_at)
           VALUES (${id}, ${memberId}, ${kind}, ${contentType}, ${meta.name}, ${bytes.length}, ${meta.width ?? null},
                   ${meta.height ?? null}, ${meta.durationMs ?? null}, ${meta.waveform ? JSON.stringify(meta.waveform) : null}::jsonb,
                   ${id}, ${yield* now})`.pipe(Effect.orDie)
+        yield* store.put(id, bytes)
         return toMedia({
           id,
           kind,
