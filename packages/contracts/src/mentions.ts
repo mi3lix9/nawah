@@ -1,3 +1,5 @@
+import { DELETED_HANDLE } from "./person.ts"
+
 /**
  * Finds `@handle` tokens in a message body. Shared by the server (to resolve
  * mentions) and the web composer (to highlight them), so both agree.
@@ -109,3 +111,42 @@ export const inertImports = (text: string): string =>
       (at, outside: string | undefined, index: number) => (outside !== undefined || index < up ? "@ " : at),
     )
   })
+
+interface Span {
+  readonly start: number
+  readonly end: number
+}
+/** A text with what stands in it. */
+export interface Mentioned<M extends Span & { readonly memberId: string }, S extends Span> {
+  readonly body: string
+  readonly mentions: ReadonlyArray<M>
+  readonly stickers: ReadonlyArray<S>
+}
+
+/**
+ * A text of somebody else that mentions `personId`, whose account was deleted: `@handle` becomes `@deleted_account`,
+ * still a mention of the same id, so it never means whoever takes the handle next. What stands behind it moves along.
+ */
+export const unname = <M extends Span & { readonly memberId: string }, S extends Span>(
+  text: Mentioned<M, S>,
+  personId: string,
+): Mentioned<M, S> => {
+  const name = `@${DELETED_HANDLE}`
+  const theirs = text.mentions.filter((m) => m.memberId === personId).sort((a, b) => a.start - b.start)
+  let body = ""
+  let at = 0
+  for (const m of theirs) {
+    body += text.body.slice(at, m.start) + name
+    at = m.end
+  }
+  body += text.body.slice(at)
+  const moved = <T extends Span>(s: T, length: number): T => {
+    const by = theirs.filter((m) => m.end <= s.start).reduce((sum, m) => sum + name.length - (m.end - m.start), 0)
+    return { ...s, start: s.start + by, end: s.start + by + length }
+  }
+  return {
+    body,
+    mentions: text.mentions.map((m) => moved(m, m.memberId === personId ? name.length : m.end - m.start)),
+    stickers: text.stickers.map((s) => moved(s, s.end - s.start)),
+  }
+}

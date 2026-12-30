@@ -19,6 +19,7 @@ import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { roomLevel } from "./notify.ts"
 import { refreshPinned } from "./pins.ts"
 import { firstUnread } from "./receipts.ts"
+import { withoutPerson } from "./deletedAccount.ts"
 import { isCapped } from "./roles.ts"
 import { forgetFollowUps, forgetGroupSummaries, forgetSummaries } from "./summaries.ts"
 import {
@@ -556,6 +557,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
     }
     case "PersonChanged": {
       const { person: incoming } = event
+      if (incoming.deleted) return withoutPerson(store, incoming)
       // The event can't know how I name them: my own `contact` stays.
       const swap = <T extends { person: Person }>(p: T): T =>
         p.person.id === incoming.id ? { ...p, person: { ...incoming, contact: p.person.contact } } : p

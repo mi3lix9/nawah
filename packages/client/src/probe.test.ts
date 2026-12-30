@@ -49,7 +49,7 @@ describe("probeServer", () => {
       // An older server sends no rules: it reads as an open one.
       assert.deepStrictEqual(r, {
         url: "https://x.io/nawah",
-        info: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+        info: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
       })
       assert.strictEqual(asked, "https://x.io/nawah/api/info")
     }),

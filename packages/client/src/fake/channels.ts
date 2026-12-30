@@ -495,6 +495,17 @@ export class FakeChannels {
     this.changed(channelId)
   }
 
+  transferOwnership(channelId: string, personId: string) {
+    this.requireOwner(channelId)
+    if (personId === this.db.meId) throw new FakeError("Invalid", "You already own this Channel")
+    const next = this.members.get(channelId)!.get(personId)
+    if (!next || !personId.startsWith("p_")) throw new FakeError("NotFound", "subscriber")
+    this.mine(channelId)!.role = "subscriber"
+    next.role = "owner"
+    this.changed(channelId)
+    return this.row(channelId)
+  }
+
   addBot(channelId: string, botId: string) {
     this.requireOwner(channelId)
     const bot = this.db.bots.get(botId)

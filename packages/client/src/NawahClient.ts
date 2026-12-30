@@ -57,6 +57,7 @@ export const AuthCode = Schema.Literals([
   "email-taken",
   "handle-taken",
   "needs-invite",
+  "needs-owner",
   "unreachable",
 ])
 export type AuthCode = typeof AuthCode.Type
@@ -170,6 +171,14 @@ export interface NawahClientShape {
    */
   readonly inviteCard: (code: string) => Effect.Effect<InviteCard | null, Offline>
   readonly signOut: Effect.Effect<void>
+  /**
+   * Deletes the account for good (`POST /api/account/delete`) and forgets the session. `email` left out: the account that
+   * is signed in; with it, no session is needed.
+   */
+  readonly deleteAccount: (input: {
+    readonly password: string
+    readonly email?: string
+  }) => Effect.Effect<void, AuthFailed>
   readonly call: Call
   /**
    * Uploads one file (`POST /api/media`; in fake mode, into memory) and answers its `Media`, which a message then
@@ -214,6 +223,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     channelInvitePreview: () => missing,
     inviteCard: () => missing,
     signOut: missing,
+    deleteAccount: () => missing,
     call: () => missing,
     upload: () => missing,
     mediaUrl: () => missing,

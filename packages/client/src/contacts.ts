@@ -2,13 +2,17 @@
 // that an app applies to what `contacts.*`, `privacy.*` and `blocks.*` answered, and selectors over it. SPEC permissions §B.
 import { perStore } from "./perStore.ts"
 import type { Person, PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
+import { tClient } from "./messages.ts"
 import type { Store } from "./store.ts"
 
 // ---- naming -------------------------------------------------------------------------------------------
 
-/** What to call someone: my own name for them when they're in my Contacts, else the name they gave themselves. */
-export const shownName = (person: Pick<Person, "displayName" | "contact">): string =>
-  person.contact?.name ?? person.displayName
+/**
+ * What to call someone: my own name for them when they're in my Contacts, else the name they gave themselves; for a
+ * deleted account, that it is one, in the app's language.
+ */
+export const shownName = (person: Pick<Person, "displayName" | "contact" | "deleted">): string =>
+  person.deleted ? tClient("who.deleted") : (person.contact?.name ?? person.displayName)
 
 /** The same person's copies everywhere the store keeps them take this `contact` (null: not in my Contacts). */
 const withContact = (store: Store, personId: string, contact: Person["contact"]): Store => {

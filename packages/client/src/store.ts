@@ -293,7 +293,7 @@ export type Store = typeof Store.Type
 
 export const emptyStore: Store = {
   me: null,
-  server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+  server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
   myServer: OPEN_MY_SERVER,
   home: [],
   groups: {},

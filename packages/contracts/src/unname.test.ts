@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { unname } from "./unname.ts"
+import { unname } from "./mentions.ts"
 
 it("a mention of someone who is gone loses the handle, and what stands behind it moves along", () => {
   const body = "hi @ann and @ben, @ann 🎉"

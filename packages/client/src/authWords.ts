@@ -35,6 +35,9 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "Wrong email or password": ["auth.err.wrong", "wrong-password"],
   "Your password changed again. Sign in.": ["auth.err.changedAgain"],
   "Invalid sign-up details": ["auth.err.details"],
+  "Enter your password.": ["auth.err.passwordEmpty"],
+  "Too many tries. Wait a few minutes, then try again.": ["auth.err.tooManyTries"],
+  "Choose a new owner for your Groups and Channels first": ["auth.err.needsOwner", "needs-owner"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],
 }

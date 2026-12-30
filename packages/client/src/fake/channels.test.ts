@@ -269,3 +269,26 @@ describe("fake channels", () => {
     throwsTag(() => db.delete(theirs.id), "Forbidden")
   })
 })
+
+describe("before I delete my account", () => {
+  it("what I own with others needs a new owner; handing a Channel over makes me a subscriber", () => {
+    const db = new FakeDb()
+    const { channel } = db.channels.create({ name: "Mine", handle: null, about: null, visibility: "private" })
+    assert.deepInclude(db.deletionPlan().goes, { kind: "channel", id: channel.id, name: "Mine" })
+    db.channels.members.get(channel.id)!.set("p_hussein", {
+      role: "subscriber",
+      showIn: "both",
+      topics: null,
+      mutedUntil: null,
+      joinedAt: 1,
+    })
+    assert.deepInclude(db.deletionPlan().handOver, { kind: "channel", id: channel.id, name: "Mine" })
+    assert.strictEqual(db.channels.transferOwnership(channel.id, "p_hussein").membership?.role, "subscriber")
+    throwsTag(() => db.channels.transferOwnership(channel.id, "p_ali"), "Forbidden")
+    const { handOver, goes } = db.deletionPlan()
+    assert.notInclude(
+      [...handOver, ...goes].map((o) => o.id),
+      channel.id,
+    )
+  })
+})

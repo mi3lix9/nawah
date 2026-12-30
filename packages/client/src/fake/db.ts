@@ -1,6 +1,9 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  DELETED_HANDLE,
+  DELETED_NAME,
+  type DeletionPlan,
   type MessageSticker,
   type Sticker,
   type StickerSpan,
@@ -355,6 +358,8 @@ export class FakeDb {
       readonly fresh?: boolean
       /** The server doesn't answer: every call before sign-in fails. */
       readonly down?: boolean
+      /** A server from before people could delete their account. */
+      readonly keepsAccounts?: boolean
     } = {},
   ) {
     this.seed()
@@ -397,6 +402,48 @@ export class FakeDb {
     if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
   }
 
+  /** What I own: with others in it, or with nobody else. A workspace's Group is always handed over. */
+  deletionPlan(): DeletionPlan {
+    const people = (ids: Iterable<string>) => [...ids].some((m) => m.startsWith("p_") && m !== this.meId)
+    const owned = [
+      ...[...this.groups.values()]
+        .filter((g) => g.ownerId === this.meId)
+        .map((g) => ({
+          place: { kind: "group" as const, id: g.id as string, name: g.name },
+          others:
+            this.serverRules.mode === "workspace" ||
+            people(this.members.filter((m) => m.groupId === g.id).map((m) => m.memberId)),
+        })),
+      ...[...this.channels.channels.values()]
+        .filter((c) => this.channels.members.get(c.id)?.get(this.meId)?.role === "owner")
+        .map((c) => ({
+          place: { kind: "channel" as const, id: c.id as string, name: c.name },
+          others: people(this.channels.members.get(c.id)!.keys()),
+        })),
+    ]
+    return {
+      handOver: owned.filter((o) => o.others).map((o) => o.place),
+      goes: owned.filter((o) => !o.others).map((o) => o.place),
+    }
+  }
+
+  /** Somebody else deletes their account while I look; from the console: `nawahFake.deletePerson("p_hussein")`. */
+  deletePerson(personId: string) {
+    const was = this.people.get(personId)!
+    const person: Person = {
+      ...was,
+      handle: DELETED_HANDLE,
+      displayName: DELETED_NAME,
+      avatarColor: "#8e8e93",
+      photoUpdatedAt: null,
+      createdAt: 0,
+      contact: null,
+      deleted: true,
+    }
+    this.people.set(personId, person)
+    this.emit({ _tag: "PersonChanged", person })
+  }
+
   /** Somebody made up whom I blocked. */
   private addStranger(i: number) {
     const p: Person = {
@@ -407,6 +454,7 @@ export class FakeDb {
       photoUpdatedAt: null,
       createdAt: this.now(),
       contact: null,
+      deleted: false,
     }
     this.people.set(p.id, p)
     this.status.set(p.id, {
@@ -3423,6 +3471,7 @@ export class FakeDb {
         photoUpdatedAt: null,
         createdAt: t0 - 90 * DAY,
         contact: null,
+        deleted: false,
       }
       this.people.set(p.id, p)
       this.status.set(p.id, { personId: p.id, presence, dnd: false, dndUntil: null, custom, lastSeen: null })

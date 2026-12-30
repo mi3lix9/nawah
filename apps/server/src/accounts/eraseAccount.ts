@@ -4,7 +4,10 @@ import {
   DELETED_NAME,
   GROUP_EVENT_REF,
   type GroupId,
+  type Mention,
+  type Mentioned,
   type PersonId,
+  unname,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient, type Statement } from "effect/sql"
@@ -19,7 +22,6 @@ import { dropMessageFiles } from "../media/trash.ts"
 import { emptyTrash } from "../messages/MessagePruner.ts"
 import { dropPins } from "../messages/pins.ts"
 import { now } from "../util.ts"
-import { type Mentioned, unname } from "./unname.ts"
 
 // What is left to erase once the account is gone (`AccountDeletion`). Every step finds its own work and can run again,
 // so a round that was cut off is simply repeated. Transactions are short; each locks conversations, then messages, then
@@ -222,7 +224,7 @@ const takeNameOut = Effect.fnUntraced(function* (
     UPDATE messages SET content = jsonb_set(content, '{contact}', content -> 'contact'
       || ${JSON.stringify({ name: DELETED_NAME, phone: null, email: null })}::jsonb)
     WHERE id = ${these} AND content -> 'contact' ->> 'memberId' = ${me}`
-  const mentioning = yield* sql<{ id: string } & Mentioned<{ start: number; end: number }>>`
+  const mentioning = yield* sql<{ id: string } & Mentioned<Mention, { start: number; end: number }>>`
     SELECT id, body, mentions, stickers FROM messages
     WHERE id = ${these} AND mentions @> ${JSON.stringify([{ memberId: me }])}::jsonb`
   for (const m of mentioning) {
@@ -241,7 +243,7 @@ const takeNameOut = Effect.fnUntraced(function* (
 /** The Stories of others that name them. */
 const eraseFromStories = Effect.fnUntraced(function* ({ personId: me }: Gone) {
   const sql = yield* SqlClient.SqlClient
-  const mentioning = yield* sql<{ id: string } & Mentioned<{ start: number; end: number }>>`
+  const mentioning = yield* sql<{ id: string } & Mentioned<Mention, { start: number; end: number }>>`
     SELECT id, caption AS body, mentions, '[]'::jsonb AS stickers FROM stories
     WHERE mentions @> ${JSON.stringify([{ memberId: me }])}::jsonb`
   for (const s of mentioning) {

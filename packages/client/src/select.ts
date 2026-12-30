@@ -83,8 +83,9 @@ export const directory = perStore((store): ReadonlyMap<string, Who> => {
     out.set(p.person.id, {
       id: p.person.id,
       // My own name for someone in my Contacts, else the name they gave themselves.
-      name: p.person.contact?.name ?? p.person.displayName,
-      handle: p.person.handle,
+      name: shownName(p.person),
+      // A deleted account has none: nobody is offered it, or writes to it.
+      handle: p.person.deleted ? "" : p.person.handle,
       color: p.person.avatarColor,
       bot: false,
       photoUpdatedAt: p.person.photoUpdatedAt,

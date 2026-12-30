@@ -17,7 +17,15 @@ const ARABIC = /[\u0600-\u06FF]/
 /** Every sentence the server's sign-in and sign-up can answer with, from its own source. */
 const serverSentences = () => {
   const read = (file: string) => readFileSync(new URL(`../../../apps/server/src/${file}`, import.meta.url), "utf8")
-  const texts = ["auth/routes.ts", "auth/Admission.ts", "auth/EmailCodes.ts"].map(read).join("\n")
+  const texts = [
+    "auth/routes.ts",
+    "auth/Admission.ts",
+    "auth/EmailCodes.ts",
+    "accounts/routes.ts",
+    "accounts/AccountDeletion.ts",
+  ]
+    .map(read)
+    .join("\n")
   const quoted = [...texts.matchAll(/"([A-Z][^"\n]* [^"\n]*)"/g)].map((m) => m[1]!)
   return [...new Set(quoted)].filter((s) => !/^(SELECT|INSERT|UPDATE|DELETE)\b/.test(s))
 }
@@ -54,6 +62,7 @@ describe("the server's refusals", () => {
     assert.strictEqual(code("You're not in this workspace. Ask an admin for an invite link."), "needs-invite")
     assert.strictEqual(code("Wrong email or password", 401), "wrong-password")
     assert.strictEqual(code(null, 401), "wrong-password")
+    assert.strictEqual(code("Choose a new owner for your Groups and Channels first"), "needs-owner")
     assert.isUndefined(code(null, 502))
     assert.strictEqual(authFailed({ message: null, status: 502 }).message, clientEn["auth.err.server"])
     inArabic(() => assert.strictEqual(code("Wrong email or password", 401), "wrong-password"))
