@@ -54,6 +54,9 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Share cards | `GET /api/og` answers only for a public Channel or a valid invite code, the same facts the app shows anyone holding that link. Every other path is 404 |
 | Invite pages | `GET /api/invite` answers without an account: the Group's name, photo and size, and the name of whoever made the link (their photo only if everybody may see it). A dead link says only why it is dead. 120 requests a minute per address |
 | Deleted Groups | Closed to everyone at once, Bots and invites too. The owner can bring one back for 30 days; then its messages, files and settings are removed for good |
+| Deleted files | Deleting a message, an album item, a Thread, a Room, a Channel or a Bot closes its files at once, unless something else still shows them (a forward, a sticker). The stored bytes go within about an hour. Uploads that were never sent go after 24 hours |
+| Old Stories | A Story that isn't kept on the profile is erased 30 days after it expires, with its viewers and reactions; a deleted one after about an hour |
+| Hidden location | Photos (JPEG, PNG, WebP) and videos (MP4, MOV, 3GP) lose their place, time and camera at upload, without a loss of quality. **What is sent as a File stays byte for byte, with any location in it.** So does HEIC, which is only ever a File, and a photo or video the server can't read |
 | CORS | Only `WEB_ORIGINS` and `t3code://app` |
 | Pagination | Every list query is paged (up to 100) and scoped to the caller |
 | Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |
