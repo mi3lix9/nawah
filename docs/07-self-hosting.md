@@ -1,8 +1,8 @@
 # Self-hosting
 
-v0 is built to run on one machine. This page lists every setting the server reads.
+This page lists the settings the server reads.
 
-> **Not production-ready.** There is no hosted deployment, no TLS termination, no static file serving for the web app, and the server runs as a single Cluster runner. Use it on your own machine or a trusted network.
+> **Before you open it to others:** the server has no TLS of its own, so put it behind a proxy that has. It doesn't serve the web app, which runs beside it, and it runs as one process (a single Cluster runner). Read [Security](11-security.md) first.
 
 ## ⚙️ Server environment variables
 
@@ -14,7 +14,9 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `DATABASE_URL` | `postgres://nawah:nawah@localhost:5433/nawah` | Postgres connection string |
 | `WEB_ORIGINS` | `http://localhost:4411` | Comma-separated origins allowed by CORS. `t3code://app` is always added |
 | `PUBLIC_URL` | `http://localhost:4410` | The address connectors dial. It is shown in the connect command |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for Group photos. Set all four. Without them, Groups work but setting a photo fails with "Group photos need a bucket (S3_*)" |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for everything people upload: photos, videos, voice messages and files, and the photos of Groups, Channels, people and Bots. Set all four. Without them, uploads go to `MEDIA_DIR`, and setting a Group's photo fails with "Group photos need a bucket (S3_*)" |
+| `MEDIA_DIR` | `.data/media` | Where uploads are kept without a bucket. Back it up with the database |
+| `TRUST_PROXY` | `false` | `true` behind a reverse proxy you run: the client's address, for limits, comes from `x-forwarded-for` |
 | `S3_REGION` | `auto` | The bucket's region |
 | `WEB_CHAT_SECRET` | kept in the database | Signs the tokens web chat visitors come back to their chat with. Unset, the server makes one at the first visitor and keeps it in the database (`server_state.web_chat_secret`), so a restart changes nothing. Set it to keep it out of the database, for example 32 random bytes from `openssl rand -base64 32`. Changing, setting or removing it later starts every open web chat anew |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The app shows it in its server sheet; unset shows the host |
@@ -53,6 +55,31 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 
 > ⚠️ **`NAWAH_KEEP_MESSAGES_DAYS` deletes for good, starting as soon as the server starts.** On a server already in use, every message older than the limit goes in the first round. Back up the database first.
 
+### Who runs it: policies
+
+With `NAWAH_OPERATOR` and `NAWAH_CONTACT_EMAIL` the server has its own Privacy Policy, Terms, Community Rules, Child Safety and Support pages, at `/privacy`, `/terms`, `/rules`, `/child-safety` and `/support` of the app, in English and Arabic. From then on people agree to them when they sign up, and everybody who already has an account agrees once before they can post. Without the two, the server has no policies and asks for nothing. The full rules are in [the spec](../specs/policies/SPEC.md).
+
+| Variable | Value | What |
+|---|---|---|
+| `NAWAH_OPERATOR` | `Example Company` | The legal name of whoever runs the server |
+| `NAWAH_CONTACT_EMAIL` | `help@example.com` | Where people reach you. Shown to everyone |
+| `NAWAH_OPERATOR_COUNTRY` | `SA` | Your country, two letters. Also the law of the Terms |
+| `NAWAH_CHILD_SAFETY_EMAIL` | `children@example.com` | Default: the contact email |
+| `NAWAH_CHILD_SAFETY_AUTHORITY` | text | Who you report child abuse to |
+| `NAWAH_HOST`, `NAWAH_HOST_COUNTRY` | `Example Hosting`, `DE` | Your hosting company, and the country the server is in |
+| `NAWAH_FILE_HOST` | text | The company that stores the files, if it is another one |
+| `NAWAH_EMAIL_SERVICE` | text | Who sends your email. Default `Resend`, named only when the server sends email |
+| `NAWAH_BACKUP_DAYS`, `NAWAH_LOG_DAYS` | a number of days | How long you keep backups, and your host its logs |
+| `NAWAH_LIABILITY` | `SAR 100` | The limit of liability in the Terms |
+| `NAWAH_POLICIES_DATE` | `2027-01-31` | The date they take effect |
+| `NAWAH_POLICIES_VERSION` | `1`, `2`… | Raise it after an important change: everybody agrees again. Tell people 14 days before, as the text promises |
+| `NAWAH_PRIVACY_URL`, `NAWAH_TERMS_URL` | an https address | Your own pages in place of Nawah's text |
+| `NAWAH_APP_PUBLISHER` | `off`, `on` | `on` only if you also publish the app in the stores: the text then speaks for the app too |
+
+A value you leave out leaves its sentence out. The first of `WEB_ORIGINS` is the address the pages are at.
+
+> ⚠️ **The text is a promise you make, not legal advice.** Read all five pages, and have a lawyer read them, before you set the two names. They describe reports, account deletion and other things that this version may not have yet: `GET /api/info` says `"safety": false` until it does.
+
 ### Run it for a company
 
 1. Set `NAWAH_MODE=workspace` and `NAWAH_SERVER_NAME` to the company's name.
@@ -66,6 +93,8 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 |---|---|---|
 | `ONE_PUBLIC_NAWAH_URL` | app build (`apps/one`) | Nawah server URL. Default: the page's own origin |
 | `ONE_PUBLIC_NAWAH_FAKE=1` | app build (`apps/one`) | Use the in-memory fake server |
+| `ONE_PUBLIC_NAWAH_REQUIRE_SAFETY=1` | phone build (`apps/one`) | Refuse servers that don't say `safety` in `/api/info`. Leave it off for now |
+| `ONE_PUBLIC_NAWAH_BLOCKED_SERVERS` | phone build (`apps/one`) | The https address of a file `{ "hosts": ["bad.example"] }`: servers the app won't open |
 | `T3_URL`, `T3CODE_HOME`, `NAWAH_CONNECTOR_CONFIG`, `NAWAH_MACHINE_NAME` | connector | See [Connect your computer](03-connect-your-computer.md) |
 
 ## 🐘 Postgres
@@ -109,7 +138,8 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `GET /rpc?ticket=…` (WebSocket) | The client API, `NawahRpcs` |
 | `GET /connector` (WebSocket) | The connector API, `ConnectorRpcs`. Authenticated by the connector token in `Authorization: Bearer` |
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
-| `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null>, "rules": …, "needsSetup": … }`, no auth. The Android and iOS app checks it before it signs in to a server |
+| `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null>, "rules": …, "needsSetup": …, "operator": …, "contact": …, "privacyUrl": …, "termsUrl": …, "policiesVersion": …, "safety": … }`, no auth. The Android and iOS app checks it before it signs in to a server |
+| `GET /api/policies/<page>?lang=en` | One of the policies, no auth. 404 when the server has none |
 | `GET /api/og?path=…`, `GET /api/og/photo?path=…` | The share card (title, description, photo) of a public Channel or an invite link, no auth. The web app's server asks it so shared links unfurl in other apps |
 | `GET /healthz` | Liveness. On SIGTERM the server gives open connections 2 seconds, then stops |
 

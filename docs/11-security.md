@@ -1,6 +1,6 @@
 # Security
 
-> **v0 is a prototype that runs on one machine.** Read this page before you expose it to anyone else.
+> Messages are not end-to-end encrypted: whoever runs a server can read what is stored on it. Read this page before you open yours to others.
 
 ## 🔑 People
 
@@ -11,7 +11,6 @@
 | Sessions | A random opaque token, stored as a SHA-256 hash. Valid for 30 days (`NAWAH_SESSION_DAYS`). Sign-in clears expired sessions. Sign-out deletes the session and closes its open sockets at once |
 | WebSocket tickets | The client trades its session for a **one-use ticket valid 60 seconds** (`POST /api/auth/ws-ticket`) and opens `GET /rpc?ticket=…`. Redeeming is one SQL statement, so exactly one caller wins. A ticket is bound to its session |
 | Open sockets | An open socket ends when its session ends (checked every 30 seconds) |
-
 | Sign-up | Open by default. `NAWAH_SIGN_UP` can require a Group invite or close it, and `NAWAH_EMAIL_DOMAINS` lets proven work addresses in. In a workspace, only members of its Group can sign in: removing or banning someone ends their sessions, stops their computers and cancels every open invite. If they were an admin, replace the Group's Connections too: they may have kept an address |
 | Email codes | With email set up: six digits, stored hashed, valid 10 minutes, 5 tries. At most 5 an hour per address and 20 per client IP. Asking for a code never tells whether an account exists |
 | Password reset | With email set up, an email code sets a new password and signs out every session |
@@ -37,7 +36,7 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Control | Rule |
 |---|---|
 | Who runs it | Only its owner's connector |
-| Who can trigger it | Any member of a conversation the Bot is in, by `@mention`. v0 has **no Bot permission system**, so only add a Bot to Groups of people you trust |
+| Who can use it | Its owner sets it for each place and can give people and Groups a level: owner, trusted, user, none or blocked. A Group's `UseBots` permission also applies. See [the spec](../specs/permissions/SPEC.md) |
 | Tool use | Goes through T3's approval flow. Approvals go only to the owner |
 | Server cap | `NAWAH_BOT_MAX_ACCESS` limits the permission mode of every turn, whoever or whatever started it, including Bots made before it was set. It binds what Nawah asks of T3, not what the computer's owner changes in T3. Under a cap, a computer with an older connector runs `approval-required` instead of `auto`, and in a turn at the cap no "Always allow" rule answers |
 | Always allow | Matches the exact tool and request text. For the owner's own turns also a listed program with its subcommand, for a single simple command. See [Approvals](05-approvals.md) |
@@ -54,22 +53,23 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Share cards | `GET /api/og` answers only for a public Channel or a valid invite code, the same facts the app shows anyone holding that link. Every other path is 404 |
 | Invite pages | `GET /api/invite` answers without an account: the Group's name, photo and size, and the name of whoever made the link (their photo only if everybody may see it). A dead link says only why it is dead. 120 requests a minute per address |
 | Deleted Groups | Closed to everyone at once, Bots and invites too. The owner can bring one back for 30 days; then its messages, files and settings are removed for good |
+| Agreement | On a server with [policies](07-self-hosting.md#who-runs-it-policies), sign-up is refused without agreeing to the current version, and so are messages, edits, forwards and Stories of people who haven't. The version and time are stored (`policy_agreements`) |
 | CORS | Only `WEB_ORIGINS` and `t3code://app` |
 | Pagination | Every list query is paged (up to 100) and scoped to the caller |
 | Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |
 
-## ⚠️ Known limits of v0
+## ⚠️ Known limits
 
 | Limit | Why it matters |
 |---|---|
 | No TLS in the server | Put it behind a TLS proxy if it leaves your machine |
-| No rate limit on sign-in | A password guess is only slowed by argon2id |
+| No rate limit on sign-in | Email codes, messages, uploads and searches have limits, but a password guess is only slowed by argon2id |
 | Email is optional | Without `RESEND_API_KEY` and `NAWAH_EMAIL_FROM`, addresses are not checked and there is no password reset |
-| Any member can trigger a Bot | Bots act with the owner's access. See [Roadmap](12-roadmap.md) |
+| Bots act with their owner's access | Whoever may use a Bot can ask it for anything its permission mode allows on that computer |
 | Single Cluster runner | Not built for several server processes yet |
 
 ## 🐞 Reporting a vulnerability
 
-There is no public repository or security contact yet. Until there is, report privately to the maintainers and do not open a public issue.
+Report it privately: use "Report a vulnerability" on the [repository's Security page](https://github.com/mi3lix9/nawah/security), if it is there, or write to whoever runs the server (the app shows their contact in Settings → Help and about). Please don't open a public issue.
 
 Next: [Roadmap](12-roadmap.md)

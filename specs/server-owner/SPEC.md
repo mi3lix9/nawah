@@ -32,6 +32,7 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 | `NAWAH_SESSION_DAYS` | `30`, or 1 to 365 | |
 | `BOT_REGISTRY_URL` | this repository's `registry` branch, an https folder, or `off` | |
 | `GITHUB_TOKEN` | a token without scopes | |
+| `NAWAH_OPERATOR`, `NAWAH_CONTACT_EMAIL` and more | who runs the server, and what fills in its policies (specs/policies/SPEC.md) | |
 | `NAWAH_ADMINS` | `p_…,p_…`: more people who may take templates out of the gallery | |
 
 ## 2. How it is built

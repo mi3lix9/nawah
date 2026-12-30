@@ -20,14 +20,14 @@ On the web, Android and iOS.
 </div>
 
 > [!NOTE]
-> **Early v0 prototype.** Nawah runs on one machine for now: Postgres in Docker, the server, the web app, the connector and T3 Code. There is no hosted version, no published package and no permission system yet. See the [roadmap](docs/12-roadmap.md).
+> **Nawah is young and moves fast.** Every server is self-hosted by whoever runs it, as a single process next to Postgres. The connector isn't published as a package yet: run it from a clone of this repo. See the [roadmap](docs/12-roadmap.md) and [security](docs/11-security.md).
 
 ## ✨ Why Nawah
 
 - 💬 **A real chat app**: chats and Groups (a Group with one room is a group chat) with Sections and rooms. Live messages in bubbles, edit and delete, reactions, unread badges.
 - 🧵 **Threads everywhere**: reply on the side, or tick "Also send to room" to show a reply in both places. Name a thread, and resize the panel.
 - ✍️ **Markdown**: messages render CommonMark and GFM, never HTML. The composer styles it as you type, with a format menu on selected text and a full editor.
-- 🖼️ **Group photos and settings**: owners and admins change a Group's photo and name, everyone sees its members. Photos need an optional S3 bucket.
+- 🖼️ **Group photos and settings**: owners and admins change a Group's photo and name, everyone sees its members. Group photos need an optional S3 bucket.
 - 🔔 **Mentions and an Inbox**: `@person` and `@bot` mentions, replies and approvals land in one Inbox.
 - 🟢 **Status you can read**: online, away, do not disturb, a custom status that clears itself. Bots show idle, working, needs you or off.
 - 🤖 **Bots are T3 Code agents**: pick one of your T3 projects, give it a handle, and talk to it like a teammate. It runs on your computer, with your tools and your files.
@@ -36,6 +36,7 @@ On the web, Android and iOS.
 - ✋ **Approvals you control**: when a Bot wants to run a tool, the owner gets **Allow once**, **Always allow** or **Deny**. Everyone else sees "Waiting for …".
 - 🛑 **Stop** a running Bot turn at any time.
 - 🔌 **No open ports**: the connector on your computer dials out to the server. No tunnel, no VPN.
+- 📄 **Policies for your server**: say who runs it, and it has its own privacy, terms, rules, child safety and support pages, in English and Arabic.
 - 🖥️ **One web app, two places**: it runs in a browser and inside T3 Code desktop as a custom frontend.
 
 ## 🚀 Quick start
@@ -149,13 +150,13 @@ More in [Architecture](docs/08-architecture.md).
 
 ## 🛡️ Quality
 
-| Suite | Tests |
+| Suite | Covers |
 |---|---|
-| Server (Testcontainers Postgres) | 242 |
-| Shared client (real client, fake server, store, selectors) | 58 |
-| Connector (fake T3 and fake Nawah) | 66 |
-| Contracts | 7 |
-| UI | 6 |
+| Server | Services and routes against a real Postgres (Testcontainers) |
+| Shared client | The real client, the fake server, store and selectors |
+| Connector | Against a fake T3 and a fake Nawah |
+| App | Logic, and the built web app in a headless Chrome |
+| Contracts, UI, templates, registry | Schemas, tokens, words, the template gallery |
 
 - 🔁 **Review rounds**: v0 went through three rounds of review (parallel reviewers, each finding checked by a second agent) plus hands-on QA against a real T3 Code. Every confirmed finding was fixed with a test that fails without the fix.
 - 🧪 **Real T3**: an opt-in end-to-end test drives a real local T3 Code (`NAWAH_E2E_T3=1`). See [Testing](docs/09-testing.md).
@@ -163,7 +164,7 @@ More in [Architecture](docs/08-architecture.md).
 
 ## 🗺️ Roadmap
 
-Built in v0: everything above. Next, one slice at a time: a permission system for Bots, Bot sharing in Groups, files and images, search, voice rooms. See [Roadmap](docs/12-roadmap.md).
+Built in v0: everything above. Since then: roles and Bot access, files and photos, search, Channels, Stories, automations. Voice rooms and a published connector are still to come. See [Roadmap](docs/12-roadmap.md).
 
 ## 🤝 Contributing
 

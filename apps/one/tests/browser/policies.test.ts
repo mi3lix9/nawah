@@ -67,10 +67,8 @@ test("someone from before the policies agrees once, then has their chats", async
   await until("the reason", () => has(app, "Terms changed"))
   await comes(() => box(app), "false")
   await app.tap("I am 16 or older")
-  await until("the chats", async () => {
-    await app.tap("Agree and continue")
-    return app.read<boolean>('return pane("list") !== null')
-  })
+  await app.tap("Agree and continue")
+  await until("the chats", () => app.read<boolean>('return pane("list") !== null'))
 })
 
 test("Help and about leads to each policy, and Back leads there again", async () => {
