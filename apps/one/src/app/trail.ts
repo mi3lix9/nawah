@@ -2,12 +2,14 @@
 // addresses it has seen (`trail`); a wrong guess costs a replaced entry, never a wrong screen. Pure.
 import {
   type AppRoute,
+  companyHref,
   contactsHref,
   feedHref,
   groupHref,
   groupSettingsHref,
   homeHref,
   settingsAbove,
+  settingsHref,
   type Side,
   withSide,
 } from "./route.ts"
@@ -22,6 +24,9 @@ export const nextTrail = (trail: ReadonlyArray<string>, href: string, move: Move
   return at < 0 ? [href] : trail.slice(0, at + 1)
 }
 
+/** Where an address is on a workspace; null on an open server. `mine`: in the company tab, so not in Chats. */
+export type InCompany = { readonly mine: boolean } | null
+
 /** The address under this one: what the pane below shows. null: this is where the app starts. */
 export const parentOf = (
   route: AppRoute,
@@ -30,19 +35,29 @@ export const parentOf = (
   bare: string,
   /** The route's Group lists its Rooms on a screen of its own. */
   rooms: boolean,
+  company: InCompany = null,
 ): string | null => {
   if (side?._tag === "thread" && side.pins) return withSide(bare, { ...side, pins: false })
   if (side?._tag === "channel" && side.page !== "about") return withSide(bare, { _tag: "channel", page: "about" })
   if (side !== null) return bare
+  // A workspace starts with its company tab; what was opened from one of its two lists leads back to that one.
+  const first = company === null ? homeHref : companyHref
+  const list = company?.mine ? companyHref : homeHref
   switch (route._tag) {
     case "Home":
+    case "Company":
       return null
+    case "Feed":
+    case "Contacts":
+    case "Settings":
+    case "Me":
+      return first
     case "Room":
     case "GroupChannel":
-      return rooms ? groupHref(route.groupId) : homeHref
+      return rooms ? groupHref(route.groupId) : list
     case "GroupSettings":
       return route.page === null
-        ? groupHref(route.groupId)
+        ? groupRoot(route.groupId, company?.mine === true)
         : route.page === "sections"
           ? groupSettingsHref(route.groupId, "rooms")
           : route.part !== null
@@ -56,8 +71,10 @@ export const parentOf = (
       return contactsHref
     case "SettingsPage":
       return settingsAbove(route)
+    case "Policy":
+      return settingsHref("about")
     default:
-      return homeHref
+      return list
   }
 }
 
@@ -69,14 +86,19 @@ export const beforeInDetails = (trail: ReadonlyArray<string>, side: Side | null,
   return before === details ? details : null
 }
 
+/** The address of a Group's Rooms. `main`: it is the workspace's main one, whose Rooms are the company tab. */
+export const groupRoot = (groupId: string, main: boolean) => (main ? companyHref : groupHref(groupId))
+
 /** Where Group settings was opened from: the last address before it that was in the same Group. */
-export const beforeGroupSettings = (trail: ReadonlyArray<string>, groupId: string): string => {
+export const beforeGroupSettings = (trail: ReadonlyArray<string>, groupId: string, main = false): string => {
   const group = groupHref(groupId)
+  const root = groupRoot(groupId, main)
   const settings = groupSettingsHref(groupId)
   const from = trail.findLast((x) => !x.startsWith(settings))
-  return from !== undefined && (from === group || from.startsWith(`${group}/`) || from.startsWith(`${group}?`))
+  return from !== undefined &&
+    (from === root || from === group || from.startsWith(`${group}/`) || from.startsWith(`${group}?`))
     ? from
-    : group
+    : root
 }
 
 /** How many entries to go back to reach `href`; null when it isn't behind me. */

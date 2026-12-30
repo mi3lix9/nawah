@@ -1,7 +1,8 @@
 // The messages of every chat of mine that have these words (`messages.searchAll`), a page at a time. Until the server
 // answers, and where it can't, the messages of this device stand in.
+import { isFromBlocked } from "@nawah/client"
 import type { SearchHit, SearchPage } from "@nawah/contracts"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 
 const PAGE = 20
@@ -36,7 +37,7 @@ const joined = (a: SearchPage["members"] | null, b: SearchPage["members"]): Sear
 
 export const useSearchAll = (query: string, wanted: boolean): Everywhere => {
   const session = useSession()
-  const { connection } = useSessionState()
+  const { connection, store } = useSessionState()
   const q = query.trim().slice(0, 100)
   const [held, setHeld] = useState<Held>(NONE)
   const [state, setState] = useState<Everywhere["state"]>("idle")
@@ -69,8 +70,13 @@ export const useSearchAll = (query: string, wanted: boolean): Everywhere => {
     return () => clearTimeout(timer)
     // `ask` reads only what is listed.
   }, [session, q, wanted, online])
+  // The messages of this device leave them out too (./find.ts).
+  const hits = useMemo(
+    () => held.hits?.filter((h) => !isFromBlocked(store, h.message)) ?? null,
+    [held.hits, store.blocked],
+  )
   return {
-    hits: held.hits,
+    hits,
     members: held.members,
     state,
     more: held.next !== null && state !== "searching" ? () => ask(held.next, held) : null,

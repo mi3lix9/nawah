@@ -100,7 +100,8 @@ it.effect(
             ...over,
           })}`
 
-        yield* migrate(url)
+        // Not 0073 on: it writes to every Bot, and Postgres then asks for the owners that aren't here.
+        yield* migrate(url, "0073")
 
         const bots = yield* sql<{ b: string }>`
           SELECT concat_ws(' ', id, kind, home_group_id, use_access, chat_access, guest_access, notes) AS b FROM bots ORDER BY id`

@@ -1,7 +1,7 @@
 // Why signing in, signing up or joining failed, in the app's language and with what to do about it. The server writes
 // its refusals in English and sends no code, so they are known by their text; one this app doesn't know keeps the
 // server's words in English and becomes a plain sentence about its field in Arabic.
-import type { InviteEnd } from "@nawah/contracts"
+import { FAILURES, type InviteEnd } from "@nawah/contracts"
 import { locale } from "@nawah/ui/i18n"
 import { type AuthCode, AuthFailed, type SignUpField } from "./NawahClient.ts"
 import { type clientEn, tClient } from "./messages.ts"
@@ -29,15 +29,22 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "This invite was stopped": ["join.stopped"],
   "This invite doesn't work any more": ["join.dead"],
   "You're banned from this Group": ["join.banned"],
+  "This invite is only for people in the company. Ask an admin for an invite link.": ["auth.err.colleaguesOnly"],
   "You're not in this workspace. Ask an admin for an invite link.": ["auth.err.outside", "needs-invite"],
   "That email already has an account. Sign in instead.": ["auth.err.emailTaken", "email-taken"],
   "That handle is taken. Try another.": ["auth.err.handleTaken", "handle-taken"],
   "Wrong email or password": ["auth.err.wrong", "wrong-password"],
   "Your password changed again. Sign in.": ["auth.err.changedAgain"],
+  "To make an account here, agree to the Terms and Community Rules. If you don't see them, update Nawah.": [
+    "auth.err.agree",
+    "policies-changed",
+  ],
+  "This server's Terms changed. Read them again, then agree.": ["auth.err.policiesChanged", "policies-changed"],
   "Invalid sign-up details": ["auth.err.details"],
   "Enter your password.": ["auth.err.passwordEmpty"],
   "Too many tries. Wait a few minutes, then try again.": ["auth.err.tooManyTries"],
   "Choose a new owner for your Groups and Channels first": ["auth.err.needsOwner", "needs-owner"],
+  [FAILURES["against-rules"]]: ["auth.err.againstRules"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],
 }

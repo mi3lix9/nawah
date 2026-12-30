@@ -1,4 +1,4 @@
-import { directory, sameId, whoOf } from "@nawah/client"
+import { directory, typingIn, whoOf } from "@nawah/client"
 import { useEffect } from "react"
 import { useValue } from "one/values"
 import { fadeOf, snappy, spring } from "../../../motion/index.ts"
@@ -13,7 +13,7 @@ export const TypingLine = ({ where }: { where: string }) => {
   const grow = useValue(0)
   useEffect(() => void spring(grow, 1, snappy), [])
   const dir = directory(store)
-  const ids = Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  const ids = typingIn(store, where)
   if (words === null) return null
   return (
     <div

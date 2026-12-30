@@ -1,5 +1,5 @@
 // A conversation: its top bar (or the selection's), its messages, and the composer or what stands in its place.
-import { blockedPartner, firstUnread, isWorkspace, roomOfConversation, shownName } from "@nawah/client"
+import { blockedPartner, firstUnread, isHomeGroup, roomOfConversation, shownName } from "@nawah/client"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { backToChats, closeSide } from "../../app/nav.ts"
 import { later } from "../../app/later.tsx"
@@ -26,6 +26,7 @@ import { shownMessages } from "./onScreen.ts"
 import { loadOlder, PAGE } from "./pages.ts"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
 import { OfflineNote } from "./OfflineNote.tsx"
+import { ConsentStrip } from "../consent/Notices.tsx"
 import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
@@ -98,7 +99,7 @@ const Nothing = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
   const view = store.conversations[conversationId]
   const groupId = view?.conversation.groupId
-  const alone = groupId && view.members.people.length <= 1 && !isWorkspace(store)
+  const alone = groupId && view.members.people.length <= 1 && !isHomeGroup(store, groupId)
   return (
     <div className="glass m-auto max-w-full rounded-sheet">
       <Empty
@@ -224,6 +225,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
                 <OfflineNote />
                 <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}
+                <ConsentStrip conversationId={conversationId} />
                 <Composer
                   conversationId={conversationId}
                   threadRootId={null}

@@ -4,7 +4,7 @@ import { allowedAttachTabs, type AttachTab } from "@nawah/client"
 import { MAX_ALBUM, type NewContent } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
-import { setUi } from "../../../app/ui.ts"
+import { setUi, useUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { boxOf } from "../../../motion/index.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -49,6 +49,8 @@ interface Opened {
   readonly tabs: ReadonlyArray<AttachTab>
   readonly open: boolean
   readonly given: ReadonlyArray<Picked>
+  /** The words that were under them, when they come back to be changed. */
+  readonly caption: string
 }
 /** Long enough for a sheet to leave the screen. */
 const GONE_MS = 1000
@@ -63,17 +65,25 @@ export const useAdding = (p: Props): { readonly button: ReactNode; readonly node
   // there when I am back.
   const [sheets, setSheets] = useState<ReadonlyArray<Opened>>([])
   const place = p.draftKey
-  const show = (given: ReadonlyArray<Picked>) =>
+  const show = (given: ReadonlyArray<Picked>, caption = "") =>
     setSheets((all) => {
       const now = all.find((x) => x.place === place && x.open)
       return now
         ? all.map((x) => (x === now ? { ...x, given } : x))
-        : [...all, { n: ++count.current, place, tabs, open: true, given }]
+        : [...all, { n: ++count.current, place, tabs, open: true, given, caption }]
     })
   const close = (n: number) => {
     setSheets((all) => all.map((x) => (x.n === n ? { ...x, open: false } : x)))
     setTimeout(() => setSheets((all) => all.filter((x) => x.n !== n)), GONE_MS)
   }
+  const back = useUi((u) => (u.filesBack?.key === place ? u.filesBack : null))
+  useEffect(() => {
+    if (back === null) return
+    setUi({ filesBack: null })
+    show(back.files, back.caption)
+    // `show` is new each time and reads only the place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back])
   const over = useFileDrop(p.drop && tabs.includes("gallery"), p.pane, show)
   return {
     button: (
@@ -99,6 +109,7 @@ export const useAdding = (p: Props): { readonly button: ReactNode; readonly node
             anchor={plus}
             open={x.open && x.place === place}
             given={x.given}
+            caption={x.caption}
             onClose={() => close(x.n)}
           />
         ))}
@@ -138,6 +149,7 @@ const AddSheet = ({
   anchor,
   open,
   given,
+  caption,
   onLong,
   onClose,
 }: Omit<Props, "drop"> & {
@@ -147,6 +159,7 @@ const AddSheet = ({
   open: boolean
   /** What was dropped or pasted; new ones join what is there. */
   given: ReadonlyArray<Picked>
+  caption: string
   onClose: () => void
 }) => {
   const session = useSession()
@@ -190,6 +203,7 @@ const AddSheet = ({
   const { recent, again } = useRecent(open)
   const ready = useReady({
     batch,
+    words: caption,
     onRemove: (key) => {
       const left = without(batch, key)
       setBatch(left)

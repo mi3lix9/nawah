@@ -1,4 +1,5 @@
 // A page a Bot made, in the chat: its title and Open over the page itself.
+import { pagePartsMissing } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { t } from "../../../i18n.ts"
 import { Button, Icon } from "../../../ui/index.ts"
@@ -29,6 +30,9 @@ export const PageCard = ({ m, act }: { m: Message; act: MessageActions }) => {
         </Button>
       </div>
       <PageFrame m={m} full={false} />
+      {pagePartsMissing(m) ? (
+        <p className="m-0 border-t border-rule px-4 py-2 text-meta text-muted">{t("page.partsMissing")}</p>
+      ) : null}
     </div>
   )
 }

@@ -49,6 +49,8 @@ export type BotEdit = Partial<
     | "runtimeMode"
     | "model"
     | "avatar"
+    | "privacyUrl"
+    | "websiteUrl"
   >
 >
 

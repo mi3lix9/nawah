@@ -1,6 +1,6 @@
 // What a chat holds: its photos and videos, files, links and voice messages, newest first. For a person's chat, a Group's Room,
 // any conversation; it fills the box it is given.
-import { directory, whoOf } from "@nawah/client"
+import { directory, isCovered, isFromBlocked, whoOf } from "@nawah/client"
 import { formatDuration, type Message, type SharedKind } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
@@ -75,8 +75,14 @@ const useShared = (conversationId: string, kind: SharedKind) => {
     return () => void asked.current++
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, conversationId, kind])
+  const { store } = useSessionState()
+  // Not of people I blocked, nor of a request before I accept it.
+  const shown = useMemo(
+    () => list.filter((m) => !isFromBlocked(store, m) && !isCovered(store, m)),
+    [list, store.blocked, store.conversations],
+  )
   return {
-    list,
+    list: shown,
     state,
     changed: (m: Message) => setList((all) => all.map((x) => (x.id === m.id ? m : x))),
     again: () => load(list),

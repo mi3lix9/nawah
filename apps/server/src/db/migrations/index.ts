@@ -60,6 +60,9 @@ import { chatRequests } from "./0059_chat_requests.ts"
 import { dndByHand } from "./0060_dnd_by_hand.ts"
 import { hideBotThreads } from "./0061_hide_bot_threads.ts"
 import { dataCleanup } from "./0070_data_cleanup.ts"
+import { policyAgreements } from "./0071_policy_agreements.ts"
+import { filterWords } from "./0072_filter_words.ts"
+import { botConsent } from "./0073_bot_consent.ts"
 import { accountDeletion } from "./0074_account_deletion.ts"
 
 export const migrations = {
@@ -125,5 +128,8 @@ export const migrations = {
   "0060_dnd_by_hand": dndByHand,
   "0061_hide_bot_threads": hideBotThreads,
   "0070_data_cleanup": dataCleanup,
+  "0071_policy_agreements": policyAgreements,
+  "0072_filter_words": filterWords,
+  "0073_bot_consent": botConsent,
   "0074_account_deletion": accountDeletion,
 }

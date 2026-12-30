@@ -11,7 +11,7 @@ import {
   stickerLibrary,
 } from "@nawah/client"
 import { One } from "one"
-import { openThread } from "../../../app/nav.ts"
+import { use } from "react"
 import { getUi, openSheet, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
@@ -21,6 +21,7 @@ import { leftComposer } from "../composer/touch" // no extension: the platform f
 import { usedSticker } from "../../stickers/actions.ts"
 import { jumpToQuoted } from "../jump.ts"
 import type { Where } from "../reveal.ts"
+import { Glance, useOpenThread } from "./glance.ts"
 
 export type Pane = Where
 
@@ -59,6 +60,8 @@ export const openPack = (sticker: Sticker) => openSheet({ _tag: "StickerPack", p
 export const useMessageActions = () => {
   const session = useSession()
   const toast = useToast()
+  const leave = use(Glance)
+  const openThread = useOpenThread()
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : t("common.error"))
   const upsert = (message: Message) =>
     session.update((s) =>
@@ -202,7 +205,7 @@ export const useMessageActions = () => {
     profile: (id: string) => openSheet({ _tag: "Profile", id }),
     /** Goes to the message a quote is of, loading older ones to reach it. */
     showMessage: (messageId: string, conversationId: string, pane: Pane) =>
-      jumpToQuoted(session, messageId, conversationId, pane),
+      leave ? leave(null) : jumpToQuoted(session, messageId, conversationId, pane),
     openPage: (messageId: string, title: string) => openSheet({ _tag: "HtmlPage", messageId, title }),
   }
 }

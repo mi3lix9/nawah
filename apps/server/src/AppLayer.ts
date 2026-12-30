@@ -29,6 +29,7 @@ import { OutsideOutbox } from "./connections/OutsideOutbox.ts"
 import { TelegramPoller } from "./connections/TelegramPoller.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "./connectors/ConnectorService.ts"
+import { BotConsent } from "./consent/BotConsent.ts"
 import { ConversationEntityLayer } from "./conversations/Conversation.ts"
 import { ConversationService } from "./conversations/ConversationService.ts"
 import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
@@ -64,6 +65,7 @@ import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
 import { ContactsService } from "./people/ContactsService.ts"
+import { Policies } from "./policies/Policies.ts"
 import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { PersonInvites } from "./people/PersonInvites.ts"
@@ -77,6 +79,7 @@ import { PushHttp } from "./push/PushHttp.ts"
 import { PushQueue } from "./push/PushQueue.ts"
 import { PushWorker } from "./push/PushWorker.ts"
 import { type PushKeys, PushKeysRef, PUSH_OFF } from "./push/settings.ts"
+import { WordFilter } from "./safety/WordFilter.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StickerService } from "./stickers/StickerService.ts"
@@ -98,6 +101,7 @@ import { TemplateService } from "./templates/TemplateService.ts"
 import { type TemplateConfig, TemplateSettings } from "./templates/TemplateSettings.ts"
 import { TemplateSharing } from "./templates/TemplateSharing.ts"
 import { type OwnerSettings, OwnerSettingsRef, OPEN_SETTINGS } from "./config/ownerSettings.ts"
+import { CompanyGroups } from "./workspace/CompanyGroups.ts"
 import { Workspace } from "./workspace/Workspace.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -176,6 +180,7 @@ export const makeAppLayer = <E, R>(
     ).pipe(Layer.provideMerge(GroupService.layer)),
     RoleService.layer,
     OverwriteService.layer,
+    CompanyGroups.layer.pipe(Layer.provide(Layer.mergeAll(RoleService.layer, GroupDeletion.layer))),
     GroupInvites.layer,
     GroupDeletion.layer,
     ThreadService.layer,
@@ -189,12 +194,12 @@ export const makeAppLayer = <E, R>(
     BlocksService.layer,
     PrivacySettingsService.layer,
     FolderService.layer,
-    StickerService.layer,
     BotGrants.layer,
     BotRequests.layer,
     BotPlaces.layer,
     BotKinds.layer,
     T3Hiding.layer,
+    BotConsent.layer,
     StoryService.layer,
     TeamRunService.layer,
     // Bot templates: the gallery, sharing, and Bots made from one (specs/bot-model/SPEC.md §3, §4).
@@ -219,6 +224,8 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(BotService.layer),
     // Asks a person's computer for its projects.
     Layer.provideMerge(ConnectorService.layer),
+    // A Group that changes owner moves its sticker packs too.
+    Layer.provideMerge(StickerService.layer),
     Layer.provideMerge(GroupEvents.layer),
     // Writes joins, removals and Group changes into a room.
     Layer.provideMerge(GroupNotices.layer),
@@ -232,8 +239,12 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(
       BotAccess.layer.pipe(
         Layer.provideMerge(Privacy.layer),
+        // The words and links no public place takes; only the owner changes them (specs/safety/FILTER-AND-BLOCK.md).
+        Layer.provideMerge(WordFilter.layer),
         // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
         Layer.provideMerge(Workspace.layer),
+        // Who runs the server and what people agreed to (specs/policies/SPEC.md).
+        Layer.provideMerge(Policies.layer),
         // What may notify people is written down with the message (specs/bot-summaries/PUSH.md).
         Layer.provideMerge(PushQueue.layer),
         Layer.provideMerge(Layer.succeed(PushKeysRef, options?.push ?? PUSH_OFF)),

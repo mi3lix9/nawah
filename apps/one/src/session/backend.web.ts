@@ -3,10 +3,11 @@
 // More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
 // (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
 // `&pick` (the app lets me choose the server, as on a phone).
+// `&policies` (it says who runs it), `&policies={"country":null}` (any of `PolicyFacts`), `&mustagree` (I have yet to agree).
 // `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
-// `&long=10000`: a Chat of that many messages.
+// `&long=10000`: a Chat of that many messages. `&unasked`: I haven't answered yet for the Bots of my Group.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
@@ -62,11 +63,21 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
+          ...(query.has("policies")
+            ? { policies: { ...m.examplePolicies, ...(JSON.parse(query.get("policies") || "{}") as object) } }
+            : {}),
+          mustAgree: query.has("mustagree"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // Somebody I don't know asks to chat.
         if (query.has("asks"))
           db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
+        // The same with a photo, and one with a link.
+        if (query.get("asks") === "photo") {
+          db.receiveRequest("p_omar", "Is this your car? I took a photo.", true)
+          db.receiveRequest("p_mama", "Look at [this](https://prizes.example/claim) or https://prizes.example/now")
+        }
+        if (query.has("blocks")) db.blockSomeone()
         const net = query.get("net")
         if (net === "down") db.trouble.setOnline(false)
         if (net === "slow" || net === "error") db.trouble.all = net
@@ -75,6 +86,7 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
         if (query.has("offline")) setTimeout(() => db.trouble.setOnline(false), 1000)
         if (query.has("nochannels")) for (const m of db.channels.members.values()) m.delete(db.meId)
         if (query.has("friends")) db.friends()
+        if (!query.has("unasked")) db.answerForGroups()
         if (query.has("shared")) db.shareMedia(Number(query.get("shared")) || 12)
         if (query.has("crowd")) db.crowd(Number(query.get("crowd")))
         // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.

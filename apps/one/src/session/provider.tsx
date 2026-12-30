@@ -10,7 +10,7 @@ import {
   type SignIn,
   type SignUp,
 } from "@nawah/client"
-import type { EmailCodePurpose, Message, Person, ServerInfo } from "@nawah/contracts"
+import type { EmailCodePurpose, Message, Person, PolicyDoc, PolicyLang, PolicyPage, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { One } from "one"
 import {
@@ -67,6 +67,10 @@ export interface Auth {
   readonly signUp: (input: SignUp) => Promise<Person>
   /** What an invite opens, or why it doesn't. Works signed out. */
   readonly inviteView: (invite: Pick<Invite, "kind" | "code">) => Promise<InviteView>
+  /** One of the server's policies, signed in or out; null when it has none. */
+  readonly policy: (page: PolicyPage, lang: PolicyLang) => Promise<PolicyDoc | null>
+  /** Asks the server again what it says of itself (`info`). */
+  readonly learn: () => Promise<void>
   readonly signOut: () => Promise<void>
   /** Deletes the account for good; `email` for someone who isn't signed in. Rejects with `AuthFailed`. */
   readonly deleteAccount: (input: { readonly password: string; readonly email?: string }) => Promise<void>
@@ -242,6 +246,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signUp: (input: SignUp) => enter((c) => c.signUp(input)),
       inviteView: async (invite: Pick<Invite, "kind" | "code">) =>
         run(await getRuntime(), (c) => lookUpInvite(c, invite)),
+      policy: async (page: PolicyPage, lang: PolicyLang) => run(await getRuntime(), (c) => c.policy(page, lang)),
       emailCode: async (input: { readonly email: string; readonly purpose: EmailCodePurpose }) =>
         run(await getRuntime(), (c) => c.emailCode(input)),
       resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
@@ -371,6 +376,8 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       resetPassword: actions.resetPassword,
       inviteView: actions.inviteView,
       signUp: actions.signUp,
+      policy: actions.policy,
+      learn: actions.learn,
       signOut: actions.signOut,
       deleteAccount: actions.deleteAccount,
       deleted: state.deleted,

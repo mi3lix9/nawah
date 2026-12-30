@@ -1,6 +1,6 @@
 // What waits for me: my Bots' open Approvals, then what the Inbox holds unread. One list for the card over the chats and
 // for the Inbox itself. Pure.
-import { sameId, type Store } from "@nawah/client"
+import { sameId, shownInbox, type Store } from "@nawah/client"
 import type { Approval, InboxItem } from "@nawah/contracts"
 
 export type Waiting =
@@ -12,7 +12,7 @@ export const inboxOf = (store: Store): ReadonlyArray<Waiting> => {
   const approvals = Object.values(store.approvals)
     .filter((a) => a.state === "pending" && store.bots.some((b) => sameId(b.bot.id, a.botId)))
     .map((approval) => ({ _tag: "approval" as const, id: approval.id as string, at: approval.createdAt, approval }))
-  const items = store.inbox
+  const items = shownInbox(store)
     // An Approval's own notice says it a second time, and stays after it is answered.
     .filter((i) => i.kind !== "approval")
     .map((item) => ({ _tag: "item" as const, id: item.id as string, at: item.createdAt, item }))
@@ -35,7 +35,10 @@ export const needsOf = (store: Store): Needs => {
   return { approvals, mentions, others: open.length - approvals - mentions, all: open.length }
 }
 
-export const unreadItems = (store: Store) => store.inbox.filter((i) => i.readAt === null).map((i) => i.id)
+export const unreadItems = (store: Store) =>
+  shownInbox(store)
+    .filter((i) => i.readAt === null)
+    .map((i) => i.id)
 
 /** Marks these read here; the server is told by the caller. */
 export const readItems = (store: Store, ids: ReadonlyArray<string>, now: number): Store => ({

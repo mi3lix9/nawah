@@ -199,7 +199,8 @@ it.layer(invited.layer, { timeout: 120_000 })("NAWAH_SIGN_UP=invite", (it) => {
       const old = yield* inviteTo(owner.id, group.id)
       yield* sql`UPDATE invites SET expires_at = 0 WHERE code = ${old}`
       expect(yield* refusedField({ ...newcomer(), inviteCode: old })).toBe("inviteCode")
-      // A setup code is worth nothing on a server that needs no owner.
+      // A setup code its owner chose lets one person in, who owns the server; after that it is worth nothing.
+      yield* signUp({ ...newcomer(), setupCode: SETUP })
       expect(yield* refusedField({ ...newcomer(), setupCode: SETUP })).toBe("setupCode")
     }),
   )

@@ -4,6 +4,7 @@ import { openSheet, type Sheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { Confirm } from "../../ui/index.ts"
 import { useThreadActions } from "../thread/actions.ts"
+import { ConsentSheet } from "../consent/ConsentSheet.tsx"
 import { AlbumItemsSheet } from "./AlbumItemsSheet.tsx"
 import { DeleteSheet } from "./DeleteSheet.tsx"
 import { ForwardSheet } from "./ForwardSheet.tsx"
@@ -20,6 +21,7 @@ const MINE = [
   "PinMessage",
   "UnpinAll",
   "DeleteThread",
+  "BotConsent",
 ] as const
 type Mine = Extract<Sheet, { _tag: (typeof MINE)[number] }>
 
@@ -67,6 +69,9 @@ export const ConversationSheets = () => {
       return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} open={open} />
     case "DeleteThread":
       return <DeleteThread rootId={s.rootId} open={open} />
+    case "BotConsent":
+      // Another question is another sheet: nothing said of the last one stays.
+      return <ConsentSheet key={`${s.conversationId} ${s.ask.companies.join()}`} ask={s.ask} open={open} />
     default:
       return null
   }

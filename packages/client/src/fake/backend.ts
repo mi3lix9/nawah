@@ -1,9 +1,12 @@
 // `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
 // app through RpcTest, so the app uses the same typed client as with a server.
 import {
+  AgainstRules,
+  FAILURES,
   AgentRpcs,
   ChatRpcs,
   Conflict,
+  ConsentRpcs,
   DEFAULT_PUSH_SETTINGS,
   Forbidden,
   Invalid,
@@ -16,6 +19,7 @@ import {
   type SummaryEvent,
   SummaryRpcs,
 } from "@nawah/contracts"
+import { policyDoc } from "@nawah/contracts/policies"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import {
@@ -56,9 +60,11 @@ const toApiError = (e: unknown) => {
       case "Forbidden":
         return new Forbidden({ message: e.message, ...code })
       case "Conflict":
-        return new Conflict({ message: e.message })
+        return new Conflict({ message: e.message, ...code })
       case "Invalid":
         return new Invalid({ message: e.message, ...code })
+      case "AgainstRules":
+        return new AgainstRules()
     }
   }
   return new Invalid({ message: String(e) })
@@ -83,8 +89,14 @@ const fileUrl = async (file: Blob) => {
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
 
-export const fakeHandlers = (db: FakeDb) =>
-  NawahRpcs.toLayer(
+export const fakeHandlers = (db: FakeDb) => {
+  /** `run`, for what a person posts. */
+  const post = <A>(f: () => A) =>
+    run(() => {
+      db.requireAgreed()
+      return f()
+    })
+  return NawahRpcs.toLayer(
     NawahRpcs.of({
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd, dndUntil }) => run(() => db.setStatus(custom, dnd, dndUntil)),
@@ -101,16 +113,6 @@ export const fakeHandlers = (db: FakeDb) =>
         }),
       "me.deletionPlan": () => run(() => db.deletionPlan()),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
-      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
-      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
-      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
-      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
-      "privacy.get": () => run(() => db.myPrivacy),
-      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
-      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
-      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
-      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
-      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
       "stickers.library": () => run(() => db.stickers.library),
@@ -318,11 +320,11 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.search": ({ conversationId, query, limit }) =>
         run(() => db.searchMessages(conversationId, query, limit)),
       "messages.send": (input) =>
-        run(() => {
+        post(() => {
           if (!db.online) throw new FakeError("Invalid", "Lost the connection. Retrying…")
           return db.send(input)
         }),
-      "messages.edit": ({ messageId, body, stickers }) => run(() => db.edit(messageId, body, stickers)),
+      "messages.edit": ({ messageId, body, stickers }) => post(() => db.edit(messageId, body, stickers)),
       "links.preview": ({ url }) => run(() => fakeLinkPreview(url)),
       "messages.removeLinkPreview": ({ messageId }) => run(() => db.removeLinkPreview(messageId)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
@@ -330,7 +332,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "polls.vote": ({ messageId, optionIds }) => run(() => db.vote(messageId, optionIds)),
       "polls.close": ({ messageId }) => run(() => db.closePoll(messageId)),
       "todos.mark": ({ messageId, itemId, done }) => run(() => db.markTodo(messageId, itemId, done)),
-      "messages.forward": (input) => run(() => db.forward(input)),
+      "messages.forward": (input) => post(() => db.forward(input)),
       "messages.receipts": ({ messageId }) => run(() => db.messageReceipts(messageId)),
       "messages.react": ({ messageId, emoji, on, stickerId }) =>
         run(() => db.reactTo(messageId, emoji, on, stickerId ?? null)),
@@ -348,7 +350,8 @@ export const fakeHandlers = (db: FakeDb) =>
       "threads.delete": ({ rootMessageId }) => run(() => db.deleteThread(rootMessageId)),
       "threads.markRead": ({ rootMessageId }) => run(() => db.markThreadRead(rootMessageId)),
       "threads.subscribe": ({ rootMessageId, on }) => run(() => db.subscribeThread(rootMessageId, on)),
-      "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
+      "inbox.list": ({ limit }) =>
+        run(() => db.inbox.filter((i) => i.kind === "approval" || !db.blocked.has(i.actorId)).slice(0, limit)),
       "inbox.markRead": ({ ids }) =>
         run(() => {
           for (const item of db.inbox)
@@ -398,12 +401,12 @@ export const fakeHandlers = (db: FakeDb) =>
           if (at >= 0) db.rules.splice(at, 1)
         }),
       "stories.feed": () => run(() => db.storyBook.feed()),
-      "stories.post": (input) => run(() => db.storyBook.post(input)),
+      "stories.post": (input) => post(() => db.storyBook.post(input)),
       "stories.delete": ({ storyId }) => run(() => db.storyBook.delete(storyId)),
       "stories.keep": ({ storyId, keep }) => run(() => db.storyBook.keep(storyId, keep)),
       "stories.view": ({ storyId }) => run(() => db.storyBook.markViewed(storyId)),
       "stories.react": ({ storyId, emoji }) => run(() => db.storyBook.react(storyId, emoji)),
-      "stories.reply": ({ storyId, body, clientId }) => run(() => db.storyBook.reply(storyId, body, clientId)),
+      "stories.reply": ({ storyId, body, clientId }) => post(() => db.storyBook.reply(storyId, body, clientId)),
       "stories.viewers": ({ storyId, offset, limit }) => run(() => db.storyBook.viewers(storyId, offset, limit)),
       "stories.profile": ({ owner, offset, limit }) => run(() => db.storyBook.profile(owner, offset, limit)),
       "stories.archive": ({ offset, limit }) => run(() => db.storyBook.archive(offset, limit)),
@@ -419,12 +422,18 @@ export const fakeHandlers = (db: FakeDb) =>
         ),
     }),
   )
+}
 
 /** AgentRpcs (specs/bot-platform/SPEC.md) over the same FakeDb: fake/agents.ts. */
 export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
       "server.mine": () => run(() => db.myServer()),
+      "server.agree": ({ version }) => run(() => db.agree(version)),
+      "server.groups": () => run(() => db.company.list()),
+      "server.groupPeople": ({ groupId }) => run(() => db.company.people(groupId)),
+      "server.setGroupOwner": ({ groupId, personId }) => run(() => db.company.setOwner(groupId, personId)),
+      "server.deleteGroup": ({ groupId }) => run(() => db.company.remove(groupId)),
       "messages.hide": ({ messageIds }) => run(() => db.hide(messageIds)),
       "messages.deleteItem": ({ messageId, mediaId }) => run(() => db.deleteItem(messageId, mediaId)),
       "messages.shared": ({ conversationId, kind, beforeSeq, limit }) =>
@@ -477,12 +486,34 @@ export const fakeAgentHandlers = (db: FakeDb) =>
 export const fakeChatHandlers = (db: FakeDb) =>
   ChatRpcs.toLayer(
     ChatRpcs.of({
+      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
+      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
+      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
+      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
+      "privacy.get": () => run(() => db.myPrivacy),
+      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
+      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
+      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
+      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
+      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
+      "filter.list": () => run(() => db.filter.list()),
+      "filter.add": ({ text }) => run(() => db.filter.add(text)),
+      "filter.remove": ({ id }) => run(() => db.filter.remove(id)),
       "messages.searchAll": ({ query, before, limit }) => run(() => db.chats.searchAll(query, before ?? null, limit)),
       "chats.setLevel": ({ chat, level }) => run(() => db.chats.setLevel(chat, level)),
       "people.inviteCode": () => run(() => db.chats.inviteCode()),
       "people.resetInvite": () => run(() => db.chats.resetInvite()),
       "people.previewInvite": ({ code }) => run(() => db.chats.previewInvite(code)),
       "people.openInvite": ({ code }) => run(() => db.chats.openInvite(code)),
+    }),
+  )
+
+/** ConsentRpcs over the same FakeDb: fake/consents.ts. */
+export const fakeConsentHandlers = (db: FakeDb) =>
+  ConsentRpcs.toLayer(
+    ConsentRpcs.of({
+      "consents.list": () => run(() => db.consents.list()),
+      "consents.set": ({ target, companies, allow }) => run(() => db.consents.set(target, companies, allow)),
     }),
   )
 
@@ -539,15 +570,19 @@ export const fakePushHandlers = (db: FakeDb) =>
   )
 
 export { FakeDb }
+export { examplePolicies } from "./policies.ts"
 
 /** The fake as a NawahClient. Signed in as Ali. */
 export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
-        flatten: true,
-      }).pipe(
+      const client = yield* RpcTest.makeClient(
+        NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs),
+        {
+          flatten: true,
+        },
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             fakeHandlers(db),
@@ -555,6 +590,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             fakeSummaryHandlers(db),
             fakePushHandlers(db),
             fakeChatHandlers(db),
+            fakeConsentHandlers(db),
           ),
         ),
       )
@@ -596,6 +632,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
       const signUp: NawahClientShape["signUp"] = (input) =>
         Effect.suspend(() => {
           if (db.options.down) return silent
+          if (db.about.policiesVersion !== null && input.agreed?.version !== db.about.policiesVersion)
+            return refuse(
+              input.agreed
+                ? "This server's Terms changed. Read them again, then agree."
+                : "To make an account here, agree to the Terms and Community Rules. If you don't see them, update Nawah.",
+            )
           if (known(input.email)) return refuse("That email already has an account. Sign in instead.", "email", 409)
           if ([...db.people.values()].some((p) => p.handle === input.handle))
             return refuse("That handle is taken. Try another.", "handle", 409)
@@ -606,6 +648,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             !db.invites.has(input.inviteCode ?? "")
           )
             return refuse("This invite doesn't work. Ask for a new one.", "inviteCode")
+          for (const field of ["displayName", "handle"] as const)
+            try {
+              db.filter.check(input[field])
+            } catch {
+              return refuse(FAILURES["against-rules"], field)
+            }
           return enter(input, () => {
             const person = db.newAccount(input)
             if (input.inviteCode && db.invites.has(input.inviteCode)) db.join(input.inviteCode)
@@ -637,9 +685,10 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
                 name: db.options.serverName ?? null,
                 rules: db.serverRules,
                 needsSetup,
-                accountDeletion: db.options.keepsAccounts !== true,
+                ...db.about,
               }),
         ),
+        policy: (page, lang) => answer(() => (db.options.policies ? policyDoc(page, db.options.policies, lang) : null)),
         emailCode: () => (db.options.down ? silent : Effect.void),
         resetPassword: ({ code }) => enter({ emailCode: code }, me),
         invitePreview: (code) =>

@@ -111,6 +111,10 @@ test("on a company server Rooms and everyone who works here are found, and its o
   expect(kinds("atlas")).toEqual(["bot"])
   expect(kinds("nawah team")).toEqual([])
   expect(findAll(s, "gener", null, members).rooms.length).toBe(1)
+  // Its other Groups are.
+  expect(kinds("product team")).toEqual(["chat"])
+  expect(recentPlaces(s).some((p) => p._tag === "chat" && p.row.type === "group")).toBe(true)
+  expect(recentPlaces(s).some((p) => p._tag === "room" && p.groupId === "g_team")).toBe(true)
 })
 
 test("before anything is typed the recent chats and Rooms are there, and a Group with several Rooms is there as those", async () => {

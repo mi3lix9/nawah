@@ -22,7 +22,8 @@ import { wentOffline } from "../connectors/online.ts"
 import { everyHour } from "../conversations/ReceiptPruner.ts"
 import { eraseConversation } from "../conversations/erase.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { type Moved, takeApart } from "../groups/GroupDeletion.ts"
+import { handOver, nextOwner } from "../groups/ownership.ts"
+import { putAway } from "../groups/parking.ts"
 import { GroupEvents } from "../groups/GroupEvents.ts"
 import { goneMember, memberPersons } from "../groups/membership.ts"
 import { deletedPerson } from "../people/rows.ts"
@@ -48,7 +49,8 @@ class Changed extends Data.TaggedError("Changed")<{}> {}
 
 /**
  * What an owned Group or Channel needs before its owner can go. `ask`: they choose who has it next. `goes`: nobody else
- * is in it. `pass`: this server doesn't show it to them, so they can't be asked; its oldest admin or member gets it.
+ * is in it. `pass`: this server doesn't show it to them, or nobody in it could be chosen, so they can't be asked; it goes
+ * to who is next (`nextOwner`).
  */
 type Fate = "ask" | "goes" | "pass"
 interface Owned extends OwnedPlace {
@@ -99,9 +101,11 @@ export class AccountDeletion extends Context.Service<
       const ownedBy = Effect.fnUntraced(function* (me: PersonId) {
         const home = yield* workspace.homeGroupId
         const channelsShown = rules.channels && (yield* workspace.allowed(me))
-        const groups = yield* sql<{ id: string; name: string; deleted: boolean; others: boolean; shown: boolean }>`
+        const groups = yield* sql<{ id: string; name: string; deleted: boolean; others: boolean; ask: boolean }>`
           SELECT g.id, g.name, d.deleted_at IS NOT NULL AS deleted, COALESCE(${workspace.groupShown(sql`g.id`)}, false)
-              AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.member_id = ${me}) AS shown,
+              AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.member_id = ${me})
+              AND EXISTS (SELECT 1 FROM group_members m JOIN people p ON p.id = m.member_id
+                          WHERE m.group_id = g.id AND m.member_id <> ${me} AND ${workspace.isMember(sql`m.member_id`)}) AS ask,
             EXISTS (SELECT 1 FROM group_members m JOIN people p ON p.id = m.member_id
                     WHERE m.group_id = g.id AND m.member_id <> ${me}) AS others
           FROM groups g LEFT JOIN deleted_groups d ON d.deleted_group_id = g.id
@@ -112,13 +116,13 @@ export class AccountDeletion extends Context.Service<
           FROM channels ch JOIN channel_members o ON o.channel_id = ch.id AND o.role = 'owner'
           WHERE o.member_id = ${me} ORDER BY ch.name, ch.id`
         return [
-          ...groups.map(({ id, name, deleted, others, shown }): Owned => ({
+          ...groups.map(({ id, name, deleted, others, ask }): Owned => ({
             kind: "group",
             id,
             name,
             deleted,
             // A workspace is its Group: it is handed over, never deleted.
-            fate: deleted ? "goes" : id === home ? "ask" : !others ? "goes" : shown ? "ask" : "pass",
+            fate: deleted ? "goes" : id === home ? "ask" : !others ? "goes" : ask ? "ask" : "pass",
           })),
           ...channels.map(({ id, name, others }): Owned => ({
             kind: "channel",
@@ -137,16 +141,12 @@ export class AccountDeletion extends Context.Service<
         return { handOver: all("ask"), goes: all("goes") }
       }, Effect.orDie)
 
-      const passOn = Effect.fnUntraced(function* ({ kind, id }: Owned, me: PersonId) {
+      /** Once they are out of it: the Group or Channel goes to who is next. */
+      const passOn = Effect.fnUntraced(function* ({ kind, id }: Owned) {
         if (kind === "group") {
-          const [next] = yield* sql<{ ownerId: string }>`
-            UPDATE groups SET owner_id = (
-              SELECT m.member_id FROM group_members m JOIN people p ON p.id = m.member_id
-              WHERE m.group_id = ${id} AND m.member_id <> ${me} ORDER BY m.role <> 'admin', m.joined_at, m.member_id LIMIT 1)
-            WHERE id = ${id} RETURNING owner_id`
-          return yield* permissions.syncMemberRole(id as GroupId, next!.ownerId).pipe(Effect.orDie)
+          const next = yield* nextOwner(sql, workspace, id as GroupId)
+          return yield* handOver(sql, permissions, groupEvents, id as GroupId, null, next!)
         }
-        yield* sql`DELETE FROM channel_members WHERE channel_id = ${id} AND member_id = ${me}`
         yield* sql`
           UPDATE channel_members SET role = 'owner' WHERE channel_id = ${id} AND member_id = (
             SELECT m.member_id FROM channel_members m JOIN people p ON p.id = m.member_id
@@ -187,11 +187,11 @@ export class AccountDeletion extends Context.Service<
           UNION SELECT person_id FROM contacts WHERE contact_id = ${me}
           UNION SELECT person_id FROM blocks WHERE blocked_id = ${me}`
 
-        const apart: Array<Moved & { readonly groupId: GroupId }> = []
+        const apart: Array<NonNullable<Effect.Success<ReturnType<typeof putAway>>> & { readonly groupId: GroupId }> = []
         const linkedGroups: Array<GroupId> = []
         for (const o of owned) {
-          if (o.fate === "pass") yield* passOn(o, me)
-          else if (o.kind === "channel") {
+          if (o.fate === "pass") continue
+          if (o.kind === "channel") {
             // Nobody finds or reads it any more; its posts go with the rest.
             yield* sql`
               UPDATE channels SET handle = NULL, visibility = 'private', invite_code = NULL WHERE id = ${o.id}`
@@ -200,7 +200,7 @@ export class AccountDeletion extends Context.Service<
             linkedGroups.push(...links.map((l) => l.groupId))
           } else {
             // As of long ago: its 30 days are over, so GroupPurger may take it too.
-            const moved = yield* takeApart(sql, o.id as GroupId, 0)
+            const moved = yield* putAway(sql, o.id as GroupId, 0)
             if (moved) apart.push({ ...moved, groupId: o.id as GroupId })
             else yield* sql`UPDATE deleted_groups SET deleted_at = 0 WHERE deleted_group_id = ${o.id}`
           }
@@ -212,11 +212,15 @@ export class AccountDeletion extends Context.Service<
         for (const r of requests) yield* eraseConversation(r.conversationId)
         const left = yield* sql<{ groupId: GroupId }>`
           DELETE FROM group_members WHERE member_id = ${me} RETURNING group_id`
-        yield* sql`DELETE FROM channel_members WHERE member_id = ${me} AND role <> 'owner'`
+        // A Channel that goes keeps its owner, by which `eraseAccount` finds it.
+        yield* sql`
+          DELETE FROM channel_members WHERE member_id = ${me}
+            AND channel_id <> ALL(${owned.filter((o) => o.fate === "goes").map((o) => o.id)}::text[])`
         // The other person of a Chat keeps it, so it still needs its second one.
         yield* sql`
           DELETE FROM participants p USING conversations c
           WHERE c.id = p.conversation_id AND p.member_id = ${me} AND c.kind <> 'chat'`
+        for (const o of owned) if (o.fate === "pass") yield* passOn(o)
         yield* sql`
           UPDATE participants SET last_read_seq = 0, last_delivered_seq = 0, last_mention_seq = 0, muted_until = NULL,
             read_at = NULL WHERE member_id = ${me}`
@@ -234,8 +238,8 @@ export class AccountDeletion extends Context.Service<
         const sessions = yield* sql<{ tokenHash: string }>`
           DELETE FROM sessions WHERE person_id = ${me} RETURNING token_hash`
 
-        // Suspended or banned people (not built yet): what must outlive the account, such as a hash of `person.email`, is
-        // written here.
+        // The one place for reports, suspending and banning (not built yet): what deleting an account does to them, and
+        // what must outlive it, such as a hash of `person.email`. The `people` row is still there.
 
         yield* sql`
           INSERT INTO account_deletions (person_id, handle, display_name, requested_at)

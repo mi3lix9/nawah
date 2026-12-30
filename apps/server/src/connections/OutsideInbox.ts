@@ -40,6 +40,8 @@ export interface Inbound {
   readonly aliasKeys?: ReadonlyArray<string>
   /** The service's id for this message: a resend with the same id is the same message. */
   readonly externalMessageId?: string | null
+  /** The AI companies they let the room's Bots send their words to, when they were just asked; replaces what they said before. */
+  readonly allows?: ReadonlyArray<string>
 }
 
 export interface Received {
@@ -93,12 +95,14 @@ export class OutsideInbox extends Context.Service<
 
       const contactFor = Effect.fnUntraced(function* (connectionId: string, inbound: Inbound) {
         const t = yield* now
+        const allows = inbound.allows ?? null
         const [row] = yield* sql<{ id: string; name: string }>`
-          INSERT INTO outside_contacts (id, connection_id, external_id, address, name, created_at)
+          INSERT INTO outside_contacts (id, connection_id, external_id, address, name, created_at, ai_companies)
           VALUES (${newId("x")}, ${connectionId}, ${inbound.externalId}, ${inbound.address.slice(0, 200)},
-                  ${inbound.name.trim().slice(0, 80) || inbound.address.slice(0, 80)}, ${t})
+                  ${inbound.name.trim().slice(0, 80) || inbound.address.slice(0, 80)}, ${t}, ${allows ?? []}::text[])
           -- Known already: they keep the name and address they first came with.
-          ON CONFLICT (connection_id, external_id) DO UPDATE SET external_id = EXCLUDED.external_id
+          ON CONFLICT (connection_id, external_id) DO UPDATE SET external_id = EXCLUDED.external_id,
+            ai_companies = CASE WHEN ${allows === null} THEN outside_contacts.ai_companies ELSE EXCLUDED.ai_companies END
           RETURNING id, name`
         return row!
       })

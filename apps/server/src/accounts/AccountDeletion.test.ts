@@ -458,12 +458,16 @@ const lived = Effect.gen(function* () {
       "private_messages",
       { conversation_id: cid, bot_id: bensBot.id, person_id: me, kind: "answer", content: { question: mark } },
     ],
+    ["policy_agreements", { person_id: me, version: "1" }],
+    ["ai_consents", { person_id: me, bot_id: bensBot.id, company: "openai", allowed: true }],
+    ["ai_consents", { person_id: cy.id, group_id: group.id, company: `owner:${me}`, allowed: true }],
     ["connections", { id: "cn_1", group_id: group.id, room_id: room.id, kind: "email", created_by: me }],
     ["email_outbox", { connection_id: "cn_1", message_id: text.id, body: mark, subject: mark }],
     ["push_events", { message_id: text.id }],
     ["channel_links", { channel_id: news.id, group_id: group.id, linked_by: me }],
   ] as ReadonlyArray<readonly [string, Record<string, unknown>]>)
     yield* row(table, values)
+  yield* row("outside_contacts", { id: "x_1", connection_id: "cn_1", ai_companies: ["openai", `owner:${me}`] })
   // A phone of each: theirs, and Ben's with a notification that waits.
   for (const p of [me, ben.id]) {
     yield* row("sessions", { id: `s_${p}`, token_hash: `h_${p}`, person_id: p, expires_at: t + 1e9, device: mark })
@@ -632,6 +636,11 @@ it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
           yield* sql`SELECT caption, audience -> 'personIds' AS ids FROM stories WHERE id = ${w.bensStory.id}`,
         ).toEqual([{ caption: "with @deleted_account", ids: [w.cy.id] }])
 
+        // What an outside visitor allowed another company stays.
+        expect(yield* sql`SELECT ai_companies FROM outside_contacts WHERE id = 'x_1'`).toEqual([
+          { aiCompanies: ["openai"] },
+        ])
+
         // Open apps heard it.
         expect(bensEvents.find((e) => e._tag === "PersonChanged")).toMatchObject({ person: { id: me, deleted: true } })
         expect(
@@ -789,12 +798,12 @@ it.layer(makeTestApp(PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, rules:
       for (const p of [ben, cy]) yield* sql.withTransaction(groups.admit(p.id, { groupId: home }))
       const deletion = yield* AccountDeletion
       expect(yield* deletion.plan(ben.id)).toEqual({ handOver: [], goes: [] })
-      // A Group the workspace doesn't show: it can't be asked about, so its admin gets it.
+      // From here on Cy can't see the Group they own, so they aren't asked: who joined it first gets it.
       yield* row("groups", { id: "g_old", owner_id: cy.id, show_remover: "none" })
       for (const [member, role, at] of [
         [cy.id, "owner", 1],
-        [ben.id, "member", 2],
-        [boss.id, "admin", 3],
+        [ben.id, "member", 3],
+        [boss.id, "member", 2],
       ] as const)
         yield* row("group_members", { group_id: "g_old", member_id: member, role, joined_at: at })
       yield* sql`DELETE FROM group_members WHERE group_id = ${home} AND member_id = ${cy.id}`

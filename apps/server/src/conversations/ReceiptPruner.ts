@@ -2,6 +2,7 @@ import { RECEIPT_TIMES_MS } from "@nawah/contracts"
 import { Effect } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
+import { pruneEmailCodes } from "../auth/EmailCodes.ts"
 import { now } from "../util.ts"
 
 const BATCH = 10_000
@@ -33,5 +34,8 @@ export const everyHour = <E, R>(round: Effect.Effect<unknown, E, R>, what = "rec
     Effect.forever,
   )
 
+/** What goes by age alone: old receipts, and email codes, which the Privacy Policy says are erased within a day. */
+export const pruneRound = Effect.andThen(pruneEmailCodes(), pruneReceiptLog(BATCH))
+
 /** On whichever runner owns the singleton. */
-export const ReceiptPruner = Singleton.make("ReceiptPruner", everyHour(pruneReceiptLog(BATCH)))
+export const ReceiptPruner = Singleton.make("ReceiptPruner", everyHour(pruneRound, "pruning receipts and email codes"))

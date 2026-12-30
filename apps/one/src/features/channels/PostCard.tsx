@@ -13,6 +13,7 @@ import {
   reactionKey,
   rowTime,
   sameId,
+  shownReactions,
   type Store,
   threadIsUnread,
   topicLabel,
@@ -115,10 +116,11 @@ const pill =
 
 const PostReactions = ({ m, act, may }: { m: Message; act: Act; may: boolean }) => {
   const me = useSlice((s) => s.me?.person.id)
-  if (m.reactions.length === 0 && !may) return null
+  const reactions = shownReactions({ blocked: useSlice((s) => s.blocked) }, m)
+  if (reactions.length === 0 && !may) return null
   return (
     <div className="flex flex-wrap gap-x-1.5">
-      {m.reactions.map((r) => {
+      {reactions.map((r) => {
         const mine = r.memberIds.some((x) => sameId(x, me))
         return (
           <button

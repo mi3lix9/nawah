@@ -111,8 +111,22 @@ export class InboxService extends Context.Service<
                   (r) => `${r.memberId}|${r.messageId}`,
                 ),
               )
+        // A mention, reply or pin by someone they blocked. As one query over the pairs, a Group's worth at a time.
+        const said = all.filter((i) => i.kind === "mention" || i.kind === "reply")
+        const blocked =
+          said.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ personId: string; blockedId: string }>`
+                  SELECT person_id, blocked_id FROM blocks
+                  WHERE ${sql.in("person_id", [...new Set(said.map((i) => i.personId))])}
+                    AND ${sql.in("blocked_id", [...new Set(said.map((i) => i.actorId))])}`).map(
+                  (r) => `${r.personId}|${r.blockedId}`,
+                ),
+              )
         const items = all.filter(
           (i) =>
+            !((i.kind === "mention" || i.kind === "reply") && blocked.has(`${i.personId}|${i.actorId}`)) &&
             (!i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`)) &&
             !hidden.has(`${i.personId}|${i.messageId}`),
         )
@@ -168,6 +182,8 @@ export class InboxService extends Context.Service<
             AND (conversation_id IS NULL OR ${workspace.conversationShown(sql`conversation_id`)})
             AND (conversation_id IS NULL OR kind IN ('bot-request', 'approval') OR EXISTS (
               SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
+            AND NOT (kind IN ('mention', 'reply') AND EXISTS (
+              SELECT 1 FROM blocks b WHERE b.person_id = ${me} AND b.blocked_id = inbox_items.actor_id))
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
         return rows.map(toItem)
       }, Effect.orDie)

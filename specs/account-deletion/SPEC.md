@@ -7,14 +7,15 @@ A person can delete their account, in the app and on a web page, and everything 
 - **Settings › Account** (also **`/delete-account`**, which works in any browser). The page says what goes and what stays, then asks for the password. There is no waiting period and no undo.
 - Signed out, `/delete-account` explains the same, then signs them in with email and password; "Forgot password?" is the existing email code. Someone who may no longer sign in here (taken out of a workspace) deletes with email and password alone.
 - Whoever owns Groups or Channels chooses a new owner for each first. They are listed, and nobody is preselected. One with nobody else in it is deleted with the account, and the page names it.
-- A server without this (`accountDeletion` missing in `/api/info`) shows no entry, and the web page says to ask whoever runs the server. A page without a contact on the server names none.
+- A server without this (`accountDeletion` missing in `/api/info`) shows no entry, and the web page says to ask whoever runs the server. The page has the look of the server's policies and is linked from them; it names the server's contact when there is one.
+- Someone who hasn't agreed to the server's policies yet can delete their account all the same: the page that asks them to agree leads there.
 
 ## 2. New owners
 
 - A Channel can be handed over like a Group: by its owner, to any person who subscribes, asked once. The old owner becomes a subscriber.
 - The rule is checked in the transaction that deletes, with those Groups and Channels locked. The page only shows it.
 - In a workspace its Group is always handed over, also when nobody else is in it: deleting it would delete the server's only Group. Ordinary members just delete themselves.
-- What this server doesn't show its owner (other Groups after a switch to workspace mode, Channels while they are off) can't be asked about. It passes to its oldest admin, else its oldest member.
+- What this server doesn't show its owner (Channels while they are off, a Group where nobody else may use the server) can't be asked about. It passes to whoever has the highest role, then to who joined first (`nextOwner`).
 - An open server whose owner leaves has none; the setup code makes the next one.
 
 ## 3. How it is deleted
@@ -26,7 +27,7 @@ A person can delete their account, in the app and on a web page, and everything 
 
 The password is needed even with a valid session. Tries: 10 for one account and 30 from one address in 15 minutes. Neither email nor password is logged.
 
-Suspending and banning people comes later. What must outlive the account then, such as a hash of the email, is written at the one marked place in `AccountDeletion.end`.
+Reports, suspending and banning come later. What deleting an account does to them, and what must outlive it, such as a hash of the email, goes to the one marked place in `AccountDeletion.end`.
 
 ## 4. What happens to everything
 
@@ -101,7 +102,8 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `link_previews` | url, site_name, title, description, image_media_id | That of a link only their messages had is deleted |
 | `media` | id, uploader_id, kind, content_type, name, waveform, storage_key, source_url_hash | Deleted with the stored file. One that others still use stays, `uploader_id` emptied |
 | `media_trash` | storage_key | Names of stored files that go in the next round |
-| `bots` | id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, runtime_mode, model, chat_mode, guest_access, use_access, chat_access, level_caps, soul, instructions, initiative, gates, notes, role, ask_access, team_limits, kind, home_group_id, template_source, template_package, template_skills, avatar | Theirs erased. In others' Bots made from their templates the author's name goes |
+| `bots` | id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, runtime_mode, model, chat_mode, guest_access, use_access, chat_access, level_caps, soul, instructions, initiative, gates, notes, role, ask_access, team_limits, kind, home_group_id, template_source, template_package, template_skills, avatar, ai_company, ai_company_name, privacy_url, website_url | Theirs erased. In others' Bots made from their templates the author's name goes |
+| `ai_consents` | person_id, bot_id, group_id, company, company_name | Theirs deleted at once; others' answers about their Bots go with the Bots, or by the key that holds their id |
 | `bot_status` | bot_id, state, detail | Goes with the Bot |
 | `bot_places` | bot_id, group_id, mode, member_mode, limit_mode, reply_in, use_access, instructions, notes | Goes with the Bot |
 | `bot_grants` | bot_id, subject_kind, subject_id, level, by | What others' Bots allow them deleted |
@@ -117,7 +119,7 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `connectors` | id, owner_id, name, t3_version, token_hash, capabilities | Revoked at once, then deleted |
 | `connector_links` | code_hash, owner_id | Deleted at once |
 | `connections` | id, group_id, room_id, kind, name, hook_key, secret, from_address, handle, last_error, created_by | The Group's; `created_by` emptied |
-| `outside_contacts` | id, connection_id, external_id, address, name | People without an account |
+| `outside_contacts` | id, connection_id, external_id, address, name, ai_companies | People without an account; the key that stands for this owner's AI company leaves `ai_companies` |
 | `outside_deliveries` | message_id, connection_id, contact_id | People without an account |
 | `outside_threads` | connection_id, thread_key, contact_id, root_message_id | People without an account |
 | `bot_templates` | id, author_id, bot_id | Deleted at once, out of the gallery |
@@ -136,6 +138,8 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `private_message_sources` | private_message_id, message_id | Go with the answer |
 | `summary_changes` | conversation_id, person_id, private_message_id, group_id | Those for them deleted |
 | `summary_threads` | connector_id, t3_thread_id | Go with the computer |
+| `policy_agreements` | person_id, version | Deleted at once |
+| `filter_words` | id, key, text | The server owner's list, without who added a word |
 | `server_state` | owner_id, home_group_id, web_chat_secret | `owner_id` emptied on an open server; a workspace's Group is handed over before |
 
 Not in this database: photos of people and Bots (PhotoStore, removed), the tables of Effect Cluster (`cluster_*`: runners and locks; no message of ours is stored there), what a phone or browser keeps (dropped when the app sees that the session ended).
@@ -153,7 +157,7 @@ Also: what others, or their Bots, wrote about the person in their own words. A n
 
 | | |
 |---|---|
-| `GET /api/info` | `accountDeletion: true` |
+| `GET /api/info` | `accountDeletion: true`, from `SAFETY.accountDeletion` (`policies/safety.ts`). `safety` can't stand for it: that also needs reports and a named operator |
 | `me.deletionPlan` | `{ handOver, goes }`: Groups and Channels that need a new owner, and those that go too |
 | `channels.transferOwnership` | `{ channelId, personId }` → `ChannelRow` |
 | `POST /api/account/delete` | `{ password }` with the session, or `{ email, password }` → 204; 401 `WrongPassword` or `Unauthenticated`, 409, 429 |

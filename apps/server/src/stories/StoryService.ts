@@ -1,4 +1,5 @@
 import {
+  type AgainstRules,
   Forbidden,
   Invalid,
   MAX_ACTIVE_STORIES,
@@ -27,6 +28,7 @@ import { holdMedia } from "../media/trash.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { type MediaRow, MEDIA_COLUMNS } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
@@ -55,7 +57,7 @@ export class StoryService extends Context.Service<
   StoryService,
   {
     feed(me: PersonId): Effect.Effect<StoryFeed>
-    post(me: PersonId, input: PostStory): Effect.Effect<Story, NotFound | Forbidden | Invalid>
+    post(me: PersonId, input: PostStory): Effect.Effect<Story, NotFound | Forbidden | Invalid | AgainstRules>
     delete(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
     keep(me: PersonId, storyId: StoryId, keep: boolean): Effect.Effect<Story, NotFound | Forbidden>
     view(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
@@ -84,6 +86,7 @@ export class StoryService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const filter = yield* WordFilter
       /** `s` may be seen by this viewer (a person id, or an SQL expression of one). */
       const visibleTo = (viewer: string | Statement.Fragment) => storyVisible(sql, viewer, workspace.groupShown)
       const events = yield* LiveEvents
@@ -406,6 +409,7 @@ export class StoryService extends Context.Service<
         if (group !== null) yield* permissions.require(inGroup(group), me, "ManageGroup")
         const audience = group === null ? yield* checkAudience(me, input.audience) : null
         if (input.content._tag === "media") yield* checkMedia(me, input.content.mediaId)
+        yield* filter.check([input.caption, input.content._tag === "text" ? input.content.text : null])
         const t = yield* now
         const ownerKind = group === null ? "person" : "group"
         const ownerId = group ?? me
@@ -530,15 +534,20 @@ export class StoryService extends Context.Service<
         if (row.ownerKind === "group") return yield* new Invalid({ message: "Group stories can't be replied to" })
         if (row.authorId === me) return yield* new Invalid({ message: "You can't reply to your own story" })
         const chat = yield* chatWith(me, row)
-        const message = yield* messages.send({
-          conversationId: chat.id,
-          authorId: me,
-          body,
-          clientId,
-          threadRootId: null,
-          alsoSentToRoom: false,
-          story: { storyId, reaction: null },
-        })
+        const message = yield* (
+          messages
+            .send({
+              conversationId: chat.id,
+              authorId: me,
+              body,
+              clientId,
+              threadRootId: null,
+              alsoSentToRoom: false,
+              story: { storyId, reaction: null },
+            })
+            // What is said in a Chat is never looked at.
+            .pipe(Effect.catchTag("AgainstRules", Effect.die))
+        )
         // Replying means it was seen.
         if (yield* markViewed(me, row)) yield* tellViewed(me, row)
         return message

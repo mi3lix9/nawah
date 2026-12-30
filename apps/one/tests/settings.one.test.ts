@@ -26,6 +26,18 @@ test("Arabic is found without its marks and letter forms", () => {
   expect(names(findSettings("كلمه المرور", all, ar)).includes("password")).toBe(true)
 })
 
+test("what the stores ask for is found by its everyday words, in both languages, under its own heading", () => {
+  for (const [query, words, label, under] of [
+    ["openai", en, "consent.settings", "set.privacy"],
+    ["ذكاء", ar, "consent.settings", "set.privacy"],
+    ["banned", en, "words.title", "set.ownerTitle"],
+    ["كلمات ممنوعة", ar, "words.title", "set.ownerTitle"],
+    ["terms", en, "pol.privacy", "set.about"],
+    ["الشروط", ar, "pol.privacy", "set.about"],
+  ] as const)
+    expect(findSettings(query, all, words).filter((s) => s.label === label && s.under === under).length).toBe(1)
+})
+
 test("what a server doesn't have isn't found", () => {
   expect(names(findSettings("stories", (s) => s.opens !== "stories", en)).includes("story.settingsTitle")).toBe(false)
 })

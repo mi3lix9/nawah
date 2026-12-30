@@ -53,6 +53,7 @@ import {
   MAX_CHANNEL_TOPICS,
 } from "./channel.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
+import { BotLink } from "./consent.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import {
@@ -171,18 +172,10 @@ import {
   ThreadSummary,
   ThreadTitle,
 } from "./message.ts"
-import {
-  ContactName,
-  CustomStatus,
-  DisplayName,
-  Handle,
-  Person,
-  PersonWithStatus,
-  SessionInfo,
-  Status,
-} from "./person.ts"
+import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 import { Photo } from "./photo.ts"
-import { DeletionPlan, MyServer } from "./server.ts"
+import { PolicyAgreement } from "./policy.ts"
+import { CompanyGroup, DeletionPlan, MyServer } from "./server.ts"
 import {
   MAX_CLOSE_FRIENDS,
   NewStoryContent,
@@ -199,15 +192,11 @@ import {
 import {
   BanReason,
   GroupBan,
-  MAX_CONTACTS,
   MAX_ROLES,
   Overwrite,
   OverwriteScope,
   OverwriteTarget,
   PermissionSet,
-  PrivacyKey,
-  PrivacyRule,
-  PrivacySettings,
   PrivateRoom,
   Role,
   RoleColor,
@@ -264,6 +253,23 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+  /** Agrees to the policies of this server (specs/policies/SPEC.md §3). Invalid when they changed since `version`. */
+  rpc(
+    "server.agree",
+    { version: PolicyAgreement.fields.version, oldEnough: PolicyAgreement.fields.oldEnough },
+    MyServer,
+  ),
+  /**
+   * The workspace's Groups besides its main one, by name (specs/workspace-groups/SPEC.md §2). These four are for its
+   * admins (Forbidden for others and on an open server), who needn't be in the Group; none of them lets them in.
+   */
+  rpc("server.groups", {}, Schema.Array(CompanyGroup)),
+  /** A new owner, from the people in that Group. The old one becomes a regular member. Never the main Group. */
+  rpc("server.setGroupOwner", { groupId: GroupId, personId: PersonId }, CompanyGroup),
+  /** Like `groups.delete`: its owner can still bring it back. Never the main Group. */
+  rpc("server.deleteGroup", { groupId: GroupId }, Schema.Void),
+  /** The people in that Group, by name: who `server.setGroupOwner` can pick. */
+  rpc("server.groupPeople", { groupId: GroupId }, Schema.Array(Person)),
 
   // messages and Chat requests (here for the same depth limit)
   /**
@@ -528,39 +534,6 @@ export class NawahRpcs extends RpcGroup.make(
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
     Schema.Array(PersonWithStatus),
   ),
-
-  // contacts (one-way: adding someone doesn't tell them and doesn't add me to theirs)
-  /** My Contacts by the name I see them under, optionally narrowed by `query` (name or handle). Each has `person.contact` set. */
-  rpc(
-    "contacts.list",
-    {
-      query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-      offset: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: MAX_CONTACTS })),
-      limit: Limit,
-    },
-    Schema.Array(PersonWithStatus),
-  ),
-  /** Adds someone (again is fine: a given `name` replaces the old one). Invalid for myself, NotFound for an unknown person or one who blocked me. If they use a "My contacts" rule of mine, their app hears what they may now see of me. */
-  rpc("contacts.add", { personId: PersonId, name: Schema.optionalKey(Schema.NullOr(ContactName)) }, PersonWithStatus),
-  rpc("contacts.remove", { personId: PersonId }, Schema.Void),
-  /** NotFound when they aren't in my Contacts; null clears my name for them. */
-  rpc("contacts.rename", { personId: PersonId, name: Schema.NullOr(ContactName) }, PersonWithStatus),
-
-  // privacy and blocking
-  rpc("privacy.get", {}, PrivacySettings),
-  /** Replaces one rule (the lists lose duplicates, myself, and people in `deny` from `allow`). Invalid for an unknown person in a list. Returns all my settings. */
-  rpc("privacy.set", { key: PrivacyKey, rule: PrivacyRule }, PrivacySettings),
-  /** Off: my reads show to no one and I see no one's reads (their checks stay "delivered"). Unread counts don't change. */
-  rpc("privacy.setReadReceipts", { on: Schema.Boolean }, PrivacySettings),
-  /** The people I blocked, newest first. */
-  rpc(
-    "blocks.list",
-    { offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
-    Schema.Array(PersonWithStatus),
-  ),
-  /** Idempotent. Invalid for myself. */
-  rpc("blocks.add", { personId: PersonId }, Schema.Void),
-  rpc("blocks.remove", { personId: PersonId }, Schema.Void),
 
   // home
   rpc("home.list", {}, Schema.Array(HomeRow)),
@@ -1318,6 +1291,9 @@ export class NawahRpcs extends RpcGroup.make(
       model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
       /** null: back to its photo, or the Bot icon. Invalid when it can't be drawn. */
       avatar: Schema.optionalKey(Schema.NullOr(BotAvatar)),
+      /** Its own privacy policy and website; null takes one away. */
+      privacyUrl: Schema.optionalKey(Schema.NullOr(BotLink)),
+      websiteUrl: Schema.optionalKey(Schema.NullOr(BotLink)),
     },
     Bot,
   ),
@@ -1510,6 +1486,8 @@ export const SignUpRequest = Schema.Struct({
   emailCode: Schema.optionalKey(EmailCode),
   /** The server's setup code: this account becomes the server owner. Only while `ServerInfo.needsSetup`. */
   setupCode: Schema.optionalKey(SetupCode),
+  /** Asked for by a server with policies (`ServerInfo.policiesVersion`). */
+  agreed: Schema.optionalKey(PolicyAgreement),
 })
 /** `POST /api/auth/sign-in`. A workspace refuses someone outside its Group; `inviteCode` lets them (back) in. */
 export const SignInRequest = Schema.Struct({

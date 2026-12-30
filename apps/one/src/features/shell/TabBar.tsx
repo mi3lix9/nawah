@@ -1,11 +1,12 @@
 // The tabs at the bottom of the list, on every platform: Chats, Feed (once I subscribe to a channel, per Settings ›
-// Feed), Contacts, Settings; a company server: Home, People, Settings.
-import { feedTabShown, feedUnread, type Store } from "@nawah/client"
+// Feed), Contacts, Settings. A workspace has its company before them, and People for Contacts.
+import { companyMark, feedTabShown, feedUnread, isWorkspace } from "@nawah/client"
 import { Link } from "one"
 import type { IconName } from "@nawah/ui/iconPaths"
 import type { ReactNode } from "react"
 import {
   type AppRoute,
+  companyHref,
   contactsHref,
   feedHref,
   homeHref,
@@ -13,39 +14,36 @@ import {
   settingsRoute,
   useAddress,
 } from "../../app/nav.ts"
+import type { InCompany } from "../../app/trail.ts"
+import { useShell } from "../../app/shellContext.ts"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { haptic } from "../../motion/index.ts"
 import { Badge, cn, Icon, press } from "../../ui/index.ts"
 import { useMuteClock } from "./clock.ts"
+import { CompanyLogo } from "./Company.tsx"
 import { closeFind } from "./findState.ts"
 import { listToTop } from "./listTop.ts"
 import { Said } from "./Said.tsx"
 import { chatsBadge } from "./requests.ts"
-import { homeTab, peopleTab, type Tab } from "./tabs.ts"
+import { chatsTab, companyGroup, companyTab, peopleTab, type Tab } from "./tabs.ts"
 
-/** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts or Settings. */
-export const tabOf = (route: AppRoute): Tab =>
-  route._tag === "Contacts" || route._tag === "Person"
-    ? "contacts"
-    : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
-      ? "feed"
-      : settingsRoute(route) !== null
-        ? "settings"
-        : "chats"
-
-/** What the list pane is called while that tab is open. */
-export const tabLabel = (tab: Tab, store: Store) =>
-  tab === "contacts"
-    ? peopleTab(store).label
-    : tab === "settings"
-      ? t("tabs.settings")
-      : tab === "feed"
-        ? t("feed.title")
-        : homeTab(store).label
+/** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts, Settings (the policies too), or
+ *  a workspace's company. */
+export const tabOf = (route: AppRoute, company: InCompany): Tab =>
+  company?.mine
+    ? "company"
+    : route._tag === "Contacts" || route._tag === "Person"
+      ? "contacts"
+      : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
+        ? "feed"
+        : settingsRoute(route) !== null || route._tag === "Policy"
+          ? "settings"
+          : "chats"
 
 export const ROOTS: Readonly<Record<Tab, string>> = {
+  company: companyHref,
   chats: homeHref,
   feed: feedHref,
   contacts: contactsHref,
@@ -60,15 +58,22 @@ const TabLink = (o: {
   badge?: number
   /** Something new, without a count (the Feed). */
   dot?: boolean
+  /** Someone mentions me there. */
+  mention?: boolean
+  /** The dot and "@" in words. */
+  said?: string | null
   /** Only the icon, in the strip of a closed list. */
   stacked: boolean
-  onAgain: (e: { preventDefault: () => void }) => void
+  onPress: (e: { preventDefault: () => void }) => void
 }) => (
   <Link href={o.href as never} asChild>
     <a
       href={o.href}
       aria-current={o.active ? "page" : undefined}
-      onClick={o.active ? o.onAgain : () => haptic("select")}
+      onClick={(e) => {
+        if (!o.active) haptic("select")
+        o.onPress(e)
+      }}
       className={cn(
         "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-control text-label",
         press,
@@ -86,8 +91,9 @@ const TabLink = (o: {
           className="ring-2 ring-bg"
         />
         <Badge
-          shown={!!o.badge}
+          shown={!!o.badge || o.mention === true}
           count={o.badge}
+          mention={o.mention === true}
           most={99}
           label=""
           place="absolute -top-1.5 start-3.5"
@@ -95,20 +101,33 @@ const TabLink = (o: {
         />
       </span>
       <span className={o.stacked ? "sr-only" : "w-full truncate text-center"}>{o.label}</span>
-      {o.badge ? <Said words={[t("list.unreadCount", { count: o.badge })]} /> : null}
+      {o.badge ? (
+        <Said words={[t("list.unreadCount", { count: o.badge })]} />
+      ) : o.said ? (
+        <Said words={[o.said]} />
+      ) : null}
     </a>
   </Link>
 )
 
-/** The tabs of this server, what is new in them (`badge`: a count to show, `news`: a dot), and what a press on one does. One place for every platform's bar. */
+/** The tabs of this server, what is new in them (`badge`: a count to show, `news`: a dot, `mark`: the company's dot or
+ *  "@"), and what a press on one does. One place for every platform's bar. */
 export const useTabs = (tab: Tab) => {
   const { path, side } = useAddress()
   const { store } = useSessionState()
   const now = useMuteClock(store.home)
-  const home = homeTab(store)
+  const { stays, showTab } = useShell()
   const people = peopleTab(store)
-  const tabs: ReadonlyArray<{ id: Tab; label: string; icon: IconName; badge?: number; news?: number }> = [
-    { id: "chats", ...home, badge: chatsBadge(store, now) },
+  const tabs: ReadonlyArray<{
+    id: Tab
+    label: string
+    icon: IconName
+    badge?: number
+    news?: number
+    mark?: "mention" | "unread" | null
+  }> = [
+    ...(isWorkspace(store) ? [{ id: "company" as const, ...companyTab(store), mark: companyMark(store, now) }] : []),
+    { id: "chats", ...chatsTab(), badge: chatsBadge(store, now) },
     ...(feedTabShown(store)
       ? [
           {
@@ -127,9 +146,15 @@ export const useTabs = (tab: Tab) => {
     if (tab === "feed") setUi((u) => ({ feedTap: u.feedTap + 1 }))
     else listToTop(tab)
     closeFind()
-    return side === null && path === ROOTS[tab]
+    return stays || (side === null && path === ROOTS[tab])
   }
-  return { tabs, again }
+  /** Another tab. True: its list stands beside the open conversation, which stays. */
+  const show = (id: Tab) => {
+    if (!showTab(id)) return false
+    closeFind()
+    return true
+  }
+  return { tabs, again, show }
 }
 
 /** How much of the list the bar covers: ours stands under it. (An iPhone's lies over it: TabBar.ios.tsx.) */
@@ -137,7 +162,8 @@ export const useTabsOver = (_shown: boolean): number => 0
 
 /** `stacked`: icons over each other, in the strip of a closed list. */
 export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }) => {
-  const { tabs, again } = useTabs(tab)
+  const { tabs, again, show } = useTabs(tab)
+  const { store } = useSessionState()
   return (
     <nav
       aria-label={t("main")}
@@ -147,17 +173,21 @@ export const TabBar = ({ tab, stacked = false }: { tab: Tab; stacked?: boolean }
       )}
     >
       <div className={cn("flex min-w-0 flex-1", stacked ? "flex-col" : "h-bar")}>
-        {tabs.map(({ id, icon, badge, news, label }) => (
+        {tabs.map(({ id, icon, badge, news, mark, label }) => (
           <TabLink
             key={id}
             stacked={stacked}
             href={ROOTS[id]}
             label={label}
             active={tab === id}
-            icon={<Icon name={icon} size={22} />}
+            icon={
+              id === "company" ? <CompanyLogo group={companyGroup(store)} size={22} /> : <Icon name={icon} size={22} />
+            }
             {...(badge === undefined ? {} : { badge })}
-            dot={(news ?? 0) > 0}
-            onAgain={(e) => void (again() && e.preventDefault())}
+            dot={(news ?? 0) > 0 || mark === "unread"}
+            mention={mark === "mention"}
+            said={mark ? t(mark === "mention" ? "common.mentionsYou" : "common.unread") : null}
+            onPress={(e) => void ((tab === id ? again() : show(id)) && e.preventDefault())}
           />
         ))}
       </div>

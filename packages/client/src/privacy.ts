@@ -18,7 +18,7 @@ import type { Store } from "./store.ts"
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 
-/** The six keys, in the order Privacy and Security lists them. */
+/** The six keys, in the order Settings › Privacy and safety › Privacy lists them. */
 export const PRIVACY_ORDER: ReadonlyArray<PrivacyKey> = PRIVACY_KEYS
 export const PRIVACY_BASE_ORDER: ReadonlyArray<PrivacyBase> = ["everybody", "contacts", "nobody"]
 
@@ -56,7 +56,7 @@ export const statusWords = (store: Store, p: PersonWithStatus, now: number): str
 /** Which exception lists a base shows: "Always allow" unless everybody, "Never allow" unless nobody. */
 export const exceptionLists = (base: PrivacyBase) => ({ allow: base !== "everybody", deny: base !== "nobody" })
 
-/** A rule's line on Privacy and Security: "My contacts (−1, +2)". Lists the base hides don't count. */
+/** A rule's line on that page: "My contacts (−1, +2)". Lists the base hides don't count. */
 export const privacySummary = (rule: PrivacyRule): string => {
   const base = tClient(`privacy.base.${rule.base}`)
   const shows = exceptionLists(rule.base)

@@ -6,10 +6,12 @@ import {
   AgentRpcs,
   ApiError,
   ChatRpcs,
+  ConsentRpcs,
   InviteCard,
   NawahRpcs,
   PageMeta,
   personInvitePath,
+  PolicyDoc,
   ServerInfo,
   SessionResponse,
   SummariesRule,
@@ -169,7 +171,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs), {
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs), {
             flatten: true,
           }).pipe(Effect.provideContext(ctx), Scope.provide(scope))
           // Dropped before it ever opened (a refused session): nobody waits for this socket any more.
@@ -312,6 +314,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           Effect.flatMap(infoOf),
           Effect.tap((info) => Effect.sync(() => (summariesOn = info.rules.summaries !== "off"))),
         ),
+        policy: (page, lang) => getPublic(`${baseUrl}/api/policies/${page}?lang=${lang}`, Schema.NullOr(PolicyDoc)),
         restore: tokens.get.pipe(
           Effect.flatMap((token) =>
             token === null

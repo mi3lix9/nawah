@@ -1,14 +1,15 @@
 // The short pages: Language, Help and about, Keyboard shortcuts.
 import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
-import type { ServerLanguage } from "@nawah/contracts"
+import { POLICY_PAGES, type ServerLanguage } from "@nawah/contracts"
 import { One } from "one"
 import { restart } from "../../app/restart" // no extension: the platform file wins
 import { type ReactNode, useState } from "react"
-import { settingsHref } from "../../app/nav.ts"
-import { type AllKey, t } from "../../i18n.ts"
-import { useAuth } from "../../session/provider.tsx"
+import { policyHref, settingsHref } from "../../app/nav.ts"
+import { type AllKey, iso, t } from "../../i18n.ts"
+import { useAuth, useSessionState } from "../../session/provider.tsx"
 import { readPref, writePref } from "../../session/storage.ts"
 import { Choice, Row, RowGroup, Section } from "../../ui/index.ts"
+import { POLICY_ICONS } from "../policies/PolicyPages.tsx"
 import { Page } from "./pieces.tsx"
 
 /** The language picked, else the one the server starts people in. */
@@ -51,12 +52,42 @@ export const LanguagePage = () => {
 
 const SOURCE = "https://github.com/mi3lix9/nawah"
 
+/** Who runs this server, and its policies. */
+const AboutServer = () => {
+  const { server } = useSessionState().store
+  const { contact, operator, policiesVersion } = server
+  if (policiesVersion === null) return <p className="m-0 px-3 py-2 text-sub text-muted">{t("pol.unsaid")}</p>
+  return (
+    <>
+      <Section title={t("pol.server")}>
+        <RowGroup>
+          <Row icon="user" label={t("pol.runBy")} value={<bdi>{operator}</bdi>} />
+          {contact ? (
+            <Row
+              icon="chat"
+              label={t("pol.contact")}
+              sub={iso(contact)}
+              onClick={() => void One.Linking.open(`mailto:${contact}`)}
+            />
+          ) : null}
+        </RowGroup>
+      </Section>
+      <RowGroup>
+        {POLICY_PAGES.map((page) => (
+          <Row key={page} icon={POLICY_ICONS[page]} label={t(`pol.${page}`)} href={policyHref(page)} />
+        ))}
+      </RowGroup>
+    </>
+  )
+}
+
 export const AboutPage = () => (
   <Page title={t("set.about")} root local>
     <div className="flex flex-col items-center gap-2 py-6">
       <img src="/favicon.svg" alt="" width={72} height={72} className="h-18 w-18" />
       <b className="text-title font-bold">Nawah</b>
     </div>
+    <AboutServer />
     <RowGroup>
       {process.env.ONE_PLATFORM === "web" ? (
         <Row icon="keyboard" label={t("set.keys")} href={settingsHref("keys")} />

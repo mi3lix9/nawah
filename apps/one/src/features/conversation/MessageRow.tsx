@@ -1,4 +1,5 @@
 // One message: its bubble with everything in it, who wrote it, and the ways to answer it. In a chat, a Room and a Thread.
+import { ConsentNotice, isConsentNotice } from "../consent/Notices.tsx"
 import {
   bigStickerOf,
   bodyWords,
@@ -9,7 +10,10 @@ import {
   growingMarkdown,
   groupMentionHandles,
   groupMentionNames,
+  covered,
+  isCovered,
   isFromBlocked,
+  shownReactions,
   isInternal,
   isMessagePinned,
   messageReceipt,
@@ -27,7 +31,7 @@ import {
   whoOf,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { memo, type ReactNode, use, useCallback, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
@@ -56,12 +60,14 @@ import { bubbleClass } from "./message/bubble.ts"
 import { BubbleWords, isLong } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
+import { CoveredMedia } from "./message/Covered.tsx"
 import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
 import { LinkCard } from "./message/LinkCard.tsx"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
 import { cardOf } from "../bot/turn/steps.ts"
+import { Glance } from "./message/glance.ts"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
 import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
@@ -211,6 +217,7 @@ const Beside = ({ icon, label, onClick }: { icon: IconName; label: string; onCli
 const lineOf = (p: MessageRowProps): ReactNode | undefined => {
   const m = p.message
   if (m.kind === "system" && m.ref === "new-conversation") return <NewConversationLine />
+  if (isConsentNotice(m)) return <ConsentNotice message={m} />
   if (m.kind === "bot-request") return <RequestNotice message={m} />
   if (isAutomationPill(m))
     return (
@@ -264,8 +271,9 @@ export const MessageRow = memo(
 )
 
 const Talking = (p: MessageRowProps) => {
-  const m = p.message
   const { store } = useSessionState()
+  const hidden = isCovered(store, p.message)
+  const m = hidden ? covered(p.message) : p.message
   const act = useMessageActions()
   const { server } = useAuth()
   const { narrow } = useShell()
@@ -288,7 +296,8 @@ const Talking = (p: MessageRowProps) => {
   const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
   // Names and photos only where there are several others.
   const named = room && !mine
-  const first = beginsRun(p)
+  // One of somebody I blocked, opened: the ones before it may still be folded, so it says whose it is.
+  const first = beginsRun(p) || isFromBlocked(store, m)
   const last = endsRun(p)
   const deleted = m.deletedAt !== null
   const card = (m.kind === "approval" && m.ref !== null) || m.kind === "bot-html"
@@ -303,7 +312,8 @@ const Talking = (p: MessageRowProps) => {
     selecting?.pane === pane && selecting.where === (inThread ? (m.threadRootId ?? m.id) : p.conversationId)
   const pickable = choosing && selectable(m)
   const picked = pickable && selecting.ids.includes(m.id)
-  const alive = !deleted && m.kind !== "approval" && !choosing
+  // Its menu, a swipe and a double tap are for the conversation itself.
+  const alive = !deleted && m.kind !== "approval" && !choosing && use(Glance) === null
 
   /** What an automation posted is answered in its Thread, so that opens first. */
   const reply = () => {
@@ -401,7 +411,7 @@ const Talking = (p: MessageRowProps) => {
           ) : null}
           <BigSticker sticker={big} onOpen={() => act.openSticker(big)} />
           <span className="talk-pill flex rounded-pill px-2.5 py-0.5 text-ink-2">{meta}</span>
-          {m.reactions.length > 0 ? <div className="talk-pill rounded-bubble p-1">{reactions}</div> : null}
+          {shownReactions(store, m).length > 0 ? <div className="talk-pill rounded-bubble p-1">{reactions}</div> : null}
           {replies ? <div className="rounded-bubble bg-bubble px-3.25 pb-1.75">{replies}</div> : null}
         </div>
       )
@@ -427,7 +437,10 @@ const Talking = (p: MessageRowProps) => {
       >
         {above}
         {turn ? <TurnStatus m={m} store={store} /> : null}
-        {content ? <MessageContent m={m} content={content} act={act} mine={mine} /> : null}
+        {content && hidden && content._tag === "media" ? <CoveredMedia items={content.items} /> : null}
+        {content && !(hidden && content._tag === "media") ? (
+          <MessageContent m={m} content={content} act={act} mine={mine} />
+        ) : null}
         {turn ? (
           <TurnWords m={m} store={store} act={act} meta={meta} />
         ) : m.body === "" ? (

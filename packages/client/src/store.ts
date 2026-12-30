@@ -18,6 +18,7 @@ import {
   ChannelLink,
   ChannelRow,
   Connector,
+  Consent,
   Conversation,
   ConversationMembers,
   CustomStatus,
@@ -48,7 +49,6 @@ import {
   MessageId,
   MyServer,
   OPEN_MY_SERVER,
-  OPEN_RULES,
   ServerInfo,
   PersonWithStatus,
   PinnedMessage,
@@ -63,9 +63,10 @@ import {
   T3Project,
   TodoItem,
   TurnStep,
+  UNKNOWN_SERVER,
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
-import type { Call } from "./NawahClient.ts"
+import type { Call, ClientFailure } from "./NawahClient.ts"
 
 /** A Group as the rooms sidebar shows it. */
 export const GroupView = Schema.Struct({
@@ -219,6 +220,8 @@ export const Store = Schema.Struct({
   inbox: Schema.Array(InboxItem),
   connectors: Schema.Array(Connector),
   bots: Schema.Array(BotWithStatus),
+  /** What I answered about Bots and their AI companies (`consents.list`); null on a server that doesn't ask. */
+  consents: Schema.NullOr(Schema.Array(Consent)),
   rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
   /** botId → the people and Groups with a level on my Bot (`loadGrants`). */
   botGrants: Schema.Record(Schema.String, Schema.Array(BotGrant)),
@@ -245,7 +248,7 @@ export const Store = Schema.Struct({
   contacts: Schema.Array(PersonWithStatus),
   /** My privacy settings; the defaults until `privacy.get` answers. */
   privacy: PrivacySettings,
-  /** The people I blocked, newest first (`blocks.list`). Every message author in here is folded to "Message from a blocked person". */
+  /** The people I blocked, newest first (`blocks.list`). What each of them wrote is folded (`isFromBlocked`). */
   blocked: Schema.Array(PersonWithStatus),
   /** My chat folders and All-chats pins (`folders.get`, then FoldersChanged). */
   folders: FolderState,
@@ -293,7 +296,7 @@ export type Store = typeof Store.Type
 
 export const emptyStore: Store = {
   me: null,
-  server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
+  server: UNKNOWN_SERVER,
   myServer: OPEN_MY_SERVER,
   home: [],
   groups: {},
@@ -316,6 +319,7 @@ export const emptyStore: Store = {
   inbox: [],
   connectors: [],
   bots: [],
+  consents: null,
   rules: {},
   botGrants: {},
   botRequests: [],
@@ -412,8 +416,15 @@ export const groupOfConversation = (
   return null
 }
 
-/** How many blocked people the bootstrap loads; the Blocked people page asks for more with `blocks.list`. */
-export const BLOCKS_PAGE = 100
+const BLOCKS_PAGE = 100
+/** Everyone I blocked: their messages are folded wherever they are, so the list has to be whole. */
+const allBlocked = (
+  call: Call,
+  have: ReadonlyArray<PersonWithStatus> = [],
+): Effect.Effect<ReadonlyArray<PersonWithStatus>, ClientFailure> =>
+  Effect.flatMap(call("blocks.list", { offset: have.length, limit: BLOCKS_PAGE }), (page) =>
+    page.length < BLOCKS_PAGE ? Effect.succeed([...have, ...page]) : allBlocked(call, [...have, ...page]),
+  )
 
 /**
  * `fallback` when the call fails, also on a server from before it: that one answers with a defect, not a typed error.
@@ -443,9 +454,11 @@ export const bootstrap = (call: Call) =>
       inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
       bots: call("bots.list", {}),
       connectors: call("connectors.list", {}),
+      // A server from before consent asks nothing and refuses nothing.
+      consents: call("consents.list", {}).pipe(orOlder((): ReadonlyArray<Consent> | null => null)),
       // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
       privacy: call("privacy.get", {}).pipe(orOlder(() => DEFAULT_PRIVACY)),
-      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(orOlder(() => [])),
+      blocked: allBlocked(call).pipe(orOlder(() => [])),
       // A server from before folders: none, quietly.
       folders: call("folders.get", {}).pipe(orOlder(() => EMPTY_FOLDERS)),
       // A server from before status rules: none, quietly.
@@ -472,6 +485,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   inbox: r.inbox,
   bots: r.bots,
   connectors: r.connectors,
+  consents: r.consents,
   privacy: r.privacy,
   blocked: r.blocked,
   folders: r.folders,

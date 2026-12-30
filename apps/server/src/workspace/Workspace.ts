@@ -5,15 +5,17 @@ import { BadSetting, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { randomToken, sha256 } from "../util.ts"
 
 /**
- * The server as a whole (specs/server-owner/SPEC.md): who owns it, which Group is the workspace, who may come in and
- * who may make Groups and Bots. Needs only the database, so every service can ask it. On an open server nobody is
- * kept out and `homeGroupId` is null.
+ * The server as a whole (specs/server-owner/SPEC.md): who owns it, which Group is the workspace's main one, who
+ * may come in and who may make Groups and Bots. Needs only the database, so every service can ask it. On an open
+ * server nobody is kept out and `homeGroupId` is null.
  */
 export class Workspace extends Context.Service<
   Workspace,
   {
     /** The workspace's Group; null on an open server and before setup. */
     readonly homeGroupId: Effect.Effect<GroupId | null>
+    /** Groups besides the main one may be here: an open server, or a workspace that allows them. */
+    readonly otherGroups: boolean
     /** The server's owner: in a workspace, its Group's owner; else who used the setup code. */
     readonly ownerId: Effect.Effect<PersonId | null>
     /** The server needs an owner and has none: the setup code works once. */
@@ -27,10 +29,19 @@ export class Workspace extends Context.Service<
     claim(ownerId: PersonId, homeGroupId: GroupId | null): Effect.Effect<boolean>
     /** May this person use the server? In a workspace: a member of its Group. On an open server: always. */
     allowed(personId: PersonId): Effect.Effect<boolean>
+    /**
+     * Those of `ids` who may use the server, and stay so until the caller's transaction ends: leaving the workspace
+     * waits for it. Ask before locking another Group (`lockGroups` in groups/membership.ts).
+     */
+    hold(ids: ReadonlyArray<PersonId>): Effect.Effect<ReadonlySet<PersonId>>
     /** The owner, and in a workspace whoever holds Administrator in its Group. */
     isAdmin(personId: PersonId): Effect.Effect<boolean>
-    mine(personId: PersonId): Effect.Effect<MyServer>
-    /** A Group that people may see here: every Group that isn't deleted on an open server, only the workspace's own otherwise. */
+    /** All of `MyServer` but what I agreed to, which `Policies` knows. */
+    mine(personId: PersonId): Effect.Effect<Omit<MyServer, "agreed">>
+    /**
+     * A Group that people may see here: every Group that isn't deleted, and in a workspace without other Groups
+     * (`NAWAH_CREATE_GROUPS=off`) only the main one. Being in it is checked elsewhere.
+     */
     shows(groupId: string): Effect.Effect<boolean>
     // The same questions as SQL conditions, for a query to ask about every row at once. On an open server those about people are constants.
     // Each argument is an SQL expression: sql`${id}`, or a column with its table's name (a bare `owner_id` would be
@@ -51,8 +62,11 @@ export class Workspace extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const { rules, homeGroupId: configured, setupCode } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
-      /** An open server needs an owner only when a rule names one. */
-      const wantsOwner = workspace || rules.createGroups === "owner" || rules.createBots === "admins"
+      /** Only the main Group is there. */
+      const alone = workspace && rules.createGroups === "off"
+      /** An open server needs an owner only when a rule names one, or when whoever runs it chose a setup code. */
+      const wantsOwner =
+        workspace || rules.createGroups === "owner" || rules.createBots === "admins" || setupCode !== null
       const code = setupCode ?? randomToken().slice(0, 12)
 
       const state = sql<{
@@ -127,12 +141,12 @@ export class Workspace extends Context.Service<
       })
 
       const groupShown = (groupId: Statement.Fragment) =>
-        workspace
+        alone
           ? sql`(${groupId} IS NULL OR ${groupId} = (SELECT home_group_id FROM server_state))`
           : sql`NOT EXISTS (SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${groupId})`
 
       const conversationShown = (conversationId: Statement.Fragment) =>
-        workspace
+        alone
           ? sql`EXISTS (SELECT 1 FROM conversations shown WHERE shown.id = ${conversationId} AND ${groupShown(sql`shown.group_id`)})`
           : sql`NOT EXISTS (SELECT 1 FROM deleted_groups JOIN conversations shown ON shown.group_id = deleted_group_id
                             WHERE shown.id = ${conversationId})`
@@ -152,6 +166,14 @@ export class Workspace extends Context.Service<
         return rows.length > 0
       })
 
+      const hold = Effect.fn("Workspace.hold")(function* (ids: ReadonlyArray<PersonId>) {
+        if (!workspace || ids.length === 0) return new Set(ids)
+        const rows = yield* sql<{ memberId: PersonId }>`
+          SELECT wm.member_id FROM group_members wm JOIN server_state st ON st.home_group_id = wm.group_id
+          WHERE ${sql.in("wm.member_id", ids)} ORDER BY wm.member_id FOR KEY SHARE OF wm`.pipe(Effect.orDie)
+        return new Set(rows.map((r) => r.memberId))
+      })
+
       const isAdmin = Effect.fn("Workspace.isAdmin")(function* (personId: PersonId) {
         if ((yield* ownerId) === personId) return true
         if (!workspace) return false
@@ -168,11 +190,14 @@ export class Workspace extends Context.Service<
 
       const mine = Effect.fn("Workspace.mine")(function* (personId: PersonId) {
         const owner = (yield* ownerId) === personId
+        const admin = yield* isAdmin(personId)
         return {
           owner,
-          canCreateGroups: rules.createGroups === "everyone" || (rules.createGroups === "owner" && owner),
-          canCreateBots:
-            rules.createBots === "everyone" || (rules.createBots === "admins" && (yield* isAdmin(personId))),
+          admin,
+          canCreateGroups:
+            rules.createGroups === "everyone" ||
+            (rules.createGroups === "owner" && (owner || (rules.adminsCreateGroups && admin))),
+          canCreateBots: rules.createBots === "everyone" || (rules.createBots === "admins" && admin),
           homeGroupId: yield* homeGroupId,
         }
       })
@@ -186,11 +211,13 @@ export class Workspace extends Context.Service<
 
       return Workspace.of({
         homeGroupId,
+        otherGroups: !alone,
         ownerId,
         needsSetup,
         checkSetupCode,
         claim,
         allowed,
+        hold,
         isAdmin,
         mine,
         shows,

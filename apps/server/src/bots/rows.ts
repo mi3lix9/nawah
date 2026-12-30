@@ -63,6 +63,11 @@ interface BotRow {
   /** `template_source` as text, and the names of the Bot's template skills; null for everyone but its owner. */
   readonly templateSource: string | null
   readonly templateSkills: ReadonlyArray<string> | null
+  readonly ownerName: string
+  readonly aiCompany: string
+  readonly aiCompanyName: string | null
+  readonly privacyUrl: string | null
+  readonly websiteUrl: string | null
 }
 
 /**
@@ -78,13 +83,14 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
              b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.hide_in_t3,
              CASE WHEN b.owner_id = ${viewer} THEN b.soul ELSE '' END AS soul,
              CASE WHEN b.owner_id = ${viewer} THEN b.instructions ELSE '' END AS instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.avatar, b.created_at, s.state, s.detail,
-             b.role, b.ask_access, b.team_limits,
+             b.role, b.ask_access, b.team_limits, o.display_name AS owner_name, b.ai_company, b.ai_company_name,
+             b.privacy_url, b.website_url,
              b.initiative, b.gates, b.gates_follow_mode, b.kind, b.home_group_id,
              CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name,
              CASE WHEN b.owner_id = ${viewer} THEN b.template_source::text END AS template_source,
              CASE WHEN b.owner_id = ${viewer} AND b.template_source IS NOT NULL
                THEN jsonb_path_query_array(b.template_skills, '$[*].name') END AS template_skills
-      FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN connectors k ON k.id = b.connector_id LEFT JOIN bot_status s ON s.bot_id = b.id
+      FROM bots b JOIN accounts a ON a.id = b.id JOIN accounts o ON o.id = b.owner_id LEFT JOIN connectors k ON k.id = b.connector_id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     const blocklist = rows.some((r) => r.templateSource !== null) ? yield* loadBlocklist(sql) : null
     return rows.map((r): BotWithStatus => ({
@@ -129,6 +135,10 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
         photoUpdatedAt: r.photoUpdatedAt,
         avatar: r.avatar,
         createdAt: r.createdAt,
+        ownerName: r.ownerName,
+        aiCompany: { key: r.aiCompany, name: r.aiCompanyName },
+        privacyUrl: r.privacyUrl,
+        websiteUrl: r.websiteUrl,
       },
       status: { botId: r.id as BotId, state: (r.state ?? "off") as BotWithStatus["status"]["state"], detail: r.detail },
     }))

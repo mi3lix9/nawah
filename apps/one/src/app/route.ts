@@ -1,7 +1,7 @@
 // The app's URLs. Pure: no router, no store. The path names the conversation or page; the query names what stands
 // beside it (`Side`). `/t/:rootId` is a link to a Thread alone: it moves to its conversation's address.
 
-import type { PrivacyKey } from "@nawah/contracts"
+import { POLICY_PAGES, type PolicyPage, type PrivacyKey } from "@nawah/contracts"
 
 export const SETTINGS_PAGES = [
   "profile",
@@ -20,6 +20,8 @@ export const SETTINGS_PAGES = [
   "feed",
   "privacy",
   "blocked",
+  /** Which Bots may send what I write to an AI company. */
+  "ai",
   "devices",
   /** My password, my devices, and deleting my account. */
   "account",
@@ -27,8 +29,12 @@ export const SETTINGS_PAGES = [
   "delete-account",
   "bots",
   "server",
+  /** A workspace's Groups besides its main one, for its admins. */
+  "company-groups",
   /** What the server's owner set, read only. */
   "server-settings",
+  /** The words and links the owner doesn't want in public places. */
+  "server-words",
   "about",
   "keys",
   "privacy-lastSeen",
@@ -64,7 +70,7 @@ export const settingsRow = (page: SettingsPage): SettingsPage =>
       ? "status-rules"
       : page === "delete-account"
         ? "account"
-        : page === "server-settings"
+        : page === "server-settings" || page === "server-words"
           ? "server"
           : page === "keys"
             ? "about"
@@ -76,11 +82,13 @@ export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
     ? ruleSetHref(id)
     : id !== undefined
       ? settingsHref(page)
-      : page === "blocked"
+      : page === "blocked" || page === "ai"
         ? settingsHref("privacy")
-        : settingsRow(page) === page
-          ? settingsHref()
-          : settingsHref(settingsRow(page))
+        : page === "server-words"
+          ? settingsHref("server-settings")
+          : settingsRow(page) === page
+            ? settingsHref()
+            : settingsHref(settingsRow(page))
 
 /** Group settings' pages, in the order of its list. */
 export const GROUP_PAGES = [
@@ -109,6 +117,8 @@ export type ScopePart = "access" | "can"
 
 export type AppRoute =
   | { readonly _tag: "Home" }
+  /** The company tab of a workspace: its main Group's Rooms. */
+  | { readonly _tag: "Company" }
   | { readonly _tag: "Conversation"; readonly conversationId: string }
   | { readonly _tag: "Group"; readonly groupId: string }
   | { readonly _tag: "Room"; readonly groupId: string; readonly roomId: string }
@@ -148,6 +158,8 @@ export type AppRoute =
   /** The old Me page: shows Settings. */
   | { readonly _tag: "Me" }
   | { readonly _tag: "Join"; readonly code: string }
+  /** The server's policies, for anyone: `/privacy`, `/terms`… */
+  | { readonly _tag: "Policy"; readonly page: PolicyPage }
   | { readonly _tag: "NotFound" }
 
 export const parseRoute = (pathname: string): AppRoute => {
@@ -160,6 +172,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
   if (a === "g" && b && c === "ch" && d && p.length === 4) return { _tag: "GroupChannel", groupId: b, channelId: d }
   if (a === "g" && b && c === "settings" && p.length <= 6) return groupSettings(b, p.slice(3))
+  if (a === "company" && p.length === 1) return { _tag: "Company" }
   if (a === "feed" && p.length === 1) return { _tag: "Feed" }
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
@@ -182,6 +195,8 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "delete-account" && p.length === 1) return { _tag: "SettingsPage", page: "delete-account" }
   if (a === "me" && p.length === 1) return { _tag: "Me" }
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
+  const policy = p.length === 1 ? POLICY_PAGES.find((x) => x === a) : undefined
+  if (policy) return { _tag: "Policy", page: policy }
   return { _tag: "NotFound" }
 }
 
@@ -233,6 +248,7 @@ export const withSide = (path: string, side: Side | null) =>
 
 const seg = encodeURIComponent
 export const homeHref = "/"
+export const companyHref = "/company"
 export const conversationHref = (conversationId: string) => `/c/${seg(conversationId)}`
 export const groupHref = (groupId: string) => `/g/${seg(groupId)}`
 export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}/r/${seg(roomId)}`
@@ -243,6 +259,8 @@ export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}`
 /** A rule set; `NEW`: the one being made. */
 export const ruleSetHref = (id: string) => `/settings/status-rules/${seg(id)}`
 export const ruleHref = (setId: string, ruleId: string) => `${ruleSetHref(setId)}/${seg(ruleId)}`
+/** Settings › Account › Delete my account, by the address that works signed out too. */
+export const deleteAccountHref = "/delete-account"
 /** Where a Group or Channel gets a new owner before I delete my account. */
 export const newOwnerHref = (id: string) => `/settings/delete-account/${seg(id)}`
 export const placeHref = (id: string) => `/settings/places/${seg(id)}`
@@ -259,6 +277,7 @@ export const channelHref = (channelId: string, from: "chats" | "feed" = "chats")
 export const groupChannelHref = (groupId: string, channelId: string) => `/g/${seg(groupId)}/ch/${seg(channelId)}`
 export const channelInviteHref = (code: string) => `/cj/${seg(code)}`
 export const stickerPackHref = (packId: string) => `/stickers/${seg(packId)}`
+export const policyHref = (page: PolicyPage) => `/${page}`
 export const joinHref = (code: string) => `/join/${seg(code)}`
 
 /** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */

@@ -19,12 +19,12 @@ import {
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
-import { openThread } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { press } from "../../ui/press.ts"
+import { useOpenThread } from "../conversation/message/glance.ts"
 import { loadThread } from "../thread/load.ts"
 
 export const isAutomationPill = (m: Message) =>
@@ -70,6 +70,7 @@ export const AutomationPill = ({
     "glass inline-flex max-w-full items-center gap-2 rounded-pill px-4 py-1.5 text-meta",
     quiet ? "text-muted" : "font-medium text-ink-2",
   )
+  const openThread = useOpenThread()
   const reply = opens ? runPost(store, m) : null
   const card = opens ? runWaits(store, m) : null
   return (
@@ -100,6 +101,7 @@ export const AutomationPill = ({
 
 /** "Atlas waits for your OK", to its card; for everyone else, whom it waits for and nothing more. */
 const Waits = ({ root, card }: { root: Message; card: Message }) => {
+  const openThread = useOpenThread()
   const { store } = useSessionState()
   const dir = directory(store)
   const decider = approvalDecider(store, card, botOwnerId(store, card.authorId))

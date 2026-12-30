@@ -1,12 +1,13 @@
 // Words the web app shows. @nawah/ui and @nawah/client translate their own; user content, handles and commands stay as they are.
 import { writeAr, writeEn } from "./features/conversation/composer/words.ts"
-import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
+import { agentAr, agentEn, clientAr, clientEn, consentAr, consentEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
 import { botAr, botEn } from "./features/bot/words.ts"
 import { startAr, startEn } from "./features/auth/words.ts"
 import { feedAr, feedEn } from "./features/channels/words.ts"
 import { groupAr, groupEn } from "./features/group/words.ts"
 import { newBotAr, newBotEn } from "./features/new/words.ts"
+import { policyAr, policyEn } from "./features/policies/words.ts"
 import { settingsAr, settingsEn } from "./features/settings/words.ts"
 
 export const webEn = {
@@ -41,7 +42,10 @@ export const webEn = {
   main: "Main",
   newWhat: "New Chat, Group or Bot",
   filterChats: "Filter chats",
-  // a workspace: one Group, one list
+  // a workspace: its company tab and its people
+  "ws.showRooms": "Show Rooms",
+  "ws.filterRooms": "Filter Rooms",
+  "ws.noRooms": "No Rooms here",
   "ws.menu": "{name} menu",
   "ws.pick": "Pick a Room, a Chat or a Bot.",
   "ws.findPeople": "Search people and Bots",
@@ -548,6 +552,20 @@ export const webEn = {
   "story.archive": "Archive",
   "story.archiveAbout": "Your stories after they expire. Only you see them here.",
   "story.archiveEmpty": "No expired stories yet",
+  // Catch up (specs/workspace-groups §4)
+  "catch.title": "Catch up",
+  "catch.on": { one: "Catch up on {count} chat", other: "Catch up on {count} chats" },
+  "catch.mentions": "mentions you",
+  "catch.keep": "Keep unread",
+  "catch.open": "Open {name}",
+  "catch.older": "Older new messages are in the chat.",
+  "catch.openChat": "Open the chat",
+  "catch.nothing": "Nothing new here any more",
+  "catch.nothingText": "The new messages were deleted.",
+  "catch.notRead": "The server didn't answer. {name} stays unread.",
+  "catch.done": "You're all caught up",
+  "catch.kept": { one: "{count} kept unread", other: "{count} kept unread" },
+  "catch.finish": "Done",
   "link.loading": "Loading preview…",
   "link.removePreview": "Remove preview",
   // status rules (specs/status-rules)
@@ -1300,6 +1318,13 @@ export const webEn = {
   "talk.deleteMine": "Delete only for me",
   "talk.deleteOthersStay": "Others still see it. You can undo this for a few seconds.",
   "talk.deletedMine": "Deleted for you",
+  "cover.photo": "Hidden photo",
+  "cover.photos": "Hidden photos",
+  "cover.video": "Hidden video",
+  "cover.file": "Hidden file",
+  "cover.files": "Hidden files",
+  "cover.voice": "Hidden voice message",
+  "cover.accept": "Accept the chat to see it.",
   "talk.asks": "{name} wants to chat",
   "talk.asksText": "They aren't in your Contacts. They don't see that you read this until you accept.",
   "talk.accept": "Accept",
@@ -1446,6 +1471,7 @@ export const webEn = {
   "invite.title": "Invite someone",
   "invite.sub": "Share a link to a chat with you",
   "newp.group": "Rooms for a team, friends or family",
+  "newp.groupCompany": "A separate place for some people",
   "newp.bot": "A helper that works for you",
   "newp.channel": "Post to many people",
   "newp.findChannel": "Read what others post",
@@ -1489,6 +1515,9 @@ export const webAr: Translation<typeof webEn> = {
   statusFocusing: "مركّز",
   main: "التنقل الرئيسي",
   newWhat: "محادثة أو مجموعة أو بوت جديد",
+  "ws.showRooms": "عرض الغرف",
+  "ws.filterRooms": "تصفية الغرف",
+  "ws.noRooms": "لا غرف هنا",
   "ws.menu": "قائمة {name}",
   "ws.pick": "اختر غرفة أو محادثة أو بوتًا.",
   "ws.findPeople": "ابحث في الأشخاص والبوتات",
@@ -2083,6 +2112,34 @@ export const webAr: Translation<typeof webEn> = {
   "story.archive": "الأرشيف",
   "story.archiveAbout": "قصصك بعد انتهائها. تراها أنت فقط هنا.",
   "story.archiveEmpty": "لا قصص منتهية بعد",
+  // Catch up (specs/workspace-groups §4)
+  "catch.title": "ما فاتك",
+  "catch.on": {
+    zero: "لم يفتك شيء",
+    one: "ما فاتك في محادثة واحدة",
+    two: "ما فاتك في محادثتين",
+    few: "ما فاتك في {count} محادثات",
+    many: "ما فاتك في {count} محادثة",
+    other: "ما فاتك في {count} محادثة",
+  },
+  "catch.mentions": "فيها إشارة إليك",
+  "catch.keep": "أبقِها غير مقروءة",
+  "catch.open": "افتح {name}",
+  "catch.older": "في المحادثة رسائل أقدم لم تقرأها.",
+  "catch.openChat": "افتح المحادثة",
+  "catch.nothing": "لم يعد هنا جديد",
+  "catch.nothingText": "حُذفت الرسائل الجديدة.",
+  "catch.notRead": "لم يُجب الخادم. تبقى محادثة {name} غير مقروءة.",
+  "catch.done": "لم يفتك شيء",
+  "catch.kept": {
+    zero: "لا محادثات بقيت غير مقروءة",
+    one: "بقيت محادثة واحدة غير مقروءة",
+    two: "بقيت محادثتان غير مقروءتين",
+    few: "بقيت {count} محادثات غير مقروءة",
+    many: "بقيت {count} محادثة غير مقروءة",
+    other: "بقيت {count} محادثة غير مقروءة",
+  },
+  "catch.finish": "تم",
   "link.loading": "جارٍ تحميل المعاينة…",
   "link.removePreview": "إزالة المعاينة",
   // status rules (specs/status-rules)
@@ -2923,6 +2980,13 @@ export const webAr: Translation<typeof webEn> = {
   "talk.deleteMine": "حذف لديّ فقط",
   "talk.deleteOthersStay": "يبقى ظاهرًا للآخرين. يمكنك التراجع خلال ثوانٍ.",
   "talk.deletedMine": "حُذفت لديك",
+  "cover.photo": "صورة مخفية",
+  "cover.photos": "صور مخفية",
+  "cover.video": "فيديو مخفي",
+  "cover.file": "ملف مخفي",
+  "cover.files": "ملفات مخفية",
+  "cover.voice": "رسالة صوتية مخفية",
+  "cover.accept": "اقبل المحادثة لتراها.",
   "talk.asks": "يريد {name} محادثتك",
   "talk.asksText": "ليس من جهات اتصالك، ولا يعرف أنك قرأت رسالته حتى تقبل.",
   "talk.accept": "قبول",
@@ -3137,6 +3201,7 @@ export const webAr: Translation<typeof webEn> = {
   "invite.title": "ادعُ شخصًا",
   "invite.sub": "شارك رابط محادثة معك",
   "newp.group": "غرف لفريق أو أصدقاء أو عائلة",
+  "newp.groupCompany": "مكان منفصل لبعض الأشخاص",
   "newp.bot": "مساعد يعمل لك",
   "newp.channel": "انشر لكثيرين",
   "newp.findChannel": "اقرأ ما ينشره الآخرون",
@@ -3162,6 +3227,7 @@ export const allEn = {
   ...clientEn,
   ...agentEn,
   ...templateEn,
+  ...consentEn,
   ...webEn,
   ...newBotEn,
   ...botEn,
@@ -3170,11 +3236,13 @@ export const allEn = {
   ...startEn,
   ...writeEn,
   ...settingsEn,
+  ...policyEn,
 }
 export const allAr = {
   ...clientAr,
   ...agentAr,
   ...templateAr,
+  ...consentAr,
   ...webAr,
   ...newBotAr,
   ...botAr,
@@ -3183,6 +3251,7 @@ export const allAr = {
   ...startAr,
   ...writeAr,
   ...settingsAr,
+  ...policyAr,
 }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

@@ -35,7 +35,7 @@ const RoomTop = ({ view, r, conversationId }: { view: GroupView; r: RoomWithUnre
       ? [
           {
             icon: "userPlus" as const,
-            label: addWords(store),
+            label: addWords(store, group.id),
             onClick: () => openSheet({ _tag: "AddMembers", groupId: group.id }),
           },
         ]

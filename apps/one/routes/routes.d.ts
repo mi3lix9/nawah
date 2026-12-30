@@ -8,14 +8,20 @@ declare module 'one' {
     export interface __routes<T extends string = string> extends Record<string, unknown> {
       StaticRoutes:
         | `/`
+        | `/child-safety`
+        | `/company`
         | `/contacts`
         | `/delete-account`
         | `/feed`
         | `/inbox`
         | `/kit`
         | `/me`
+        | `/privacy`
+        | `/rules`
         | `/settings`
         | `/stories`
+        | `/support`
+        | `/terms`
       DynamicRoutes:
         | `/bots/t/${OneRouter.SingleRoutePart<T>}`
         | `/c/${OneRouter.SingleRoutePart<T>}`

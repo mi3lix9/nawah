@@ -1,26 +1,34 @@
 // Getting people into a Group: adding those I know, a link for anyone else, and a Bot.
 import {
   botDot,
+  botHome,
   can,
   type GroupView,
   isCapped,
+  isHomeGroup,
   isWorkspace,
+  joinPowers,
   keepMembers,
   knownMembers,
   mayJoin,
   memberOf,
+  modesHere,
+  powersOf,
   sameId,
+  setRoles,
   shownName,
 } from "@nawah/client"
-import { MAX_ADD_PEOPLE, type PersonWithStatus } from "@nawah/contracts"
+import { type Bot, MAX_ADD_PEOPLE, type PersonWithStatus } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openNewBot, openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Empty, Row, RowGroup, SearchPill, Section, Sheet, useToast } from "../../ui/index.ts"
+import { Powers } from "../bot/Powers.tsx"
 import { recentPeople } from "../new/recent.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { BotAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { useColleagues } from "../shell/home.ts"
 import { reloadGroup } from "./data.ts"
 import { InviteCard } from "./InviteCard.tsx"
 import { usePeopleSearch } from "./usePeopleSearch.ts"
@@ -44,13 +52,18 @@ export const InviteSheet = ({
   const { store } = useSessionState()
   const toast = useToast()
   const invites = can(view.myPermissions, "CreateInvites")
-  // Everyone on a company's server is in its Group: new people come with a link.
-  const first: Page = asked ?? (!invites ? "bots" : isWorkspace(store) ? "link" : "people")
+  // Everyone in a company is in its main Group: new people come with a link.
+  const first: Page = asked ?? (!invites ? "bots" : isHomeGroup(store, view.group.id) ? "link" : "people")
   const [page, setPage] = useState<Page>(first)
   const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
   /** Who can only join with a link. */
   const [left, setLeft] = useState<ReadonlyArray<PersonWithStatus>>([])
+  const [bot, setBot] = useState<Bot | null>(null)
   const [busy, setBusy] = useState(false)
+  const title =
+    page === "bots" && bot
+      ? t("gets.addTitle", { bot: iso(bot.displayName), group: iso(view.group.name) })
+      : t(TITLES[page])
   const add = () => {
     setBusy(true)
     session
@@ -72,9 +85,9 @@ export const InviteSheet = ({
     <Sheet
       open={open}
       onCancel={onClose}
-      label={t(TITLES[page])}
-      title={t(TITLES[page])}
-      {...(page === first ? {} : { onBack: () => setPage(first) })}
+      label={title}
+      title={title}
+      {...(bot ? { onBack: () => setBot(null) } : page === first ? {} : { onBack: () => setPage(first) })}
       className="md:max-w-105"
       foot={
         page === "people" && picked.length > 0 ? (
@@ -88,7 +101,7 @@ export const InviteSheet = ({
         {page === "link" ? (
           <InviteCard groupId={view.group.id} sheet />
         ) : page === "bots" ? (
-          <Bots view={view} close={onClose} />
+          <Bots view={view} close={onClose} picked={bot} pick={setBot} />
         ) : left.length > 0 ? (
           <Empty
             icon="link"
@@ -161,7 +174,7 @@ const People = ({
     return () => clearTimeout(timer)
   }, [session, ask, view.group.id])
   const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
-  const known = [...picked, ...recentPeople(store, 20), ...store.contacts]
+  const known = [...picked, ...recentPeople(store, 20), ...store.contacts, ...useColleagues()]
   const people = (asked ? found : known).filter(
     (p, i, all) => !sameId(p.person.id, store.me?.person.id) && all.findIndex((x) => x.person.id === p.person.id) === i,
   )
@@ -171,7 +184,12 @@ const People = ({
       <SearchPill label={t("gs.findPeople")} value={find} onChange={search} />
       {asked ? null : (
         <RowGroup className="bg-field">
-          <Row icon="link" label={t("gs.sendInvite")} sub={t("gs.linkRowSub")} onClick={() => go("link")} />
+          <Row
+            icon="link"
+            label={t("gs.sendInvite")}
+            sub={t(isWorkspace(store) && !isHomeGroup(store, view.group.id) ? "gs.linkRowSubCompany" : "gs.linkRowSub")}
+            onClick={() => go("link")}
+          />
           {bots ? <Row icon="bot" label={t("gs.addBot")} onClick={() => go("bots")} /> : null}
         </RowGroup>
       )}
@@ -211,12 +229,56 @@ const People = ({
   )
 }
 
-const Bots = ({ view, close }: { view: GroupView; close: () => void }) => {
+/** What it gets here and on my computer, before it joins. */
+const JoinCheck = ({ view, bot, add }: { view: GroupView; bot: Bot; add: () => void }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const groupId = view.group.id
+  useEffect(() => {
+    if (session.getState().store.roles[groupId]) return
+    session.call("roles.list", { groupId }).then(
+      (roles) => session.update((s) => setRoles(s, groupId, roles)),
+      () => {},
+    )
+  }, [session, groupId])
+  const computer = botHome(store, bot).computer
+  return (
+    <div data-join-check="" className="flex flex-col gap-4 px-1 pb-2">
+      <div className="flex items-center gap-3">
+        <BotAvatar bot={bot} size={52} />
+        <p dir="auto" className="m-0 min-w-0 text-name font-semibold wrap-anywhere">
+          {bot.displayName}
+        </p>
+      </div>
+      <Powers title={t("gets.group", { group: iso(view.group.name) })} powers={joinPowers(store, bot, groupId)} />
+      <Powers
+        title={computer ? t("gets.computer", { computer: iso(computer) }) : t("gets.computerAny")}
+        powers={powersOf(bot, modesHere(store, bot, null).mine)}
+      />
+      <Button variant="main" wide onClick={add}>
+        {t("gs.add")}
+      </Button>
+    </div>
+  )
+}
+
+const Bots = ({
+  view,
+  close,
+  picked,
+  pick,
+}: {
+  view: GroupView
+  close: () => void
+  /** The Bot to look at before it is added. */
+  picked: Bot | null
+  pick: (bot: Bot) => void
+}) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
   const groupId = view.group.id
-  const add = (botId: string, name: string) => {
+  const add = ({ id: botId, displayName: name }: Bot) => {
     close()
     session.call("groups.addBot", { groupId, botId: botId as never }).then(
       () => {
@@ -226,6 +288,7 @@ const Bots = ({ view, close }: { view: GroupView; close: () => void }) => {
       (e: Error) => toast(e.message),
     )
   }
+  if (picked) return <JoinCheck view={view} bot={picked} add={() => add(picked)} />
   return (
     <Section hint={t("gs.addBotLead")}>
       <RowGroup className="bg-field">
@@ -247,7 +310,7 @@ const Bots = ({ view, close }: { view: GroupView; close: () => void }) => {
                       <Button
                         variant="main"
                         aria-label={`${t("gs.add")}: ${b.bot.displayName}`}
-                        onClick={() => add(b.bot.id, b.bot.displayName)}
+                        onClick={() => pick(b.bot)}
                       >
                         {t("gs.add")}
                       </Button>

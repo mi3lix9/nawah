@@ -1,6 +1,6 @@
 import { emptyStore, type Store } from "@nawah/client"
 import { FakeDb, layerFake } from "@nawah/client/fake"
-import { OPEN_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER } from "@nawah/contracts"
 import { ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
 import { keeper } from "../src/session/keeper.ts"
@@ -30,7 +30,7 @@ const start = (db: FakeDb, seed?: Store) => {
     runtime: runtime as never,
     onEnded: () => {},
     visible: () => true,
-    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
+    info: UNKNOWN_SERVER,
     onInfo: () => {},
     prefs: { read: () => null, write: () => {} },
     ...(seed ? { seed } : {}),

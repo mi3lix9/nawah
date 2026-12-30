@@ -2,12 +2,17 @@ import { Schema } from "effect"
 import { Media } from "./content.ts"
 
 /**
+ * What a Bot's page ("bot-html") uses from other sites. The page itself may load nothing from one (HTML_CSP), so the server
+ * fetches it when the page is posted and the app puts it in: the images, and the library files of `findPageFiles`.
+ */
+
+/**
  * Remote images in a Bot's page ("bot-html"). The page itself may never load one (HTML_CSP: an image URL is an outbound
  * channel), so the server fetches the ones written in its source when it is posted, and the app puts them in as `data:`
  * URIs. Both sides find them with `findPageImages`, so what the server fetched is what the app replaces.
  */
 
-/** An image of a page the server fetched and keeps: `url` as `findPageImages` answers it. */
+/** An image or a library file of a page the server fetched and keeps: `url` as `findPageImages` or `findPageFiles` answers it. */
 export const PageImage = Schema.Struct({ url: Schema.String, media: Media })
 export type PageImage = typeof PageImage.Type
 
@@ -35,13 +40,39 @@ const decodeEntities = (s: string) =>
 /** A quote written as an entity, at an "&": in a style="…" it opens and closes `url(&quot;…&quot;)`. */
 const ENTITY_QUOTE = /^&(?:quot|apos|#3[49]|#x2[27]);/i
 
+/** A script or stylesheet a page names on another site. */
+export interface PageFileUrl extends PageImageUrl {
+  readonly kind: "script" | "style"
+  /** The server fetches it: a file of a public package at an exact version, which never changes. */
+  readonly allowed: boolean
+}
+
+const VERSION = String.raw`\d+\.\d+\.\d+(?:-[\w.-]+)?`
+const LIBRARY_FILES = [
+  new RegExp(
+    String.raw`^https://(?:cdn\.jsdelivr\.net/npm|unpkg\.com)/(?:@[\w.-]+/)?[\w.-]+@${VERSION}(?:/[\w./@+-]*)?$`,
+    "i",
+  ),
+  new RegExp(String.raw`^https://cdnjs\.cloudflare\.com/ajax/libs/[\w.-]+/\d[\w.-]*/[\w./@+-]+$`, "i"),
+]
+export const isLibraryFile = (url: string): boolean =>
+  !url.includes("/../") && LIBRARY_FILES.some((pattern) => pattern.test(url))
+
+/** The https scripts and stylesheets a page's `<script src>` and `<link rel=stylesheet href>` name, in order. */
+export const findPageFiles = (source: string): Array<PageFileUrl> => scan(source).files
+
 /**
  * The https image URLs written in a page's source, in order: `<img>` src and srcset (`<source>` too), a video's poster,
  * SVG `<image>`, CSS `url()`, and quoted URLs in scripts whose path ends like an image's. Links, scripts, stylesheets
  * and fonts are not images. The source is untrusted: one pass, every scan starts where the last one ended.
  */
-export const findPageImages = (source: string): Array<PageImageUrl> => {
+export const findPageImages = (source: string): Array<PageImageUrl> => scan(source).images
+
+const scan = (source: string) => {
   const found: Array<PageImageUrl> = []
+  const files: Array<PageFileUrl> = []
+  /** The `<link>` being read: its attributes come in any order. */
+  let link: { rel: string; href: readonly [number, number] | null } = { rel: "", href: null }
 
   const add = (start: number, end: number, inScript = false) => {
     // An encoded URL is longer than what it stands for, but not without end.
@@ -60,6 +91,16 @@ export const findPageImages = (source: string): Array<PageImageUrl> => {
     while (start < end && /\s/.test(source[start]!)) start++
     while (end > start && /\s/.test(source[end - 1]!)) end--
     add(start, end)
+  }
+
+  const file = (kind: PageFileUrl["kind"], start: number, end: number) => {
+    while (start < end && /\s/.test(source[start]!)) start++
+    while (end > start && /\s/.test(source[end - 1]!)) end--
+    if (end - start > MAX_URL * 3) return
+    let url = decodeEntities(source.slice(start, end))
+    if (url.startsWith("//")) url = `https:${url}`
+    if (url.length > MAX_URL || !/^https?:\/\/[^\s"'`<>\\{}]+$/i.test(url)) return
+    files.push({ start, end, url, kind, allowed: isLibraryFile(url) })
   }
 
   /** The first index in [from, end) with one of `stops`, else `end`. */
@@ -123,7 +164,11 @@ export const findPageImages = (source: string): Array<PageImageUrl> => {
   }
 
   const attribute = (tag: string, name: string, start: number, end: number) => {
-    if (name === "style") css(start, end)
+    if (tag === "script" && name === "src") file("script", start, end)
+    else if (tag === "link") {
+      if (name === "rel") link.rel = source.slice(start, end).toLowerCase()
+      else if (name === "href") link.href ??= [start, end]
+    } else if (name === "style") css(start, end)
     else if (name === "srcset" && (tag === "img" || tag === "source")) srcset(start, end)
     else if (
       (name === "src" && tag === "img") ||
@@ -173,7 +218,9 @@ export const findPageImages = (source: string): Array<PageImageUrl> => {
     const nameAt = i
     i = until(`${SPACE}/>`, i, source.length)
     const tag = source.slice(nameAt, i).toLowerCase()
+    link = { rel: "", href: null }
     i = attributes(tag, i)
+    if (link.href !== null && link.rel.split(/\s+/).includes("stylesheet")) file("style", ...link.href)
     if (tag !== "script" && tag !== "style") continue
     const close = tag === "script" ? /<\/script/gi : /<\/style/gi
     close.lastIndex = i
@@ -182,5 +229,5 @@ export const findPageImages = (source: string): Array<PageImageUrl> => {
     else css(i, end)
     i = end
   }
-  return found
+  return { images: found, files }
 }

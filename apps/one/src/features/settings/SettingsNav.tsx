@@ -1,7 +1,6 @@
 // The Settings tab: search, my profile, status, and every page with what it is set to now. The order is how often people come
 // for each.
 import { type AllKey, iso, t } from "../../i18n.ts"
-import type { ServerInfo } from "@nawah/contracts"
 import { isWorkspace, stickerLibrary, type Store } from "@nawah/client"
 import { Link } from "one"
 import { type ReactNode, type Ref, useState } from "react"
@@ -40,19 +39,21 @@ import { findSettings, isSheet, type Setting } from "./search.ts"
 import { searchField, skipToPage } from "./skip.ts"
 import { UnderTabs } from "../shell/UnderTabs.tsx"
 
-/** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
-export const pageShown = (page: SettingsPage, { rules, accountDeletion }: ServerInfo, owner: boolean) =>
-  page === "stories"
+/** The page exists here for me: the server's owner didn't turn off what it is about, and I may see it. */
+export const pageShown = (page: SettingsPage, store: Store) => {
+  const { rules } = store.server
+  return page === "stories"
     ? rules.stories
     : page === "feed"
       ? rules.channels
-      : page === "folders"
-        ? rules.mode !== "workspace"
-        : page === "server-settings"
-          ? owner
+      : page === "company-groups"
+        ? isWorkspace(store) && store.myServer.admin && rules.createGroups !== "off"
+        : page === "server-settings" || page === "server-words"
+          ? store.myServer.owner
           : page === "delete-account"
-            ? accountDeletion
+            ? store.server.accountDeletion
             : true
+}
 
 type Item = readonly [page: SettingsPage, icon: IconName, label: AllKey, value?: ReactNode, sub?: string]
 
@@ -121,12 +122,13 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
           isWorkspace(store) ? "set.company" : "set.server",
           store.server.name ?? serverLabel(server),
         ],
+        ["company-groups", "users", "set.companyGroups"],
         ["about", "info", "set.about"],
       ],
     ],
   ]
   return items
-    .map(([title, list]) => [title, list.filter(([p]) => pageShown(p, store.server, store.myServer.owner))] as const)
+    .map(([title, list]) => [title, list.filter(([p]) => pageShown(p, store))] as const)
     .filter(([, list]) => list.length > 0)
 }
 
@@ -237,7 +239,7 @@ export const settingsFor = (store: Store, query: string) =>
     ({ opens }) =>
       isSheet(opens)
         ? opens !== "MyInvite" || !isWorkspace(store)
-        : pageShown(opens, store.server, store.myServer.owner) && (opens !== "stickers" || store.stickers !== null),
+        : pageShown(opens, store) && (opens !== "stickers" || store.stickers !== null),
     t,
   )
 
@@ -285,7 +287,9 @@ export const SettingsNav = () => {
   const top = useListTop("settings")
   const { single } = useShell()
   const [query, setQuery] = useState("")
-  const route = settingsRoute(useAppRoute())
+  const at = useAppRoute()
+  // The policies open from Help and about.
+  const route = at._tag === "Policy" ? ({ page: "about" } as const) : settingsRoute(at)
   // Beside the list, plain /settings shows Profile.
   const current = route && !single ? settingsRow(shownOf(route.page)) : null
   // A page opened from a link or from My account: its row comes into view.

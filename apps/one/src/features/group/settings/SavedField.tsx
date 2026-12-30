@@ -17,8 +17,8 @@ export const SavedField = ({
   label: string
   /** What is saved now. */
   value: string
-  /** Resolves to false when the server refused it. */
-  save: (value: string) => Promise<boolean>
+  /** Resolves to false when the server refused it; to why, when what I typed should stay to be changed. */
+  save: (value: string) => Promise<boolean | string>
   /** Said when what I leave there can't be saved. */
   bad?: string
   /** What typing turns into. */
@@ -30,7 +30,7 @@ export const SavedField = ({
   rows?: number
 }) => {
   const [text, setText] = useState(value)
-  const [state, setState] = useState<"saved" | "bad" | null>(null)
+  const [state, setState] = useState<"saved" | "bad" | { readonly why: string } | null>(null)
   const from = useRef(value)
   // Changed elsewhere: shown, unless I'm in the middle of typing.
   if (from.current !== value) {
@@ -50,6 +50,7 @@ export const SavedField = ({
       return setState("bad")
     }
     void save(next).then((done) => {
+      if (typeof done === "string") return setState({ why: done })
       if (!done) setText(from.current)
       setState(done ? "saved" : null)
     })
@@ -60,7 +61,7 @@ export const SavedField = ({
       label={label}
       value={text}
       disabled={disabled}
-      error={state === "bad" ? (bad ?? null) : null}
+      error={state === "bad" ? (bad ?? null) : typeof state === "object" ? (state?.why ?? null) : null}
       hint={state === "saved" ? <span role="status">{`✓ ${t("gs.saved")}`}</span> : undefined}
       onChange={(v) => {
         setState(null)

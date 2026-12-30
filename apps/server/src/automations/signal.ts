@@ -1,7 +1,9 @@
 import type { GroupEventKind } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { mayReadMessage } from "../consent/mayRead.ts"
 import { newId, now } from "../util.ts"
+import { SKIP_UNREAD } from "./schedule.ts"
 
 // Group events for automations (specs/bot-platform/SPEC.md §3 "Group events"). A plain SQL function, not a service,
 // so the services that see the events (messages, joins, threads, tags) need no new dependency: it only queues runs,
@@ -32,8 +34,10 @@ export interface GroupEvent {
 export const signalGroupEvent = (sql: SqlClient.SqlClient, ev: GroupEvent) =>
   Effect.gen(function* () {
     const t = yield* now
-    const matches = yield* sql<{ id: string; botId: string }>`
-      SELECT a.id, a.bot_id FROM automations a
+    const matches = yield* sql<{ id: string; botId: string; mayRead: boolean }>`
+      SELECT a.id, a.bot_id, NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = ${ev.threadRootId}
+               AND NOT ${mayReadMessage(sql, sql`a.bot_id`)}) AS may_read
+      FROM automations a
       WHERE a.enabled AND a.when_json ->> '_tag' = 'event' AND a.when_json ->> 'event' = ${ev.event}
         AND a.when_json ->> 'groupId' = ${ev.groupId}
         AND (a.when_json ->> 'roomId' IS NULL OR a.when_json ->> 'roomId' = ${ev.roomId})
@@ -53,11 +57,12 @@ export const signalGroupEvent = (sql: SqlClient.SqlClient, ev: GroupEvent) =>
       const id = newId("ar")
       const rows = yield* sql`
         INSERT INTO automation_runs (id, automation_id, bot_id, outcome, reason, payload, place_conversation_id,
-                                     place_thread_root_id, event_key, due_at, started_at)
-        VALUES (${id}, ${m.id}, ${m.botId}, 'queued', ${ev.reason.slice(0, 200)}, ${ev.payload?.slice(0, 8000) ?? null},
-                ${ev.conversationId}, ${ev.threadRootId}, ${ev.eventKey ?? null}, ${t}, ${t})
+                                     place_thread_root_id, event_key, due_at, started_at, ended_at, summary)
+        VALUES (${id}, ${m.id}, ${m.botId}, ${m.mayRead ? "queued" : "skipped"}, ${ev.reason.slice(0, 200)},
+                ${m.mayRead ? (ev.payload?.slice(0, 8000) ?? null) : null}, ${ev.conversationId}, ${ev.threadRootId},
+                ${ev.eventKey ?? null}, ${t}, ${t}, ${m.mayRead ? null : t}, ${m.mayRead ? null : SKIP_UNREAD})
         ON CONFLICT DO NOTHING RETURNING id`
-      if (rows.length > 0) ids.push(id)
+      if (rows.length > 0 && m.mayRead) ids.push(id)
     }
     return ids
   }).pipe(

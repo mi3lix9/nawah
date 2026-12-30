@@ -1,8 +1,12 @@
 // New Bot's four questions, one page each: what it does, who it is for, its name and face, and the computer it works on.
 import {
   botHandleInput,
+  computerPowers,
+  everyoneRights,
+  groupPowers,
   homeGroupChoices,
   isBotHandle,
+  modeForOthers,
   modelKey,
   type NewBotForm,
   newBotGap,
@@ -10,7 +14,14 @@ import {
   onlyChoice,
   placesOn,
 } from "@nawah/client"
-import { type Bot, MAX_INSTRUCTIONS, MAX_SOUL, type RuntimeMode, type TemplatePreview } from "@nawah/contracts"
+import {
+  aiCompanyOf,
+  type Bot,
+  MAX_INSTRUCTIONS,
+  MAX_SOUL,
+  type RuntimeMode,
+  type TemplatePreview,
+} from "@nawah/contracts"
 import { type Ref, useEffect, useRef, useState } from "react"
 import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -19,6 +30,7 @@ import { press } from "../../ui/press.ts"
 import { loadModels, loadProjects, useLoad } from "../agents/data.ts"
 import { AvatarPicker } from "../bot/avatar/AvatarPicker.tsx"
 import { KindCards } from "../bot/KindCards.tsx"
+import { Powers } from "../bot/Powers.tsx"
 import { ModeNotes } from "../bot/settings/modes.tsx"
 import {
   ComputerName,
@@ -354,6 +366,7 @@ export const ComputerStep = ({
   /** What Bot settings would say about the mode, before there is a Bot. */
   const asBot = { runtimeMode: form.runtimeMode, connectorId: id ?? "", model: form.model } as Bot
   const gap = newBotGap(form, computer, template)
+  const home = form.kind === "group" && form.homeGroupId ? store.groups[form.homeGroupId] : undefined
   const problem = (key: NonNullable<typeof gap>) =>
     asked && gap === key ? <Wrong>{t(`newBot.need.${key}`)}</Wrong> : null
 
@@ -466,6 +479,29 @@ export const ComputerStep = ({
         {problem("project")}
         <ModeNotes store={store} bot={asBot} />
       </More>
+      {computer ? (
+        <Powers
+          className="mt-4"
+          title={`${t("gets.title")} · ${t("gets.computer", { computer: iso(computer.name) })}`}
+          powers={computerPowers({
+            mode: runs,
+            project: form.place === "own" ? null : (projects?.find((p) => p.id === form.projectId)?.name ?? ""),
+            company: aiCompanyOf(form.model, model?.provider ?? null, ""),
+            brings: template?.package ?? null,
+          })}
+        />
+      ) : null}
+      {home ? (
+        <Powers
+          className="mt-4"
+          title={t("gets.group", { group: iso(home.group.name) })}
+          powers={groupPowers({
+            everyone: everyoneRights(store, home.group.id),
+            useAccess: "members",
+            others: modeForOthers(store, form.runtimeMode, model),
+          })}
+        />
+      ) : null}
       {asked && gap === "name" ? <Wrong>{t("newBot.need.name")}</Wrong> : null}
       {error ? (
         <div role="alert" className="mt-3">

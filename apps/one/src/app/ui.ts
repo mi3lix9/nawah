@@ -4,6 +4,7 @@ import { parseRecent, type StickerPicks } from "@nawah/client"
 import { type NawahTheme, parseTheme, SERVER_THEME, startTheme, type ThemeMode } from "@nawah/ui/theme"
 import { Option } from "effect"
 import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/contracts"
+import { parseListTab, type Tab, tabNamed } from "../features/shell/tabNames.ts"
 import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
@@ -114,6 +115,12 @@ export type Sheet =
   /** My personal invite link (features/settings/InviteSheet.tsx). */
   | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
+  /** Before a Bot gets what I write there (features/consent). */
+  | {
+      readonly _tag: "BotConsent"
+      readonly conversationId: string
+      readonly ask: import("@nawah/client").ConsentAsk
+    }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
   /** A forum Post's tags. */
@@ -293,8 +300,15 @@ export interface Ui {
   readonly memberCard: { readonly id: string; readonly y: number; readonly x?: number } | null
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
-  /** The last room I had open in a workspace: Home opens it on a wide screen. Kept on this device. */
+  /** Files of a message the server refused for its words, on their way back to the sheet they were sent from. */
+  readonly filesBack: { readonly key: string; readonly files: ReadonlyArray<Picked>; readonly caption: string } | null
+  /** The last Room of the main Group I had open in a workspace: its company tab opens it on a wide screen. Kept on this device. */
   readonly lastRoomId: string | null
+  /** The last tab I used in a workspace, Settings left out: the app opens on it. null: none yet. Kept on this device. */
+  readonly lastTab: Tab | null
+  /** Beside a wide screen's open conversation the list shows another tab than the conversation's own, until I go elsewhere
+   *  (`path`: where I am). Kept on this device, so a reload shows the same. */
+  readonly listTab: { readonly path: string; readonly tab: Tab } | null
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
   /** The open feed: a folder's id, SAVED_FEED, or null for All. Kept on this device. */
@@ -320,6 +334,8 @@ export interface Ui {
     /** What it starts with: a photo or video already picked, else a text. */
     readonly file: Picked | null
   } | null
+  /** Catch up is open: from which circle on (its key; null: from the first), and `n`, another number each time. */
+  readonly catchUp: { readonly from: string | null; readonly n: number } | null
   /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join.
    *  `signedUp`: they made their account with it. */
   readonly joined: { readonly code: string; readonly signedUp: boolean } | null
@@ -357,6 +373,8 @@ export interface Pending {
   /** "internal": a note for the room's members, never sent through a Connection. Always said, so no kind of message can
    *  forget it. */
   readonly visibility: "internal" | null
+  /** The server doesn't allow a word or link in it (`AgainstRules`): sent again as it is it would only fail again. */
+  readonly againstRules?: boolean
   /** Its server may have it: it was asked, and the answer didn't come. */
   readonly tried?: boolean
   /** The part of a long text before this one: this goes after it. */
@@ -416,13 +434,17 @@ let state: Ui = {
   composerFocus: null,
   memberCard: null,
   shownBlocked: [],
+  filesBack: null,
   lastRoomId: readPref("lastRoom"),
+  lastTab: tabNamed(readPref("lastTab")),
+  listTab: parseListTab(readPref("listTab")),
   folderId: readPref("folder"),
   feedFolderId: readPref("feedFolder"),
   feedTap: 0,
   channelTopic: {},
   storyViewer: null,
   storyComposer: null,
+  catchUp: null,
   joined: null,
   firstRun: readPref("firstRun"),
   notifyAsked: readPref("notifyAsked"),
@@ -445,6 +467,8 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   chatTheme: ["chatTheme", (v) => (v.name === SERVER_THEME ? null : JSON.stringify(v))],
   wallpaperImage: ["chatWallpaper.image", (v) => v],
   lastRoomId: ["lastRoom", (v) => v],
+  lastTab: ["lastTab", (v) => v],
+  listTab: ["listTab", (v) => (v === null ? null : JSON.stringify([v.path, v.tab]))],
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
   firstRun: ["firstRun", (v) => v],

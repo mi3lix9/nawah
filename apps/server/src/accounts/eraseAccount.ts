@@ -1,4 +1,5 @@
 import {
+  aiCompanyOf,
   type BotId,
   DELETED_HANDLE,
   DELETED_NAME,
@@ -68,6 +69,11 @@ const eraseBots = Effect.fnUntraced(function* ({ personId }: Gone) {
     yield* deleteRows("receipt_log", sql`member_id = ${id}`)
   }
   yield* sql`DELETE FROM connectors WHERE owner_id = ${personId}`
+  // Where a Bot has no model of its own, "the owner's choice" stands for its AI company, by the owner's id.
+  const { key } = aiCompanyOf(null, null, personId)
+  yield* sql`DELETE FROM ai_consents WHERE company = ${key}`
+  yield* sql`
+    UPDATE outside_contacts SET ai_companies = array_remove(ai_companies, ${key}) WHERE ${key} = ANY (ai_companies)`
 })
 
 /** The conversations nobody is left in: with other people's Bots, with somebody whose account is gone too, and their own Groups and Channels. */

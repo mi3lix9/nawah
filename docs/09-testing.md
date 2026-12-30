@@ -20,15 +20,15 @@ Run it before you call a change done. Parts:
 
 ## 🧪 The suites
 
-| Package | Tests | What they cover | Needs |
-|---|---|---|---|
-| `apps/server` | 242 | Services against real Postgres: messages, threads, mentions, inbox, groups, invites, presence, auth, the Bot entity with a fake connector, connector claim and revoke, and the deny cases | Docker (Testcontainers) |
-| `packages/client` | 58 | The real client (sessions, tokens per account), the fake backend, live-event reducer, selectors, form rules, server check | Nothing |
-| `packages/connector` | 66 | Against a fake T3 server and a fake Nawah server: link, discovery, reconnect, event mapping, approvals, service files | Nothing |
-| `packages/contracts` | 7 | Schema round-trips and limits | Nothing |
-| `packages/ui` | 6 | Tokens, themes and contrast | Nothing |
+| Package | What they cover | Needs |
+|---|---|---|
+| `apps/server` | Services against real Postgres: messages, threads, mentions, inbox, groups, invites, presence, auth, the Bot entity with a fake connector, connector claim and revoke, and the deny cases | Docker (Testcontainers) |
+| `packages/client` | The real client (sessions, tokens per account), the fake backend, live-event reducer, selectors, form rules, server check | Nothing |
+| `packages/connector` | Against a fake T3 server and a fake Nawah server: link, discovery, reconnect, event mapping, approvals, service files | Nothing |
+| `packages/contracts` | Schema round-trips and limits | Nothing |
+| `packages/ui` | Tokens, themes and contrast | Nothing |
 
-Numbers are from the latest run of each package's `bun run test`. Skipped tests are the opt-in ones below.
+Skipped tests are the opt-in ones below.
 
 Run one package:
 
@@ -61,7 +61,7 @@ Two tests drive a real local T3 Code. Both are skipped unless you set `NAWAH_E2E
 | Cleanup | It archives its threads, removes the project it added and revokes the T3 session it issued. The server test gives the connector its own config file, so yours is untouched |
 | Approvals | Allowed only when the request names a path inside the scratch folder |
 
-The skipped tests in the counts above are these two.
+These two are the only skipped tests.
 
 ## 📱 The app (`apps/one`)
 

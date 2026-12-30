@@ -43,11 +43,17 @@ import { pickFiles } from "../conversation/attach/pick.ts"
 import { Badges, categoryIcon, categoryWords, Findings, originWords } from "./Preview.tsx"
 import { Shown } from "./TemplateText.tsx"
 
+/**
+ * An app for a store has no templates of strangers (specs/bot-consent/SPEC.md §5): no Community, no "All", which holds it,
+ * and no import from GitHub. Nawah's, this server's and a file stay.
+ */
+const STORE = process.env.ONE_PUBLIC_NAWAH_STORE === "1"
+
 // ---- its state, kept while a preview is open ------------------------------------------------------------
 
 export const useGallery = () => {
   const session = useSession()
-  const [query, setQuery] = useState<TemplateQuery>(ALL_TEMPLATES)
+  const [query, setQuery] = useState<TemplateQuery>(STORE ? { ...ALL_TEMPLATES, tab: "nawah" } : ALL_TEMPLATES)
   const [page, setPage] = useState<TemplatePage | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** Goes up with each question asked, so a late answer to an older one is dropped. */
@@ -211,10 +217,10 @@ export const Gallery = ({
           label={t("gal.where")}
           value={query.tab}
           options={[
-            ["all", t("gal.tab.all")],
+            ...(STORE ? [] : [["all", t("gal.tab.all")] as const]),
             ["nawah", t("gal.fromNawah")],
             ["server", t("gal.fromServer")],
-            ["community", t("gal.fromCommunity")],
+            ...(STORE ? [] : [["community", t("gal.fromCommunity")] as const]),
           ]}
           pick={(tab) => tab !== query.tab && state.change({ tab })}
         />
@@ -291,7 +297,7 @@ export const LinkPage = ({
   const [several, setSeveral] = useState<GithubTemplates["choices"]>([])
   const [findings, setFindings] = useState<ReadonlyArray<TemplateFinding>>([])
   const own = templateIdOfLink(link)
-  const ready = own !== null || isGithubLink(link)
+  const ready = own !== null || (!STORE && isGithubLink(link))
 
   const ask = (what: "link" | "file", run: () => Promise<unknown>) => {
     setBusy(what)
@@ -333,13 +339,13 @@ export const LinkPage = ({
         }}
       >
         <Field
-          label={t("gal.linkLabel")}
+          label={t(STORE ? "gal.linkLabelOwn" : "gal.linkLabel")}
           type="url"
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
           maxLength={500}
-          placeholder="https://github.com/owner/repository"
+          placeholder={STORE ? "https://" : "https://github.com/owner/repository"}
           value={link}
           onChange={(v) => {
             setLink(v)

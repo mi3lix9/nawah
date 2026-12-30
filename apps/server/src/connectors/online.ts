@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { T3Hiding } from "../bots/T3Hiding.ts"
+import { BotConsent } from "../consent/BotConsent.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 
@@ -45,6 +46,7 @@ export const goOnline = (connectorId: ConnectorId) =>
     yield* tellBots(connectorId, true)
     // Behind the hello: it may send many commands, which wait for this session's command stream.
     yield* Effect.forkDetach((yield* T3Hiding).sync(connectorId))
+    yield* Effect.forkDetach((yield* BotConsent).nameProviders(connectorId))
     return session
   })
 

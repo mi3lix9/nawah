@@ -77,13 +77,14 @@ const send = async (session: Poster, s: NewStory) => {
   session.update((store) => upsertStory(store, story))
 }
 
-/** When it fails it waits here. */
+/** When it fails it waits here; not when its words break the server's rules: the composer still has them, to change. */
 export const postStory = async (session: Poster, s: NewStory) => {
   const mine = turn
   try {
     await send(session, s)
   } catch (e) {
-    if (mine === turn) setUnsent([...unsent, { ...s, id: ++id, sending: false }])
+    if (mine === turn && (e as { _tag?: string })._tag !== "AgainstRules")
+      setUnsent([...unsent, { ...s, id: ++id, sending: false }])
     throw e
   }
 }

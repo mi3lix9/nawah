@@ -1,18 +1,18 @@
 # Server owner settings
 
-What the person who runs a Nawah server can choose, with environment variables read once at start. The main one, `NAWAH_MODE=workspace`, makes the server one company: one Group, its Sections as categories, its Rooms as topics. Owner decisions (2026-12-22): Channels and Stories are off by default in a workspace; removing someone from the company Group closes their way in; environment variables only, no settings page yet.
+What the person who runs a Nawah server can choose, with environment variables read once at start. The main one, `NAWAH_MODE=workspace`, makes the server one company: one Group, its Sections as categories, its Rooms as topics. Owner decisions (2026-12-22): Channels and Stories are off by default in a workspace; removing someone from the company Group closes their way in; environment variables only; the one thing set in the app is the owner's words and links (specs/safety/FILTER-AND-BLOCK.md).
 
 A server that sets nothing behaves exactly as before.
 
 ## 1. Settings
 
-A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`. Empty counts as unset. A wrong value stops the start and names the setting.
+A setting of its own wins over the mode's default. A workspace with other Groups: [`workspace-groups`](../workspace-groups/SPEC.md). Empty counts as unset. A wrong value stops the start and names the setting.
 
 | Variable | Values (default first) | Workspace default |
 |---|---|---|
 | `NAWAH_MODE` | `open`, `workspace` | |
 | `NAWAH_HOME_GROUP` | a Group id; needed only when the server already has several | |
-| `NAWAH_CREATE_GROUPS` | `everyone`, `owner`, `off` | always `off` |
+| `NAWAH_CREATE_GROUPS` | `everyone`, `admins`, `owner`, `off` | `off` |
 | `NAWAH_CHANNELS` | `on`, `off` (Channels and the Feed) | `off` |
 | `NAWAH_STORIES` | `on`, `off` | `off` |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` |
@@ -32,6 +32,7 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 | `NAWAH_SESSION_DAYS` | `30`, or 1 to 365 | |
 | `BOT_REGISTRY_URL` | this repository's `registry` branch, an https folder, or `off` | |
 | `GITHUB_TOKEN` | a token without scopes | |
+| `NAWAH_OPERATOR`, `NAWAH_CONTACT_EMAIL` and more | who runs the server, and what fills in its policies (specs/policies/SPEC.md) | |
 | `NAWAH_ADMINS` | `p_…,p_…`: more people who may take templates out of the gallery | |
 
 ## 2. How it is built
@@ -44,7 +45,7 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 
 ## 3. The owner and setup
 
-- A workspace without a Group, or an open server with a rule that names an owner (`NAWAH_CREATE_GROUPS=owner`, `NAWAH_CREATE_BOTS=admins`), needs an owner. The setup code, sent with sign-up or sign-in, makes that account the owner, once.
+- A workspace without a Group, or an open server with a rule that names an owner (`NAWAH_CREATE_GROUPS=owner`, `NAWAH_CREATE_BOTS=admins`) or with `NAWAH_SETUP_CODE` set, needs an owner. The setup code, sent with sign-up or sign-in, makes that account the owner, once.
 - In a workspace this also makes the Group, in the same transaction: named after `NAWAH_SERVER_NAME` (else "Workspace"), with rooms `announcements` (kind announcements) and `general` (the join room). The setup code works whatever `NAWAH_SIGN_UP` says.
 - In a workspace the owner is the Group's owner, also after `groups.transferOwnership`. Admins are the owner and whoever holds `Administrator`.
 - Until a workspace is set up, nobody else can sign up or in.

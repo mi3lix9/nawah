@@ -137,6 +137,9 @@ export const SKIP_WORDS: Record<SkipReason, string> = {
   busy: "The previous run hasn't ended",
 }
 
+/** Why a run woken by a message didn't go to the Bot (specs/bot-consent/SPEC.md §1). */
+export const SKIP_UNREAD = "Whoever wrote it hasn't allowed the Bot to read their messages"
+
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 /** Why a clock trigger fired, in words: "Weekdays 09:00", "Every 30 min", "Check-in". */

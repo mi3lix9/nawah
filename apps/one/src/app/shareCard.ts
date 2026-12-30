@@ -18,7 +18,7 @@ export const GENERIC_CARD: ShareCard = {
 /** Paths that may have a card of their own (the server's `GET /api/og` decides): channels and invite links. */
 export const hasOwnCard = (pathname: string) => /^\/(ch|feed|cj|join)\/[^/]+\/?$/.test(pathname)
 
-const escape = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
 
 /** The tags for `card` at `pageUrl`; `origin` serves the fallback icon. */
@@ -38,7 +38,7 @@ export const cardTags = (card: ShareCard, pageUrl: string, origin: string): stri
     ["name", "twitter:description", card.description],
     ["name", "twitter:image", image],
   ]
-  return tags.map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escape(value)}">`).join("")
+  return tags.map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`).join("")
 }
 
 /** `html` with the card's tags in its <head>, and its <title> set to the card's. Unchanged without a </head>. */
@@ -47,5 +47,5 @@ export const withCard = (html: string, card: ShareCard, pageUrl: string, origin:
   if (end < 0) return html
   const titled = card === GENERIC_CARD ? "Nawah" : `${card.title} · Nawah`
   const head = html.slice(0, end).replace(/<title>[\s\S]*?<\/title>/i, "")
-  return `${head}<title>${escape(titled)}</title>${cardTags(card, pageUrl, origin)}${html.slice(end)}`
+  return `${head}<title>${escapeHtml(titled)}</title>${cardTags(card, pageUrl, origin)}${html.slice(end)}`
 }

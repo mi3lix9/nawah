@@ -67,6 +67,8 @@ export class Privacy extends Context.Service<
     isBlocked(a: string, b: string): Effect.Effect<boolean>
     /** `blocker` blocked `blocked`. */
     hasBlocked(blocker: string, blocked: string): Effect.Effect<boolean>
+    /** Those of `others` who blocked `blocked`. One query, none for a Bot. */
+    blockersOf(blocked: string, others: ReadonlyArray<string>): Effect.Effect<ReadonlySet<string>>
     /** In this Chat, the other person blocked `me`, `me` blocked them, or their account is gone. */
     blockedInChat(conversationId: string, me: string): Effect.Effect<boolean>
     /** The people among `others` that `me` blocked or who blocked `me`. One query. */
@@ -180,6 +182,16 @@ export class Privacy extends Context.Service<
         return rows.length > 0
       })
 
+      const blockersOf = Effect.fn("Privacy.blockersOf")(function* (blocked: string, others: ReadonlyArray<string>) {
+        const people = others.filter((m) => m.startsWith("p_"))
+        if (people.length === 0 || !blocked.startsWith("p_")) return new Set<string>()
+        const rows = yield* sql<{ personId: string }>`
+          SELECT person_id FROM blocks WHERE blocked_id = ${blocked} AND ${sql.in("person_id", people)}`.pipe(
+          Effect.orDie,
+        )
+        return new Set(rows.map((r) => r.personId))
+      })
+
       const isBlocked = Effect.fn("Privacy.isBlocked")(function* (a: string, b: string) {
         return (yield* blockedAmong(a, [b])).has(b)
       })
@@ -209,6 +221,7 @@ export class Privacy extends Context.Service<
         isPublic,
         isBlocked,
         hasBlocked,
+        blockersOf,
         blockedInChat,
         blockedAmong,
         isContact,

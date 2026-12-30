@@ -1,15 +1,14 @@
 // The Chats tab: my photo, search and New at the top; then stories, what waits for me, my Folders and the chats, which
-// scroll together. Only the rows near the screen are drawn. `rail`: its strip of photos. On a company server the same
-// list has the company at the top and its Rooms over the chats, and no Folders and no pins.
+// scroll together. Only the rows near the screen are drawn. `rail`: its strip of photos. In a
+// workspace it has everything but the main Group, whose Rooms are the company tab (./CompanyList.tsx).
 import {
   channelActivity,
   chatsChannelRows,
+  chatsOf,
   folderById,
   folderRows,
   homeRowActivity,
   homeRowKey,
-  isWorkspace,
-  workspaceChats,
 } from "@nawah/client"
 import type { ChannelRow, HomeRow } from "@nawah/contracts"
 import * as UI from "one/ui"
@@ -34,8 +33,6 @@ import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 import { MyPhotoButton } from "../settings/AccountSheet.tsx"
 import { ChatRow } from "./ChatRow.tsx"
-import { Company, RailRooms } from "./Company.tsx"
-import { useHomeGroup } from "./home.ts"
 import { useMuteClock } from "./clock.ts"
 import { FindField } from "./FindField.tsx"
 import { useListTopBy } from "./listTop.ts"
@@ -43,11 +40,10 @@ import { NeedCard, NeedChip } from "./NeedCard.tsx"
 import { PickBar, PickHead } from "./Picking.tsx"
 import { RequestsCard } from "./Requests.tsx"
 import { withoutRequests } from "./requests.ts"
-import { FoldHead, GroupRooms } from "./RoomsSidebar.tsx"
 import { closeSwiped } from "./SwipeRow.tsx"
 import { ConnectionBar, DndBar } from "./StatusBars.tsx"
 import { type Rail, TabHeader } from "./TabHeader.tsx"
-import { homeTab } from "./tabs.ts"
+import { chatsTab } from "./tabs.ts"
 import { UnderTabs } from "./UnderTabs.tsx"
 
 const FindPage = later(() => import("./FindPage.tsx").then((m) => m.FindPage))
@@ -72,17 +68,17 @@ export const mergeChannels = (
 const keyOf = (i: ListItem) => (i._tag === "channel" ? (i.row.channel.id as string) : homeRowKey(i.row))
 
 /** Which chats show, inside the search field. Lit while one is picked. */
-const FilterButton = ({ kind, company }: { kind: ListKind; company: boolean }) => (
+const FilterButton = ({ kind }: { kind: ListKind }) => (
   <Menu
     label={t("list.show")}
     items={[
-      ...LIST_KINDS.filter((k) => !company || k !== "groups").map((k) => ({
+      ...LIST_KINDS.map((k) => ({
         value: k,
         label: t(`listKind.${k}`),
         checked: k === kind,
       })),
       { value: "select", label: t("list.select"), icon: "check", separated: true },
-      ...(company ? [] : [{ value: "folders", label: t("folders.edit"), icon: "folder" as const, leads: true }]),
+      { value: "folders", label: t("folders.edit"), icon: "folder", leads: true },
     ]}
     title={{ lead: <Icon name="filter" size={20} className="text-ink-2" />, name: t("list.show") }}
     onPick={(v) =>
@@ -100,31 +96,28 @@ const FilterButton = ({ kind, company }: { kind: ListKind; company: boolean }) =
   />
 )
 
-const NewButton = () => (
+export const NewButton = () => (
   <IconButton label={t("newWhat")} icon="compose" className="-me-1 text-ink" onClick={() => setUi({ newOpen: true })} />
 )
 
 const showAll = () => setUi({ listKind: "all", folderId: null })
 
-export const HomeList = ({ rail }: { rail: Rail }) => {
+/** `on`: it is the open tab's; else it only keeps its place. */
+export const HomeList = ({ rail, on }: { rail: Rail; on: boolean }) => {
   const list = useRef<UI.VirtualListHandle>(null)
   useListTopBy("chats", () => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() }))
   const session = useSession()
   const { store: whole, chats } = useSessionState()
   // Who asks to chat waits in a card of their own, and isn't counted among my chats.
-  const store = withoutRequests(whole)
-  const company = isWorkspace(store)
-  const view = useHomeGroup()
-  const [folded, setFolded] = useState(false)
+  const store = chatsOf(withoutRequests(whole))
   const route = useAppRoute()
   const { size, panes, height } = useLayout()
   const single = panes === 1
   const short = size === "short"
   const rowHeight = short ? 52 : single ? 72 : 66
-  const finding = useUi((u) => u.find !== null)
+  const finding = useUi((u) => u.find !== null) && on
   const picking = useUi((u) => u.picking)
-  const asked = useUi((u) => u.listKind)
-  const kind = company && asked === "groups" ? "all" : asked
+  const kind = useUi((u) => u.listKind)
   const picked = useUi((u) => u.folderId)
   const firstRun = useUi((u) => u.firstRun)
   /** How far down the list is: past the stories their stack stands in the header, and much further a way back up. */
@@ -132,14 +125,10 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
   const tick = useNow()
   const now = Math.max(tick, useMuteClock(store.home))
   // A Folder deleted elsewhere falls back to All chats. The strip has no Folders: it shows all.
-  const folderId = rail || company ? null : (folderById(store, picked)?.id ?? null)
-  /** Everyone's chats; the company's own Group stands over them, as its Rooms. */
-  const mine = company ? workspaceChats(store).map((row) => ({ row, pinned: false })) : folderRows(store, folderId, now)
-  const rows = mine.filter(({ row }) => rail || ofKind(row, kind))
+  const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
+  const rows = folderRows(store, folderId, now).filter(({ row }) => rail || ofKind(row, kind))
   const channels = picking ? [] : chatsChannelRows(store, folderId, now).filter((r) => rail || channelOfKind(r, kind))
-  const all = mergeChannels(rows, channels)
-  const shut = company && folded && !rail && !picking
-  const items = shut ? [] : all
+  const items = mergeChannels(rows, channels)
   const open = openConversationId(route, store, single)
   const isActive = (row: HomeRow) =>
     row.type === "group"
@@ -148,7 +137,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       : open === row.conversation.id
   const me = store.me
   const plain = !rail && !picking
-  const few = plain && !company && store.home.length <= 1
+  const few = plain && store.home.length <= 1
   const nav = useRef<HTMLElement | null>(null)
   const some = items.length > 0
   // The rows' own box is the list; what stands over them isn't in it. (Web: One draws that box and gives it no role.)
@@ -165,12 +154,12 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       {short ? null : <NeedCard />}
       <RequestsCard now={now} />
       {/* In a low window it stands in the Folder tabs' row, where there is one. */}
-      {(few || company) && short ? (
+      {few && short ? (
         <div className="flex px-3">
           <NeedChip />
         </div>
       ) : null}
-      {few || company ? null : (
+      {few ? null : (
         <FolderTabs
           store={store}
           folderId={folderId}
@@ -179,15 +168,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
           before={short ? <NeedChip /> : null}
         />
       )}
-      {company && view ? (
-        <div className={single ? "px-1" : undefined}>
-          <GroupRooms view={view} />
-          <div className="px-2 pt-2">
-            <FoldHead name={t("tabs.chats")} folded={folded} toggle={() => setFolded((f) => !f)} />
-          </div>
-        </div>
-      ) : null}
-      {kind === "all" || (kind === "unread" && !company) ? null : (
+      {kind === "all" || kind === "unread" ? null : (
         <div className="mx-3 mb-2 flex min-h-hit items-center rounded-control bg-field ps-4 text-sub text-ink-2">
           <span role="status" className="min-w-0 flex-1">
             {t("list.showing", { kind: t(`listKind.${kind}`) })}
@@ -198,8 +179,6 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
         </div>
       )}
     </>
-  ) : rail && company && view ? (
-    <RailRooms view={view} open={open} />
   ) : null
 
   const empty =
@@ -210,8 +189,6 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
       </div>
     ) : chats === "failed" ? (
       <Failed title={t("list.failed")} text={t("list.failedText")} onRetry={session.reload} />
-    ) : shut ? null : company && mine.length === 0 ? (
-      <p className="rail-fade m-0 px-4 py-2 text-sub text-muted">{t("ws.noChats")}</p>
     ) : store.home.length === 0 ? (
       // With one pane the ways to someone are here; beside a list they are the page.
       single && me ? (
@@ -238,21 +215,19 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
         <PickHead count={picking.length} />
       ) : (
         <TabHeader
-          titled={company}
-          title={company && view ? <Company view={view} /> : homeTab(store).label}
+          title={chatsTab().label}
           rail={rail}
-          lead={finding || company ? null : <MyPhotoButton />}
+          lead={finding ? null : <MyPhotoButton />}
           action={
             finding ? null : (
               <>
                 <StoryStack shown={store.home.length > 0 && (short || far > STORY_ROW_HEIGHT)} />
-                {company ? <MyPhotoButton /> : null}
                 <NewButton />
               </>
             )
           }
         >
-          <FindField trailing={<FilterButton kind={kind} company={company} />} />
+          <FindField off={!on} trailing={<FilterButton kind={kind} />} />
         </TabHeader>
       )}
       {finding ? <FindPage now={now} /> : null}
@@ -268,7 +243,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
             <SkeletonRows rows={9} photo label={t("list.loading")} />
           </div>
         ) : (
-          <nav ref={nav} aria-label={homeTab(store).label} className="flex min-h-0 flex-1 flex-col">
+          <nav ref={nav} aria-label={chatsTab().label} className="flex min-h-0 flex-1 flex-col">
             <PageList
               ref={list}
               items={items}
@@ -286,12 +261,7 @@ export const HomeList = ({ rail }: { rail: Rail }) => {
               empty={empty}
               end={
                 <>
-                  {plain &&
-                  !company &&
-                  kind === "all" &&
-                  folderId === null &&
-                  firstRun !== null &&
-                  firstRun === me?.person.id ? (
+                  {plain && kind === "all" && folderId === null && firstRun !== null && firstRun === me?.person.id ? (
                     <MoreChats />
                   ) : few && store.home.length === 1 ? (
                     <div className="flex flex-col items-center gap-1 p-6 text-center text-sub text-muted">

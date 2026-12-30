@@ -2,9 +2,9 @@
 // answer. One I sent stays where it is. Pure.
 import {
   channelMuted,
+  chatsUnread,
   chatsChannelRows,
   homeRowActivity,
-  homeUnread,
   perStore,
   sameId,
   type Store,
@@ -30,7 +30,7 @@ export const withoutRequests = perStore((store) =>
 
 /** The badge of the Chats tab: chats and Channels that call for me, and everyone who waits for my answer, read or not. */
 export const chatsBadge = (store: Store, now: number): number =>
-  homeUnread(withoutRequests(store), now) +
+  chatsUnread(withoutRequests(store), now) +
   requestsOf(store).length +
   chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
 

@@ -49,21 +49,23 @@ const System = ({ tab }: { tab: Tab }) => {
         }}
         onReselect={() => void (again() || navigate(ROOTS[tab]))}
       >
-        {tabs.map(({ id, label, icon, badge, news }) => {
+        {tabs.map(({ id, label, icon, badge, news, mark }) => {
           const said = badge
             ? t("list.unreadCount", { count: badge })
             : news
               ? t("feed.newPosts", { count: news })
-              : null
+              : mark
+                ? t(mark === "mention" ? "common.mentionsYou" : "common.unread")
+                : null
           return (
             <iOS.Tab
               key={id}
               value={id}
               titleKey={label}
               // The system has no small dot: it is in the icon (native/ios/Tabs.xcassets).
-              image={`tab-${icon}${news && id !== tab ? "-new" : ""}`}
+              image={`tab-${icon}${(news && id !== tab) || mark === "unread" ? "-new" : ""}`}
               navigationStack={false}
-              {...(badge ? { badge: badge > 99 ? "99+" : badge } : {})}
+              {...(badge ? { badge: badge > 99 ? "99+" : badge } : mark === "mention" ? { badge: "@" } : {})}
               {...(said ? { accessibilityLabel: `${label}, ${said}` } : {})}
             >
               <span />

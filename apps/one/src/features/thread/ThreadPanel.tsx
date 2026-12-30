@@ -249,7 +249,7 @@ export const ThreadPanel = ({
         <div className="flex min-w-0 flex-1 flex-col px-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <h2 dir="auto" className="m-0 min-w-0 truncate text-name leading-tight font-semibold">
-              {(root && !channel && threadName(root)) || label}
+              {(root && !channel && threadName(root, store)) || label}
             </h2>
             <ThreadMutedMark rootId={rootId} />
           </span>

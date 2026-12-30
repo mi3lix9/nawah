@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema, SchemaGetter } from "effect"
 
 /**
  * Known failures of Approvals and Bot actions, in English. The error carries the code too, so the app says it in its own
@@ -27,6 +27,17 @@ export const FAILURES = {
   "rules-not-yours": "Only the Bot's owner can see or change its rules",
   "chat-request-waiting": "They haven't accepted your chat yet",
   "chat-request-open": "Accept the chat first",
+  "against-rules": "This breaks the server's rules. Change it and try again.",
+  "filter-owner-only": "Only the server's owner can change its words and links",
+  "filter-too-short": "Write a word of two letters or more, or a link",
+  "filter-full": "The list is full. Remove a word or link first.",
+  // An app from before the question shows this as it is.
+  "bot-consent":
+    "Update Nawah to write to this Bot. It now asks you first, because the Bot sends what you write to an AI company.",
+  "bot-consent-changed": "The AI company changed in the meantime. Look at it again",
+  "agree-first":
+    "Before you post, agree to this server's Terms and Community Rules. If you don't see them, update Nawah.",
+  "policies-changed": "This server's Terms changed. Read them again, then agree.",
 } as const
 export type FailureCode = keyof typeof FAILURES
 /** The fields of a known failure: `new Invalid(known("computer-offline"))`. */
@@ -66,6 +77,44 @@ export class ConnectorOffline extends Schema.TaggedError<ConnectorOffline>()("Co
   connectorId: Schema.String,
 }) {}
 
-/** Every error a client RPC may fail with. */
-export const ApiError = Schema.Union([Unauthenticated, Forbidden, NotFound, Invalid, Conflict, RateLimited])
+/**
+ * The text has a word or link this server doesn't allow (specs/safety/FILTER-AND-BLOCK.md). It never says which.
+ * `AgainstRulesWire` is how it travels.
+ */
+export class AgainstRules extends Schema.TaggedError<AgainstRules>()("AgainstRules", {
+  message: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(FAILURES["against-rules"]))),
+}) {}
+
+/**
+ * An app from before `AgainstRules` can't read an answer with a tag it doesn't know, and would show no words for it. So it
+ * travels as an `Invalid` with a code: that app shows its message, and this one reads it back.
+ */
+const AgainstRulesWire: Schema.Codec<
+  AgainstRules,
+  { readonly _tag: "Invalid"; readonly message: string; readonly code: "against-rules" }
+> = Schema.Struct({
+  _tag: Schema.Literal("Invalid"),
+  message: Schema.String,
+  code: Schema.Literal("against-rules"),
+}).pipe(
+  Schema.decodeTo(AgainstRules, {
+    decode: SchemaGetter.transform(({ message }) => ({ _tag: "AgainstRules" as const, message })),
+    encode: SchemaGetter.transform(({ message }) => ({
+      _tag: "Invalid" as const,
+      message,
+      code: "against-rules" as const,
+    })),
+  }),
+)
+
+/** Every error a client RPC may fail with. `AgainstRules` before `Invalid`, which could read it too. */
+export const ApiError = Schema.Union([
+  Unauthenticated,
+  Forbidden,
+  NotFound,
+  AgainstRulesWire,
+  Invalid,
+  Conflict,
+  RateLimited,
+])
 export type ApiError = typeof ApiError.Type

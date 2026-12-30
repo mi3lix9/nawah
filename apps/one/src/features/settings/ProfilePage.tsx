@@ -125,6 +125,9 @@ const myName = (session: Session) =>
 const NameField = ({ me }: { me: Person }) => {
   const session = useSession()
   const { save, row } = useSaves()
+  const failed = row("name")
+  // Nothing to try again: the words themselves have to change.
+  const refused = failed.error !== undefined && failed.onRetry === undefined
   const name = useSavedName(
     me.displayName,
     (next) =>
@@ -135,6 +138,7 @@ const NameField = ({ me }: { me: Person }) => {
           (displayName) => session.call("me.update", { displayName }).then((person) => person.displayName),
         ),
       ),
+    refused,
   )
   return (
     <div className="flex flex-col gap-2 py-1">
@@ -146,9 +150,9 @@ const NameField = ({ me }: { me: Person }) => {
         disabled={useOffline()}
         onChange={name.onChange}
         hint={t("profile.nameHint")}
-        error={name.value.trim() === "" ? t("mySettings.nameLength") : null}
+        error={name.value.trim() === "" ? t("mySettings.nameLength") : refused ? failed.error! : null}
       />
-      <NotSaved {...row("name")} />
+      {refused ? null : <NotSaved {...failed} />}
     </div>
   )
 }
@@ -189,7 +193,9 @@ const HandleSheet = ({ open, onClose, me }: { open: boolean; onClose: () => void
               ? t("profile.handleTaken", { a: `${handle}_1`, b: `the_${handle}` })
               : e._tag === "Invalid"
                 ? t("mySettings.handleRule")
-                : t("profile.handleNotSaved"),
+                : e._tag === "AgainstRules"
+                  ? e.message
+                  : t("profile.handleNotSaved"),
           ),
       )
       .finally(() => setBusy(false))

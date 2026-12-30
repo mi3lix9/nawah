@@ -1,12 +1,4 @@
-import {
-  Invalid,
-  NawahRpcs,
-  NotFound,
-  type BotId,
-  type ConversationId,
-  type GroupId,
-  type PersonId,
-} from "@nawah/contracts"
+import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { AccountDeletion } from "../accounts/AccountDeletion.ts"
@@ -14,7 +6,6 @@ import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
-import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { FolderService } from "../folders/FolderService.ts"
@@ -34,9 +25,6 @@ import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
-import { BlocksService } from "../people/BlocksService.ts"
-import { ContactsService } from "../people/ContactsService.ts"
-import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
@@ -44,8 +32,10 @@ import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
+import { Policies } from "../policies/Policies.ts"
 import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
+import { makeGroupMoved } from "./groupMoved.ts"
 
 const MAX_HEARTBEAT_CLIENTS = 8
 
@@ -57,9 +47,6 @@ export const handlers = Effect.gen(function* () {
   const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
-  const contacts = yield* ContactsService
-  const privacySettings = yield* PrivacySettingsService
-  const blocks = yield* BlocksService
   const folders = yield* FolderService
   const stickers = yield* StickerService
   const statusRules = yield* StatusRulesService
@@ -73,7 +60,6 @@ export const handlers = Effect.gen(function* () {
   const overwrites = yield* OverwriteService
   const bans = yield* BanService
   const conversations = yield* ConversationService
-  const requests = yield* ChatRequests
   const messages = yield* MessageService
   const threads = yield* ThreadService
   const pins = yield* PinService
@@ -85,15 +71,11 @@ export const handlers = Effect.gen(function* () {
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
   const settle = yield* makeSettleBots
+  /** Nobody posts before they agree to the server's policies (specs/policies/SPEC.md §3). */
+  const posting = (yield* Policies).requireAgreed(me)
   /** Who came or went sees, or no longer sees, the Group's summaries. */
   const tellSummaries = (yield* SummaryChanges).drain.pipe(Effect.ignoreCause)
-  /** A Group was deleted or came back: its Bots' turns stop, and its sticker packs and summaries move. It stays so if that fails. */
-  const groupMoved = (groupId: GroupId, moved: { people: ReadonlyArray<PersonId>; bots: ReadonlyArray<BotId> }) =>
-    settle(moved.bots).pipe(
-      Effect.catchCause((cause) => Effect.logError(`stopping the Bots of ${groupId} failed`, cause)),
-      Effect.andThen(stickers.groupMoved(groupId, moved.people)),
-      Effect.andThen(tellSummaries),
-    )
+  const groupMoved = yield* makeGroupMoved
   const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.
@@ -129,18 +111,6 @@ export const handlers = Effect.gen(function* () {
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
     "me.deletionPlan": () => accountDeletion.plan(me),
     "people.search": ({ query, limit }) => people.search(me, query, limit),
-    "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
-    // Someone I add doesn't have to wait for me to accept their Chat too.
-    "contacts.add": ({ personId, name }) =>
-      contacts.add(me, personId, name).pipe(Effect.tap(() => conversations.acceptFrom(me, personId))),
-    "contacts.remove": ({ personId }) => contacts.remove(me, personId),
-    "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
-    "privacy.get": () => privacySettings.get(me),
-    "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
-    "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
-    "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
-    "blocks.add": ({ personId }) => blocks.add(me, personId).pipe(Effect.andThen(requests.deleteFrom(me, personId))),
-    "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
     "folders.get": () => folders.get(me),
     "folders.create": ({ draft }) => folders.create(me, draft),
@@ -342,29 +312,36 @@ export const handlers = Effect.gen(function* () {
       visibility,
       stickers: spans,
     }) =>
-      inConversation(conversationId)
-        .Send({
-          conversationId,
-          authorId: me,
-          body,
-          content: content ?? null,
-          clientId,
-          threadRootId,
-          alsoSentToRoom,
-          replyToId: replyToId ?? null,
-          post: post ?? null,
-          topicId: topicId ?? null,
-          ...(linkPreview !== undefined ? { linkPreview } : {}),
-          ...(visibility !== undefined ? { visibility } : {}),
-          ...(spans !== undefined ? { stickers: spans } : {}),
-        })
-        .pipe(dieCluster),
+      Effect.andThen(
+        posting,
+        inConversation(conversationId)
+          .Send({
+            conversationId,
+            authorId: me,
+            body,
+            content: content ?? null,
+            clientId,
+            threadRootId,
+            alsoSentToRoom,
+            replyToId: replyToId ?? null,
+            post: post ?? null,
+            topicId: topicId ?? null,
+            ...(linkPreview !== undefined ? { linkPreview } : {}),
+            ...(visibility !== undefined ? { visibility } : {}),
+            ...(spans !== undefined ? { stickers: spans } : {}),
+          })
+          .pipe(dieCluster),
+      ),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
-      inConversation(toConversationId)
-        .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
-        .pipe(dieCluster),
+      Effect.andThen(
+        posting,
+        inConversation(toConversationId)
+          .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
+          .pipe(dieCluster),
+      ),
     "messages.edit": ({ messageId, body, stickers: spans }) =>
-      messages.conversationOf(messageId).pipe(
+      posting.pipe(
+        Effect.andThen(messages.conversationOf(messageId)),
         Effect.flatMap((c) =>
           inConversation(c)
             .Edit({ actor: me, messageId, body, ...(spans !== undefined ? { stickers: spans } : {}) })
@@ -413,12 +390,13 @@ export const handlers = Effect.gen(function* () {
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),
 
     "stories.feed": () => stories.feed(me),
-    "stories.post": (input) => stories.post(me, input),
+    "stories.post": (input) => Effect.andThen(posting, stories.post(me, input)),
     "stories.delete": ({ storyId }) => stories.delete(me, storyId),
     "stories.keep": ({ storyId, keep }) => stories.keep(me, storyId, keep),
     "stories.view": ({ storyId }) => stories.view(me, storyId),
     "stories.react": ({ storyId, emoji }) => stories.react(me, storyId, emoji),
-    "stories.reply": ({ storyId, body, clientId }) => stories.reply(me, storyId, body, clientId),
+    "stories.reply": ({ storyId, body, clientId }) =>
+      Effect.andThen(posting, stories.reply(me, storyId, body, clientId)),
     "stories.viewers": ({ storyId, offset, limit }) => stories.viewers(me, storyId, offset, limit),
     "stories.profile": ({ owner, offset, limit }) => stories.profile(me, owner, offset, limit),
     "stories.archive": ({ offset, limit }) => stories.archive(me, offset, limit),

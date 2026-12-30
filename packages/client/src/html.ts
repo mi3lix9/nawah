@@ -4,12 +4,12 @@ import { tClient } from "./messages.ts"
 import { bodyWords } from "./serverWords.ts"
 
 /**
- * What a Bot's page may load. No network calls, forms, frames, <base> or remote images (an image URL is an outbound
- * channel: the images written in its source are put in as data: URIs instead, see pageImages.ts); scripts, styles and fonts only from the page itself and a few public CDNs.
+ * What a Bot's page may load: nothing from another site, which would learn the viewer's address from it, and no network
+ * calls, forms, frames or <base>. Scripts, styles, fonts and images are the page's own; the images and library files its
+ * source names on other sites are put in as data: URIs (pageImages.ts).
  */
 export const HTML_CSP =
-  "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; " +
-  "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; " +
+  "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; font-src data:; " +
   "img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"
 
 /** The only attribute value an iframe showing a Bot's page gets: scripts, in an opaque origin. */

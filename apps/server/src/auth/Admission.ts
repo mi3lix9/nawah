@@ -1,5 +1,6 @@
 import {
   emailDomainAllowed,
+  FAILURES,
   type GroupId,
   type GroupMember,
   type PersonId,
@@ -13,6 +14,8 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { Policies } from "../policies/Policies.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { AuthService, normalEmail, Refused, type Taken } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
@@ -21,6 +24,11 @@ type Session = typeof SessionResponse.Type
 /** Runs in the new account's transaction: uses up what let it in and answers the membership it made. */
 type Way = (personId: PersonId) => Effect.Effect<GroupMember | null, Refused>
 
+/** The invite works, but to another Group: only for who is in the company already. */
+const colleaguesOnly = new Refused({
+  field: "inviteCode",
+  message: "This invite is only for people in the company. Ask an admin for an invite link.",
+})
 const NOT_IN_WORKSPACE = "You're not in this workspace. Ask an admin for an invite link."
 const badInvite = new Refused({ field: "inviteCode", message: "This invite doesn't work. Ask for a new one." })
 const badEmailCode = new Refused({
@@ -32,6 +40,11 @@ const notSetUp = new Refused({
   field: "setupCode",
   message: "This workspace isn't set up yet. Enter its setup code.",
 })
+
+const mustAgree = new Refused({
+  message: "To make an account here, agree to the Terms and Community Rules. If you don't see them, update Nawah.",
+})
+const policiesChanged = new Refused({ message: "This server's Terms changed. Read them again, then agree." })
 
 /**
  * Who gets in (specs/server-owner/SPEC.md §3, §4 and §6): decides, then has `AuthService` make the account or the
@@ -62,6 +75,8 @@ export class Admission extends Context.Service<
       const groups = yield* GroupService
       const space = yield* Workspace
       const codes = yield* EmailCodes
+      const filter = yield* WordFilter
+      const policies = yield* Policies
       const { rules, serverName } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
 
@@ -82,7 +97,7 @@ export class Admission extends Context.Service<
             Invalid: (e) => new Refused({ field: "inviteCode", message: e.message }),
           }),
         )
-        if (home !== null && group.id !== home) return yield* badInvite
+        if (home !== null && group.id !== home) return yield* colleaguesOnly
       })
 
       /** In a transaction. */
@@ -154,7 +169,15 @@ export class Admission extends Context.Service<
         req: typeof SignUpRequest.Type,
         device: string | null = null,
       ) {
-        const { joined, ...who } = yield* auth.createAccount(req, yield* wayIn(req))
+        // The order every way in keeps: the policies, whether they may come in at all, then the words of their name.
+        // No field is named: an older app can't read one it doesn't know, and would lose the sentence with it.
+        if (policies.version !== null && req.agreed?.version !== policies.version)
+          return yield* req.agreed === undefined ? mustAgree : policiesChanged
+        const way = yield* wayIn(req)
+        for (const field of ["displayName", "handle"] as const)
+          if (yield* filter.breaks([req[field]]))
+            return yield* new Refused({ field, message: FAILURES["against-rules"] })
+        const { joined, ...who } = yield* auth.createAccount(req, (id) => Effect.andThen(policies.record(id), way(id)))
         if (joined) yield* groups.announceJoin(joined)
         // Only a password change since the account was made refuses the session.
         return yield* auth.startSession(who, device).pipe(Effect.catchTag("Unauthenticated", Effect.die))

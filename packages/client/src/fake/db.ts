@@ -24,6 +24,7 @@ import {
   findMentionTokens,
   DEFAULT_PRIVACY,
   DEFAULT_PRIVACY_RULE,
+  contentWords,
   MAX_BLOCKS,
   MAX_CONTACTS,
   MAX_POST_TAGS,
@@ -34,6 +35,7 @@ import {
   OPEN_RULES,
   type GroupId,
   type MyServer,
+  type ServerInfo,
   type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
@@ -106,6 +108,7 @@ import {
   type TodoMark,
   type TurnStep,
 } from "@nawah/contracts"
+import type { PolicyFacts } from "@nawah/contracts/policies"
 import { messageText } from "../html.ts"
 
 /** links.preview in the fake: the same made-up card for any page, no fetch. */
@@ -121,7 +124,10 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
+import { consentFields, FakeConsents } from "./consents.ts"
 import { FakeChats } from "./chats.ts"
+import { FakeCompany } from "./company.ts"
+import { FakeFilter } from "./filter.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
 import { MEMBER_CAP } from "../roles.ts"
@@ -161,6 +167,11 @@ const BOT_ACCESS_DEFAULTS = {
   kind: "everywhere",
   homeGroupId: null,
   template: null,
+  // Filled in where the Bot is stored (`consentFields`).
+  ownerName: "",
+  aiCompany: null,
+  privacyUrl: null,
+  websiteUrl: null,
 } as const
 
 const NO_PLACE: Required<PlacePatch> = {
@@ -177,7 +188,7 @@ const refuse = (tag: "Forbidden" | "Invalid", code: FailureCode) => new FakeErro
 
 export class FakeError extends Error {
   constructor(
-    readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict",
+    readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict" | "AgainstRules",
     message: string,
     readonly code?: FailureCode,
   ) {
@@ -289,6 +300,8 @@ export class FakeDb {
   readonly chats: FakeChats = new FakeChats(this)
   /** Adding people, invite links, deleted Groups, members page by page (fake/groupLife.ts). */
   readonly groupLife: FakeGroupLife = new FakeGroupLife(this)
+  /** What I let Bots have of what I write (fake/consents.ts). */
+  readonly consents: FakeConsents = new FakeConsents(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -305,10 +318,14 @@ export class FakeDb {
   readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
+  /** The words and links no public place takes. */
+  readonly filter: FakeFilter = new FakeFilter(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
   readonly storyBook: FakeStories = new FakeStories(this)
   /** Bot summaries: readings, private messages, their settings (fake/summaries.ts). */
   readonly summaries: FakeSummaries
+  /** A workspace's other Groups, for its admins (fake/company.ts). */
+  readonly company: FakeCompany
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -316,14 +333,54 @@ export class FakeDb {
   get serverRules(): ServerRules {
     return this.options.rules ?? OPEN_RULES
   }
+  /** I agreed to the simulated server's policies. */
+  agreed: boolean
+  /** Who runs it (`?fake=1&policies`), as `Policies` on the server says it. */
+  get about(): Omit<ServerInfo, "app" | "name" | "rules" | "needsSetup"> {
+    const p = this.options.policies
+    const accountDeletion = this.options.keepsAccounts !== true
+    return p
+      ? {
+          operator: p.operator,
+          contact: p.contact,
+          privacyUrl: p.privacyUrl ?? `${p.site}/privacy`,
+          termsUrl: p.termsUrl ?? `${p.site}/terms`,
+          policiesVersion: this.policiesVersion,
+          safety: false,
+          accountDeletion,
+        }
+      : {
+          operator: null,
+          contact: null,
+          privacyUrl: null,
+          termsUrl: null,
+          policiesVersion: null,
+          safety: false,
+          accountDeletion,
+        }
+  }
+  /** Raise it to play new policies. */
+  policiesVersion = "1.1"
+  agree(version: string) {
+    if (version !== this.policiesVersion)
+      throw new FakeError("Invalid", FAILURES["policies-changed"], "policies-changed")
+    this.agreed = true
+    return this.myServer()
+  }
+  /** Nobody posts before they agree. */
+  requireAgreed() {
+    if (!this.agreed) throw new FakeError("Forbidden", FAILURES["agree-first"], "agree-first")
+  }
   /** What I may do there: I own the demo server. */
   myServer(): MyServer {
     const r = this.serverRules
     return {
       owner: this.options.owner !== false,
-      canCreateGroups: r.createGroups !== "off",
+      admin: this.options.owner !== false,
+      canCreateGroups: r.createGroups === "everyone" || (r.createGroups === "owner" && this.options.owner !== false),
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
+      agreed: this.agreed,
     }
   }
   /** Speed of simulated people and Bots; tests can set it to 0. */
@@ -350,6 +407,10 @@ export class FakeDb {
       readonly longChat?: number
       /** `false`: a server without push keys. */
       readonly push?: boolean
+      /** Who runs the server and its policies; left out, it has none. */
+      readonly policies?: PolicyFacts
+      /** My account is from before the policies: I have to agree to them. */
+      readonly mustAgree?: boolean
       /** `false`: somebody else runs the server. */
       readonly owner?: boolean
       /** This many people I blocked, for long lists. */
@@ -362,11 +423,12 @@ export class FakeDb {
       readonly keepsAccounts?: boolean
     } = {},
   ) {
+    this.agreed = options.mustAgree !== true
     this.seed()
     if (options.longChat) this.seedLongChat(options.longChat)
     if (options.big) seedBigGroup(this)
     if (options.member) beMember(this)
-    if (this.serverRules.mode === "workspace") this.keepHomeGroup()
+    if (this.serverRules.mode === "workspace" && this.serverRules.createGroups === "off") this.keepHomeGroup()
     // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
     if (options.signedOut || options.fresh) {
       const invite = this.createInvite([...this.groups.keys()][0]!, 7 * DAY, null)
@@ -382,6 +444,7 @@ export class FakeDb {
     if (options.chats === "long") this.seedLong()
     this.agents.seed()
     this.templates.seed()
+    this.company = new FakeCompany(this)
     this.summaries = new FakeSummaries(this)
     this.summaries.seed()
     this.sessions = [
@@ -512,7 +575,7 @@ export class FakeDb {
     return person
   }
 
-  /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
+  /** A workspace without other Groups shows its main one: the others, their rooms and what was said there are gone, as the server hides them. */
   private keepHomeGroup() {
     const home = this.myServer().homeGroupId
     for (const g of this.groups.keys()) if (g !== home) this.groups.delete(g)
@@ -1087,6 +1150,8 @@ export class FakeDb {
     message?: Message
     approval?: Approval
   }) {
+    // A mention, reply or pin by someone I blocked never gets here.
+    if (this.blocked.has(input.actorId)) return
     const item: InboxItem = {
       id: id(this.nextId("i")),
       personId: id(this.meId),
@@ -1142,8 +1207,10 @@ export class FakeDb {
     if (room && toMainFlow && !this.roleBook.roomPermissions(room, this.meId).includes("SendMessages"))
       throw new FakeError("Forbidden", "You can't post in this room")
     const channel = c.kind === "channel" ? this.channels.byConversation(c.id) : null
-    if (channel) this.channels.checkSend(channel, input.threadRootId, input.topicId)
-    else if (input.topicId != null) throw new FakeError("Invalid", "Only a channel post has a topic")
+    if (channel) {
+      this.channels.checkSend(channel, input.threadRootId, input.topicId)
+      this.filter.check(input.body, ...contentWords(input.content))
+    } else if (input.topicId != null) throw new FakeError("Invalid", "Only a channel post has a topic")
     const post = input.post ?? null
     if (room?.kind === "forum" && input.threadRootId === null) {
       if (!post) throw new FakeError("Invalid", "A Post needs a title")
@@ -1170,6 +1237,11 @@ export class FakeDb {
       if (!sameFlow) throw new FakeError("Invalid", "You can only reply to a message here")
       if (q.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     }
+    const mentioned = findMentionTokens(input.body).flatMap((x) => this.memberByHandle(x.handle) ?? [])
+    this.consents.require(
+      [...(c.kind === "bot-chat" && c.botId ? [c.botId] : []), ...mentioned.filter((m) => this.bots.has(m))],
+      c.groupId,
+    )
     // Answering accepts.
     if (c.request?.to === this.meId) this.acceptRequest(c.id)
     if (c.request?.from === this.meId) this.requestSent.add(c.id)
@@ -1240,6 +1312,7 @@ export class FakeDb {
         throw new FakeError("Invalid", "This message can't be forwarded")
       return m
     })
+    if (target.kind === "bot-chat" && target.botId) this.consents.require([target.botId], null)
     if (target.request?.from === this.meId) {
       if (sources.length > 1 || this.requestSent.has(target.id)) throw refuse("Forbidden", "chat-request-waiting")
       this.requestSent.add(target.id)
@@ -2109,6 +2182,7 @@ export class FakeDb {
     this.acceptedFirst(c)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     if (body === "" && !m.content) throw new FakeError("Invalid", "A message can't be empty")
+    if (c.kind === "channel") this.filter.check(body)
     const edited = this.replace({
       ...m,
       body,
@@ -2128,6 +2202,7 @@ export class FakeDb {
     this.acceptedFirst(c)
     if (m.threadRootId !== null) throw new FakeError("Invalid", "Only a thread's first message has a name")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (c.kind === "channel") this.filter.check(title)
     return this.replace({ ...m, threadTitle: title?.trim() || null })
   }
 
@@ -2440,13 +2515,24 @@ export class FakeDb {
   }
 
   /** For tests and demos: a stranger starts a Chat with me, with this message. */
-  receiveRequest(personId: string, body: string): Conversation {
+  receiveRequest(personId: string, body: string, photo = false): Conversation {
     const c = this.addConversation("chat")
     const asked = { ...c, request: { from: id<never>(personId), to: id<never>(this.meId) } }
     this.conversations.set(c.id, asked)
     this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
     this.requestSent.add(c.id)
-    this.publish(this.insertMessage({ conversationId: c.id, authorId: personId, body }))
+    const mediaId = id<Media["id"]>(this.nextId("md"))
+    const media: Media = {
+      ...{ id: mediaId, kind: "image", contentType: "image/svg+xml", name: "photo.svg", size: 1024 },
+      ...{ width: 800, height: 600, durationMs: null, waveform: null },
+    }
+    if (photo)
+      this.media.set(mediaId, {
+        media,
+        url: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="#a8663b"/></svg>')}`,
+      })
+    const content: Content | null = photo ? { _tag: "media", items: [media] } : null
+    this.publish(this.insertMessage({ conversationId: c.id, authorId: personId, body, content }))
     return asked
   }
 
@@ -2555,6 +2641,8 @@ export class FakeDb {
       throw new FakeError("Invalid", "A handle is 3–30 of a–z, 0–9 and _")
     const owner = handle === undefined ? null : this.memberByHandle(handle)
     if (owner && owner !== this.meId) throw new FakeError("Conflict", "That handle is taken")
+    const me = this.people.get(this.meId)!
+    this.filter.check(displayName === me.displayName ? null : displayName, handle === me.handle ? null : handle)
     return this.setMe(handle === undefined ? { displayName } : { displayName, handle })
   }
 
@@ -2570,6 +2658,7 @@ export class FakeDb {
   }
 
   createGroup(name: string, firstRoomName: string, memberIds: ReadonlyArray<string> = []) {
+    this.filter.check(name)
     const group: Group = {
       id: id(this.nextId("g")),
       name,
@@ -2599,6 +2688,7 @@ export class FakeDb {
   updateGroup(groupId: string, name: string) {
     this.requireRole(groupId, true)
     const was = this.groups.get(groupId)?.name
+    if (was !== name) this.filter.check(name)
     const group = this.setGroup(groupId, { name })
     if (was !== name) this.groupNotice(groupId, { type: "renamed", actor: id(this.meId), name })
     return group
@@ -3014,6 +3104,7 @@ export class FakeDb {
     const soul = from?.soul ?? input.soul ?? ""
     const instructions = from?.instructions ?? input.instructions ?? ""
     const projectName = this.projectName(input.connectorId, input.t3ProjectId)
+    this.filter.check(input.displayName, input.handle)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
     const connector = this.connectors.find((c) => c.id === input.connectorId)!
     const bot: Bot = {
@@ -3044,11 +3135,18 @@ export class FakeDb {
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
     this.saveBot(bot)
     if (kind.homeGroupId !== null) this.joinGroup(kind.homeGroupId, bot.id)
-    return input.template && from ? this.templates.finishNew(bot, input.template, from) : bot
+    const made = this.bots.get(bot.id)!
+    return input.template && from ? this.templates.finishNew(made, input.template, from) : made
+  }
+
+  /** I allowed the Bots of all my Groups before. */
+  answerForGroups() {
+    for (const groupId of this.groups.keys()) this.consents.allowGroup(groupId)
   }
 
   /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
-  saveBot(bot: Bot): Bot {
+  saveBot(changed: Bot): Bot {
+    const bot = { ...changed, ...consentFields(this, changed) }
     this.bots.set(bot.id, bot)
     this.emit({ _tag: "BotStatusChanged", status: this.botStatus.get(bot.id)!, bot })
     return bot
@@ -3059,6 +3157,7 @@ export class FakeDb {
     const bot = this.ownBot(botId)
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotEdit
     this.kinds.requireOpen(bot.kind, given)
+    if (given.displayName !== bot.displayName) this.filter.check(given.displayName)
     const next = { ...bot, ...given }
     // Like the server: the version rises when the soul or the instructions change.
     const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
@@ -3334,6 +3433,38 @@ export class FakeDb {
     this.blocked.set("p_mahdi", this.now())
   }
 
+  /** Somebody I blocked, where we both still are: in #general they speak, are quoted, react and mention me; and they comment. */
+  blockSomeone() {
+    const who = "p_hassan"
+    this.addBlock(who)
+    const room = [...this.rooms.values()].find((r) => r.groupId === "g_team" && r.name === "general")!.conversationId
+    const say = (authorId: string, body: string, ago: number, threadRootId: string | null = null, place = room) =>
+      this.insertMessage({
+        conversationId: place,
+        authorId,
+        body,
+        threadRootId,
+        createdAt: this.now() - ago * 60_000,
+      })
+    const first = say(who, "You are all wrong, as always.", 9)
+    say(who, `@${this.people.get(this.meId)!.handle} answer me!`, 8)
+    const quote = say("p_hussein", "Let's keep it friendly here.", 7)
+    this.replyToIds.set(quote.id, first.id)
+    const plan = say(this.meId, "The plan for Sunday is in the pinned message.", 6)
+    this.replace({
+      ...plan,
+      reactions: [
+        { emoji: "👍", memberIds: [id("p_hussein"), id(who)], sticker: null },
+        { emoji: "👎", memberIds: [id(who)], sticker: null },
+      ],
+    })
+    this.emit({ _tag: "Typing", conversationId: id(room), threadRootId: null, memberId: id(who) })
+    const channel = this.channels.get("ch_dev").conversationId
+    const post = (this.messages.get(channel) ?? []).findLast((m) => m.threadRootId === null)!
+    say("p_hussein", "Looking forward to it.", 5, post.id, channel)
+    say(who, "Nobody needs this.", 4, post.id, channel)
+  }
+
   /** What a chat holds: `n` photos and a video, files, links and voice messages in my chat with Hussein. */
   shareMedia(n: number) {
     const chat = this.openChat("p_hussein").id
@@ -3550,7 +3681,7 @@ export class FakeDb {
         photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
-      this.bots.set(b.id, b)
+      this.bots.set(b.id, { ...b, ...consentFields(this, b) })
       this.botStatus.set(b.id, { botId: b.id, state: "idle", detail: null })
       return b.id as string
     }
@@ -4011,8 +4142,11 @@ export class FakeDb {
     readAll(atlasChat.id, ali)
 
     // Bot access: anyone may chat with Hussein's reviewer.
+    const codex = { ...this.bots.get(reviewer)!, model: { instanceId: "codex", model: "gpt-5.5" } }
     this.bots.set(reviewer, {
-      ...this.bots.get(reviewer)!,
+      ...codex,
+      ...consentFields(this, codex),
+      privacyUrl: "https://hussein.example/reviewer/privacy",
       chatAccess: "everyone",
       soul: "You are a precise, kind code reviewer.",
       instructions: "Review the change you are pointed at. Lead with what could break.",
