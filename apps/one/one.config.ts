@@ -1,4 +1,11 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import type { OneProjectOptions } from "one"
+
+// Notifications (specs/bot-summaries/PUSH.md, Phones): on Android when the publisher's Firebase file is here (never in
+// Git), on an iPhone when asked for, since it takes a paid Apple account. Without them the app asks nobody.
+const google = existsSync(join(import.meta.dirname, "google-services.json"))
+const push = google || process.env.NAWAH_IOS_PUSH === "1"
 
 export default {
   app: {
@@ -30,8 +37,20 @@ export default {
           ],
         },
       },
+      ...(push
+        ? {
+            notifications: {
+              push,
+              apsEnvironment:
+                process.env.NAWAH_IOS_PUSH_ENVIRONMENT === "production"
+                  ? ("production" as const)
+                  : ("development" as const),
+            },
+          }
+        : {}),
       android: {
         applicationId: "app.nawah.one",
+        ...(google ? { googleServicesFile: "./google-services.json" } : {}),
         // Padded for the shape each phone cuts; the plain mark is for themed icons.
         adaptiveIcon: {
           foreground: "./public/android-icon.png",
@@ -51,5 +70,7 @@ export default {
       },
       audio: { microphone: "Record voice messages." },
     },
+    // Shows one notification a chat, also while the app is closed.
+    ...(google ? { androidModules: { sources: [], dependencies: ["./native/android/push/nawah-push.aar"] } } : {}),
   },
 } satisfies OneProjectOptions

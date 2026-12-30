@@ -6,7 +6,14 @@ import { makeTestApp, person } from "../../test/support.ts"
 import type { OwnerSettings } from "../config/ownerSettings.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
 import { Remote, RemoteError } from "../media/Remote.ts"
-import { fromBase64Url, importServiceAccountKey, importVapidKey, newVapidKeys, toBase64Url } from "./crypto.ts"
+import {
+  fromBase64Url,
+  importAppleKey,
+  importServiceAccountKey,
+  importVapidKey,
+  newVapidKeys,
+  toBase64Url,
+} from "./crypto.ts"
 import { PushDevices } from "./PushDevices.ts"
 import { PushHttp, PushHttpError, type PushResponse } from "./PushHttp.ts"
 import { deliver, fanOut } from "./PushWorker.ts"
@@ -25,6 +32,15 @@ export const newServiceAccountPem = async () => {
   return `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----\n`
 }
 
+/** Apple's `.p8` file. */
+export const newAppleKeyPem = async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])
+  const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64")
+  return `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----`
+}
+
+export const RELAY = "https://relay.example.com"
+
 export const testKeys = async (): Promise<PushKeys> => {
   const vapid = await newVapidKeys()
   return {
@@ -38,6 +54,15 @@ export const testKeys = async (): Promise<PushKeys> => {
       clientEmail: "push@test-project.iam.gserviceaccount.com",
       key: await importServiceAccountKey(await newServiceAccountPem()),
     },
+    apns: {
+      key: await importAppleKey(await newAppleKeyPem()),
+      keyId: "KEY1234567",
+      teamId: "TEAM123456",
+      topic: "app.nawah.one",
+      origin: "https://api.push.apple.com",
+    },
+    relay: RELAY,
+    runRelay: true,
     worker: false,
   }
 }
@@ -53,13 +78,32 @@ const FcmBody = Schema.fromJsonString(
   Schema.Struct({
     message: Schema.Struct({
       token: Schema.String,
-      notification: Schema.Struct({ title: Schema.String, body: Schema.String }),
-      data: Schema.Struct({ notice: Schema.fromJsonString(PushNotice) }),
+      data: Schema.Struct({
+        title: Schema.String,
+        body: Schema.String,
+        channelId: Schema.Literal("messages"),
+        tag: Schema.String,
+        // Only a relayed one has neither.
+        to: Schema.optionalKey(Schema.String),
+        notice: Schema.optionalKey(Schema.fromJsonString(PushNotice)),
+      }),
     }),
   }),
 )
 
-/** The test app with push on. `answers` maps an Android token or a web address to what the service says next. */
+const AppleBody = Schema.fromJsonString(
+  Schema.Struct({
+    aps: Schema.Struct({
+      alert: Schema.Struct({ title: Schema.String, body: Schema.String }),
+      sound: Schema.String,
+      "thread-id": Schema.String,
+    }),
+    notice: Schema.optionalKey(Schema.fromJsonString(PushNotice)),
+  }),
+)
+const RelayBody = Schema.fromJsonString(Schema.Struct({ address: Schema.String }))
+
+/** The test app with push on. `answers` maps a phone's token, a relay or a web address to what the service says next. */
 export const pushApp = async (owner?: OwnerSettings) => {
   const keys = await testKeys()
   const state = {
@@ -74,24 +118,46 @@ export const pushApp = async (owner?: OwnerSettings) => {
     state.calls.flatMap((c) => {
       if (typeof c.body !== "string" || !c.url.endsWith("/messages:send")) return []
       const { message } = Schema.decodeUnknownSync(FcmBody)(c.body)
-      return message.token === token ? [{ ...message.data.notice, shown: message.notification }] : []
+      const { title, body, notice } = message.data
+      return message.token === token && notice ? [{ ...notice, shown: { title, body } }] : []
     })
+  /** What Apple was sent for one iPhone. */
+  const toApple = (token: string) =>
+    state.calls.flatMap((c) =>
+      typeof c.body === "string" && c.url.endsWith(`/3/device/${token}`)
+        ? [{ headers: c.headers, ...Schema.decodeUnknownSync(AppleBody)(c.body) }]
+        : [],
+    )
+  const answerTo = (to: string) => {
+    const answer = state.answers.get(to)
+    return answer === "unreachable"
+      ? Effect.fail(new PushHttpError({ reason: "could not connect", retry: true }))
+      : Effect.succeed({ status: 200, retryAfter: null, body: "{}", ...answer })
+  }
   const http = Layer.succeed(
     PushHttp,
     PushHttp.of({
+      postApple: ({ origin, path, headers, body }) =>
+        Effect.suspend(() => {
+          state.calls.push({ url: `${origin}${path}`, ip: "", headers, body })
+          return answerTo(path.slice(path.lastIndexOf("/") + 1))
+        }),
       post: ({ url, ip, headers, body }) =>
         Effect.suspend(() => {
           state.calls.push({ url: url.href, ip, headers, body })
-          const ok = { status: 200, retryAfter: null, body: "{}" }
           if (url.host === "oauth2.googleapis.com")
-            return Effect.succeed({ ...ok, body: JSON.stringify({ access_token: "google-token", expires_in: 3600 }) })
-          const to =
-            typeof body === "string" ? Schema.decodeUnknownSync(FcmBody)(body).message.token : (url.href as string)
-          const answer = state.answers.get(to)
-          const reply =
-            answer === "unreachable"
-              ? Effect.fail(new PushHttpError({ reason: "could not connect", retry: true }))
-              : Effect.succeed({ ...ok, ...answer })
+            return Effect.succeed({
+              status: 200,
+              retryAfter: null,
+              body: JSON.stringify({ access_token: "google-token", expires_in: 3600 }),
+            })
+          const reply = answerTo(
+            typeof body !== "string"
+              ? url.href
+              : url.origin === RELAY
+                ? Schema.decodeUnknownSync(RelayBody)(body).address
+                : Schema.decodeUnknownSync(FcmBody)(body).message.token,
+          )
           return state.onSend === null ? reply : state.onSend.pipe(Effect.andThen(reply))
         }),
     }),
@@ -107,6 +173,7 @@ export const pushApp = async (owner?: OwnerSettings) => {
     keys,
     state,
     sentTo,
+    toApple,
     layer: makeTestApp(PhotoStore.layerMemory, { push: keys, pushHttp: http, remote, ...(owner ? { owner } : {}) }),
   }
 }

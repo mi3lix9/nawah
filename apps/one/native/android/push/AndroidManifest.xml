@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.nawah.push">
+  <application>
+    <!-- The priority puts it before One's own service: Firebase starts only the first. -->
+    <service android:name="dev.peach.core.NawahPushService" android:exported="false">
+      <intent-filter android:priority="10"><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+    </service>
+  </application>
+</manifest>

@@ -8,6 +8,7 @@ import {
   type PersonId,
   type PushDevice,
   type PushDeviceId,
+  type PushLanguage,
   type PushServer,
   type PushSettings,
   type SessionId,
@@ -40,9 +41,11 @@ export class PushDevices extends Context.Service<
       me: PersonId,
       sessionId: SessionId,
       device: NewPushDevice,
+      language?: PushLanguage,
     ): Effect.Effect<PushDevice, Invalid | Forbidden | Conflict>
     remove(me: PersonId, id: PushDeviceId): Effect.Effect<void, NotFound>
-    list(me: PersonId, sessionId: SessionId): Effect.Effect<Array<PushDevice>>
+    /** `ios`: iPhones too, for an app that can read them. */
+    list(me: PersonId, sessionId: SessionId, ios?: boolean): Effect.Effect<Array<PushDevice>>
     settings(me: PersonId): Effect.Effect<PushSettings>
     setSettings(me: PersonId, patch: Partial<PushSettings>): Effect.Effect<PushSettings>
   }
@@ -53,7 +56,35 @@ export class PushDevices extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const keys = yield* PushKeysRef
       const workspace = yield* Workspace
-      const server: PushServer = { webKey: keys.web?.publicKey ?? null, android: keys.fcm !== null }
+      const server: PushServer = {
+        webKey: keys.web?.publicKey ?? null,
+        android: keys.fcm !== null,
+        ios: keys.apns !== null,
+        relay: keys.relay,
+      }
+      const takes = (device: NewPushDevice): boolean => {
+        switch (device._tag) {
+          case "web":
+            return keys.web !== null
+          case "android":
+            return keys.fcm !== null
+          case "ios":
+            return keys.apns !== null
+          case "relay":
+            return keys.relay !== null
+        }
+      }
+      const addressOf = (device: NewPushDevice): string => {
+        switch (device._tag) {
+          case "web":
+            return device.endpoint
+          case "relay":
+            return device.address
+          case "android":
+          case "ios":
+            return device.token
+        }
+      }
 
       const toDevice = (r: DeviceRow, sessionId: SessionId): PushDevice => ({
         id: r.id as PushDeviceId,
@@ -63,11 +94,12 @@ export class PushDevices extends Context.Service<
         createdAt: r.createdAt,
       })
 
-      const list = Effect.fn("PushDevices.list")(function* (me: PersonId, sessionId: SessionId) {
+      const list = Effect.fn("PushDevices.list")(function* (me: PersonId, sessionId: SessionId, ios = false) {
         const rows = yield* sql<DeviceRow>`
-          SELECT d.id, d.kind, d.session_id, s.device AS name, d.created_at
+          SELECT d.id, COALESCE(d.phone, d.kind) AS kind, d.session_id, s.device AS name, d.created_at
           FROM push_devices d JOIN sessions s ON s.id = d.session_id
-          WHERE d.person_id = ${me} AND s.expires_at > ${yield* now} ORDER BY d.created_at DESC, d.id DESC`
+          WHERE d.person_id = ${me} AND s.expires_at > ${yield* now} AND (${ios} OR COALESCE(d.phone, d.kind) <> 'ios')
+          ORDER BY d.created_at DESC, d.id DESC`
         return rows.map((r) => toDevice(r, sessionId))
       }, Effect.orDie)
 
@@ -75,9 +107,9 @@ export class PushDevices extends Context.Service<
         me: PersonId,
         sessionId: SessionId,
         device: NewPushDevice,
+        language: PushLanguage = "en",
       ) {
-        if (device._tag === "web" ? server.webKey === null : !server.android)
-          return yield* new Invalid({ message: "Notifications are off on this server" })
+        if (!takes(device)) return yield* new Invalid({ message: "Notifications are off on this server" })
         if (device._tag === "web") {
           if (parseEndpoint(device.endpoint) === null)
             return yield* new Invalid({ message: "That isn't a push service's address" })
@@ -86,7 +118,8 @@ export class PushDevices extends Context.Service<
         }
         if (!(yield* workspace.allowed(me)))
           return yield* new Forbidden({ message: "You're not in this workspace. Ask an admin for an invite link." })
-        const address = device._tag === "web" ? device.endpoint : device.token
+        const address = addressOf(device)
+        const phone = device._tag === "relay" ? device.phone : null
         const web = device._tag === "web" ? device.keys : null
         const hash = sha256(address)
         const t = yield* now
@@ -99,12 +132,13 @@ export class PushDevices extends Context.Service<
                 DELETE FROM push_devices WHERE (address_hash = ${hash} AND person_id <> ${me})
                   OR (session_id = ${sessionId} AND address_hash <> ${hash})`
               const [row] = yield* sql<{ id: string }>`
-                INSERT INTO push_devices (id, person_id, session_id, kind, address, address_hash, p256dh, auth, created_at)
-                SELECT ${`pd_${Bun.randomUUIDv7()}`}::text, ${me}::text, s.id, ${device._tag}::text, ${address}::text,
-                  ${hash}::text, ${web?.p256dh ?? null}::text, ${web?.auth ?? null}::text, ${t}::float8
+                INSERT INTO push_devices 
+                  (id, person_id, session_id, kind, phone, address, address_hash, p256dh, auth, language, created_at)
+                SELECT ${`pd_${Bun.randomUUIDv7()}`}::text, ${me}::text, s.id, ${device._tag}::text, ${phone}::text, ${address}::text,
+                  ${hash}::text, ${web?.p256dh ?? null}::text, ${web?.auth ?? null}::text, ${language}::text, ${t}::float8
                 FROM sessions s WHERE s.id = ${sessionId} AND s.person_id = ${me} AND s.expires_at > ${t}
                 ON CONFLICT (address_hash) DO UPDATE SET session_id = EXCLUDED.session_id, p256dh = EXCLUDED.p256dh,
-                  auth = EXCLUDED.auth WHERE push_devices.person_id = EXCLUDED.person_id
+                  auth = EXCLUDED.auth, language = EXCLUDED.language WHERE push_devices.person_id = EXCLUDED.person_id
                 RETURNING id`
               yield* sql`
                 DELETE FROM push_devices WHERE person_id = ${me} AND id NOT IN (
@@ -113,7 +147,7 @@ export class PushDevices extends Context.Service<
             }),
           )
           .pipe(Effect.orDie)
-        const mine = (yield* list(me, sessionId)).find((d) => d.id === id)
+        const mine = (yield* list(me, sessionId, true)).find((d) => d.id === id)
         // The session ended meanwhile, or two people registered one address at the same moment.
         if (!mine) return yield* new Conflict({ message: "Couldn't turn on notifications here. Try again." })
         return mine

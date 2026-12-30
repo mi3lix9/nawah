@@ -60,11 +60,26 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 3. Start the server and sign up with the setup code (from the log, or your `NAWAH_SETUP_CODE`). You are now the owner, and the workspace's Group exists.
 4. Invite people from the Group. Until you do step 3, nobody else can sign up.
 
+## 🔔 Notifications
+
+All optional. Without any, people see new messages when they open the app. Every variable is in [the spec](../specs/bot-summaries/PUSH.md#settings-for-the-server-owner).
+
+| Where | Set | What you need |
+|---|---|---|
+| Browsers | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Nothing else: `bun apps/server/src/push/vapidKeys.ts` prints the keys |
+| The app from the stores | `NAWAH_PUSH_RELAY` | The relay's address, from whoever publishes the app |
+| An app you built and sign yourself | `FCM_SERVICE_ACCOUNT` (Android), `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID` (iPhone) | Your own Firebase project and Apple key |
+
+**What the relay learns.** Apple and Google deliver to an app only for its publisher, so your server asks the publisher's. It sends an address that stands for one phone, and nothing else: no name, no text, no chat. The phone shows "Nawah" and "New message". The relay does see your server's IP address, and when it asks.
+
 ## 🌐 App and connector settings
 
 | Variable | Where | What |
 |---|---|---|
 | `ONE_PUBLIC_NAWAH_URL` | app build (`apps/one`) | Nawah server URL. Default: the page's own origin |
+| `ONE_PUBLIC_NAWAH_RELAY` | app build (`apps/one`) | The relay of whoever publishes this app, an https origin. Unset: only servers with the app's own keys can notify |
+| `apps/one/google-services.json` | Android build | The Firebase project's file. Unset: the Android app has no notifications. Never commit it |
+| `NAWAH_IOS_PUSH=1`, `NAWAH_IOS_PUSH_ENVIRONMENT=production` | iPhone build | Notifications on, and for TestFlight or the App Store. Needs a paid Apple account |
 | `ONE_PUBLIC_NAWAH_FAKE=1` | app build (`apps/one`) | Use the in-memory fake server |
 | `T3_URL`, `T3CODE_HOME`, `NAWAH_CONNECTOR_CONFIG`, `NAWAH_MACHINE_NAME` | connector | See [Connect your computer](03-connect-your-computer.md) |
 

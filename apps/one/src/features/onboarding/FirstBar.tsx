@@ -2,8 +2,10 @@
 // while a Group has only them, and after the first message, once, whether to notify them.
 import { can, groupOfConversation } from "@nawah/client"
 import { type ReactNode, useEffect, useState } from "react"
-import { canPush, type PushAnswer, pushState, turnOnPush } from "../../app/push"
+import { One } from "one"
+import { canPush, lookAtPush, type PushAnswer, pushState, turnOnPush } from "../../app/push"
 import { getUi, openSheet, setDraft, setUi, useUi } from "../../app/ui.ts"
+import { useVisible } from "../../app/visible.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, IconButton, type IconName, Sheet } from "../../ui/index.ts"
@@ -11,6 +13,8 @@ import { newGroupOf } from "../group/GroupStart.tsx"
 import { focusComposer, submitDraft } from "../conversation/composer/send.ts"
 import { firstStep } from "./firstStep.ts"
 import { Steps } from "./Steps.tsx"
+
+const phone = process.env.ONE_PLATFORM !== "web"
 
 const Ask = ({
   icon,
@@ -43,6 +47,14 @@ const Ask = ({
 const Notify = ({ me }: { me: string }) => {
   const session = useSession()
   const [answer, setAnswer] = useState<PushAnswer | null>(() => (pushState() === "blocked" ? "blocked" : null))
+  // Back from the phone's settings, where they may have been allowed.
+  const visible = useVisible()
+  useEffect(() => {
+    if (!phone || !visible || answer !== "blocked") return
+    void lookAtPush().then(() => {
+      if (pushState() === "on") turnOn()
+    })
+  }, [visible, answer])
   const [busy, setBusy] = useState(false)
   const [how, setHow] = useState(false)
   const [still, setStill] = useState(false)
@@ -68,7 +80,7 @@ const Notify = ({ me }: { me: string }) => {
     )
   if (answer === "failed")
     return (
-      <Ask alert icon="bellOff" title={t("notify.failed")} text={t("notify.failedSub")}>
+      <Ask alert icon="bellOff" title={t("notify.failed")} text={t(phone ? "push.failedHere" : "notify.failedSub")}>
         <Button variant="main" busy={busy} onClick={turnOn}>
           {t("start.tryAgain")}
         </Button>
@@ -79,14 +91,18 @@ const Notify = ({ me }: { me: string }) => {
     return (
       <>
         <Ask icon="bellOff" title={t("notify.off")} text={t("notify.offSub")}>
-          <Button
-            onClick={() => {
-              setStill(false)
-              setHow(true)
-            }}
-          >
-            {t("notify.how")}
-          </Button>
+          {phone ? (
+            <Button onClick={() => void One.openSettings()}>{t("push.openPhone")}</Button>
+          ) : (
+            <Button
+              onClick={() => {
+                setStill(false)
+                setHow(true)
+              }}
+            >
+              {t("notify.how")}
+            </Button>
+          )}
           <Button variant="ghost" onClick={done}>
             {t("notify.ok")}
           </Button>
@@ -132,20 +148,22 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   const typing = useUi((u) => (u.drafts[conversationId] ?? "") !== "")
   const sending = useUi((u) => Object.values(u.pending).some((p) => p.conversationId === conversationId))
   const asked = useUi((u) => u.notifyAsked !== null && u.notifyAsked === me)
-  // Asked of the server once per chat, and only for someone new. Turning them on here must not take the answer away.
+  const sent = useUi((u) => (u.sentCounts[conversationId] ?? 0) > 0)
+  const askable = fresh || (phone && sent)
+  // Asked of the server once per chat, and on the web only for someone new. Turning them on here must not take the answer away.
   const [able, setAble] = useState(false)
   useEffect(() => {
     // The browser may allow them because of the person before: this one is asked too.
     const on = pushState() === "on" && getUi().pushFor === me
-    if (!fresh || asked || on || pushState() === "none") return
+    if (!askable || asked || on || pushState() === "none") return
     let live = true
     void canPush(session).then((yes) => live && setAble(yes))
     return () => {
       live = false
     }
-  }, [session, fresh, asked, me])
+  }, [session, askable, asked, me])
   // A Group nobody has written in says it all on its card (GroupStart): inviting people, or saying hello.
-  if (!fresh || me === undefined || newGroupOf(store, conversationId)) return null
+  if (!askable || me === undefined || newGroupOf(store, conversationId)) return null
   const group = groupOfConversation(store, conversationId)?.view
   const view = store.conversations[conversationId]
   const said =
@@ -153,6 +171,7 @@ export const FirstBar = ({ conversationId }: { conversationId: string }) => {
   const step = firstStep({
     fresh,
     said,
+    sent: phone && sent,
     typing,
     alone: group !== undefined && view?.members.people.length === 1 && can(group.myPermissions, "CreateInvites"),
     canAsk: able && !asked,

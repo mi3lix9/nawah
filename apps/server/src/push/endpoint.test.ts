@@ -43,6 +43,7 @@ const post = (ips: ReadonlyArray<string> | null, status = 201) => {
     Layer.succeed(
       PushHttp,
       PushHttp.of({
+        postApple: () => Effect.die("not Apple"),
         post: ({ ip }) => {
           reached.push(ip)
           return Effect.succeed({ status, retryAfter: null, body: "" })
@@ -77,7 +78,13 @@ it.effect("a name server that never answers costs no more than 10 seconds", () =
   Effect.gen(function* () {
     const silent = Layer.mergeAll(
       Layer.succeed(Remote, Remote.of({ resolve: () => Effect.never, get: () => Effect.never })),
-      Layer.succeed(PushHttp, PushHttp.of({ post: () => Effect.never })),
+      Layer.succeed(
+        PushHttp,
+        PushHttp.of({
+          postApple: () => Effect.die("not Apple"),
+          post: () => Effect.never,
+        }),
+      ),
     )
     const sending = yield* postPublic("https://push.example.com/x", { headers: {}, body: "" }).pipe(
       Effect.flip,
