@@ -46,7 +46,7 @@ interface PhoneMessage {
   readonly data: Readonly<Record<string, string>>
 }
 
-/** The Android notification channel. The app makes it, with its name (apps/one/src/app/push.android.ts). */
+/** The Android notification channel. The app makes it, with its name (apps/one/src/app/push.ts). */
 const CHANNEL = "messages"
 /** Apple refuses a token older than an hour, and one made anew too often. */
 const APPLE_TOKEN_MS = 40 * 60_000

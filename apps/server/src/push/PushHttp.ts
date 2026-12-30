@@ -86,8 +86,11 @@ export class PushHttp extends Context.Service<
             // The session can end without a word to its requests.
             req.on("close", fail)
             req.end(body)
-            // Given up: a connection that stays silent is no good for the next one either.
-            return Effect.sync(() => session.destroy())
+            // Given up. The next one gets a new connection, in case this one is dead; what others still have on it goes on.
+            return Effect.sync(() => {
+              req.close(http2.constants.NGHTTP2_CANCEL)
+              session.close()
+            })
           }).pipe(
             Effect.timeoutOrElse({
               duration: "10 seconds",

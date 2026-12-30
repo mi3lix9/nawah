@@ -5,7 +5,13 @@ import { randomBytes } from "node:crypto"
 import { now, sha256 } from "../util.ts"
 import { type Outcome, PushSender, type RelayedPhone } from "./PushSender.ts"
 
-export const RELAY_LIMITS = { perMinute: 10, perDay: 500, inAll: 100_000, registrationsPerHour: 300 } as const
+export const RELAY_LIMITS = {
+  perMinute: 10,
+  perDay: 500,
+  inAll: 100_000,
+  registrationsPerHour: 300,
+  sendsPerMinute: 600,
+} as const
 /** Google ends a token that no app has used for this long, too. */
 const FORGET_AFTER_MS = 270 * 86_400_000
 const MINUTE = 60_000
@@ -76,11 +82,14 @@ export class PushRelay extends Context.Service<
           if (!full) return { _tag: "gone" } as const
           return full.today ? tomorrow : ({ _tag: "limited", afterMs: (minute + 1) * MINUTE - t } as const)
         }
-        const [room] = yield* sql`
-          INSERT INTO push_relay_days AS d (day, sent) VALUES (${day}, 1)
-          ON CONFLICT (day) DO UPDATE SET sent = d.sent + 1 WHERE d.sent < ${RELAY_LIMITS.inAll} RETURNING sent`
-        if (!room) return tomorrow
+        const full = yield* sql`SELECT 1 FROM push_relay_days WHERE day = ${day} AND sent >= ${RELAY_LIMITS.inAll}`
+        if (full.length > 0) return tomorrow
         const outcome = yield* sender.sendRelayed(phone)
+        // Only what arrived counts for all: made-up phones must not use up everybody's day.
+        if (outcome._tag === "sent")
+          yield* sql`
+            INSERT INTO push_relay_days AS d (day, sent) VALUES (${day}, 1)
+            ON CONFLICT (day) DO UPDATE SET sent = d.sent + 1`
         if (outcome._tag === "gone") yield* drop(hash)
         return outcome
       }, Effect.orDie)

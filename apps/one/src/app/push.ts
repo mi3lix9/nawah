@@ -7,6 +7,7 @@ import { One } from "one"
 import { t } from "../i18n.ts"
 import type { Session } from "../session/session.ts"
 import { readPref, writePref } from "../session/storage.ts"
+import { unregister } from "./unregister" // no extension: the platform file wins
 
 /** `none`: this device or server can't. `ask`: nobody was asked yet. `blocked`: only the device's settings change it. */
 export type PushState = "none" | "ask" | "on" | "blocked"
@@ -42,9 +43,10 @@ void lookAtPush()
 
 export const pushState = (): PushState => now
 
-/** This phone's own token when the server can send to it, else a relay's address, when that is the relay of this app. */
+/** An address from this app's own relay when the server names it: any keys the server has are then for another app. Else
+ *  the phone's token, when the server has keys. */
 const wayTo = (server: { readonly android: boolean; readonly ios: boolean; readonly relay: string | null }) =>
-  server[PHONE] ? "token" : RELAY !== null && server.relay === RELAY ? "relay" : null
+  RELAY !== null && server.relay === RELAY ? "relay" : server[PHONE] ? "token" : null
 
 /** Whether this server can send to this device. */
 export const canPush = (session: Session): Promise<boolean> =>
@@ -62,35 +64,41 @@ const askRelay = (path: string, body: object) =>
     body: JSON.stringify(body),
   })
 
-/** What the relay calls this phone, for this token and language. The app gives a server that, never the token. */
-const Relayed = Schema.fromJsonString(
-  Schema.Struct({
-    address: RelayPhone.fields.address,
-    token: Schema.String,
-    language: Schema.String,
-    at: Schema.Number,
-  }),
-)
-const relayed = () => Option.getOrNull(Schema.decodeUnknownOption(Relayed)(readPref("pushRelay")))
-/** The relay forgets a phone that says nothing for months. */
-const RENEW_MS = 7 * 86_400_000
-
+// The relay's address for this phone, and those it was not yet told to forget: the phone was offline. The app gives a
+// server only the address, never the token.
 const relayAddress = async (token: string, language: "en" | "ar") => {
-  const old = relayed()
-  if (old && old.token === token && old.language === language && Date.now() - old.at < RENEW_MS) return old.address
-  const answer = await askRelay("register", { kind: PHONE, token, language, ...(old ? { address: old.address } : {}) })
+  const old = readPref("pushRelay")
+  const answer = await askRelay("register", { kind: PHONE, token, language, ...(old ? { address: old } : {}) })
   if (!answer.ok) throw new Error("the relay didn't answer")
   const { address } = Schema.decodeUnknownSync(RelayPhone)(await answer.json())
-  writePref("pushRelay", JSON.stringify({ address, token, language, at: Date.now() }))
+  writePref("pushRelay", address)
   return address
 }
-const leaveRelay = () => {
-  const old = relayed()
-  writePref("pushRelay", null)
-  if (old && RELAY !== null) void askRelay("forget", { address: old.address }).catch(() => {})
+const left = () => (readPref("pushRelayLeft") ?? "").split(" ").filter(Boolean)
+const forgetLeft = () => {
+  for (const address of left())
+    void askRelay("forget", { address }).then(
+      (answer) =>
+        answer.ok &&
+        writePref(
+          "pushRelayLeft",
+          left()
+            .filter((a) => a !== address)
+            .join(" ") || null,
+        ),
+      () => {},
+    )
 }
+const leaveRelay = () => {
+  const address = readPref("pushRelay")
+  if (address === null) return
+  writePref("pushRelay", null)
+  writePref("pushRelayLeft", [...left(), address].join(" "))
+  forgetLeft()
+}
+if (able) forgetLeft()
 
-/** Counts the sign-outs: a sign-up that was still under way must not outlive one. */
+/** Counts the sign-outs, and sign-ups given up: one that was still under way must not outlive it. */
 let drops = 0
 /** Whose session this phone is signed up for, for when its token changes. */
 let kept: Session | null = null
@@ -102,12 +110,13 @@ export const dropPush = (): void => {
   kept = null
   // Android's NawahPushService reads this one: without it, it shows nothing.
   writePref("pushTo", null)
+  unregister()
   leaveRelay()
   void One.Notifications.dismissAll().catch(() => {})
 }
 
 /** This phone's address, told to the server. */
-const signUp = async (session: Session) => {
+const signUpNow = async (session: Session) => {
   const before = drops
   const me = session.getState().store.me?.person.id
   const way = wayTo(await session.call("push.server", {}))
@@ -129,7 +138,27 @@ const signUp = async (session: Session) => {
   // Before the server knows: what it then sends is for this person.
   writePref("pushTo", me)
   kept = session
-  await session.call("push.register", { device, language })
+  const mine = await session.call("push.register", { device, language })
+  if (drops !== before) await session.call("push.remove", { id: mine.id })
+}
+
+/** One at a time: two at once would each get an address, and the later one ends the other's. */
+let turn: Promise<unknown> = Promise.resolve()
+const signUp = (session: Session): Promise<void> => {
+  const mine = turn.then(() => {
+    // Google's service can stay silent for good (a phone without it): the person gets an answer, and what still comes
+    // after it counts for nothing.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const patience = new Promise<never>((_, no) => {
+      timer = setTimeout(() => {
+        drops++
+        no(new Error("no answer"))
+      }, PATIENCE_MS)
+    })
+    return Promise.race([signUpNow(session), patience]).finally(() => clearTimeout(timer))
+  })
+  turn = mine.catch(() => {})
+  return mine
 }
 
 /** Asks the person, and signs this device up. */
@@ -139,9 +168,7 @@ export const turnOnPush = async (session: Session): Promise<PushAnswer> => {
   if (said === null) return "failed"
   heard(said)
   if (!said.granted) return said.canAskAgain ? "later" : "blocked"
-  // Google's service can stay silent for good (a phone without it): the person gets an answer.
-  const patience = new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), PATIENCE_MS))
-  return Promise.race([signUp(session), patience]).then(
+  return signUp(session).then(
     () => "on" as const,
     () => "failed" as const,
   )

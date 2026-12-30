@@ -25,6 +25,7 @@ export const PushRelayRoutes = Layer.unwrap(
     const relay = yield* PushRelay
     const { trustProxy } = yield* InboundSettings
     const perIp = slidingLimiter(RELAY_LIMITS.registrationsPerHour, HOUR)
+    const sendsPerIp = slidingLimiter(RELAY_LIMITS.sendsPerMinute, 60_000)
 
     const register = Effect.gen(function* () {
       const phone = yield* jsonBody(RelayRegister)
@@ -37,6 +38,9 @@ export const PushRelayRoutes = Layer.unwrap(
     const send = Effect.gen(function* () {
       const to = yield* jsonBody(RelayPhone)
       if (to === null) return invalid
+      const ip = yield* clientIp(trustProxy)
+      const t = yield* now
+      if (!sendsPerIp.hit(ip, t)) return later(429, sendsPerIp.wait(ip, t))
       const said = yield* relay.send(to.address)
       switch (said._tag) {
         case "sent":

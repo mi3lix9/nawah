@@ -135,6 +135,13 @@ it.layer(served(app.layer), { timeout: 120_000 })("the relay", (it) => {
       // The dates move, not the clock: a jump of days wakes everything else in the app.
       yield* sql`UPDATE push_relay_phones SET day = day - 1, minute = minute - 1440`
       expect(yield* say(again)).toBe("sent")
+      // What didn't arrive counts for nobody else.
+      const all = sql<{ sent: number }>`SELECT sum(sent)::int AS sent FROM push_relay_days`
+      const [before] = yield* all
+      app.state.answers.set("other", { status: 400, body: '{"error":{"details":[{"errorCode":"INVALID_ARGUMENT"}]}}' })
+      expect(yield* say(other)).toBe("refused")
+      app.state.answers.delete("other")
+      expect(yield* all).toEqual([before])
       yield* sql`UPDATE push_relay_days SET sent = ${RELAY_LIMITS.inAll}`
       expect(yield* say(other)).toBe("limited")
       yield* sql`UPDATE push_relay_phones SET seen_at = seen_at - ${271 * 86_400_000} WHERE token = 'other'`
@@ -145,7 +152,7 @@ it.layer(served(app.layer), { timeout: 120_000 })("the relay", (it) => {
 
   it.effect("refuses what isn't a phone, and too many registrations from one place", () =>
     Effect.gen(function* () {
-      for (const body of [null, {}, { token: "x" }, { token: "", kind: "ios", language: "en" }])
+      for (const body of [null, {}, { token: "x" }, { token: "../../other", kind: "ios", language: "en" }])
         expect((yield* post("register", body)).status).toBe(400)
       expect((yield* post("send", { address: "x" })).status).toBe(400)
       let status = 200

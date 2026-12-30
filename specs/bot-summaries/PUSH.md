@@ -107,7 +107,7 @@ All unset: the server starts normally, push is off, and `push.server` says so. A
 | `APNS_KEY` | iPhone: Apple's `.p8` key, as it is or base64 of it. With `APNS_KEY_ID` and `APNS_TEAM_ID`: all three or none |
 | `APNS_TOPIC` | The app's bundle id. Default `app.nawah.one` |
 | `APNS_ENVIRONMENT` | `production` (default: TestFlight and the App Store) or `development` (an app run from Xcode) |
-| `NAWAH_PUSH_RELAY` | Send to phones through this relay, `https://…`. Only for a kind of phone this server has no key for |
+| `NAWAH_PUSH_RELAY` | Send to phones through this relay, `https://…`. An app built with the same relay then always uses it, whatever keys this server has |
 | `NAWAH_RUN_PUSH_RELAY` | `true`: be a relay for other servers. Needs `FCM_SERVICE_ACCOUNT` or `APNS_KEY` |
 
 Treat the private values as passwords. The Android app must be built with the `google-services.json` of the same Firebase project: with another one, Google answers `SENDER_ID_MISMATCH`, and the server logs that the app needs the relay.
@@ -131,7 +131,7 @@ Treat the private values as passwords. The Android app must be built with the `g
 | App open, anywhere else; in the background; closed | Shown |
 | Tap | Opens the chat, or the thread in it. From the relay: opens the app |
 | The chat is read, here or on another device | Its notification goes. Read elsewhere while this app is closed: when the app is next open |
-| Sign-out, or another server | The device goes with its session, all notifications go, and the relay address is given up |
+| Sign-out, or another server | The device goes with its session, all notifications go, and the relay address is given up. Without internet it is quiet at once too: Android's service drops what comes, an iPhone is unregistered at Apple, and the relay is told later |
 
 **The build decides** whether an app can: Android with `apps/one/google-services.json` there, an iPhone with `NAWAH_IOS_PUSH=1`. Without them the app never asks. The file is not in Git.
 
@@ -149,7 +149,7 @@ Apple and Google take notifications for an app only with the keys of whoever pub
 | `POST /api/push-relay/send` | `address` | 204 sent · 410 gone · 429 too many, with `retry-after` · 503 try later · 422 refused |
 | `POST /api/push-relay/forget` | `address` | 204, also for an unknown one |
 
-- **Limits:** 10 notifications a minute and 500 a day for one address; 100,000 a day in all; 300 registrations an hour from one IP (phones on a mobile network share theirs). Days are UTC.
+- **Limits:** 10 notifications a minute and 500 a day for one address; 600 a minute from one IP; 100,000 a day in all, counting only what Google or Apple took; 300 registrations an hour from one IP (phones on a mobile network share theirs). Days are UTC.
 - **It stores** the token, a hash of the address, the language, counts for today, and when the app last came. No server, no person. An address that no app has renewed for 270 days is deleted.
 - **It can see**, but doesn't store or log, the asking server's IP address.
 - One phone has one address. A new one ends the old one, so a server the person left can't use it any more.
@@ -181,5 +181,5 @@ Needs the paid Apple account. Until then, tests cover the sender against a local
 - Move the read mark only while the chat is on screen: page visible, app in front. Otherwise a forgotten tab keeps the phone quiet.
 - **Send the read mark again when a Bot's reply on screen is finished** (`streaming` goes from true to false): `conversations.markRead` with the newest `seq` on screen, or `threads.markRead`. Repeating the `seq` of the last mark is right when nothing newer came: the server then keeps the new time. A `seq` below the person's mark changes nothing. Without it, whoever watches the reply finish is notified of it.
 - Show a notice with its `tag`, and use `reason`, `muted` and `hidden` to say things in the person's language. A phone says its `language` when it registers instead.
-- Read `push.server` first: a phone registers its own token when the server can send to it (`android`, `ios`), else a relay address when `relay` is the app's own relay.
+- Read `push.server` first: a phone registers a relay address when `relay` is the app's own relay, else its own token when the server has keys (`android`, `ios`).
 - "Not useful" turns that exception off with `muteExceptions.set`.

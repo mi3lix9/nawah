@@ -23,6 +23,9 @@ export const noticeRead = (store: Store, n: PushNotice): boolean => {
   const loaded = store.messages[n.conversationId] ?? []
   const room = groupOfConversation(store, n.conversationId)?.room
   if (room) return !room.unread && heardOf(n, loaded)
+  const feed = [...Object.values(store.channels), ...Object.values(store.channelPeeks)]
+  const channel = feed.find((r) => r.channel.conversationId === n.conversationId)
+  if (channel) return channel.unreadPosts === 0 && heardOf(n, channel.lastPost ? [...loaded, channel.lastPost] : loaded)
   const row = store.home.find((r) => r.type === "conversation" && r.conversation.id === n.conversationId)
   if (row?.type !== "conversation" || row.unread) return false
   return heardOf(n, row.lastMessage ? [...loaded, row.lastMessage] : loaded)

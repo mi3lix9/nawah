@@ -6,9 +6,9 @@ import { AuthRoutes } from "../src/auth/routes.ts"
 import { dbLayer } from "../src/db/Db.ts"
 import { InfoRoutes } from "../src/info/routes.ts"
 import { MediaRoutes } from "../src/media/routes.ts"
-import { testKeys } from "../src/push/fixtures.ts"
 import { PushHttp } from "../src/push/PushHttp.ts"
 import { PushRelayRoutes } from "../src/push/relayRoutes.ts"
+import { PUSH_OFF } from "../src/push/settings.ts"
 import { RpcRoute } from "../src/rpc/route.ts"
 
 // A server whose "Google" is the Android emulator (docs/09-testing.md): it hands each message to the app as Google's
@@ -53,12 +53,16 @@ const emulator = Layer.succeed(
 
 const Server = Layer.unwrap(
   Effect.gen(function* () {
-    const keys = yield* Effect.promise(testKeys)
+    const { privateKey: key } = yield* Effect.promise(() =>
+      crypto.subtle.generateKey(
+        { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+        false,
+        ["sign", "verify"],
+      ),
+    )
     const push = {
-      ...keys,
-      web: null,
-      apns: null,
-      fcm: relay === null ? keys.fcm : null,
+      ...PUSH_OFF,
+      fcm: relay === null ? { projectId: "made-up", clientEmail: "push@made-up", key } : null,
       // On http only the app uses it: a server refuses to call such an address, so ask the relay by hand.
       relay,
       runRelay: relay === null,

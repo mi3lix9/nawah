@@ -111,12 +111,12 @@ export type PushNotice = typeof PushNotice.Type
 // The relay (PUSH.md, Relay): plain HTTP on the server of whoever published the app. No sign-in.
 
 /** `POST /api/push-relay/register`, from the app. `address`: the one it has; it stays while the token is the same. */
-export const RelayRegister = Schema.Struct({
-  kind: PushPhone,
-  token: Schema.Union([AppleToken, FirebaseToken]),
-  language: PushLanguage,
-  address: Schema.optionalKey(RelayAddress),
-})
+const relayRegister = { language: PushLanguage, address: Schema.optionalKey(RelayAddress) }
+export const RelayRegister = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("android"), token: FirebaseToken, ...relayRegister }),
+  // The token becomes a part of the path at Apple.
+  Schema.Struct({ kind: Schema.Literal("ios"), token: AppleToken, ...relayRegister }),
+])
 export type RelayRegister = typeof RelayRegister.Type
 
 /** What `register` answers, and all that a server sends to `/send`: there is no field for anything else. */

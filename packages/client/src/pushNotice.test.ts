@@ -31,6 +31,14 @@ describe("a notification that was read", () => {
     assert.isFalse(noticeRead(store({ groups: groups(false) }), notice()))
   })
 
+  it("a channel, which is no row of the chat list", () => {
+    const channels = (unreadPosts: number) => ({
+      channels: { ch_1: { channel: { conversationId: "c_1" }, unreadPosts, lastPost: { id: "m_5" } } },
+    })
+    assert.isTrue(noticeRead(store(channels(0)), notice()))
+    assert.isFalse(noticeRead(store(channels(1)), notice()))
+  })
+
   it("a Thread: reading its chat isn't reading it", () => {
     const n = notice({ threadRootId: "m_1" })
     const threads = { m_1: [{ id: "m_5" }] }
