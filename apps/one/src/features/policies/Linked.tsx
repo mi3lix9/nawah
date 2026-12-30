@@ -1,24 +1,11 @@
 // A line with links in it: a policy's own spans, or a sentence of the app with "[words](page)" in it.
-import { POLICY_PAGES, type PolicyPage, type PolicySpan } from "@nawah/contracts"
+import type { PolicyPage, PolicySpan } from "@nawah/contracts"
 import { Fragment } from "react"
 import { cn } from "../../ui/index.ts"
 import { openUrl } from "../conversation/message/open.ts"
+import { pageOfHref } from "./spans.ts"
 
 const LINK = "font-semibold text-accent-text underline underline-offset-2"
-
-/** `/terms` or `terms`: the page of that name. */
-export const pageOfHref = (href: string): PolicyPage | null =>
-  POLICY_PAGES.find((p) => p === href.replace(/^\//, "")) ?? null
-
-/** "I agree to the [Terms](terms)." as spans. */
-export const spansOf = (sentence: string): ReadonlyArray<PolicySpan> =>
-  sentence
-    .split(/(\[[^\]]+\]\([^)]+\))/)
-    .filter(Boolean)
-    .map((part) => {
-      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)
-      return link ? { text: link[1]!, href: `/${link[2]!}` } : { text: part }
-    })
 
 export const Linked = ({
   line,

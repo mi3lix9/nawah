@@ -4,7 +4,7 @@ import { expect, test } from "one/test"
 import { policyHtml, policyPageOf, withPolicy } from "../src/app/policyHtml.ts"
 import { parseRoute, policyHref } from "../src/app/route.ts"
 import { parentOf } from "../src/app/trail.ts"
-import { pageOfHref, spansOf } from "../src/features/policies/Linked.tsx"
+import { pageOfHref, spansOf } from "../src/features/policies/spans.ts"
 import { policyAr, policyEn } from "../src/features/policies/words.ts"
 
 const doc: PolicyDoc = {

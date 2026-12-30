@@ -7,8 +7,9 @@ import { iso, t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Check } from "../../ui/index.ts"
 import { Line, StartIcon, StartPage } from "../auth/StartPage.tsx"
-import { Linked, spansOf } from "./Linked.tsx"
+import { Linked } from "./Linked.tsx"
 import { PolicySheet, PublicPolicy } from "./PolicyPages.tsx"
+import { spansOf } from "./spans.ts"
 
 export const Agree = ({
   ticked,
