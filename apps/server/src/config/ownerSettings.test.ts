@@ -15,11 +15,16 @@ it.effect("nothing set, or set empty, is an open server", () =>
   }),
 )
 
-it.effect("the mode picks the defaults and a setting of its own wins, except new Groups", () =>
+it.effect("the mode picks the defaults and a setting of its own wins", () =>
   Effect.gen(function* () {
     expect((yield* read({ NAWAH_MODE: "workspace" })).rules).toEqual(WORKSPACE_RULES)
     const s = yield* read({ NAWAH_MODE: "workspace", NAWAH_STORIES: "on", NAWAH_CREATE_GROUPS: "everyone" })
-    expect(s.rules).toEqual({ ...WORKSPACE_RULES, stories: true })
+    expect(s.rules).toEqual({ ...WORKSPACE_RULES, stories: true, createGroups: "everyone" })
+    expect((yield* read({ NAWAH_MODE: "workspace", NAWAH_CREATE_GROUPS: "admins" })).rules).toEqual({
+      ...WORKSPACE_RULES,
+      createGroups: "owner",
+      adminsCreateGroups: true,
+    })
     expect((yield* read({ NAWAH_SERVER_NAME: " Acme " })).serverName).toBe("Acme")
     expect((yield* read({ NAWAH_CREATE_GROUPS: "owner" })).rules).toEqual({ ...OPEN_RULES, createGroups: "owner" })
   }),

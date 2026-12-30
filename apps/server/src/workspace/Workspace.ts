@@ -5,9 +5,9 @@ import { BadSetting, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { randomToken, sha256 } from "../util.ts"
 
 /**
- * The server as a whole (specs/server-owner/SPEC.md): who owns it, which Group is the workspace, who may come in and
- * who may make Groups and Bots. Needs only the database, so every service can ask it. On an open server nobody is
- * kept out and `homeGroupId` is null.
+ * The server as a whole (specs/server-owner/SPEC.md): who owns it, which Group is the workspace's main one, who
+ * may come in and who may make Groups and Bots. Needs only the database, so every service can ask it. On an open
+ * server nobody is kept out and `homeGroupId` is null.
  */
 export class Workspace extends Context.Service<
   Workspace,
@@ -30,7 +30,10 @@ export class Workspace extends Context.Service<
     /** The owner, and in a workspace whoever holds Administrator in its Group. */
     isAdmin(personId: PersonId): Effect.Effect<boolean>
     mine(personId: PersonId): Effect.Effect<MyServer>
-    /** A Group that people may see here: every Group that isn't deleted on an open server, only the workspace's own otherwise. */
+    /**
+     * A Group that people may see here: every Group that isn't deleted, and in a workspace without other Groups
+     * (`NAWAH_CREATE_GROUPS=off`) only the main one. Being in it is checked elsewhere.
+     */
     shows(groupId: string): Effect.Effect<boolean>
     // The same questions as SQL conditions, for a query to ask about every row at once. On an open server those about people are constants.
     // Each argument is an SQL expression: sql`${id}`, or a column with its table's name (a bare `owner_id` would be
@@ -51,6 +54,8 @@ export class Workspace extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const { rules, homeGroupId: configured, setupCode } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
+      /** Only the main Group is there. */
+      const alone = workspace && rules.createGroups === "off"
       /** An open server needs an owner only when a rule names one. */
       const wantsOwner = workspace || rules.createGroups === "owner" || rules.createBots === "admins"
       const code = setupCode ?? randomToken().slice(0, 12)
@@ -127,12 +132,12 @@ export class Workspace extends Context.Service<
       })
 
       const groupShown = (groupId: Statement.Fragment) =>
-        workspace
+        alone
           ? sql`(${groupId} IS NULL OR ${groupId} = (SELECT home_group_id FROM server_state))`
           : sql`NOT EXISTS (SELECT 1 FROM deleted_groups WHERE deleted_group_id = ${groupId})`
 
       const conversationShown = (conversationId: Statement.Fragment) =>
-        workspace
+        alone
           ? sql`EXISTS (SELECT 1 FROM conversations shown WHERE shown.id = ${conversationId} AND ${groupShown(sql`shown.group_id`)})`
           : sql`NOT EXISTS (SELECT 1 FROM deleted_groups JOIN conversations shown ON shown.group_id = deleted_group_id
                             WHERE shown.id = ${conversationId})`
@@ -168,11 +173,14 @@ export class Workspace extends Context.Service<
 
       const mine = Effect.fn("Workspace.mine")(function* (personId: PersonId) {
         const owner = (yield* ownerId) === personId
+        const admin = yield* isAdmin(personId)
         return {
           owner,
-          canCreateGroups: rules.createGroups === "everyone" || (rules.createGroups === "owner" && owner),
-          canCreateBots:
-            rules.createBots === "everyone" || (rules.createBots === "admins" && (yield* isAdmin(personId))),
+          admin,
+          canCreateGroups:
+            rules.createGroups === "everyone" ||
+            (rules.createGroups === "owner" && (owner || (rules.adminsCreateGroups && admin))),
+          canCreateBots: rules.createBots === "everyone" || (rules.createBots === "admins" && admin),
           homeGroupId: yield* homeGroupId,
         }
       })

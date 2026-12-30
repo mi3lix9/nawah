@@ -119,6 +119,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
+import { FakeCompany } from "./company.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
 import { MEMBER_CAP } from "../roles.ts"
@@ -306,6 +307,8 @@ export class FakeDb {
   readonly storyBook: FakeStories = new FakeStories(this)
   /** Bot summaries: readings, private messages, their settings (fake/summaries.ts). */
   readonly summaries: FakeSummaries
+  /** A workspace's other Groups, for its admins (fake/company.ts). */
+  readonly company: FakeCompany
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -318,7 +321,8 @@ export class FakeDb {
     const r = this.serverRules
     return {
       owner: this.options.owner !== false,
-      canCreateGroups: r.createGroups !== "off",
+      admin: this.options.owner !== false,
+      canCreateGroups: r.createGroups === "everyone" || (r.createGroups === "owner" && this.options.owner !== false),
       canCreateBots: r.createBots !== "off",
       homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
     }
@@ -361,7 +365,7 @@ export class FakeDb {
     if (options.longChat) this.seedLongChat(options.longChat)
     if (options.big) seedBigGroup(this)
     if (options.member) beMember(this)
-    if (this.serverRules.mode === "workspace") this.keepHomeGroup()
+    if (this.serverRules.mode === "workspace" && this.serverRules.createGroups === "off") this.keepHomeGroup()
     // Invites to try: /join/welcome and /u/hussein work; /join/ended-one, /join/used-up and /join/stopped-one don't.
     if (options.signedOut || options.fresh) {
       const invite = this.createInvite([...this.groups.keys()][0]!, 7 * DAY, null)
@@ -377,6 +381,7 @@ export class FakeDb {
     if (options.chats === "long") this.seedLong()
     this.agents.seed()
     this.templates.seed()
+    this.company = new FakeCompany(this)
     this.summaries = new FakeSummaries(this)
     this.summaries.seed()
     this.sessions = [
@@ -448,7 +453,7 @@ export class FakeDb {
     return person
   }
 
-  /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
+  /** A workspace without other Groups shows its main one: the others, their rooms and what was said there are gone, as the server hides them. */
   private keepHomeGroup() {
     const home = this.myServer().homeGroupId
     for (const g of this.groups.keys()) if (g !== home) this.groups.delete(g)

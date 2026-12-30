@@ -182,7 +182,7 @@ import {
   Status,
 } from "./person.ts"
 import { Photo } from "./photo.ts"
-import { MyServer } from "./server.ts"
+import { CompanyGroup, MyServer } from "./server.ts"
 import {
   MAX_CLOSE_FRIENDS,
   NewStoryContent,
@@ -264,6 +264,17 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+  /**
+   * The workspace's Groups besides its main one, by name (specs/workspace-groups/SPEC.md §2). These four are for its
+   * admins (Forbidden for others and on an open server), who needn't be in the Group; none of them lets them in.
+   */
+  rpc("server.groups", {}, Schema.Array(CompanyGroup)),
+  /** A new owner, from the people in that Group. The old one becomes a regular member. Never the main Group. */
+  rpc("server.setGroupOwner", { groupId: GroupId, personId: PersonId }, CompanyGroup),
+  /** Like `groups.delete`: its owner can still bring it back. Never the main Group. */
+  rpc("server.deleteGroup", { groupId: GroupId }, Schema.Void),
+  /** The people in that Group, by name: who `server.setGroupOwner` can pick. */
+  rpc("server.groupPeople", { groupId: GroupId }, Schema.Array(Person)),
 
   // messages and Chat requests (here for the same depth limit)
   /**

@@ -491,12 +491,20 @@ export class FakeRoleBook {
     const group = this.db.groups.get(groupId)!
     if (group.ownerId !== this.db.meId) throw new FakeError("Forbidden", "Only the owner can transfer ownership")
     if (personId === this.db.meId) throw new FakeError("Invalid", "You already own this Group")
+    return this.handOver(groupId, personId)
+  }
+
+  /** The same, whoever asks. */
+  handOver(groupId: string, personId: string) {
+    const group = this.db.groups.get(groupId)!
     if (!personId.startsWith("p_") || !this.memberOf(groupId, personId)) throw new FakeError("NotFound", "member")
     const next = { ...group, ownerId: id<typeof group.ownerId>(personId) }
     this.db.groups.set(groupId, next)
     this.sync(groupId)
-    for (const m of [this.db.meId, personId])
-      this.db.emit({ _tag: "MemberChanged", member: this.memberOf(groupId, m)!, removed: false })
+    for (const m of [group.ownerId, personId]) {
+      const member = this.memberOf(groupId, m)
+      if (member) this.db.emit({ _tag: "MemberChanged", member, removed: false })
+    }
     return next
   }
 }

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { emailDomainAllowed, OPEN_RULES, ServerInfo, ServerRules } from "./server.ts"
+import { emailDomainAllowed, MyServer, OPEN_MY_SERVER, OPEN_RULES, ServerInfo, ServerRules } from "./server.ts"
 
 describe("ServerInfo", () => {
   it("reads an older server, which sends no rules, as an open one", () => {
@@ -23,4 +23,9 @@ it("emailDomainAllowed: the exact domain, any case, never a lookalike", () => {
   expect(emailDomainAllowed("ann@evil-acme.com", ["acme.com"])).toBe(false)
   expect(emailDomainAllowed("ann@sub.acme.com", ["acme.com"])).toBe(false)
   expect(emailDomainAllowed("ann@acme.com", [])).toBe(false)
+})
+
+it("MyServer from a server without `admin` reads as not one", () => {
+  const { admin: _, ...older } = OPEN_MY_SERVER
+  expect(Schema.decodeUnknownSync(MyServer)(older)).toEqual(OPEN_MY_SERVER)
 })

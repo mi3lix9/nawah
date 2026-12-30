@@ -79,11 +79,11 @@ const matching = (name: string, takes: string, ok: (v: string) => boolean) =>
 const isHttpsUrl = (v: string) => URL.canParse(v) && new URL(v).protocol === "https:"
 const DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 
-/** Reads every owner setting: the mode picks the defaults, a setting of its own wins (`NAWAH_CREATE_GROUPS` excepted). */
+/** Reads every owner setting: the mode picks the defaults, a setting of its own wins. */
 export const ownerSettings = Effect.gen(function* () {
   const mode = yield* oneOf("NAWAH_MODE", ["open", "workspace"], "open")
   const base = mode === "workspace" ? WORKSPACE_RULES : OPEN_RULES
-  const createGroups = yield* oneOf("NAWAH_CREATE_GROUPS", ["everyone", "owner", "off"], base.createGroups)
+  const createGroups = yield* oneOf("NAWAH_CREATE_GROUPS", ["everyone", "admins", "owner", "off"], base.createGroups)
   const domains = ((yield* text("NAWAH_EMAIL_DOMAINS")) ?? "")
     .split(",")
     .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
@@ -99,7 +99,8 @@ export const ownerSettings = Effect.gen(function* () {
   const keep = yield* text("NAWAH_KEEP_MESSAGES_DAYS")
   const rules: ServerRules = {
     mode,
-    createGroups: mode === "workspace" ? "off" : createGroups,
+    createGroups: createGroups === "admins" ? "owner" : createGroups,
+    adminsCreateGroups: createGroups === "admins",
     channels: yield* onOff("NAWAH_CHANNELS", base.channels),
     stories: yield* onOff("NAWAH_STORIES", base.stories),
     signUp: yield* oneOf("NAWAH_SIGN_UP", ["open", "invite", "closed"], base.signUp),
