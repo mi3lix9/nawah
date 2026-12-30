@@ -7,13 +7,14 @@ import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 
-export const SOURCES = ["NawahPushService.java", "AndroidManifest.xml"]
+const ICON = "nawah_push.png"
+export const SOURCES = ["NawahPushService.java", "AndroidManifest.xml", ICON]
 export const ARCHIVE = join(import.meta.dir, "nawah-push.aar")
 
 /** What the archive was made from; kept inside it. */
 export const sourceHash = async () => {
   const hash = new Bun.CryptoHasher("sha256")
-  for (const file of SOURCES) hash.update(await Bun.file(join(import.meta.dir, file)).text())
+  for (const file of SOURCES) hash.update(await Bun.file(join(import.meta.dir, file)).bytes())
   return hash.digest("hex")
 }
 
@@ -46,9 +47,11 @@ const build = async () => {
     const date = "--date=2026-01-01T00:00:00Z"
     await $`jar --create --file classes.jar --no-manifest ${date} -C classes .`.cwd(work)
     await $`cp ${join(import.meta.dir, SOURCES[1]!)} AndroidManifest.xml`.cwd(work)
-    await Bun.write(join(work, "R.txt"), "")
+    await $`mkdir -p res/drawable-nodpi`.cwd(work)
+    await $`cp ${join(import.meta.dir, ICON)} res/drawable-nodpi/${ICON}`.cwd(work)
+    await Bun.write(join(work, "R.txt"), "int drawable nawah_push 0x0\n")
     await Bun.write(join(work, "source.sha256"), await sourceHash())
-    await $`jar --create --file ${ARCHIVE} --no-manifest ${date} AndroidManifest.xml classes.jar R.txt source.sha256`.cwd(
+    await $`jar --create --file ${ARCHIVE} --no-manifest ${date} AndroidManifest.xml classes.jar R.txt res source.sha256`.cwd(
       work,
     )
   } finally {

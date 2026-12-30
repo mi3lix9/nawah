@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.nawah.push">
+  <!-- Without it Android takes it for a library of 2009, and adds the permissions apps had then. -->
+  <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36" />
   <application>
     <!-- The priority puts it before One's own service: Firebase starts only the first. -->
     <service android:name="dev.peach.core.NawahPushService" android:exported="false">

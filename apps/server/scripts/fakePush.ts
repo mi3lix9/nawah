@@ -17,6 +17,7 @@ import { RpcRoute } from "../src/rpc/route.ts"
 // PORT and DATABASE_URL.
 
 const PORT = Number(process.env.PORT ?? 4420)
+const EMULATOR = process.env.EMULATOR ?? "emulator-5554"
 const PACKAGE = "app.nawah.one"
 const relay = process.argv.includes("--relay") ? process.argv.at(-1)! : null
 
@@ -43,8 +44,8 @@ const emulator = Layer.succeed(
           `-n ${PACKAGE}/com.google.firebase.iid.FirebaseInstanceIdReceiver`,
           ...Object.entries(extras).map(([k, v]) => `--es ${quote(k)} ${quote(v)}`),
         ].join(" ")
-        // `-e`: only ever an emulator, whatever phone is plugged in.
-        const out = await Bun.$`adb -e shell ${command}`.nothrow().text()
+        // By name: only ever an emulator, whatever phone is plugged in.
+        const out = await Bun.$`adb -s ${EMULATOR} shell ${command}`.nothrow().text()
         console.log(`→ ${message.token}: ${JSON.stringify(message.data)}\n  ${out.trim().split("\n").at(-1)}`)
         return ok
       }),
