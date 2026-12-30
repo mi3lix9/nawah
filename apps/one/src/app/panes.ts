@@ -26,7 +26,7 @@ export const wantOf = (
   is: {
     /** The route's Group has several Rooms (or isn't loaded yet and isn't known to have one). */
     readonly rooms: boolean
-    /** The route is a company server's one Group: its Rooms are the list. */
+    /** The route is a workspace's main Group: its Rooms are the list. */
     readonly home: boolean
     /** Not there, or not for me: the main pane says so. */
     readonly missing: boolean
@@ -38,6 +38,7 @@ export const wantOf = (
   const open = { rooms, side: side !== null && !(side._tag === "thread" && is.botThreads) }
   switch (route._tag) {
     case "Home":
+    case "Company":
     case "Feed":
     case "Contacts":
     case "Settings":

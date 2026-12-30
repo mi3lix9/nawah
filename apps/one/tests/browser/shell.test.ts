@@ -927,34 +927,6 @@ test(
 )
 
 test(
-  "a company server: search finds Rooms and people, Select chats selects, and the Inbox is one press away",
-  async () => {
-    const app = await open("/?workspace", 390, 844)
-    await app.tap("2 things need you")
-    await sleep(SLIDE)
-    await comes(() => app.path(), "/inbox")
-    await app.tap("Back")
-    await sleep(SLIDE)
-    await app.key("/")
-    await comes(() => focused(app), "Search")
-    await type(app, "gener")
-    await comes(() => app.read<boolean>('return !!pane("list").querySelector("section[aria-label=Rooms] mark")'), true)
-    // Its one Group is no kind to choose.
-    await comes(() => app.has("Groups"), false)
-    await app.tap("Close search")
-    await app.tap("Filter chats")
-    await app.tap("Select chats")
-    await app.tap("Hussein Al-Hakim")
-    await comes(() => app.has("1 selected"), true)
-    // No pins on a company's list.
-    await comes(() => app.has("Pin"), false)
-    await app.tap("Cancel")
-    await comes(() => app.has("Filter chats"), true)
-  },
-  LONG,
-)
-
-test(
   "a swipe over the Folder tabs goes to the next one and back",
   async () => {
     const app = await open("/", 390, 844)

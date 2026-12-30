@@ -41,6 +41,9 @@ export const groupEn = {
   "gs.makingLink": "Making a link",
   "gs.linkFailed": "The link wasn't made",
   "gs.anyoneJoins": "Anyone with this link can join. Point a phone's camera at the code to open it.",
+  "gs.anyoneJoinsCompany": "Anyone in the company with this link can join.",
+  "gs.companySees":
+    "Only the people you add see this Group. The company's admins see its name, its owner and how many people are in it, not its messages.",
   "gs.anyoneJoinsServer":
     "With this link anyone can make an Account here and join. Point a phone's camera at the code to open it.",
   "gs.qr": "QR code for the invite link",
@@ -618,6 +621,8 @@ export const groupAr: Translation<typeof groupEn> = {
   "gs.makingLink": "جارٍ إنشاء رابط",
   "gs.linkFailed": "لم يُنشأ الرابط",
   "gs.anyoneJoins": "يمكن لأي شخص لديه الرابط الانضمام. وجّه كاميرا الجوال إلى الرمز لفتحه.",
+  "gs.anyoneJoinsCompany": "يمكن لأي شخص في الشركة لديه هذا الرابط الانضمام.",
+  "gs.companySees": "لا يرى هذه المجموعة إلا من تضيفهم. يرى مشرفو الشركة اسمها ومالكها وعدد من فيها، ولا يرون رسائلها.",
   "gs.anyoneJoinsServer": "بهذا الرابط يمكن لأي شخص إنشاء حساب هنا والانضمام. وجّه كاميرا الجوال إلى الرمز لفتحه.",
   "gs.qr": "رمز QR لرابط الدعوة",
   "gs.copy": "نسخ",

@@ -1,22 +1,34 @@
-// What a workspace's Home and People load: its Group, and everyone in it.
+// What a workspace's company tab and People load: its main Group, and everyone in it.
 import { applyGroupGet, type GroupView, homeGroup, homeGroupId } from "@nawah/client"
 import type { ConversationMembers } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 
-/** The workspace's Group, fetched again on every connect; undefined until loaded. */
-export const useHomeGroup = () => {
+/** The workspace's main Group, fetched again on every connect; undefined until loaded. */
+export const useHomeGroup = () => useCompany().view
+
+/** The same, and whether it didn't load. */
+export const useCompany = () => {
   const session = useSession()
   const { store, connection } = useSessionState()
   const id = homeGroupId(store)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (id === null || connection !== "online") return
+    setFailed(false)
     session
       .call("groups.get", { groupId: id as never })
       .then((view) => session.update((s) => applyGroupGet(s, view)))
-      .catch(() => {})
-  }, [session, id, connection])
-  return homeGroup(store)
+      .catch(() => setFailed(true))
+  }, [session, id, connection, tries])
+  const view = homeGroup(store)
+  // Without a connection it isn't asked for.
+  return {
+    view,
+    failed: view === undefined && (failed || connection === "offline"),
+    retry: () => setTries((n) => n + 1),
+  }
 }
 
 /** Everyone in the Group, again whenever someone joins or leaves; null until loaded. */

@@ -370,7 +370,7 @@ const SectionHead = ({
 }
 
 /** One item of the list, whichever list it is in. */
-const useRoomItem = (view: GroupView, toggle: (key: string) => void) => {
+export const useRoomItem = (view: GroupView, toggle: (key: string) => void) => {
   const { store } = useSessionState()
   const route = useAppRoute()
   const open = openConversationId(route, store, useMobile())
@@ -395,25 +395,10 @@ const useRoomItem = (view: GroupView, toggle: (key: string) => void) => {
   return { draw, sheet: <SectionSheet view={view} asked={changing} onClose={() => setChanging(null)} /> }
 }
 
-const useFolds = (view: GroupView) => {
+export const useFolds = (view: GroupView) => {
   const [folded, setFolded] = useState(() => foldedAtFirst(view))
   const toggle = (key: string) => setFolded((f) => new Set(f.has(key) ? [...f].filter((x) => x !== key) : [...f, key]))
   return { folded, toggle }
-}
-
-/** A Group's Rooms inside a longer list: a company server's Home. `find` keeps those whose name has it. */
-export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string }) => {
-  const { store } = useSessionState()
-  const { folded, toggle } = useFolds(view)
-  const { draw, sheet } = useRoomItem(view, toggle)
-  return (
-    <>
-      {roomItems(view, { folded, find, channels: store.server.rules.channels }).map((x) => (
-        <div key={x.key}>{draw(x)}</div>
-      ))}
-      {sheet}
-    </>
-  )
 }
 
 /** The top: Back with one pane, the Group's name (its settings), and what I can do here. */
@@ -439,7 +424,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const tight = size !== "xlarge" && !single && listWidth < 320
   const items = keep([
     slim && { value: "search", label: t("list.search"), icon: "search" },
-    invites && { value: "invite", label: addWords(store), icon: "userPlus" },
+    invites && { value: "invite", label: addWords(store, groupId), icon: "userPlus" },
     unread.length > 0 && { value: "read", label: t("gs.markAllRead"), icon: "checkCheck" },
     notify && {
       value: "mute",

@@ -1,5 +1,5 @@
 // A Group's invite link: the code to point a phone at, the link to copy or send, when it ends and how many it lets in.
-import { can, homeRowRef, homeRowTitle, isWorkspace } from "@nawah/client"
+import { can, homeRowRef, homeRowTitle, isHomeGroup, isWorkspace } from "@nawah/client"
 import type { Invite } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { One } from "one"
@@ -116,7 +116,13 @@ export const InviteCard = ({ groupId, sheet = false }: { groupId: string; sheet?
             </div>
           </RowGroup>
           <p className="m-0 px-3 text-meta text-muted">
-            {t(isWorkspace(store) ? "gs.anyoneJoinsServer" : "gs.anyoneJoins")}
+            {t(
+              isHomeGroup(store, groupId)
+                ? "gs.anyoneJoinsServer"
+                : isWorkspace(store)
+                  ? "gs.anyoneJoinsCompany"
+                  : "gs.anyoneJoins",
+            )}
           </p>
           <Section hint={t("gs.newLinkNote")}>
             <RowGroup className={card}>

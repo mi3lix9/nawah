@@ -94,7 +94,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
         invites ? (
           <Button variant="main" className="text-choice max-[359px]:px-3" onClick={invite}>
             <Icon name="userPlus" size={18} />
-            {addWord(store)}
+            {addWord(store, view.group.id)}
           </Button>
         ) : null
       }
@@ -118,7 +118,7 @@ export const MembersPage = ({ view }: { view: GroupView }) => {
           icon="search"
           title={t("gs.nobody")}
           text={t("gs.nobodyText")}
-          {...(invites ? { action: <Button onClick={invite}>{addWords(store)}</Button> } : {})}
+          {...(invites ? { action: <Button onClick={invite}>{addWords(store, view.group.id)}</Button> } : {})}
         />
       ) : (
         <PageList

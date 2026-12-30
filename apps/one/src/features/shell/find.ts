@@ -1,11 +1,10 @@
 // Search from every screen: my chats, Groups and Channels, people in my Contacts, Rooms, and the messages this device
 // has, which stand in for the server's (./useSearchAll.ts) until it answers. Pure.
 import {
-  homeGroupId,
   homeRowActivity,
   homeRowTitle,
   isMainFlow,
-  isWorkspace,
+  isHomeGroup,
   membersWithoutChat,
   pinNoticeExcerpt,
   messageText,
@@ -89,9 +88,11 @@ const best = <A>(all: ReadonlyArray<A>, names: (a: A) => ReadonlyArray<string>, 
     .map((x) => x.a)
 
 const isGroup = (r: HomeRow) => r.type === "group"
+/** A company's main Group: it is there as its Rooms, however many. */
+const isMain = (store: Store, r: HomeRow) => r.type === "group" && isHomeGroup(store, r.group.id)
 const personOf = (r: HomeRow) => (r.type === "conversation" ? r.members.people[0] : undefined)
 
-/** `members`: everyone on a company server, who are found without a chat too. */
+/** `members`: everyone in a company, who are found without a chat too. */
 export const findAll = (
   store: Store,
   query: string,
@@ -101,11 +102,8 @@ export const findAll = (
   const q = wordsOf(query)
   if (q === "") return { chats: [], rooms: [], messages: [] }
   const wants = (k: FindKind) => kind === null || kind === k
-  // The company's own Group isn't a chat of its list: its Rooms are found.
-  const own = homeGroupId(store)
-  const home = store.home
-    .filter((r) => own === null || !isGroup(r))
-    .sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
+  // The company's main Group isn't one of my chats: its Rooms are found.
+  const home = store.home.filter((r) => !isMain(store, r)).sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
   const inHome = new Set(home.flatMap((r) => personOf(r)?.person.id ?? []))
   const more = members ? membersWithoutChat(store, members, "") : { people: [], bots: [] }
   const linked = store.server.rules.channels
@@ -149,7 +147,7 @@ export const findAll = (
     return [homeRowTitle(c.row), ...(p ? [p.displayName, p.handle] : [])]
   }
   const rooms = Object.values(store.groups).flatMap((g) =>
-    g.rooms.length > 1 || isWorkspace(store)
+    g.rooms.length > 1 || isHomeGroup(store, g.group.id)
       ? g.rooms.map((r) => ({ groupId: g.group.id as string, group: g.group.name, room: r.room }))
       : [],
   )
@@ -192,13 +190,14 @@ const RECENT_EACH = 5
 export const recentRooms = (store: Store): ReadonlyArray<FoundRoom & { readonly at: number }> => {
   const last = (r: RoomWithUnread) => store.messages[r.room.conversationId]?.at(-1)?.createdAt ?? 0
   const rank = (r: RoomWithUnread) => (r.mentioned ? 2 : r.unread && !isMuted(r.mutedUntil, Date.now()) ? 1 : 0)
+  const each = store.home.filter(isGroup).length > 1 ? ROOMS_EACH : RECENT_EACH
   return store.home
     .flatMap((row) => {
       const view = row.type === "group" ? store.groups[row.group.id] : undefined
-      if (!view || (view.rooms.length < 2 && !isWorkspace(store))) return []
+      if (!view || (view.rooms.length < 2 && !isMain(store, row))) return []
       return orderedRooms(view)
         .sort((a, b) => rank(b) - rank(a) || last(b) - last(a))
-        .slice(0, isWorkspace(store) ? RECENT_EACH : ROOMS_EACH)
+        .slice(0, isMain(store, row) ? each : ROOMS_EACH)
         .map(({ room }) => ({
           groupId: view.group.id as string,
           group: view.group.name,
@@ -213,7 +212,7 @@ export const recentRooms = (store: Store): ReadonlyArray<FoundRoom & { readonly 
 /** Recent chats and Rooms, the newest first. A Group with several Rooms is there as its Rooms. */
 export const recentPlaces = (store: Store): ReadonlyArray<Place> => {
   const chats = store.home
-    .filter((r) => r.type !== "group" || (r.singleRoomConversationId !== null && !isWorkspace(store)))
+    .filter((r) => r.type !== "group" || (r.singleRoomConversationId !== null && !isMain(store, r)))
     .map((row) => ({ _tag: "chat" as const, row, at: homeRowActivity(row) }))
     .sort((a, b) => b.at - a.at)
     .slice(0, RECENT_EACH)

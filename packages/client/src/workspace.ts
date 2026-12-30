@@ -1,55 +1,64 @@
-// A workspace server (specs/server-owner/SPEC.md): one company, one Group. What its one list, its People and its
-// unread badge show, for views on any platform. Pure.
+// A workspace server (specs/workspace-groups/SPEC.md): one company with a main Group everyone is in. What its company
+// tab, its Chats and its People show, for views on any platform. Pure.
 import {
   type BotWithStatus,
   type ConversationMembers,
-  type HomeRow,
+  countsUnread,
   isMuted,
   type PersonWithStatus,
   type RoomWithUnread,
 } from "@nawah/contracts"
 import { shownName } from "./contacts.ts"
-import { countedRooms, rowCounts } from "./notify.ts"
-import { homeRowTitle, orderedRooms, presenceOf, unreadConversations } from "./select.ts"
-import { type GroupView, sortHome, type Store } from "./store.ts"
+import { countedRooms, roomLevel } from "./notify.ts"
+import { perStore } from "./perStore.ts"
+import { orderedRooms, presenceOf, unreadConversations } from "./select.ts"
+import type { GroupView, Store } from "./store.ts"
 
-export type ChatRow = Extract<HomeRow, { readonly type: "conversation" }>
-
-/** The server is one company with one Group. */
+/** The server is one company. */
 export const isWorkspace = (store: Store): boolean => store.server.rules.mode === "workspace"
 
-/** The workspace's Group; null on an open server, and until the server said which one it is. */
+/** The workspace's main Group; null on an open server, and until the server said which one it is. */
 export const homeGroupId = (store: Store): string | null => (isWorkspace(store) ? store.myServer.homeGroupId : null)
 
-/** The workspace's Group once loaded. */
+/** This is the Group everyone in the company is in: nobody leaves it by themselves, and nobody deletes it. */
+export const isHomeGroup = (store: Store, groupId: string): boolean => homeGroupId(store) === groupId
+
+/** The workspace's main Group once loaded. */
 export const homeGroup = (store: Store): GroupView | undefined => {
   const id = homeGroupId(store)
   return id === null ? undefined : store.groups[id]
 }
 
-/** The room Home opens with on a wide screen: the last one I had open, else the first I can see. */
+/** The Room the company tab opens with on a wide screen: the last one I had open, else the first I can see. */
 export const homeRoom = (store: Store, lastRoomId: string | null): RoomWithUnread | null => {
   const view = homeGroup(store)
   if (!view) return null
   return view.rooms.find((r) => r.room.id === lastRoomId) ?? orderedRooms(view)[0] ?? null
 }
 
-/** Chats with people and Bots, latest activity first. */
-export const workspaceChats = (store: Store): ReadonlyArray<ChatRow> =>
-  sortHome(store.home).filter((r) => r.type === "conversation")
-
-/** The Home (or Chats) tab's badge: unread chats, and in a workspace each unread room of its Group; muted ones don't count. */
-export const homeUnread = (store: Store, now: number = Date.now()): number => {
-  if (!isWorkspace(store)) return unreadConversations(store, now)
+/** The store as the Chats tab lists it: without the main Group, whose Rooms are the company tab. An open server's is as it is. */
+export const chatsOf = perStore((store: Store): Store => {
   const id = homeGroupId(store)
-  const chats = workspaceChats(store).filter((r) => rowCounts(store, r, now)).length
+  return id === null ? store : { ...store, home: store.home.filter((r) => r.type !== "group" || r.group.id !== id) }
+})
+
+/** The Chats tab's badge: conversations with something unread, muted ones left out. */
+export const chatsUnread = (store: Store, now: number = Date.now()): number => unreadConversations(chatsOf(store), now)
+
+/** The company tab's mark: I'm mentioned in one of its Rooms, else one of them is unread; muted ones say nothing. */
+export const companyMark = (store: Store, now: number = Date.now()): "mention" | "unread" | null => {
+  const id = homeGroupId(store)
   const row = store.home.find((r) => r.type === "group" && r.group.id === id)
-  if (row?.type !== "group" || isMuted(row.mutedUntil, now)) return chats
-  return chats + countedRooms(store, row, now)
+  if (row?.type !== "group" || isMuted(row.mutedUntil, now)) return null
+  const rooms = store.groups[row.group.id]?.rooms
+  const mentioned = rooms
+    ? rooms.some((r) => r.mentioned && countsUnread(r, roomLevel(r.level, row.level), r.mutedUntil, now))
+    : row.mentioned
+  return mentioned ? "mention" : countedRooms(store, row, now) > 0 ? "unread" : null
 }
 
 /** What was typed in a search, ready to compare: lowercase, without a leading `@` or `#`. */
-export const searchWords = (query: string): string => query.trim().toLowerCase().replace(/^[@#]/, "")
+const searchWords = (query: string): string => query.trim().toLowerCase().replace(/^[@#]/, "")
 
 const has = (q: string, ...words: ReadonlyArray<string>) => words.some((w) => w.toLowerCase().includes(q))
 
@@ -77,10 +86,12 @@ export const workspacePeople = (store: Store, members: ConversationMembers, quer
 export const membersWithoutChat = (store: Store, members: ConversationMembers, query: string) => {
   const q = searchWords(query)
   const known = new Set(
-    workspaceChats(store).flatMap((r) =>
-      r.conversation.kind === "bot-chat"
-        ? r.members.bots.map((b) => b.bot.id as string)
-        : r.members.people.map((p) => p.person.id as string),
+    store.home.flatMap((r) =>
+      r.type === "group"
+        ? []
+        : r.conversation.kind === "bot-chat"
+          ? r.members.bots.map((b) => b.bot.id as string)
+          : r.members.people.map((p) => p.person.id as string),
     ),
   )
   return {
@@ -89,15 +100,4 @@ export const membersWithoutChat = (store: Store, members: ConversationMembers, q
     ),
     bots: members.bots.filter((b) => !known.has(b.bot.id) && botMatches(b, q)),
   }
-}
-
-/** Whether a chat in the list matches the search, by its name or handle. */
-export const chatMatches = (row: ChatRow, query: string): boolean => {
-  const q = searchWords(query)
-  return (
-    has(q, homeRowTitle(row)) ||
-    (row.conversation.kind === "bot-chat"
-      ? row.members.bots.some((b) => botMatches(b, q))
-      : row.members.people.some((p) => personMatches(p, q)))
-  )
 }

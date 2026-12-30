@@ -8,7 +8,6 @@ import {
   homeRowRef,
   inFolder,
   isPinned,
-  isWorkspace,
   rowMuted,
   type Store,
 } from "@nawah/client"
@@ -26,8 +25,6 @@ export const chatFolderItems = (store: Store, row: HomeRow, folderId: string | n
   const ctx = folderCtx(store, now)
   const pinned = isPinned(store, folder?.id ?? null, ref)
   const notify = notifyItems({ muted: rowMuted(row, now), level: row.level })
-  // A workspace's list has no folders and no pins: only the latest activity orders it.
-  if (isWorkspace(store)) return [...notify]
   return [
     {
       value: pinned ? "f:unpin" : "f:pin",

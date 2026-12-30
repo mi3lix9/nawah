@@ -8,6 +8,7 @@ declare module 'one' {
     export interface __routes<T extends string = string> extends Record<string, unknown> {
       StaticRoutes:
         | `/`
+        | `/company`
         | `/contacts`
         | `/feed`
         | `/inbox`
