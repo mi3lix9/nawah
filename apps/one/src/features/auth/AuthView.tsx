@@ -1,5 +1,6 @@
 // Signed out: the invite, the welcome, signing in and up, a forgotten password. Shown instead of every route; the
 // address stays, so it opens after signing in. What the pages do is in useStart.ts.
+import { AccountDeleted, DeleteAccountStart, DeleteFromOutside } from "./DeleteAccount.tsx"
 import { canSignUp, domainsWords, emailIsWayIn, handleIdeas, type SignUpField } from "@nawah/client"
 import type { EmailCodePurpose } from "@nawah/contracts"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
@@ -42,6 +43,17 @@ const Page = ({ s }: { s: Start }) => {
   const route = useAppRoute()
   const { stage, info } = s
   const line = s.auth.pickable ? <ServerLine onChange={() => s.setServerOpen(true)} /> : null
+  const deleting = route._tag === "SettingsPage" && route.page === "delete-account"
+  if (s.auth.deleted)
+    return (
+      <AccountDeleted
+        info={info}
+        onLeave={() => {
+          s.auth.afterDeleted()
+          s.forget()
+        }}
+      />
+    )
   // A silent server is said before anything is asked for. Later pages keep what was typed and say it there.
   if (s.a.stage === "start" && !s.a.accepted && (!s.auth.reached || (s.linked && s.preview === "silent")))
     return <ServerDown onRetry={s.auth.retry} invited={s.linked !== null} line={line} />
@@ -61,6 +73,7 @@ const Page = ({ s }: { s: Start }) => {
         }
       />
     )
+  if (deleting && s.a.stage === "start") return <DeleteAccountStart info={info} onSignIn={() => s.open("sign-in")} />
   switch (stage) {
     case "invite":
       return typeof s.preview === "string" ? (
@@ -108,7 +121,7 @@ const Page = ({ s }: { s: Start }) => {
         />
       )
     case "sign-in":
-      return <SignIn s={s} line={line} />
+      return <SignIn s={s} line={line} deleting={deleting && info.accountDeletion} />
     case "forgot":
       return <Forgot s={s} />
     case "sign-up":
@@ -290,7 +303,7 @@ const ForgotLink = ({ s }: { s: Start }) => (
   </div>
 )
 
-const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
+const SignIn = ({ s, line, deleting }: { s: Start; line: ReactNode; deleting: boolean }) => {
   const { info, a } = s
   const open = canSignUp(info, a.notOwner)
   const company = info.rules.mode === "workspace"
@@ -299,12 +312,19 @@ const SignIn = ({ s, line }: { s: Start; line: ReactNode }) => {
       key="sign-in"
       {...page(s, t("start.signIn"))}
       art={company ? <ServerTile info={info} /> : <Going s={s} />}
-      title={company && info.name ? t("start.backTo", { name: iso(info.name) }) : t("start.backTitle")}
+      title={
+        deleting
+          ? t("del.signInTitle")
+          : company && info.name
+            ? t("start.backTo", { name: iso(info.name) })
+            : t("start.backTitle")
+      }
       sub={t("start.backSub")}
       acts={
         <>
           <Submit s={s} label={t("start.signIn")} />
-          {open ? (
+          {deleting && s.askInvite ? <DeleteFromOutside email={a.email} password={a.password} /> : null}
+          {open && !deleting ? (
             <Line words={t("start.newHere")} label={t("start.signUp")} onClick={() => s.open("sign-up")} />
           ) : null}
           {line}

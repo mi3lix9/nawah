@@ -31,7 +31,7 @@ type Payload = Record<string, unknown> & { readonly clientId: string; readonly b
 /** A server that notes what it is sent. `answer` may refuse, or take its time. */
 const server = (o: { answer?: (p: Payload) => Promise<void> | void; upload?: () => Promise<void> } = {}) => {
   const got: Array<Payload> = []
-  let store = { ...emptyStore, server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false } as never }
+  let store = { ...emptyStore, server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false } as never }
   let n = 0
   const state = { connection: "online" }
   const session = {

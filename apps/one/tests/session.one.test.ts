@@ -19,7 +19,7 @@ test("a session that ended leaves no private question to the next one, and sends
       runtime,
       onEnded: () => {},
       visible: () => true,
-      info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+      info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
       onInfo: () => {},
       prefs: { read: () => null, write: () => {} },
     })

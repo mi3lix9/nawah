@@ -1,7 +1,7 @@
 // Port of apps/web/src/features/group/photo.ts (the avatars): a Group's, person's or Bot's photo, or its initials
 // while there is none (or it hasn't loaded). Photos load once per `photoKey` into a page-wide cache, as data URLs
 // (object URLs are web-only).
-import type { Who } from "@nawah/client"
+import { tClient, type Who } from "@nawah/client"
 import type { Bot, BotAvatar as Look, Channel, Group, Person } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { palette } from "@nawah/ui/tokens"
@@ -82,8 +82,15 @@ export const GroupAvatar = ({
 export const PersonAvatar = ({
   person,
   ...o
-}: { person: Pick<Person, "id" | "displayName" | "avatarColor" | "photoUpdatedAt"> } & Extra) => (
-  <Avatar name={person.displayName} color={person.avatarColor} photo={usePhoto(person)} {...o} />
+}: {
+  person: Pick<Person, "id" | "displayName" | "avatarColor" | "photoUpdatedAt"> & Partial<Pick<Person, "deleted">>
+} & Extra) => (
+  <Avatar
+    name={person.deleted ? tClient("who.deleted") : person.displayName}
+    color={person.avatarColor}
+    photo={usePhoto(person)}
+    {...o}
+  />
 )
 
 export const BOT_COLOR = palette.light.bot

@@ -42,6 +42,9 @@ const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
   </Gate>
 )
 
+/** The other person of this Chat deleted their account: what I wrote stays, and nobody reads more. */
+const GoneBar = () => <Gate title={t("talk.goneAccount")} text={t("talk.goneAccountText")} />
+
 /**
  * Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. With `none` of the loaded
  * messages left to show (all deleted for me), the older ones come by themselves.
@@ -207,7 +210,9 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         ) : forum || !view ? null : (
           <>
             {closed?.bot.conversationId === conversationId && !asking ? <AskClosed {...closed} /> : null}
-            {blocked ? (
+            {view.conversation.kind === "chat" && view.members.people.some((p) => p.person.deleted) ? (
+              <GoneBar />
+            ) : blocked ? (
               <BlockedBar personId={blocked.person.id} name={shownName(blocked.person)} />
             ) : request && request.side !== "new" ? (
               <RequestGate conversationId={conversationId} request={request} />

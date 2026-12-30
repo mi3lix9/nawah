@@ -1,6 +1,6 @@
 // A message's words, from `parseMarkdown`, as elements.
-import { type Block, type Inline, packLinkIn, templateLinkIn } from "@nawah/client"
-import type { MessageSticker, Sticker } from "@nawah/contracts"
+import { type Block, type Inline, packLinkIn, tClient, templateLinkIn } from "@nawah/client"
+import { DELETED_HANDLE, type MessageSticker, type Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import { memo, type ReactNode } from "react"
 import { t } from "../../../i18n.ts"
@@ -121,7 +121,14 @@ const inline = (list: ReadonlyArray<Inline>, n: Inline, i: number, ctx: Ctx): Re
       )
     case "mention": {
       const id = ctx.mentioned.get(n.handle)
-      if (typeof id === "string") return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
+      if (typeof id === "string")
+        return (
+          <MentionButton
+            key={i}
+            id={id}
+            label={`@${n.handle === DELETED_HANDLE ? tClient("who.deleted") : (n.text ?? n.handle)}`}
+          />
+        )
       if (id)
         return (
           <Link

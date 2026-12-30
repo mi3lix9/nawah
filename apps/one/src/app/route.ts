@@ -21,6 +21,10 @@ export const SETTINGS_PAGES = [
   "privacy",
   "blocked",
   "devices",
+  /** My password, my devices, and deleting my account. */
+  "account",
+  /** `/delete-account` too, which app stores link to; `/settings/delete-account/<id>`: a new owner for that Group or Channel. */
+  "delete-account",
   "bots",
   "server",
   /** What the server's owner set, read only. */
@@ -58,11 +62,13 @@ export const settingsRow = (page: SettingsPage): SettingsPage =>
     ? "privacy"
     : page === "places"
       ? "status-rules"
-      : page === "server-settings"
-        ? "server"
-        : page === "keys"
-          ? "about"
-          : page
+      : page === "delete-account"
+        ? "account"
+        : page === "server-settings"
+          ? "server"
+          : page === "keys"
+            ? "about"
+            : page
 
 /** Where Back leads from a Settings page. */
 export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
@@ -169,17 +175,18 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "settings" && b === "contacts" && p.length === 2) return { _tag: "Contacts" }
   if (a === "settings" && b) {
     const page = MOVED[b] ?? SETTINGS_PAGES.find((x) => x === b)
-    const deep = page === "status-rules" ? 4 : page === "places" ? 3 : 2
+    const deep = page === "status-rules" ? 4 : page === "places" || page === "delete-account" ? 3 : 2
     if (page && p.length <= deep)
       return { _tag: "SettingsPage", page, ...(c ? { id: c } : {}), ...(d ? { rule: d } : {}) }
   }
+  if (a === "delete-account" && p.length === 1) return { _tag: "SettingsPage", page: "delete-account" }
   if (a === "me" && p.length === 1) return { _tag: "Me" }
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
   return { _tag: "NotFound" }
 }
 
 /** The pages of a Channel's side pane: `about` (an admin's settings) is the first, the rest open from it. */
-export const CHANNEL_PAGES = ["about", "edit", "topics", "subscribers", "invite", "groups"] as const
+export const CHANNEL_PAGES = ["about", "edit", "topics", "subscribers", "invite", "groups", "handover"] as const
 export type ChannelPage = (typeof CHANNEL_PAGES)[number]
 const groupSettings = (groupId: string, [page, id, part]: ReadonlyArray<string>): AppRoute => {
   const known = GROUP_PAGES.find((x) => x === page)
@@ -236,6 +243,8 @@ export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}`
 /** A rule set; `NEW`: the one being made. */
 export const ruleSetHref = (id: string) => `/settings/status-rules/${seg(id)}`
 export const ruleHref = (setId: string, ruleId: string) => `${ruleSetHref(setId)}/${seg(ruleId)}`
+/** Where a Group or Channel gets a new owner before I delete my account. */
+export const newOwnerHref = (id: string) => `/settings/delete-account/${seg(id)}`
 export const placeHref = (id: string) => `/settings/places/${seg(id)}`
 /** In place of an id: it isn't saved yet. */
 export const NEW = "new"

@@ -15,7 +15,9 @@ import { RuleSetPage } from "../statusRules/RuleSetPage.tsx"
 import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
 import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
+import { AccountPage } from "./AccountPage.tsx"
 import { BotsPage } from "./BotsPage.tsx"
+import { DeleteAccountPage, NewOwnerPage } from "./DeleteAccountPage.tsx"
 import { DevicesPage } from "./DevicesPage.tsx"
 import { NotificationsPage } from "./NotificationsPage.tsx"
 import { Page } from "./pieces.tsx"
@@ -46,6 +48,8 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
   privacy: () => <PrivacyPage />,
   blocked: () => <BlockedPage />,
   devices: () => <DevicesPage />,
+  account: () => <AccountPage />,
+  "delete-account": ({ id }) => (id === undefined ? <DeleteAccountPage /> : <NewOwnerPage id={id} />),
   bots: () => <BotsPage />,
   server: () => <ServerPage />,
   "server-settings": () => <ServerSettingsPage />,

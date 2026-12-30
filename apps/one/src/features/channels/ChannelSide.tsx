@@ -2,7 +2,7 @@
 import { amChannelAdmin, channelMuted } from "@nawah/client"
 import type { Channel, ChannelRow } from "@nawah/contracts"
 import { useState } from "react"
-import { channelHref, type ChannelPage, openSide, quitPage } from "../../app/nav.ts"
+import { back, channelHref, type ChannelPage, openSide, quitPage } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -15,6 +15,7 @@ import { InvitePage } from "./side/InvitePage.tsx"
 import { SubscribersPage } from "./side/SubscribersPage.tsx"
 import { TopicsPage } from "./side/TopicsPage.tsx"
 import { copyLink, subscribersLabel, useChannel, useChannelActions } from "./data.ts"
+import { HandChannel } from "./HandChannel.tsx"
 import { SidePage } from "./SidePage.tsx"
 
 const go = (page: ChannelPage) => () => openSide({ _tag: "channel", page })
@@ -46,13 +47,20 @@ export const ChannelSide = ({ channelId, page }: { channelId: string; page: Chan
         return <InvitePage channel={channel} />
       case "groups":
         return <GroupsPage channel={channel} />
+      case "handover":
+        if (row?.membership?.role === "owner")
+          return (
+            <SidePage title={t("ch.handover")} deep>
+              <HandChannel channelId={channel.id} onDone={back} />
+            </SidePage>
+          )
     }
   return <About channel={channel} row={row} />
 }
 
 const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) => {
   const session = useSession()
-  const { connection } = useSessionState()
+  const { connection, store } = useSessionState()
   const toast = useToast()
   const act = useChannelActions()
   const [asking, setAsking] = useState(false)
@@ -179,6 +187,10 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
       ) : null}
       {member?.role === "owner" ? (
         <RowGroup className="mt-2">
+          {/* A server that can't delete accounts can't hand a Channel over either. */}
+          {store.server.accountDeletion ? (
+            <Row icon="userCheck" label={t("ch.handover")} onClick={go("handover")} />
+          ) : null}
           <Row
             icon="trash"
             tone="danger"

@@ -41,7 +41,7 @@ import { searchField, skipToPage } from "./skip.ts"
 import { UnderTabs } from "../shell/UnderTabs.tsx"
 
 /** The page exists on this server: its owner didn't turn off what it is about, and a company's one list has no Folders. */
-export const pageShown = (page: SettingsPage, { rules }: ServerInfo, owner: boolean) =>
+export const pageShown = (page: SettingsPage, { rules, accountDeletion }: ServerInfo, owner: boolean) =>
   page === "stories"
     ? rules.stories
     : page === "feed"
@@ -50,7 +50,9 @@ export const pageShown = (page: SettingsPage, { rules }: ServerInfo, owner: bool
         ? rules.mode !== "workspace"
         : page === "server-settings"
           ? owner
-          : true
+          : page === "delete-account"
+            ? accountDeletion
+            : true
 
 type Item = readonly [page: SettingsPage, icon: IconName, label: AllKey, value?: ReactNode, sub?: string]
 
@@ -106,6 +108,7 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
         ["privacy", "eye", "set.privacy"],
         ["blocked", "ban", "blocked.title", count(store.blocked.length)],
         ["devices", "laptop", "set.devices"],
+        ["account", "user", "set.account"],
       ],
     ],
     ["set.bots", [["bots", "bot", "set.botsTitle", count(store.bots.length)]]],

@@ -29,7 +29,7 @@ type List = ReadonlyArray<ChannelSubscriber>
 const nameOf = (x: ChannelSubscriber) => (x.person ? shownName(x.person.person) : (x.bot?.bot.displayName ?? ""))
 
 /** Every subscriber, a hundred at a time; admins come first. */
-const useSubscribers = (channelId: string) => {
+export const useSubscribers = (channelId: string) => {
   const session = useSession()
   const [list, setList] = useState<List | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading")

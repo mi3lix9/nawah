@@ -19,7 +19,7 @@ const start = async () => {
     runtime: rt as never,
     onEnded: () => {},
     visible: () => true,
-    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
     onInfo: () => {},
     prefs: { read: () => null, write: () => {} },
   })

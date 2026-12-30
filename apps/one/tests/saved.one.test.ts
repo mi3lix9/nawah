@@ -30,7 +30,7 @@ const start = (db: FakeDb, seed?: Store) => {
     runtime: runtime as never,
     onEnded: () => {},
     visible: () => true,
-    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+    info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false },
     onInfo: () => {},
     prefs: { read: () => null, write: () => {} },
     ...(seed ? { seed } : {}),

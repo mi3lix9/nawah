@@ -9,6 +9,7 @@ declare module 'one' {
       StaticRoutes:
         | `/`
         | `/contacts`
+        | `/delete-account`
         | `/feed`
         | `/inbox`
         | `/kit`

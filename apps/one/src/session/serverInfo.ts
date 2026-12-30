@@ -6,7 +6,7 @@ import type { Server } from "./server.ts"
 import { readPref, writePref } from "./storage.ts"
 
 const KEY = "serverInfo"
-const unknown: ServerInfo = { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false }
+const unknown: ServerInfo = { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: false }
 const Saved = Schema.fromJsonString(Schema.Struct({ url: Schema.String, info: ServerInfo }))
 
 const urlOf = (server: Server | null) => (server?.kind === "real" ? server.url : null)
