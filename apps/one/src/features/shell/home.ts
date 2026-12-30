@@ -31,6 +31,9 @@ export const useCompany = () => {
   }
 }
 
+/** The company's people, to pick from before anything is typed; none on an open server. */
+export const useColleagues = () => useGroupMembers(useHomeGroup()).members?.people.slice(0, 50) ?? []
+
 /** Everyone in the Group, again whenever someone joins or leaves; null until loaded. */
 export const useGroupMembers = (
   view: GroupView | undefined,

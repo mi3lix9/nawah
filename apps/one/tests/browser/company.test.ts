@@ -227,3 +227,21 @@ test(
   },
   LONG,
 )
+
+test(
+  "adding people to another Group offers the company's people, and a link for them alone",
+  async () => {
+    const app = await open(`/?${GROUPS}&chats=none`, 390, 844)
+    await app.tap("New")
+    await app.tap("New Group")
+    // Nobody I chatted with yet.
+    await comes(() => app.has("Hassan Kareem"), true)
+    const other = await open(`/g/g_family/settings/members?${GROUPS}`, 390, 844)
+    await other.tap("Add")
+    await comes(
+      () => other.read<boolean>('return document.body.textContent.includes("For anyone in the company")'),
+      true,
+    )
+  },
+  LONG,
+)

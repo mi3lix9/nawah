@@ -5,6 +5,7 @@ import {
   type GroupView,
   isCapped,
   isHomeGroup,
+  isWorkspace,
   keepMembers,
   knownMembers,
   mayJoin,
@@ -21,6 +22,7 @@ import { Button, Empty, Row, RowGroup, SearchPill, Section, Sheet, useToast } fr
 import { recentPeople } from "../new/recent.ts"
 import { loadContactsList } from "../privacy/actions.ts"
 import { BotAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { useColleagues } from "../shell/home.ts"
 import { reloadGroup } from "./data.ts"
 import { InviteCard } from "./InviteCard.tsx"
 import { usePeopleSearch } from "./usePeopleSearch.ts"
@@ -161,7 +163,7 @@ const People = ({
     return () => clearTimeout(timer)
   }, [session, ask, view.group.id])
   const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
-  const known = [...picked, ...recentPeople(store, 20), ...store.contacts]
+  const known = [...picked, ...recentPeople(store, 20), ...store.contacts, ...useColleagues()]
   const people = (asked ? found : known).filter(
     (p, i, all) => !sameId(p.person.id, store.me?.person.id) && all.findIndex((x) => x.person.id === p.person.id) === i,
   )
@@ -171,7 +173,12 @@ const People = ({
       <SearchPill label={t("gs.findPeople")} value={find} onChange={search} />
       {asked ? null : (
         <RowGroup className="bg-field">
-          <Row icon="link" label={t("gs.sendInvite")} sub={t("gs.linkRowSub")} onClick={() => go("link")} />
+          <Row
+            icon="link"
+            label={t("gs.sendInvite")}
+            sub={t(isWorkspace(store) && !isHomeGroup(store, view.group.id) ? "gs.linkRowSubCompany" : "gs.linkRowSub")}
+            onClick={() => go("link")}
+          />
           {bots ? <Row icon="bot" label={t("gs.addBot")} onClick={() => go("bots")} /> : null}
         </RowGroup>
       )}

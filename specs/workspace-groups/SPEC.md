@@ -25,7 +25,7 @@ A workspace keeps one **main Group** that everyone in the company is in. People 
 - People join another Group only when someone in it adds or invites them. No list of Groups to find.
 - Company admins can't read a Group they aren't in. Settings has a page for them, Company Groups: name, owner, number of people, change the owner, delete.
 - Members can leave another Group; nobody leaves the main one by themselves.
-- Someone removed from the main Group leaves every other Group in the same transaction, and those Groups' invites stop working. A Group they owned goes to its highest member by role, then the one who joined first; with nobody left it is deleted, restorable by nobody and purged like any deleted Group.
+- Someone removed from the main Group leaves every other Group in the same transaction, and those Groups' invites stop working. A Group they owned goes to its highest member by role, then the one who joined first; with nobody left it is deleted, restorable by nobody and purged like any deleted Group. A hidden Group (`off`) with nobody else in it is never deleted: it stays as it is.
 - Whoever leaves another Group takes all their Bots out of it, so none goes on reading it for them.
 - An owner can delete another Group and bring it back, as on an open server.
 
@@ -35,7 +35,7 @@ Company (`/company`), Chats, Feed (only with Channels on), People, Settings, in 
 
 | Tab | Holds | Mark on it |
 |---|---|---|
-| Company: its logo and name, cut when long | Catch up, then the main Group's Sections and Rooms | `@` when mentioned in a Room, else a dot for unread |
+| Company: its logo and name, cut when long (on iPhone a home icon: the system's bar takes no picture) | Catch up, then the main Group's Sections and Rooms | `@` when mentioned in a Room, else a dot for unread |
 | Chats | The Chats tab of an open server, unchanged: people, Bots, other Groups, Folders, pins, Stories when on | Unread conversations, without the main Group |
 
 - The app opens on the last tab used on this device, the first time on Company.

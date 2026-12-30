@@ -2,7 +2,7 @@
 // top, then the main Group's Sections and Rooms. `rail`: its strip of Rooms. The other tab's list is ./HomeList.tsx.
 import type { GroupView } from "@nawah/client"
 import type * as UI from "one/ui"
-import { type ReactNode, useMemo, useRef, useState } from "react"
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { later } from "../../app/later.tsx"
 import { useLayout, useMobile } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
@@ -25,7 +25,7 @@ import {
 } from "../../ui/index.ts"
 import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { CATCH_UP_ROW_HEIGHT, CatchUpRow, CatchUpStack } from "../catchup/CatchUpRow.tsx"
-import { useMuteClock } from "./clock.ts"
+import { useNow } from "../stories/data.ts"
 import { Company, RailRooms } from "./Company.tsx"
 import { FindField } from "./FindField.tsx"
 import { useCompany } from "./home.ts"
@@ -76,7 +76,7 @@ export const CompanyList = ({ rail, on }: { rail: Rail; on: boolean }) => {
   const { store, chats } = useSessionState()
   const { view, failed, retry } = useCompany()
   const finding = useUi((u) => u.find !== null) && on
-  const now = useMuteClock(store.home)
+  const now = useNow()
   const route = useAppRoute()
   const single = useMobile()
   const [kind, setKind] = useState<Kind>("all")
@@ -173,6 +173,8 @@ const Rooms = ({
   const { store } = useSessionState()
   const list = useRef<UI.VirtualListHandle>(null)
   useListTopBy("company", () => void list.current?.scrollTo({ y: 0, animated: !reducedMotion() }))
+  // It starts at the top, also when the closed list opens again.
+  useLayoutEffect(() => onScroll(0), [])
   const single = useMobile()
   const { folded, toggle } = useFolds(view)
   const { draw, sheet } = useRoomItem(view, toggle)

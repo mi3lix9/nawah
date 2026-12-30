@@ -163,6 +163,8 @@ export const clientEn = {
   "auth.err.closed": "New accounts are closed on this server. Ask the person who runs it to let you in.",
   "auth.err.inviteNeeded": "You need an invite link to come in here. Ask someone inside for one.",
   "auth.err.outside": "Your password is right, but you're not in here. Ask an admin for an invite link and paste it.",
+  "auth.err.colleaguesOnly":
+    "This invite is for people who are already in the company. Ask an admin for an invite link to the company.",
   "auth.err.details": "Something in the form isn't right. Check each field and try again.",
   "auth.err.server": "The server couldn't do that. Wait a moment, then try again.",
   "auth.err.unreachable": "Can't reach the server. Check your internet, then try again. What you typed is still here.",
@@ -640,6 +642,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "auth.err.closed": "إنشاء الحسابات مغلق على هذا الخادم. اطلب ممن يديره أن يضيفك.",
   "auth.err.inviteNeeded": "الدخول هنا برابط دعوة. اطلبه من شخص في الداخل.",
   "auth.err.outside": "كلمة مرورك صحيحة، لكنك لست عضوًا هنا. اطلب رابط دعوة من مشرف والصقه.",
+  "auth.err.colleaguesOnly": "هذه الدعوة لمن هو في الشركة. اطلب من مشرف رابط دعوة إلى الشركة.",
   "auth.err.details": "في النموذج خطأ ما. راجع كل خانة وحاول مجددًا.",
   "auth.err.server": "لم يستطع الخادم فعل ذلك. انتظر قليلًا ثم حاول مجددًا.",
   "auth.err.unreachable": "تعذّر الوصول إلى الخادم. تحقّق من اتصالك ثم حاول مجددًا. ما كتبته محفوظ هنا.",

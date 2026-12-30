@@ -281,7 +281,11 @@ it.layer(companyApp(), { timeout: 180_000 })("a workspace with other Groups", (i
       const refused = yield* Effect.flip(
         admission.signUp({ email, password: "correct horse", displayName: "Stranger", inviteCode: code }),
       )
-      expect(refused).toMatchObject({ _tag: "Refused", field: "inviteCode" })
+      expect(refused).toMatchObject({
+        _tag: "Refused",
+        field: "inviteCode",
+        message: "This invite is only for people in the company. Ask an admin for an invite link.",
+      })
       expect(yield* sql`SELECT 1 FROM people WHERE email = ${email}`).toEqual([])
       expect(yield* sql`SELECT uses FROM invites WHERE code = ${code}`).toEqual([{ uses: 0 }])
       expect(yield* inside(club.id)).toEqual(new Set([ann!.id]))
@@ -312,6 +316,21 @@ it.layer(companyApp({ createGroups: "off" }), { timeout: 120_000 })("a workspace
       )
       expect(JSON.stringify(seen)).not.toContain(old)
       expect(yield* (yield* GroupDeletion).list(ann!.id)).toEqual([])
+    }),
+  )
+
+  it.effect("a hidden Group with nobody else in it is kept as it is", () =>
+    Effect.gen(function* () {
+      const { boss, home } = yield* mainGroup
+      const [ben] = yield* hired("ben")
+      const sql = yield* SqlClient.SqlClient
+      const old = "g_alone" as GroupId
+      yield* sql`INSERT INTO groups (id, name, owner_id, created_at) VALUES (${old}, 'Old', ${ben!.id}, 1)`
+      yield* sql`INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${old}, ${ben!.id}, 'owner', 1)`
+      yield* (yield* GroupService).removeMember(boss, home, asMember(ben!.id))
+      expect(yield* isDeleted(old)).toBe(false)
+      expect(yield* inside(old)).toEqual(new Set([ben!.id]))
+      expect(yield* ownerOf(old)).toBe(ben!.id)
     }),
   )
 })

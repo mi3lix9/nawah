@@ -6,7 +6,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Badge, Icon, ScrollRow } from "../../ui/index.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { Circle, CIRCLE, firstName, Stack, STACKED, STORY_ROW_HEIGHT } from "../stories/StoryRow.tsx"
-import { openCatchUp, useCatchUp, useCatchUpLoads } from "./data.ts"
+import { MOST_CIRCLES, openCatchUp, useCatchUp, useCatchUpLoads } from "./data.ts"
 import { ChatPhoto, RoomPhoto } from "./photo.tsx"
 
 /** The row's height, for the list that folds it. */
@@ -76,7 +76,7 @@ export const CatchUpRow = () => {
             />
           </Badged>
         </Circle>
-        {items.map((item) => {
+        {items.slice(0, MOST_CIRCLES).map((item) => {
           const { badge, words } = newsOf(store, item)
           return (
             <Circle

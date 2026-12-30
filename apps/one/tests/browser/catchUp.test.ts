@@ -227,3 +227,94 @@ test(
   },
   LONG,
 )
+
+test(
+  "what I'm writing stays in the field while the Bot goes on, and nothing is written to a reply on its way",
+  async () => {
+    const app = await start()
+    await onServer(
+      app,
+      `const c = d.homeRows().find((r) => r.type === "conversation" && r.members.bots.some((b) => b.bot.displayName === "Atlas"))
+       say(c.conversation, c.members.bots[0].bot.id, "The first report")`,
+    )
+    await comes(async () => (await circles(app)).some((c) => c.startsWith("Atlas")), true)
+    await opened(app, "Atlas,")
+    const field = (what: string) =>
+      app.read<string | boolean>(`return document.querySelector("[data-surface] input")${what}`)
+    await app.read('document.querySelector("[data-surface] input").focus()')
+    await app.type("do the first one")
+    await onServer(
+      app,
+      `const c = d.homeRows().find((r) => r.type === "conversation" && r.members.bots.some((b) => b.bot.displayName === "Atlas"))
+       say(c.conversation, c.members.bots[0].bot.id, "The second report")`,
+    )
+    await comes(() => pageSays(app, "The second report"), true)
+    expect(await field(".value")).toBe("do the first one")
+    await onServer(app, 'd.trouble.hold.add("messages.send")')
+    await app.key("Enter")
+    await comes(() => field(".readOnly"), true)
+  },
+  LONG,
+)
+
+test(
+  "a Group that doesn't load stops nothing else, and counts as kept unread",
+  async () => {
+    const app = await start()
+    await onServer(
+      app,
+      `d.trouble.fail.add("groups.get")
+       const row = d.homeRows().find((r) => r.type === "group" && r.group.name === "Book Club")
+       d.emit({ _tag: "HomeRowUpserted", row: { ...row, group: { ...row.group, id: "g_new", name: "Brand new" } } })`,
+    )
+    await comes(async () => (await circles(app)).some((c) => c.startsWith("Brand new")), true)
+    await opened(app, "Hussein Al-Hakim,")
+    for (let i = 0; i < 20 && (await isOpen(app)); i++) {
+      await app.tap("Next")
+      await sleep(150)
+    }
+    await comes(() => pageSays(app, "You're all caught up"), true)
+    expect(await pageSays(app, "kept unread")).toBe(true)
+  },
+  LONG,
+)
+
+test(
+  "a key held down goes on once, not through all of them",
+  async () => {
+    const app = await start(1280, 800)
+    await opened(app)
+    const [first, before] = [await page(app), await marks(app)]
+    const held = (key: string, on: string) =>
+      app.read(
+        `for (let i = 0; i < 20; i++) ${on}.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", repeat: true, bubbles: true, cancelable: true }))`,
+      )
+    await held("ArrowRight", 'document.querySelector("[data-catch-page]")')
+    // The browser presses a button again for each repeat that nobody stops.
+    expect(
+      await app.read<boolean>(
+        'return named("Next").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }))',
+      ),
+    ).toBe(false)
+    await sleep(400)
+    expect(await page(app)).toBe(first)
+    expect(await marks(app)).toBe(before)
+  },
+  LONG,
+)
+
+test(
+  "a chat comes back as its mute runs out",
+  async () => {
+    const app = await start()
+    const has = async () => (await circles(app)).some((c) => c.startsWith("Hussein"))
+    await onServer(
+      app,
+      `const c = d.homeRows().find((r) => r.type === "conversation" && r.members.people.some((p) => p.person.displayName === "Hussein Al-Hakim") && r.conversation.kind === "chat")
+       d.folders.mute({ _tag: "Conversation", id: c.conversation.id }, Date.now() + 4000)`,
+    )
+    await comes(has, false)
+    await comes(has, true)
+  },
+  LONG,
+)

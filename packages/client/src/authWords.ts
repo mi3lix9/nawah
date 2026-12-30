@@ -29,6 +29,7 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "This invite was stopped": ["join.stopped"],
   "This invite doesn't work any more": ["join.dead"],
   "You're banned from this Group": ["join.banned"],
+  "This invite is only for people in the company. Ask an admin for an invite link.": ["auth.err.colleaguesOnly"],
   "You're not in this workspace. Ask an admin for an invite link.": ["auth.err.outside", "needs-invite"],
   "That email already has an account. Sign in instead.": ["auth.err.emailTaken", "email-taken"],
   "That handle is taken. Try another.": ["auth.err.handleTaken", "handle-taken"],

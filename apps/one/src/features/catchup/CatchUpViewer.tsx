@@ -7,6 +7,7 @@ import {
   catchUp,
   type CatchUpPage,
   catchUpPages,
+  eachFew,
   homeRowTitle,
   newCount,
   overLimit,
@@ -52,29 +53,37 @@ export const CatchUpViewer = () => {
   return last.current ? <Viewer key={last.current.n} from={last.current.from} open={asked !== null} /> : null
 }
 
-/** The pages, fixed as it opens: what arrives meanwhile waits in the row. Another Group's Rooms may have to load first. */
+/**
+ * The pages, fixed as it opens: what arrives meanwhile waits in the row. Another Group's Rooms may have to load first;
+ * `missed` is how many Groups didn't, which stay unread. It fails only with nothing to show.
+ */
 const usePages = (from: string | null) => {
   const session = useSession()
-  const [state, setState] = useState<{ pages: ReadonlyArray<CatchUpPage> | null; failed: boolean }>(() => {
-    const items = catchUp(session.getState().store, Date.now())
-    return { pages: unloaded(items).length === 0 ? catchUpPages(items, from) : null, failed: false }
-  })
+  const [state, setState] = useState<{ pages: ReadonlyArray<CatchUpPage> | null; missed: number; failed: boolean }>(
+    () => {
+      const items = catchUp(session.getState().store, Date.now())
+      return { pages: unloaded(items).length === 0 ? catchUpPages(items, from) : null, missed: 0, failed: false }
+    },
+  )
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (state.pages) return
     let live = true
     const missing = unloaded(catchUp(session.getState().store, Date.now()))
-    Promise.all(missing.map((id) => loadGroup(session, id))).then(
-      () =>
-        live && setState({ pages: catchUpPages(catchUp(session.getState().store, Date.now()), from), failed: false }),
-      () => live && setState({ pages: null, failed: true }),
-    )
+    void eachFew(missing, (id) => loadGroup(session, id)).then(() => {
+      if (!live) return
+      const items = catchUp(session.getState().store, Date.now())
+      const pages = catchUpPages(items, from)
+      const missed = unloaded(items).length
+      const failed = pages.length === 0 && missed > 0
+      setState({ pages: failed ? null : pages, missed, failed })
+    })
     return () => {
       live = false
     }
   }, [tries])
   const retry = () => {
-    setState({ pages: null, failed: false })
+    setState({ pages: null, missed: 0, failed: false })
     setTries((n) => n + 1)
   }
   return { ...state, retry }
@@ -126,9 +135,10 @@ const Viewer = ({ from, open }: { from: string | null; open: boolean }) => {
   const { store } = useSessionState()
   const toast = useToast()
   const docked = useMobile()
-  const { pages, failed, retry } = usePages(from)
+  const { pages, missed, failed, retry } = usePages(from)
   const [progress, setProgress] = useState(START)
-  const { at, kept } = progress
+  const { at } = progress
+  const kept = progress.kept.size + missed
   const page = pages?.[at]
   const ended = pages !== null && page === undefined
   const loaded = useLoaded(page)
@@ -176,11 +186,20 @@ const Viewer = ({ from, open }: { from: string | null; open: boolean }) => {
   }
 
   const onKeyDown = (e: { key: string; preventDefault: () => void }) => {
-    const press = e as unknown as { target: unknown; altKey: boolean; ctrlKey: boolean; metaKey: boolean }
+    const press = e as unknown as {
+      target: unknown
+      repeat: boolean
+      altKey: boolean
+      ctrlKey: boolean
+      metaKey: boolean
+    }
     const el = press.target as { closest?: (s: string) => unknown } | null
     if (press.altKey || press.ctrlKey || press.metaKey) return
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+    if (!["ArrowLeft", "ArrowRight", "Enter", " "].includes(e.key)) return
     if (el?.closest?.("input, textarea, audio, video, [role=slider], [role=radiogroup], [contenteditable=true]")) return
+    // A key held down would read one conversation after another, on the button too.
+    if (press.repeat) return e.preventDefault()
+    if (e.key === "Enter" || e.key === " ") return
     e.preventDefault()
     if ((e.key === "ArrowRight") !== (dirOf(locale()) === "rtl")) next()
     else back()
@@ -232,7 +251,7 @@ const Viewer = ({ from, open }: { from: string | null; open: boolean }) => {
           key={page.conversationId}
           conversationId={page.conversationId}
           name={name}
-          last={shown.at(-1)}
+          newest={shown.at(-1)}
           onSent={(m) => {
             setProgress((p) => replied(p, page.conversationId, at))
             mark(page.conversationId, m.seq)
@@ -276,7 +295,7 @@ const Viewer = ({ from, open }: { from: string | null; open: boolean }) => {
             <Failed title={t("talk.failedTitle")} text={t("talk.failedText")} onRetry={retry} />
           </Card>
         ) : ended ? (
-          <Done kept={kept.size} />
+          <Done kept={kept} />
         ) : !page || loaded.state === "loading" ? (
           <Bubbles />
         ) : loaded.state === "failed" ? (
@@ -305,7 +324,7 @@ const Viewer = ({ from, open }: { from: string | null; open: boolean }) => {
         {page
           ? [name, where, position].filter(Boolean).join(". ")
           : ended
-            ? [t("catch.done"), kept.size > 0 ? t("catch.kept", { count: kept.size }) : ""].filter(Boolean).join(". ")
+            ? [t("catch.done"), kept > 0 ? t("catch.kept", { count: kept }) : ""].filter(Boolean).join(". ")
             : ""}
       </p>
     </Surface>
@@ -342,19 +361,28 @@ const PagePhoto = ({ store, page }: { store: Store; page: CatchUpPage }) => {
 }
 
 /** One for each conversation; those before this one and this one are full. */
-const Bars = ({ count, at }: { count: number; at: number }) => (
-  <div aria-hidden="true" className={cn("flex px-1", count > 24 ? "gap-0.5" : "gap-1")}>
-    {Array.from({ length: count }, (_, i) => (
-      <span
-        key={i}
-        className={cn(
-          "h-0.75 min-w-0 flex-1 rounded-pill",
-          i <= at ? "bg-accent" : "bg-[color-mix(in_srgb,var(--ink)_18%,transparent)]",
-        )}
-      />
-    ))}
-  </div>
-)
+const Bars = ({ count, at }: { count: number; at: number }) =>
+  // Too many to tell apart are one line.
+  count > 24 ? (
+    <div
+      aria-hidden="true"
+      className="mx-1 h-0.75 overflow-hidden rounded-pill bg-[color-mix(in_srgb,var(--ink)_18%,transparent)]"
+    >
+      <span className="block h-full bg-accent" style={{ width: `${(100 * Math.min(at + 1, count)) / count}%` }} />
+    </div>
+  ) : (
+    <div aria-hidden="true" className="flex gap-1 px-1">
+      {Array.from({ length: count }, (_, i) => (
+        <span
+          key={i}
+          className={cn(
+            "h-0.75 min-w-0 flex-1 rounded-pill",
+            i <= at ? "bg-accent" : "bg-[color-mix(in_srgb,var(--ink)_18%,transparent)]",
+          )}
+        />
+      ))}
+    </div>
+  )
 
 const Card = ({ children }: { children: ReactNode }) => (
   <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
@@ -449,12 +477,12 @@ const newId = () => `cu_${Date.now().toString(36)}${Math.random().toString(36).s
 const Reply = ({
   conversationId,
   name,
-  last,
+  newest,
   onSent,
 }: {
   conversationId: string
   name: string
-  last: Message | undefined
+  newest: Message | undefined
   onSent: (m: Message) => void
 }) => {
   const session = useSession()
@@ -462,7 +490,9 @@ const Reply = ({
   const toast = useToast()
   const view = store.conversations[conversationId]
   const kind = view?.conversation.kind
-  // A Bot with Threads, and what an automation posted, are answered in the Thread.
+  // A Bot with Threads, and what an automation posted, are answered in the Thread: the one that was last as the page
+  // opened, so that what arrives doesn't move what is being written.
+  const [last] = useState(newest)
   const inThread = last !== undefined && (isBotThreads(store, conversationId) || isAutomationPill(last))
   const rootId = inThread ? (last.threadRootId ?? last.id) : null
   const key = rootId ? threadKey(rootId) : conversationId
@@ -526,6 +556,8 @@ const Reply = ({
         <input
           value={draft}
           maxLength={MAX_BODY}
+          // Once it is sent the page goes on: nothing more can be written to it.
+          readOnly={busy}
           dir={draft === "" ? undefined : "auto"}
           placeholder={t("body.reply")}
           aria-label={t("write.replyTo", { name })}
