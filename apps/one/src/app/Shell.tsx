@@ -78,7 +78,7 @@ const SharedMediaPage = later(() => import("../features/media/SharedMediaPage.ts
 const AllSheets = later(() => import("../features/group/SheetHost.tsx").then((m) => m.SheetHost))
 /** From the first sheet on, it stays: they leave with a movement of their own. */
 const SheetHost = () => {
-  const asked = useUi((u) => u.sheet !== null || u.newOpen)
+  const asked = useUi((u) => u.sheet !== null || u.consent !== null || u.newOpen)
   const [some, setSome] = useState(asked)
   if (asked && !some) setSome(true)
   return some ? <AllSheets /> : null

@@ -5,6 +5,7 @@ import { getUi, openSheet, setUi } from "../../app/ui.ts"
 import { namesOf, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
+import { askRefused, holds } from "../consent/ask.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { makeForward } from "./forward.ts"
 import { RoomGlyph } from "./topbar.tsx"
@@ -49,19 +50,28 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
   const targets = open ? forwardTargets(store, query) : []
   const close = () => openSheet(null)
 
-  const send = async () => {
+  const send = async (to: ReadonlyArray<ForwardTarget>): Promise<void> => {
     const mine = (forward.current ??= makeForward(session, ids))
     if (mine.empty) return close()
+    // Before any of them goes. A copy mentions nobody, so only a Bot's own chat asks; after Allow the next one does.
+    if (to.some((x) => holds(session, x.conversationId, [], () => void send(to)))) return
     const { sheet, selecting } = getUi()
     setBusy(true)
     const failed: Array<ForwardTarget> = []
-    for (const x of to) await mine.to(x.conversationId, !who).catch(() => void failed.push(x))
+    let refused: ForwardTarget | undefined
+    for (const x of to)
+      await mine.to(x.conversationId, !who).catch((e: { readonly code?: string }) => {
+        failed.push(x)
+        if (e.code === "bot-consent") refused ??= x
+      })
     // Closed meanwhile, or open again for others: what is on screen now stays as it is.
     const here = getUi().sheet === sheet
     if (forward.current === mine) setBusy(false)
     if (failed.length > 0) {
       if (here) setTo(failed)
-      return toast(t("talk.forwardFailed", { name: namesOf(failed.map((x) => x.title)) }))
+      const say = () => void toast(t("talk.forwardFailed", { name: namesOf(failed.map((x) => x.title)) }))
+      if (!here || !refused) return say()
+      return askRefused(session, refused.conversationId, "", () => void send(failed)).catch(say)
     }
     if (here) close()
     if (selecting !== null && getUi().selecting === selecting) setUi({ selecting: null })
@@ -80,7 +90,7 @@ export const ForwardSheet = ({ ids, open }: { ids: ReadonlyArray<string>; open: 
           <RowGroup className="bg-field">
             <Row icon="user" label={t("talk.showWho")} on={who} onToggle={setWho} />
           </RowGroup>
-          <Button variant="main" wide disabled={to.length === 0} busy={busy} onClick={() => void send()}>
+          <Button variant="main" wide disabled={to.length === 0} busy={busy} onClick={() => void send(to)}>
             <Icon name="forward" size={20} />
             {to.length === 0
               ? t("talk.choose")

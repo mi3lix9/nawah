@@ -3,7 +3,7 @@
 import { companyWords, type ConsentAsk } from "@nawah/client"
 import type { Bot } from "@nawah/contracts"
 import { useState } from "react"
-import { openSheet } from "../../app/ui.ts"
+import { setUi } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Button, Icon, IconButton, type IconName, Row, RowGroup, Sheet } from "../../ui/index.ts"
@@ -110,7 +110,7 @@ export const ConsentSheet = ({ ask, open }: { ask: ConsentAsk; open: boolean }) 
   return (
     <Sheet
       open={open}
-      onCancel={() => openSheet(null)}
+      onCancel={() => setUi({ consent: null })}
       label={title}
       title={title}
       className="md:max-w-110"
