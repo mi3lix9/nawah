@@ -441,6 +441,22 @@ export class FakeDb {
       deleted: true,
     }
     this.people.set(personId, person)
+    this.status.set(personId, {
+      ...this.status.get(personId)!,
+      presence: "offline",
+      dnd: false,
+      custom: null,
+      lastSeen: null,
+    })
+    for (const [k, list] of this.messages)
+      this.messages.set(
+        k,
+        list.map((m) =>
+          m.authorId === (personId as string) && m.channelId === null
+            ? { ...m, body: "", content: null, story: null, deletedAt: this.now() }
+            : m,
+        ),
+      )
     this.emit({ _tag: "PersonChanged", person })
   }
 

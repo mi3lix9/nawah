@@ -43,6 +43,13 @@ const mine = message({
   reactions: [{ emoji: "👍", memberIds: [id, "p_ali"] as never, sticker: null }],
   replyTo: { id: "m_his" as never, authorId: id as never, excerpt: "secret", deleted: false },
   replyCount: 2,
+  story: {
+    storyId: "st_1" as never,
+    owner: { _tag: "person", personId: id as never },
+    content: { _tag: "text", text: "secret", background: 1 } as never,
+    expired: false,
+    reaction: null,
+  },
 })
 const his = message({ id: "m_his", authorId: id, body: "secret" })
 const post = message({ id: "m_post", authorId: id, body: "a post", channelId: "ch_1" as never, signature: "Hussein" })
@@ -62,6 +69,18 @@ const store: Store = {
   ...emptyStore,
   conversations: { [chat.id]: view(chat), [room.id]: view(room) },
   messages: { [chat.id]: [mine, his] },
+  home: [
+    {
+      type: "conversation",
+      conversation: chat,
+      members: { people: [hussein], bots: [], guests: [], former: [] },
+      lastMessage: his,
+      unread: false,
+      mentioned: false,
+      mutedUntil: null,
+      level: "all",
+    },
+  ],
   threads: { [mine.id]: replies },
   feed: { all: [post] },
   contacts: [{ ...hussein, person: { ...hussein.person, contact: { name: "My brother" } } }],
@@ -81,6 +100,11 @@ describe("somebody deletes their account while the app is open", () => {
       reactions: [{ memberIds: ["p_ali"] }],
       replyTo: { excerpt: "", deleted: true },
       replyCount: 1,
+      story: { content: null, expired: true },
+    })
+    expect(next.home[0]).toMatchObject({
+      lastMessage: { id: "m_mine" },
+      members: { people: [{ person: { deleted: true } }] },
     })
     expect(next.threads[mine.id]!.map((m) => m.body)).toEqual(["", "stays"])
     expect(next.feed["all"]![0]).toMatchObject({ body: "a post", authorId: "ch_1", signature: null })

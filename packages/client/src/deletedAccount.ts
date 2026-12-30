@@ -9,6 +9,7 @@ import {
   type StoryRing,
   unname,
 } from "@nawah/contracts"
+import { deletedGone, isMainFlow } from "./live.ts"
 import type { Store } from "./store.ts"
 
 /** A message as the server gives it once this person is gone. */
@@ -50,6 +51,8 @@ const messageWithout = (m: Message, id: string): Message => {
     }
   if (m.replyTo?.authorId === (id as string)) out = { ...out, replyTo: { ...m.replyTo, excerpt: "", deleted: true } }
   if (m.forwardedFrom === (id as string)) out = { ...out, forwardedFrom: null }
+  if (m.story?.owner._tag === "person" && m.story.owner.personId === (id as string))
+    out = { ...out, story: { ...m.story, content: null, expired: true } }
   if (m.pinnedBy === (id as string)) out = { ...out, pinnedAt: null, pinnedBy: null }
   if (m.threadClosedBy === (id as string)) out = { ...out, threadClosedBy: null }
   if (m.content?._tag === "contact" && m.content.contact.memberId === (id as string))
@@ -82,6 +85,11 @@ export const withoutPerson = (store: Store, person: Person): Store => {
   }
   const roots = (all: Readonly<Record<string, ReadonlyArray<Message>>>) =>
     Object.fromEntries(Object.entries(lists(all)).map(([k, list]) => [k, list.map(counted)]))
+  /** The row of a Chat goes back to the last message that is still there, among those loaded. */
+  const lastOf = (conversationId: string, last: Message): Message | null =>
+    deletedGone(last)
+      ? ((store.messages[conversationId] ?? []).map(one).findLast((m) => isMainFlow(m) && !deletedGone(m)) ?? null)
+      : last
   const channelRows = (all: Store["channels"]): Store["channels"] =>
     Object.fromEntries(
       Object.entries(all).map(([k, row]) => [k, { ...row, lastPost: row.lastPost && one(row.lastPost) }]),
@@ -119,7 +127,7 @@ export const withoutPerson = (store: Store, person: Person): Store => {
         : {
             ...row,
             members: { ...row.members, people: row.members.people.map(swap) },
-            lastMessage: row.lastMessage && one(row.lastMessage),
+            lastMessage: row.lastMessage && lastOf(row.conversation.id, one(row.lastMessage)),
           },
     ),
     conversations: Object.fromEntries(
