@@ -2998,6 +2998,11 @@ export class FakeDb {
     return input.template && from ? this.templates.finishNew(made, input.template, from) : made
   }
 
+  /** I allowed the Bots of all my Groups before. */
+  answerForGroups() {
+    for (const groupId of this.groups.keys()) this.consents.allowGroup(groupId)
+  }
+
   /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
   saveBot(changed: Bot): Bot {
     const bot = { ...changed, ...consentFields(this, changed) }

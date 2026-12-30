@@ -128,7 +128,6 @@ const LinkField = ({
         autoCapitalize="none"
         autoComplete="off"
         spellCheck={false}
-        dir="ltr"
         maxLength={MAX_BOT_LINK}
         placeholder="https://"
         value={field.value}

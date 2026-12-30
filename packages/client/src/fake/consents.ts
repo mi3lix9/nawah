@@ -64,6 +64,12 @@ export class FakeConsents {
     return this.list()
   }
 
+  allowGroup(groupId: string) {
+    const target = { _tag: "group", groupId } as ConsentTarget
+    const companies = this.bots(target).map((b) => b.aiCompany!.key)
+    if (companies.length > 0) this.set(target, companies, true)
+  }
+
   /** Whether I let this Bot have what I write in this conversation. */
   mayRead(botId: string, groupId: string | null): boolean {
     const bot = this.db.bots.get(botId)
