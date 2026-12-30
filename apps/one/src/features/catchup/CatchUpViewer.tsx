@@ -9,6 +9,7 @@ import {
   catchUpPages,
   eachFew,
   homeRowTitle,
+  isFromBlocked,
   newCount,
   overLimit,
   sameId,
@@ -32,6 +33,7 @@ import { word } from "../../ui/words.ts"
 import { isAutomationPill } from "../agents/AutomationPill.tsx"
 import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
 import { isBotThreads } from "../bot/mode.ts"
+import { askRefused, holds } from "../consent/ask.ts"
 import { draftLink, resolveDraft, threadKey } from "../conversation/composer/send.ts"
 import { messageRows } from "../conversation/MessageList.tsx"
 import { Glance } from "../conversation/message/glance.ts"
@@ -428,7 +430,11 @@ const Messages = ({
   const rows = useMemo(() => messageRows(shown, { conversationId, context: "main", me }), [shown, conversationId, me])
   // A Room opens on the first message that mentions me; what came before it is above.
   const named = page.mentioned
-    ? shown.find((m) => m.mentions.some((x) => sameId(x.memberId, me)) || (m.replyTo && sameId(m.replyTo.authorId, me)))
+    ? shown.find(
+        (m) =>
+          !isFromBlocked(store, m) &&
+          (m.mentions.some((x) => sameId(x.memberId, me)) || (m.replyTo && sameId(m.replyTo.authorId, me))),
+      )
     : undefined
   const mark = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -514,6 +520,8 @@ const Reply = ({
   const send = () => {
     const { body, stickers } = resolveDraft(store, key, draft)
     if (busy || body === "" || overLimit(body)) return
+    // Before it leaves the device, as in the composer: a Bot I haven't allowed asks first, and Allow sends it.
+    if (holds(session, conversationId, [body], send)) return
     if (sending.current?.body !== body) sending.current = { body, id: newId() }
     const link = draftLink(body, getUi().linkDismissed[key])
     setBusy(true)
@@ -537,8 +545,10 @@ const Reply = ({
           setUi((u) => ({ drafts: { ...u.drafts, [key]: "" } }))
           onSent(message)
         },
-        (e: Error) => {
+        (e: Error & { readonly code?: string }) => {
           setBusy(false)
+          if (e.code === "bot-consent")
+            return void askRefused(session, conversationId, body, send).catch(() => toast(e.message))
           toast(e.message)
         },
       )

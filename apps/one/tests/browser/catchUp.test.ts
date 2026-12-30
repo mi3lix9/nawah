@@ -108,6 +108,45 @@ test(
 )
 
 test(
+  "a reply to a Bot I haven't allowed asks first: Not now keeps it, Allow sends it and goes on",
+  async () => {
+    const app = await start(390, 844, "&unasked")
+    // Somebody writes in a Room with Hussein's Bot, and mentions me.
+    const room = await onServer<string>(
+      app,
+      `const bot = [...d.bots.values()].find((b) => b.handle === "reviewer")
+       const c = [...d.conversations.values()].find((x) => x.kind === "room" && x.groupId === "g_team" && d.participants.get(x.id).has(bot.id))
+       const me = d.people.get(d.meId)
+       say(c, "p_hussein", "@" + me.handle + " shall we ask the Bot?", { mentions: [{ memberId: d.meId, start: 0, end: me.handle.length + 1 }] })
+       return c.id`,
+    )
+    await opened(app)
+    for (let i = 0; i < 20 && (await page(app)) !== room; i++) {
+      await app.tap("Keep unread")
+      await sleep(150)
+    }
+    expect(await page(app)).toBe(room)
+    const said = () =>
+      onServer<number>(app, `return d.messages.get("${room}").filter((m) => m.body === "@reviewer please look").length`)
+    const asked = () => app.read<boolean>('return document.querySelector("[data-consent=group]") !== null')
+    const written = () => app.read<string>('return document.querySelector("[data-surface] form input").value')
+    await app.read('document.querySelector("[data-surface] form input").focus()')
+    await app.type("@reviewer please look")
+    await app.tap("Send")
+    await comes(asked, true)
+    await app.tap("Not now")
+    await comes(asked, false)
+    expect([await said(), await written(), await page(app)]).toEqual([0, "@reviewer please look", room])
+    await app.tap("Send")
+    await comes(asked, true)
+    await app.tap("Allow")
+    await comes(said, 1)
+    await comes(async () => (await page(app)) !== room, true)
+  },
+  LONG,
+)
+
+test(
   "what arrives meanwhile changes no order, and a conversation that goes says so",
   async () => {
     const app = await start()
