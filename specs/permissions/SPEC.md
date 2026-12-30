@@ -149,7 +149,7 @@ A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `conta
 
 ### UI
 
-Settings → **Privacy and Security** lists the six keys, each opening a page:
+Settings → Privacy and safety → **Privacy** lists the six keys, each opening a page:
 - Everybody / My contacts / Nobody;
 - "Always allow" and "Never allow" lists, with a person picker;
 - below them, Read receipts, Blocked people and Active sessions (sessions already exist).

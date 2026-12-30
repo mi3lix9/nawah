@@ -1,4 +1,6 @@
+import { examplePolicies } from "@nawah/client/fake"
 import type { PolicyDoc } from "@nawah/contracts"
+import { policyDoc } from "@nawah/contracts/policies"
 import { parityIssues } from "@nawah/ui/i18n"
 import { expect, test } from "one/test"
 import { policyHtml, policyPageOf, withPolicy } from "../src/app/policyHtml.ts"
@@ -6,6 +8,7 @@ import { parseRoute, policyHref } from "../src/app/route.ts"
 import { parentOf } from "../src/app/trail.ts"
 import { pageOfHref, spansOf } from "../src/features/policies/spans.ts"
 import { policyAr, policyEn } from "../src/features/policies/words.ts"
+import { allAr, allEn } from "../src/i18n.ts"
 
 const doc: PolicyDoc = {
   page: "terms",
@@ -52,4 +55,14 @@ test("the line people agree to links to three pages, in both languages", () => {
     ).toBe(words.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"))
   }
   expect(parityIssues(policyEn, policyAr)).toEqual([])
+})
+
+test("the Privacy Policy names the way to Bots and AI companies as Settings does, in both languages", () => {
+  for (const [lang, words, arrow] of [
+    ["en", allEn, "→"],
+    ["ar", allAr, "←"],
+  ] as const) {
+    const way = [words["set.safety"], words["set.privacy"], words["consent.settings"]].join(` ${arrow} `)
+    expect(JSON.stringify(policyDoc("privacy", examplePolicies, lang)).includes(way)).toBe(true)
+  }
 })

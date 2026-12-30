@@ -10,7 +10,7 @@ A Bot runs in T3 Code on its owner's computer and passes text to an AI company. 
 | 4 · Pages | No page loads anything from another site |
 | 5 · Community | `ONE_PUBLIC_NAWAH_STORE=1` hides the community gallery and the GitHub import |
 
-Migration: `0073_bot_consent` (renumbered at merge).
+Migration: `0073_bot_consent` (renumbered at the very end).
 
 ## 1 · Ask first
 
@@ -36,7 +36,7 @@ With the project's default, T3 picks the provider as the turn starts, so nobody 
 | A Bot Chat, a guest Bot, a Channel's Bot | Who runs it, that it works on that person's computer, which company gets the text, what it reads | per person, Bot and company |
 | A Group the Bot is a member of | Which Bots are there, whose they are, which companies get text, what they read | per person, Group and company |
 
-- **Allow** or **Not now**. Both are saved (`ai_consents`) and both can be changed in Settings › Privacy and Security › Bots and AI companies.
+- **Allow** or **Not now**. Both are saved (`ai_consents`) and both can be changed in Settings › Privacy and safety › Privacy › Bots and AI companies.
 - The company is part of the key: a Bot that moves to another company has no answer for it, so the question comes again.
 - A Group's answer doesn't count in a Bot Chat, nor the other way round: each question said what is read there.
 - A Bot's owner is never asked about their own Bot. Another Bot's messages aren't a person's words.

@@ -64,7 +64,7 @@ A Bot is an AI helper run by a person, on that person's own computer.
 
 - Before you first write to a Bot, the app shows who runs it and which AI company receives the text, and asks you.
 - It receives what you send it. In a Room it can also receive up to 20 earlier messages, with names. If you say no, your messages are left out.
-- You can take your answer back in Settings → Privacy and safety → Bots and AI companies.
+- You can take your answer back in Settings → Privacy and safety → Privacy → Bots and AI companies.
 - Without asking, a Bot in a Group still sees the members' names, and that someone joined or left. It doesn't see what you write.
 - If you write to a Bot by email, Telegram or another service outside Nawah, we can't show you this question. Whoever runs that address must tell you.
 - A Bot may have its own privacy policy and website; if so, its profile links to them. If it has none, the Bot rules in our [Terms](/terms) apply.

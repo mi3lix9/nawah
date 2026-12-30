@@ -1,4 +1,4 @@
-// Settings › Privacy › Bots and AI companies: what I allowed, by Bot and by Group, each with a switch to take it back.
+// Settings › Privacy and safety › Privacy › Bots and AI companies: what I allowed, by Bot and by Group, each with a switch to take it back.
 import { companyWords, setConsent, withConsents } from "@nawah/client"
 import type { Consent } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
