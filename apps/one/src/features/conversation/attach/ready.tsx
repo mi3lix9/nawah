@@ -37,12 +37,14 @@ export const useReady = (o: {
   readonly batch: Batch
   readonly onRemove: (key: string) => void
   readonly onMore: () => void
+  /** What stands under them to start with. */
+  readonly words: string
   readonly onSend: (caption: string) => void
 }): StepParts => {
   const { files, rest, tooBig } = o.batch
   const { store } = useSessionState()
   const { size } = useLayout()
-  const [caption, setCaption] = useState("")
+  const [caption, setCaption] = useState(o.words)
   const [shown, setShown] = useState<string | null>(null)
   // Photos sent with a PDF go as files too: an album holds one kind.
   const asFiles = mixesKinds(files) || !files.every(isAlbumPick)

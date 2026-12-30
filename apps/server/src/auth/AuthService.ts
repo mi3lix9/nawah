@@ -16,6 +16,7 @@ import { Context, Data, Deferred, Effect, Layer, type Schema } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
 import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "../people/rows.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { avatarColor, newId, now, randomToken, sha256 } from "../util.ts"
 
@@ -30,7 +31,7 @@ export class Taken extends Data.TaggedError("Taken")<{ readonly field: "email" |
 
 /** The server's rules keep this person out (`Admission`). `field` names the sign-up field at fault. */
 export class Refused extends Data.TaggedError("Refused")<{
-  readonly field?: "inviteCode" | "emailCode" | "email" | "setupCode"
+  readonly field?: "inviteCode" | "emailCode" | "email" | "setupCode" | "displayName" | "handle"
   readonly message: string
 }> {}
 
@@ -120,6 +121,7 @@ export class AuthService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const filter = yield* WordFilter
       const { sessionDays } = yield* OwnerSettingsRef
       // Verified for unknown emails too, so a wrong email costs the same as a wrong password.
       const dummyHash = yield* hash("nawah-dummy-password")
@@ -174,8 +176,8 @@ export class AuthService extends Context.Service<
                 )
           if (yield* emailTaken) return yield* new Taken({ field: "email" })
           const slug = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
-          // No number after it would free a reserved prefix.
-          const base = slug.startsWith(SUMMARY_HANDLE_PREFIX) ? "user" : slug
+          // No number after it would free a reserved prefix, nor a banned word.
+          const base = slug.startsWith(SUMMARY_HANDLE_PREFIX) || (yield* filter.breaks([slug])) ? "user" : slug
           /** The first free of `base`, then `base_1234`s. */
           const pickHandle = Effect.gen(function* () {
             let h = base

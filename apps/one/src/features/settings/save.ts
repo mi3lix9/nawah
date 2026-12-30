@@ -31,7 +31,9 @@ export const useSavedMark = () =>
 
 /** Saving one row at a time. `row(key)`: what its `Row` shows when it didn't save. */
 export const useSaves = () => {
-  const [failed, setFailed] = useState<Readonly<Record<string, () => void>>>({})
+  const [failed, setFailed] = useState<
+    Readonly<Record<string, { readonly again: () => void; readonly why: string | null }>>
+  >({})
   const live = useRef(true)
   useEffect(() => {
     live.current = true
@@ -48,18 +50,20 @@ export const useSaves = () => {
       (done) => {
         if (done !== false) markSaved()
       },
-      () => {
+      (e: { _tag?: string; message?: string }) => {
+        // Words against the server's rules need a change: the same ones again would fail again.
+        const why = e?._tag === "AgainstRules" ? (e.message ?? null) : null
         // Trying again what something newer replaced would undo it.
         if (turns.current[key] !== turn) return
-        if (live.current) setFailed((x) => ({ ...x, [key]: () => void save(key, f) }))
+        if (live.current) setFailed((x) => ({ ...x, [key]: { again: () => void save(key, f), why } }))
         // The row it would say it under is gone.
         else toasts.show(t("set.leftNotSaved"))
       },
     )
   }
   const row = (key: string) => {
-    const again = failed[key]
-    return again ? { error: t("set.notSaved"), onRetry: again } : {}
+    const no = failed[key]
+    return !no ? {} : no.why !== null ? { error: no.why } : { error: t("set.notSaved"), onRetry: no.again }
   }
   return { save, row }
 }

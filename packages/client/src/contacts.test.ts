@@ -11,6 +11,13 @@ import {
 import { mentionCandidates } from "./compose.ts"
 import {
   addBlocked,
+  blockedLine,
+  covered,
+  isCovered,
+  shownInbox,
+  shownReactions,
+  shownText,
+  typingIn,
   contactIds,
   contactsFirst,
   dropContact,
@@ -26,7 +33,7 @@ import {
 } from "./contacts.ts"
 import { FakeDb, FakeError } from "./fake/db.ts"
 import { applyLive } from "./live.ts"
-import { directory, type Who } from "./select.ts"
+import { directory, homeRowPreview, unreadInbox, type Who } from "./select.ts"
 import { forwardTargets } from "./selection.ts"
 import { applyBootstrap, bootstrap, emptyStore, type Store } from "./store.ts"
 
@@ -465,6 +472,93 @@ describe("contacts store", () => {
     assert.isFalse(isFromBlocked(removeBlocked(blocked, "p_omar"), message))
     assert.strictEqual(loadBlocked(blocked, [], true).blocked.length, 0)
     assert.strictEqual(loadBlocked(blocked, d.blocksList(0, 5), false).blocked.length, 1)
+  })
+
+  it("someone I blocked: no words, reaction, typing, Inbox item or @ of theirs reaches a screen", () => {
+    const { d, store: plain } = people()
+    const store = addBlocked(plain, d.personWithStatus("p_omar"))
+    const said = (authorId: string, over: Partial<Message> = {}) =>
+      ({
+        ...d.insertMessage({ conversationId: d.openChat("p_hussein").id, authorId, body: "hello" }),
+        ...over,
+      }) as Message
+    const theirs = said("p_omar")
+    assert.strictEqual(shownText(store, theirs), blockedLine())
+    assert.strictEqual(shownText(plain, theirs), "hello")
+
+    const reactions = [
+      { emoji: "👍", memberIds: ["p_omar", "p_hussein"], sticker: null },
+      { emoji: "👎", memberIds: ["p_omar"], sticker: null },
+    ] as unknown as Message["reactions"]
+    const m = said("p_hussein", { reactions })
+    assert.deepStrictEqual(shownReactions(store, m), [{ ...reactions[0]!, memberIds: ["p_hussein" as never] }])
+    // The same list when there is nothing to take out: a row that shows it isn't drawn again.
+    assert.strictEqual(shownReactions(plain, m), reactions)
+
+    const typing = { ...store, typing: { c_1: { p_omar: 1, p_hussein: 1, p_ali: 1 } } }
+    assert.deepStrictEqual(typingIn(typing, "c_1"), ["p_hussein"])
+    assert.deepStrictEqual(typingIn(typing, "c_2"), [])
+
+    const item = (id: string, kind: string, actorId: string) => ({ id, kind, actorId, readAt: null }) as never
+    const inbox = [item("1", "mention", "p_omar"), item("2", "reply", "p_hussein"), item("3", "approval", "p_omar")]
+    assert.deepStrictEqual(
+      shownInbox({ ...store, inbox }).map((i) => i.id as string),
+      ["2", "3"],
+    )
+    assert.strictEqual(unreadInbox({ ...store, inbox }), 2)
+
+    // A live mention of theirs is a new message, without the "@".
+    const row = d.homeRows().find((r) => r.type === "conversation" && r.conversation.id === m.conversationId)!
+    const next = (s: Store, authorId: string) => {
+      const mention = said(authorId, { mentions: [{ memberId: "p_ali", start: 0, end: 4 }] as never })
+      const event = { _tag: "MessageUpserted", message: mention } as LiveEvent
+      const after = applyLive({ ...s, home: [{ ...row, mentioned: false }] }, event, { openConversationId: null })
+      return after.home[0]!
+    }
+    assert.isFalse(next(store, "p_omar").mentioned)
+    assert.isTrue(next(plain, "p_omar").mentioned)
+    assert.isTrue(next(store, "p_hussein").mentioned)
+    assert.strictEqual(homeRowPreview(store, next(store, "p_omar")).text, blockedLine())
+  })
+
+  it.effect("loads everyone I blocked, however many", () =>
+    Effect.gen(function* () {
+      const all = Array.from({ length: 230 }, (_, i) => ({ person: { id: `p_${i}` } }))
+      const asked: Array<number> = []
+      const d = new FakeDb(() => T0)
+      const call = ((tag: string, p: { offset: number; limit: number }) => {
+        if (tag !== "blocks.list") return Effect.succeed(tag === "me.get" ? storeOf(d).me : [])
+        asked.push(p.offset)
+        return Effect.succeed(all.slice(p.offset, p.offset + p.limit))
+      }) as never
+      const got = yield* bootstrap(call)
+      assert.strictEqual(got.blocked.length, 230)
+      assert.deepStrictEqual(asked, [0, 100, 200])
+    }),
+  )
+
+  it("a request's photos and links are covered for whom it asks, until they accept", () => {
+    const d = new FakeDb(() => T0)
+    newcomer(d, "stranger")
+    const body = "Hi! [prize](https://a.example/x) https://b.example www.c.example/y"
+    const asked = d.receiveRequest("p_stranger", body, true)
+    const store = storeOf(d)
+    const m = d.messages.get(asked.id)!.at(-1)!
+    assert.isTrue(isCovered(store, m))
+    const shown = covered(m).body
+    assert.notMatch(shown, /example|prize/)
+    assert.match(shown, /^Hi! /)
+    const preview = () => {
+      const s = storeOf(d)
+      const row = s.home.find((r) => r.type === "conversation" && r.conversation.id === asked.id)!
+      return homeRowPreview(s, row).text
+    }
+    assert.notInclude(preview(), "example")
+    // My own message in a request I sent is mine to read.
+    assert.isFalse(isCovered(store, { ...m, authorId: "p_ali" as never }))
+    d.acceptRequest(asked.id)
+    assert.isFalse(isCovered(storeOf(d), m))
+    assert.include(preview(), "https://b.example")
   })
 
   it("takes my privacy settings whole", () => {

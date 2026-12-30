@@ -1,5 +1,5 @@
 // Derived data the web keeps in apps/web/src/app/select.ts that @nawah/client doesn't have. Pure.
-import { isPromptTitle, messageText, type Store } from "@nawah/client"
+import { isPromptTitle, messageText, shownText, type Store } from "@nawah/client"
 import type { ChannelRow, HomeRow, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 
 export type ListKind = "all" | "unread" | "mentions" | "people" | "groups" | "bots" | "channels"
@@ -37,10 +37,10 @@ export const myStatus = (store: Store, me: PersonWithStatus) => store.presence[m
 export const customWords = (c: { readonly emoji?: string | undefined; readonly text?: string | undefined }) =>
   `${c.emoji ?? ""} ${c.text ?? ""}`.trim()
 
-/** A thread's name: its title, else the root's first line. */
-export const threadName = (root: ChatMessage) =>
+/** A thread's name: its title, else the root's first line. With `store`, never the words of someone I blocked. */
+export const threadName = (root: ChatMessage, store?: Store) =>
   (root.threadTitle !== null && isPromptTitle(root) ? null : root.threadTitle) ??
-  messageText(root)
+  (store ? shownText(store, root) : messageText(root))
     .trim()
     .split("\n")[0]!
     .replace(/\*\*|__|`/g, "")

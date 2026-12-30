@@ -171,16 +171,7 @@ import {
   ThreadSummary,
   ThreadTitle,
 } from "./message.ts"
-import {
-  ContactName,
-  CustomStatus,
-  DisplayName,
-  Handle,
-  Person,
-  PersonWithStatus,
-  SessionInfo,
-  Status,
-} from "./person.ts"
+import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 import { Photo } from "./photo.ts"
 import { CompanyGroup, MyServer } from "./server.ts"
 import {
@@ -199,15 +190,11 @@ import {
 import {
   BanReason,
   GroupBan,
-  MAX_CONTACTS,
   MAX_ROLES,
   Overwrite,
   OverwriteScope,
   OverwriteTarget,
   PermissionSet,
-  PrivacyKey,
-  PrivacyRule,
-  PrivacySettings,
   PrivateRoom,
   Role,
   RoleColor,
@@ -537,39 +524,6 @@ export class NawahRpcs extends RpcGroup.make(
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
     Schema.Array(PersonWithStatus),
   ),
-
-  // contacts (one-way: adding someone doesn't tell them and doesn't add me to theirs)
-  /** My Contacts by the name I see them under, optionally narrowed by `query` (name or handle). Each has `person.contact` set. */
-  rpc(
-    "contacts.list",
-    {
-      query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-      offset: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: MAX_CONTACTS })),
-      limit: Limit,
-    },
-    Schema.Array(PersonWithStatus),
-  ),
-  /** Adds someone (again is fine: a given `name` replaces the old one). Invalid for myself, NotFound for an unknown person or one who blocked me. If they use a "My contacts" rule of mine, their app hears what they may now see of me. */
-  rpc("contacts.add", { personId: PersonId, name: Schema.optionalKey(Schema.NullOr(ContactName)) }, PersonWithStatus),
-  rpc("contacts.remove", { personId: PersonId }, Schema.Void),
-  /** NotFound when they aren't in my Contacts; null clears my name for them. */
-  rpc("contacts.rename", { personId: PersonId, name: Schema.NullOr(ContactName) }, PersonWithStatus),
-
-  // privacy and blocking
-  rpc("privacy.get", {}, PrivacySettings),
-  /** Replaces one rule (the lists lose duplicates, myself, and people in `deny` from `allow`). Invalid for an unknown person in a list. Returns all my settings. */
-  rpc("privacy.set", { key: PrivacyKey, rule: PrivacyRule }, PrivacySettings),
-  /** Off: my reads show to no one and I see no one's reads (their checks stay "delivered"). Unread counts don't change. */
-  rpc("privacy.setReadReceipts", { on: Schema.Boolean }, PrivacySettings),
-  /** The people I blocked, newest first. */
-  rpc(
-    "blocks.list",
-    { offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
-    Schema.Array(PersonWithStatus),
-  ),
-  /** Idempotent. Invalid for myself. */
-  rpc("blocks.add", { personId: PersonId }, Schema.Void),
-  rpc("blocks.remove", { personId: PersonId }, Schema.Void),
 
   // home
   rpc("home.list", {}, Schema.Array(HomeRow)),

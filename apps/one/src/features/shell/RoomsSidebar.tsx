@@ -235,7 +235,7 @@ const RoomThreads = memo(({ view, r, active }: { view: GroupView; r: RoomWithUnr
                 {/* As wide as its words, at the row's start: Arabic on an English page too. */}
                 <span className="flex min-w-0 flex-1">
                   <span dir="auto" className="min-w-0 truncate">
-                    {threadName(m) || t("title.thread")}
+                    {threadName(m, store) || t("title.thread")}
                   </span>
                 </span>
                 <News unread={fresh} quiet={isMuted(r.mutedUntil, Date.now())} />

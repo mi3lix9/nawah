@@ -7,6 +7,7 @@ import {
   channelMuted,
   channelRowById,
   draftOfMessage,
+  isFromBlocked,
   messageLine,
   overLimit,
   resolveStickers,
@@ -689,7 +690,7 @@ export const SearchChannel = ({ open, onClose, channelId }: Open & { channelId: 
     const timer = setTimeout(
       () =>
         session.call("messages.search", { conversationId: channel.conversationId, query: q, limit: 30 }).then(
-          (list) => live && setFound(list),
+          (list) => live && setFound(list.filter((m) => !isFromBlocked(session.getState().store, m))),
           () => live && setFound("failed"),
         ),
       200,

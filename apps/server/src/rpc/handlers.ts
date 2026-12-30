@@ -5,7 +5,6 @@ import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
-import { ChatRequests } from "../conversations/ChatRequests.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { FolderService } from "../folders/FolderService.ts"
@@ -25,9 +24,6 @@ import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
-import { BlocksService } from "../people/BlocksService.ts"
-import { ContactsService } from "../people/ContactsService.ts"
-import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
@@ -48,9 +44,6 @@ export const handlers = Effect.gen(function* () {
   const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
-  const contacts = yield* ContactsService
-  const privacySettings = yield* PrivacySettingsService
-  const blocks = yield* BlocksService
   const folders = yield* FolderService
   const stickers = yield* StickerService
   const statusRules = yield* StatusRulesService
@@ -64,7 +57,6 @@ export const handlers = Effect.gen(function* () {
   const overwrites = yield* OverwriteService
   const bans = yield* BanService
   const conversations = yield* ConversationService
-  const requests = yield* ChatRequests
   const messages = yield* MessageService
   const threads = yield* ThreadService
   const pins = yield* PinService
@@ -113,18 +105,6 @@ export const handlers = Effect.gen(function* () {
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
     "people.search": ({ query, limit }) => people.search(me, query, limit),
-    "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
-    // Someone I add doesn't have to wait for me to accept their Chat too.
-    "contacts.add": ({ personId, name }) =>
-      contacts.add(me, personId, name).pipe(Effect.tap(() => conversations.acceptFrom(me, personId))),
-    "contacts.remove": ({ personId }) => contacts.remove(me, personId),
-    "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
-    "privacy.get": () => privacySettings.get(me),
-    "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
-    "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
-    "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
-    "blocks.add": ({ personId }) => blocks.add(me, personId).pipe(Effect.andThen(requests.deleteFrom(me, personId))),
-    "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
     "folders.get": () => folders.get(me),
     "folders.create": ({ draft }) => folders.create(me, draft),

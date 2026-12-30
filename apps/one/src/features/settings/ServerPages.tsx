@@ -126,6 +126,9 @@ export const ServerSettingsPage = () => {
   const [picked, setPicked] = useState<Setting | null>(null)
   return (
     <Page title={t("set.ownerTitle")}>
+      <RowGroup>
+        <Row icon="ban" label={t("words.title")} sub={t("words.sub")} href={settingsHref("server-words")} />
+      </RowGroup>
       <Lead>{t("own.lead")}</Lead>
       {settingsOf(
         store.server.rules,

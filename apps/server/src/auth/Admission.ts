@@ -1,5 +1,6 @@
 import {
   emailDomainAllowed,
+  FAILURES,
   type GroupId,
   type GroupMember,
   type PersonId,
@@ -13,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { AuthService, normalEmail, Refused, type Taken } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
@@ -67,6 +69,7 @@ export class Admission extends Context.Service<
       const groups = yield* GroupService
       const space = yield* Workspace
       const codes = yield* EmailCodes
+      const filter = yield* WordFilter
       const { rules, serverName } = yield* OwnerSettingsRef
       const workspace = rules.mode === "workspace"
 
@@ -159,6 +162,9 @@ export class Admission extends Context.Service<
         req: typeof SignUpRequest.Type,
         device: string | null = null,
       ) {
+        for (const field of ["displayName", "handle"] as const)
+          if (yield* filter.breaks([req[field]]))
+            return yield* new Refused({ field, message: FAILURES["against-rules"] })
         const { joined, ...who } = yield* auth.createAccount(req, yield* wayIn(req))
         if (joined) yield* groups.announceJoin(joined)
         // Only a password change since the account was made refuses the session.

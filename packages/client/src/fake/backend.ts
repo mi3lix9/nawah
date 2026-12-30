@@ -1,6 +1,8 @@
 // `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
 // app through RpcTest, so the app uses the same typed client as with a server.
 import {
+  AgainstRules,
+  FAILURES,
   AgentRpcs,
   ChatRpcs,
   Conflict,
@@ -59,6 +61,8 @@ const toApiError = (e: unknown) => {
         return new Conflict({ message: e.message })
       case "Invalid":
         return new Invalid({ message: e.message, ...code })
+      case "AgainstRules":
+        return new AgainstRules()
     }
   }
   return new Invalid({ message: String(e) })
@@ -100,16 +104,6 @@ export const fakeHandlers = (db: FakeDb) =>
           db.sessions = db.sessions.filter((s) => s.current)
         }),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
-      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
-      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
-      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
-      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
-      "privacy.get": () => run(() => db.myPrivacy),
-      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
-      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
-      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
-      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
-      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
       "stickers.library": () => run(() => db.stickers.library),
@@ -345,7 +339,8 @@ export const fakeHandlers = (db: FakeDb) =>
       "threads.delete": ({ rootMessageId }) => run(() => db.deleteThread(rootMessageId)),
       "threads.markRead": ({ rootMessageId }) => run(() => db.markThreadRead(rootMessageId)),
       "threads.subscribe": ({ rootMessageId, on }) => run(() => db.subscribeThread(rootMessageId, on)),
-      "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
+      "inbox.list": ({ limit }) =>
+        run(() => db.inbox.filter((i) => i.kind === "approval" || !db.blocked.has(i.actorId)).slice(0, limit)),
       "inbox.markRead": ({ ids }) =>
         run(() => {
           for (const item of db.inbox)
@@ -478,6 +473,19 @@ export const fakeAgentHandlers = (db: FakeDb) =>
 export const fakeChatHandlers = (db: FakeDb) =>
   ChatRpcs.toLayer(
     ChatRpcs.of({
+      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
+      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
+      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
+      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
+      "privacy.get": () => run(() => db.myPrivacy),
+      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
+      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
+      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
+      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
+      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
+      "filter.list": () => run(() => db.filter.list()),
+      "filter.add": ({ text }) => run(() => db.filter.add(text)),
+      "filter.remove": ({ id }) => run(() => db.filter.remove(id)),
       "messages.searchAll": ({ query, before, limit }) => run(() => db.chats.searchAll(query, before ?? null, limit)),
       "chats.setLevel": ({ chat, level }) => run(() => db.chats.setLevel(chat, level)),
       "people.inviteCode": () => run(() => db.chats.inviteCode()),
@@ -607,6 +615,12 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             !db.invites.has(input.inviteCode ?? "")
           )
             return refuse("This invite doesn't work. Ask for a new one.", "inviteCode")
+          for (const field of ["displayName", "handle"] as const)
+            try {
+              db.filter.check(input[field])
+            } catch {
+              return refuse(FAILURES["against-rules"], field)
+            }
           return enter(input, () => {
             const person = db.newAccount(input)
             if (input.inviteCode && db.invites.has(input.inviteCode)) db.join(input.inviteCode)

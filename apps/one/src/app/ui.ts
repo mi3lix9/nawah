@@ -294,6 +294,8 @@ export interface Ui {
   readonly memberCard: { readonly id: string; readonly y: number; readonly x?: number } | null
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
+  /** Files of a message the server refused for its words, on their way back to the sheet they were sent from. */
+  readonly filesBack: { readonly key: string; readonly files: ReadonlyArray<Picked>; readonly caption: string } | null
   /** The last Room of the main Group I had open in a workspace: its company tab opens it on a wide screen. Kept on this device. */
   readonly lastRoomId: string | null
   /** The last tab I used in a workspace, Settings left out: the app opens on it. null: none yet. Kept on this device. */
@@ -365,6 +367,8 @@ export interface Pending {
   /** "internal": a note for the room's members, never sent through a Connection. Always said, so no kind of message can
    *  forget it. */
   readonly visibility: "internal" | null
+  /** The server doesn't allow a word or link in it (`AgainstRules`): sent again as it is it would only fail again. */
+  readonly againstRules?: boolean
   /** Its server may have it: it was asked, and the answer didn't come. */
   readonly tried?: boolean
   /** The part of a long text before this one: this goes after it. */
@@ -424,6 +428,7 @@ let state: Ui = {
   composerFocus: null,
   memberCard: null,
   shownBlocked: [],
+  filesBack: null,
   lastRoomId: readPref("lastRoom"),
   lastTab: tabNamed(readPref("lastTab")),
   listTab: parseListTab(readPref("listTab")),

@@ -26,6 +26,7 @@ test("Back leads to the pane under this one", () => {
   expect(parent("/settings/places/pl_1")).toBe("/settings/places")
   expect(parent("/settings/places")).toBe("/settings/status-rules")
   expect(parent("/settings/server-settings")).toBe("/settings/server")
+  expect(parent("/settings/server-words")).toBe("/settings/server-settings")
   expect(parent("/settings/keys")).toBe("/settings/about")
   expect(parent("/settings")).toBe("/")
 })

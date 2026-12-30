@@ -130,15 +130,23 @@ export const UnsentBar = ({ p }: { p: Pending }) => {
       </span>
       <span className="flex flex-wrap justify-end gap-2">
         {/* Not for one the server may have: changed, it would be there twice. */}
-        {(p.failed || p.waiting) && !p.tried && files.length === 0 && !p.content && p.body !== "" ? (
-          <Button className={small} onClick={() => editSend(p.clientId)}>
+        {(p.failed || p.waiting) &&
+        !p.tried &&
+        !p.content &&
+        p.body !== "" &&
+        (files.length === 0 || p.againstRules) ? (
+          <Button
+            {...(p.againstRules ? { variant: "main" as const } : {})}
+            className={small}
+            onClick={() => editSend(p.clientId)}
+          >
             {t("unsent.edit")}
           </Button>
         ) : null}
         <Button className={small} onClick={discard}>
           {t(p.failed || p.waiting ? "unsent.discard" : "unsent.cancel")}
         </Button>
-        {p.failed ? (
+        {p.failed && !p.againstRules ? (
           <Button variant="main" className={cn(small)} onClick={() => void retrySend(session, p.clientId)}>
             {t("unsent.retry")}
           </Button>

@@ -1,9 +1,11 @@
 // A forum Room: its Posts in place of the message stream, and the tags of an open Post. A Post is a titled Thread's
 // first message (threads.inConversation lists them), so opening one opens its Thread, and live messages keep the list.
 import {
+  blockedLine,
   can,
   directory,
   forumPosts,
+  isFromBlocked,
   loadThreadList,
   myConversationPermissions,
   postTags,
@@ -74,11 +76,11 @@ const PostRow = ({ post, room }: { post: ChatMessage; room: Room }) => {
       <WhoAvatar who={who} size={36} />
       <span className="@container flex min-w-0 flex-1 flex-col gap-1">
         <span dir="auto" className={cn("text-name leading-snug wrap-anywhere", fresh ? "font-bold" : "font-medium")}>
-          {threadName(post) || t("title.thread")}
+          {threadName(post, store) || t("title.thread")}
         </span>
         {post.body ? (
           <span dir="auto" className="line-clamp-2 text-sub leading-snug wrap-anywhere text-ink-2">
-            {post.body}
+            {isFromBlocked(store, post) ? blockedLine() : post.body}
           </span>
         ) : null}
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-1 text-meta text-muted">

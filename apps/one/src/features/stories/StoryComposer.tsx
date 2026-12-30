@@ -112,7 +112,11 @@ const Making = ({ open }: { open: NonNullable<Ui["storyComposer"]> }) => {
         closeComposer(open)
         toast(t("story.posted"))
       },
-      () => {
+      (e: Error & { _tag?: string }) => {
+        if (e._tag === "AgainstRules") {
+          setPosting(false)
+          return toast(e.message)
+        }
         // It waits in My story, with Try again.
         closeComposer(open)
         toast(`${t("sto.notPosted")}. ${t("sto.safe")}`)

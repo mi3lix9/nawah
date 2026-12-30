@@ -64,27 +64,22 @@ export const NewConversationLine = () => (
   </Line>
 )
 
-/** A message from someone I blocked: one quiet line, and Show. */
+/** A message from someone I blocked: one quiet line, which opens on a tap. */
 export const BlockedLine = ({ id }: { id: string }) => (
   <Line>
-    <span
-      data-glass=""
+    <button
+      type="button"
       data-blocked=""
-      className="talk-pill relative inline-flex min-w-0 items-center gap-1.5 rounded-pill ps-3 text-meta text-ink-2"
+      aria-label={`${t("blocked.message")}. ${t("blocked.show")}`}
+      className={cn("inline-flex min-h-hit max-w-full min-w-0 items-center rounded-pill", press)}
+      onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
     >
-      <GlassFill line />
-      <Icon name="ban" size={14} className="relative" />
-      <span className="relative min-w-0">{t("blocked.message")}</span>
-      <button
-        type="button"
-        className={cn(
-          "relative flex min-h-hit items-center justify-center rounded-pill px-3 font-semibold text-accent-text",
-          press,
-        )}
-        onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
-      >
-        {t("blocked.show")}
-      </button>
-    </span>
+      <Pill>
+        <span className="flex items-center gap-1.5">
+          <Icon name="ban" size={14} />
+          {t("blocked.message")}
+        </span>
+      </Pill>
+    </button>
   </Line>
 )

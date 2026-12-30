@@ -1,4 +1,5 @@
 import {
+  type AgainstRules,
   type AutomationDraft,
   type Bot,
   type BotId,
@@ -22,6 +23,7 @@ import { AutomationService, knownZone } from "../automations/AutomationService.t
 import { BotService, type NewBot } from "../bots/BotService.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { readPackageRow, readSkillsRow, readSource } from "./source.ts"
 import { TemplateService } from "./TemplateService.ts"
 
@@ -33,7 +35,7 @@ export class TemplateBots extends Context.Service<
     readonly create: (
       me: PersonId,
       input: Omit<NewBot, "template"> & { readonly template: NewBotTemplate },
-    ) => Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid | RateLimited>
+    ) => Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid | RateLimited | AgainstRules>
     readonly updateFor: (
       me: PersonId,
       botId: BotId,
@@ -44,13 +46,14 @@ export class TemplateBots extends Context.Service<
       digest: string,
       fields: ReadonlyArray<UpdateField>,
       skills: ReadonlyArray<string>,
-    ) => Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid | RateLimited>
+    ) => Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid | RateLimited | AgainstRules>
   }
 >()("@nawah/server/templates/TemplateBots") {
   static readonly layer = Layer.effect(
     TemplateBots,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const filter = yield* WordFilter
       const templates = yield* TemplateService
       const bots = yield* BotService
       const automations = yield* AutomationService
@@ -162,6 +165,7 @@ export class TemplateBots extends Context.Service<
           take("instructions"),
           take("chatMode"),
         ]
+        if (name !== null) yield* filter.check([name])
         const recipe = soul !== null || instructions !== null || taken.length > 0
         yield* sql
           .withTransaction(

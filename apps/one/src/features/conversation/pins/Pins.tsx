@@ -5,7 +5,7 @@ import {
   directory,
   flowPinsOf,
   homeRowTitle,
-  messageText,
+  shownText,
   nextPinIndex,
   rowTime,
   sameId,
@@ -50,7 +50,7 @@ export const PinLine = ({ conversationId, threadRootId }: { conversationId: stri
   if (pins.length === 0) return null
   const index = Math.min(at, pins.length - 1)
   const pin = pins[index]!
-  const text = messageText(pin.message) || t("pins.empty")
+  const text = shownText(store, pin.message) || t("pins.empty")
   return (
     <div data-pin-line="" className="relative flex min-h-hit items-center border-t border-glass-border">
       <button
@@ -91,7 +91,7 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
         name: mine ? t("pins.you") : iso(whoOf(dir, pin.pinnedBy).name),
         time: rowTime(pin.pinnedAt, Date.now()),
       })
-  const text = messageText(pin.message) || t("pins.empty")
+  const text = shownText(store, pin.message) || t("pins.empty")
   return (
     <li className="flex items-center gap-1 pe-2">
       <button

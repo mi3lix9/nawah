@@ -67,6 +67,12 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
         // Somebody I don't know asks to chat.
         if (query.has("asks"))
           db.receiveRequest("p_mahdi", "Hi Ali, Hassan gave me your name. Can I ask about the book club?")
+        // The same with a photo, and one with a link.
+        if (query.get("asks") === "photo") {
+          db.receiveRequest("p_omar", "Is this your car? I took a photo.", true)
+          db.receiveRequest("p_mama", "Look at [this](https://prizes.example/claim) or https://prizes.example/now")
+        }
+        if (query.has("blocks")) db.blockSomeone()
         const net = query.get("net")
         if (net === "down") db.trouble.setOnline(false)
         if (net === "slow" || net === "error") db.trouble.all = net

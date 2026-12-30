@@ -76,6 +76,7 @@ import { PushHttp } from "./push/PushHttp.ts"
 import { PushQueue } from "./push/PushQueue.ts"
 import { PushWorker } from "./push/PushWorker.ts"
 import { type PushKeys, PushKeysRef, PUSH_OFF } from "./push/settings.ts"
+import { WordFilter } from "./safety/WordFilter.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StickerService } from "./stickers/StickerService.ts"
@@ -234,6 +235,8 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(
       BotAccess.layer.pipe(
         Layer.provideMerge(Privacy.layer),
+        // The words and links no public place takes; only the owner changes them (specs/safety/FILTER-AND-BLOCK.md).
+        Layer.provideMerge(WordFilter.layer),
         // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
         Layer.provideMerge(Workspace.layer),
         // What may notify people is written down with the message (specs/bot-summaries/PUSH.md).

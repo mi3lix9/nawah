@@ -1,4 +1,6 @@
 import {
+  type AgainstRules,
+  contentWords,
   findGroupMentionTokens,
   findLinks,
   findMentionTokens,
@@ -52,6 +54,7 @@ import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
 import { dropMessageFiles, holdMedia, trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
+import { WordFilter } from "../safety/WordFilter.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { bodyMatches } from "./bodyMatches.ts"
@@ -140,7 +143,7 @@ export interface SendInput {
 export class MessageService extends Context.Service<
   MessageService,
   {
-    send(input: SendInput): Effect.Effect<Message, NotFound | Forbidden | Invalid | RateLimited>
+    send(input: SendInput): Effect.Effect<Message, NotFound | Forbidden | Invalid | RateLimited | AgainstRules>
     /**
      * Copies messages into the target's main flow as normal sends (Telegram's Forward). All sources are checked
      * before the first copy; copy i uses the clientId `<clientId>:<i>`, so a resend returns the first copies.
@@ -151,14 +154,14 @@ export class MessageService extends Context.Service<
       toConversationId: ConversationId,
       hideSender: boolean,
       clientId: string,
-    ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
+    ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited | AgainstRules>
     /** Without `stickers` (an older client), the ones whose emoji is surely still there stay. */
     edit(
       actor: PersonId,
       messageId: MessageId,
       body: string,
       stickers?: ReadonlyArray<StickerSpan>,
-    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid | AgainstRules>
     /** Sets my votes in a poll (`[]` takes them back); pushes the message to its participants. */
     vote(
       actor: PersonId | MemberId,
@@ -194,7 +197,7 @@ export class MessageService extends Context.Service<
       actor: PersonId,
       rootId: MessageId,
       title: string | null,
-    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid | AgainstRules>
     /** T3 Code's generated title, unless a member named the thread. */
     setThreadTitleFromT3(rootId: MessageId, title: string): Effect.Effect<void>
     list(
@@ -258,6 +261,7 @@ export class MessageService extends Context.Service<
       const privacy = yield* Privacy
       const botAccess = yield* BotAccess
       const linkPreviews = yield* LinkPreviews
+      const filter = yield* WordFilter
       const pushQueue = yield* PushQueue
       const scope = yield* Effect.scope
       const windows = yield* Ref.make(new Map<string, Array<number>>())
@@ -663,6 +667,13 @@ export class MessageService extends Context.Service<
         const linkUrl = yield* chooseLink(input)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        // Posts and comments are public; Chats and Rooms are never looked at. After the rate check, which bounds guessing.
+        if (inChannel && SPEECH_KINDS.has(input.kind ?? "text"))
+          yield* filter.check([
+            input.body,
+            input.kind === "bot-html" ? input.ref : null,
+            ...contentWords(input.content),
+          ])
         // After the rate check, which also bounds guessing at sticker ids. A copy keeps what its reader already saw.
         const stickers = input.forwarded
           ? (input.stickers ?? [])
@@ -788,13 +799,19 @@ export class MessageService extends Context.Service<
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
               if (rich && rich.mediaIds.length > 0)
                 yield* sql`INSERT INTO message_media ${sql.insert(rich.mediaIds.map((media_id) => ({ message_id: id, media_id })) as never)}`
+              // Whoever blocked the author hears nothing of a mention or reply; `inbox.create` leaves them out too.
+              const deaf = yield* privacy.blockersOf(input.authorId, [
+                ...mentions.map((m) => m.memberId),
+                ...groupMentioned,
+                ...(quotedAuthor ? [quotedAuthor] : []),
+              ])
               if (mainFlow) {
                 // A mention, or a reply quoting my message, puts the "@" marker on me.
                 const mentioned = dedupe([
                   ...mentions.map((m) => m.memberId),
                   ...groupMentioned,
                   ...(quotedAuthor ? [quotedAuthor] : []),
-                ]).filter((m) => m !== input.authorId)
+                ]).filter((m) => m !== input.authorId && !deaf.has(m))
                 if (mentioned.length > 0)
                   yield* sql`UPDATE participants SET last_mention_seq = ${seq}
                              WHERE conversation_id = ${input.conversationId} AND ${sql.in("member_id", mentioned)}`
@@ -816,7 +833,11 @@ export class MessageService extends Context.Service<
               // A Post's author follows it from the start (its `last_reply_at` is its creation, not a reply).
               const followedRoot = (isReply ? input.threadRootId! : id) as MessageId
               const followers = isReply
-                ? dedupe([input.authorId, ...mentions.map((m) => m.memberId), ...(threadStarts ? [rootAuthor!] : [])])
+                ? dedupe([
+                    input.authorId,
+                    ...mentions.map((m) => m.memberId).filter((m) => !deaf.has(m)),
+                    ...(threadStarts ? [rootAuthor!] : []),
+                  ])
                     .filter((m) => m.startsWith("p_"))
                     .map((m) => ({ root_id: followedRoot, member_id: m, conversation_id: input.conversationId }))
                 : post && isPerson
@@ -1034,6 +1055,7 @@ export class MessageService extends Context.Service<
             return yield* new Invalid({ message: "Notices can't be edited" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
+          if (conversation.kind === "channel") yield* filter.check([body])
           const t = yield* now
           const perms = yield* roomPermissions(conversation.roomId, actor, "text")
           // Editing is speaking again: a room that has since taken away the right to send takes away the edit.
@@ -1312,6 +1334,7 @@ export class MessageService extends Context.Service<
             return yield* new Invalid({ message: "A Post needs a title" })
           if (title !== null && title.length > MAX_THREAD_TITLE)
             return yield* new Invalid({ message: `A thread name is at most ${MAX_THREAD_TITLE} characters` })
+          if (conversation.kind === "channel" && title !== row.threadTitle) yield* filter.check([title])
           yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = ${title === null ? null : "member"} WHERE id = ${rootId}`
           const message = yield* view(rootId, actor)
           yield* publishMessage(message.conversationId, message)
@@ -1320,12 +1343,21 @@ export class MessageService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
+      /** What a Bot writes into a Channel's post or comment that breaks the server's rules. */
+      const heldBack = Effect.fnUntraced(function* (messageId: MessageId, text: string) {
+        if (!(yield* filter.breaks([text]))) return false
+        const inChannel = yield* sql`
+          SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+          WHERE m.id = ${messageId} AND c.kind = 'channel'`
+        return inChannel.length > 0
+      })
+
       const setThreadTitleFromT3 = Effect.fn("MessageService.setThreadTitleFromT3")(function* (
         rootId: MessageId,
         raw: string,
       ) {
         const title = raw.trim().slice(0, MAX_THREAD_TITLE)
-        if (title.length === 0) return
+        if (title.length === 0 || (yield* heldBack(rootId, title))) return
         const changed = yield* sql`
           UPDATE messages SET thread_title = ${title}, thread_title_by = 't3'
           WHERE id = ${rootId} AND thread_root_id IS NULL AND deleted_at IS NULL
@@ -1539,10 +1571,15 @@ export class MessageService extends Context.Service<
 
       const setBody = Effect.fn("MessageService.setBody")(function* (
         messageId: MessageId,
-        body: string,
+        written: string,
         streaming: boolean,
         quiet = false,
       ) {
+        // Nobody can be told to change a reply that is on screen already: what it said until now stays while it is
+        // written, and its end says why it has no more.
+        const held = yield* heldBack(messageId, written)
+        if (held && streaming) return
+        const body = held ? "Stopped: this reply breaks the server's rules." : written
         // A deleted message stays blank, and nothing is published for a write that changed nothing.
         // A finished Bot reply previews its first link.
         const finalLink = streaming ? null : (findLinks(body)[0] ?? null)

@@ -27,6 +27,10 @@ const ar: Translation<typeof FAILURES> = {
   "rules-not-yours": "لا يرى قواعد البوت أو يغيّرها إلا مالكه",
   "chat-request-waiting": "لم يقبل محادثتك بعد",
   "chat-request-open": "اقبل المحادثة أولًا",
+  "against-rules": "هذا يخالف قواعد الخادم. غيّره ثم حاول من جديد.",
+  "filter-owner-only": "لا يغيّر كلمات الخادم وروابطه إلا مالكه",
+  "filter-too-short": "اكتب كلمة من حرفين أو أكثر، أو رابطًا",
+  "filter-full": "امتلأت القائمة. أزل كلمة أو رابطًا أولًا.",
 }
 export const failureAr = ar
 const tFailure = makeT(FAILURES, ar)

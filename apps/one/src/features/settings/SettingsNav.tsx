@@ -48,7 +48,7 @@ export const pageShown = (page: SettingsPage, store: Store) => {
       ? rules.channels
       : page === "company-groups"
         ? isWorkspace(store) && store.myServer.admin && rules.createGroups !== "off"
-        : page === "server-settings"
+        : page === "server-settings" || page === "server-words"
           ? store.myServer.owner
           : true
 }

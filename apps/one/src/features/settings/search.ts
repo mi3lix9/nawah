@@ -63,6 +63,7 @@ export const SETTINGS: ReadonlyArray<Setting> = [
   { label: "set.server", under: "set.nawah", opens: "server", more: "find.serverMore" },
   { label: "set.companyGroups", under: "set.nawah", opens: "company-groups", more: "find.companyGroupsMore" },
   { label: "set.ownerTitle", under: "set.nawah", opens: "server-settings", more: "find.ownerMore" },
+  { label: "words.title", under: "set.ownerTitle", opens: "server-words", more: "find.wordsMore" },
   { label: "set.keys", under: "set.nawah", opens: "keys", more: "find.keysMore" },
   { label: "common.signOut", under: "set.nawah", opens: "SignOut", more: "find.signOutMore" },
 ]

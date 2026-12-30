@@ -16,6 +16,7 @@ import {
 } from "./agents.ts"
 import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
+import { isFromBlocked } from "./contacts.ts"
 import { roomLevel } from "./notify.ts"
 import { refreshPinned } from "./pins.ts"
 import { firstUnread } from "./receipts.ts"
@@ -311,8 +312,9 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     message.reactions.length === 0
   // A mention, or a reply quoting my message: the "@" marker.
   const mentionsMe =
-    message.mentions.some((m) => sameId(m.memberId, meId)) ||
-    (message.replyTo !== null && sameId(message.replyTo.authorId, meId))
+    !isFromBlocked(store, message) &&
+    (message.mentions.some((m) => sameId(m.memberId, meId)) ||
+      (message.replyTo !== null && sameId(message.replyTo.authorId, meId)))
 
   const inGroup = groupOfConversation(next, conversationId)
   if (inGroup) {

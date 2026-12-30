@@ -63,8 +63,9 @@ export class Workspace extends Context.Service<
       const workspace = rules.mode === "workspace"
       /** Only the main Group is there. */
       const alone = workspace && rules.createGroups === "off"
-      /** An open server needs an owner only when a rule names one. */
-      const wantsOwner = workspace || rules.createGroups === "owner" || rules.createBots === "admins"
+      /** An open server needs an owner only when a rule names one, or when whoever runs it chose a setup code. */
+      const wantsOwner =
+        workspace || rules.createGroups === "owner" || rules.createBots === "admins" || setupCode !== null
       const code = setupCode ?? randomToken().slice(0, 12)
 
       const state = sql<{

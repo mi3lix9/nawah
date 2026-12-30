@@ -1,7 +1,7 @@
 // Why signing in, signing up or joining failed, in the app's language and with what to do about it. The server writes
 // its refusals in English and sends no code, so they are known by their text; one this app doesn't know keeps the
 // server's words in English and becomes a plain sentence about its field in Arabic.
-import type { InviteEnd } from "@nawah/contracts"
+import { FAILURES, type InviteEnd } from "@nawah/contracts"
 import { locale } from "@nawah/ui/i18n"
 import { type AuthCode, AuthFailed, type SignUpField } from "./NawahClient.ts"
 import { type clientEn, tClient } from "./messages.ts"
@@ -36,6 +36,7 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "Wrong email or password": ["auth.err.wrong", "wrong-password"],
   "Your password changed again. Sign in.": ["auth.err.changedAgain"],
   "Invalid sign-up details": ["auth.err.details"],
+  [FAILURES["against-rules"]]: ["auth.err.againstRules"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],
 }

@@ -27,6 +27,8 @@ export const SETTINGS_PAGES = [
   "company-groups",
   /** What the server's owner set, read only. */
   "server-settings",
+  /** The words and links the owner doesn't want in public places. */
+  "server-words",
   "about",
   "keys",
   "privacy-lastSeen",
@@ -60,7 +62,7 @@ export const settingsRow = (page: SettingsPage): SettingsPage =>
     ? "privacy"
     : page === "places"
       ? "status-rules"
-      : page === "server-settings"
+      : page === "server-settings" || page === "server-words"
         ? "server"
         : page === "keys"
           ? "about"
@@ -74,9 +76,11 @@ export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
       ? settingsHref(page)
       : page === "blocked"
         ? settingsHref("privacy")
-        : settingsRow(page) === page
-          ? settingsHref()
-          : settingsHref(settingsRow(page))
+        : page === "server-words"
+          ? settingsHref("server-settings")
+          : settingsRow(page) === page
+            ? settingsHref()
+            : settingsHref(settingsRow(page))
 
 /** Group settings' pages, in the order of its list. */
 export const GROUP_PAGES = [

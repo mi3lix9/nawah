@@ -1,5 +1,16 @@
 // What a message answers, inside its bubble: a line at its start, who said it, and what.
-import { bigStickerOf, directory, isPromptTitle, messageText, type Store, whoOf } from "@nawah/client"
+import {
+  bigStickerOf,
+  blockedLine,
+  directory,
+  isBlockedByMe,
+  isFromBlocked,
+  isPromptTitle,
+  messageText,
+  shownText,
+  type Store,
+  whoOf,
+} from "@nawah/client"
 import type { Message, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
@@ -60,6 +71,7 @@ export const QuoteFrame = ({
 
 /** A page's title even if the server's excerpt is its HTML; "🐱 Sticker" for a big one. */
 const quoteText = (store: Store, q: ReplyTo) => {
+  if (isBlockedByMe(store, q.authorId)) return blockedLine()
   const m = findMessage(store, q.id)
   return m && (m.kind === "bot-html" || bigStickerOf(m)) ? messageText(m) : q.excerpt
 }
@@ -114,7 +126,7 @@ export const ThreadQuote = ({
   const text = root
     ? root.deletedAt !== null
       ? t("message.deleted")
-      : ((isPromptTitle(root) ? null : root.threadTitle) ?? oneLine(messageText(root)))
+      : ((isPromptTitle(root) ? null : root.threadTitle) ?? oneLine(shownText(store, root)))
     : ""
   return (
     <QuoteFrame
@@ -140,7 +152,11 @@ const ASKING = new Set(["Needs approval", "Asks a question"])
 export const Replies = ({ m, store, mine, act }: { m: Message; store: Store; mine: boolean; act: MessageActions }) => {
   const dir = directory(store)
   const loaded = store.threads[m.id] ?? []
-  const people = [...new Set(loaded.filter((r) => r.kind !== "bot-step").map((r) => r.authorId as string))].slice(0, 3)
+  const people = [
+    ...new Set(
+      loaded.filter((r) => r.kind !== "bot-step" && !isFromBlocked(store, r)).map((r) => r.authorId as string),
+    ),
+  ].slice(0, 3)
   // An Approval in there waits (C15): for me, or for the Bot's owner, whose name is then said.
   // Its card's words say it still asks: only the Bot's owner can read the Approval behind them.
   const card = loaded.find((r) => r.kind === "approval" && ASKING.has(r.body))
