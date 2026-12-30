@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { Handle, type Recipe, SUMMARY_HANDLE_PREFIX } from "@nawah/contracts"
 import { Schema } from "effect"
+import { sha256 } from "./digest.ts"
 import { syncSkills, writeAtomic } from "./skills.ts"
 
 /** Where the Bots whose folder this computer keeps live: `~/.nawah/bots/<handle>/` (SPEC permissions §D "The recipe"). */
@@ -50,7 +51,7 @@ export const CLAUDE_MD = "@AGENTS.md\n"
  */
 const VERSION_FILE = ".recipe-version"
 
-const digestOf = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16)
+const digestOf = (text: string) => sha256(text).slice(0, 16)
 const read = (path: string) => readFile(path, "utf8").catch(() => null)
 
 /** Puts a file somebody else wrote beside its place, under a name no agent reads by itself. */

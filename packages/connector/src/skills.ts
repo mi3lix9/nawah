@@ -14,6 +14,7 @@ import {
   TemplateSkillName,
   templateSkillPathProblem,
 } from "@nawah/contracts"
+import { sha256 } from "./digest.ts"
 import { decodeText, installedSkillFile } from "@nawah/templates"
 import { Schema } from "effect"
 
@@ -150,7 +151,7 @@ export const syncSkills = async (dir: string, skills: ReadonlyArray<TemplateSkil
   if (skills.length === 0 && before.files.length === 0 && before.skipped === undefined) return nothing
   const files = new Map(skills.map((skill) => [skill.name, installed(skill)]))
   const wanted = new Set([...files.values()].flatMap((all) => all.map(([path]) => path)))
-  const digest = new Bun.CryptoHasher("sha256").update(JSON.stringify([...files.values()].flat().sort())).digest("hex")
+  const digest = sha256(JSON.stringify([...files.values()].flat().sort()))
   const there = async (path: string) => (await kindOf(join(dir, path))) === "file"
   if (before.digest === digest && !before.skipped && (await Promise.all([...wanted].map(there))).every(Boolean))
     return nothing

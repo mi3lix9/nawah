@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 import { Effect, Schema } from "effect"
+import { execT3 } from "./t3/t3Cli.ts"
 import { T3_PROTOCOL_VERSION, T3Environment } from "./t3/schema.ts"
 
 export class DiscoverError extends Schema.TaggedError<DiscoverError>()("DiscoverError", { message: Schema.String }) {}
@@ -19,17 +19,17 @@ const t3Home = () => process.env.T3CODE_HOME ?? join(homedir(), ".t3")
 /** Where T3 keeps what `html_render` shows (`<id>.html`); `T3_ATTACHMENTS_DIR` overrides it. */
 export const t3AttachmentsDir = () => process.env.T3_ATTACHMENTS_DIR ?? join(t3Home(), "userdata", "attachments")
 
-const run = (cmd: string, args: ReadonlyArray<string>) =>
+const runT3 = (args: ReadonlyArray<string>) =>
   Effect.callback<string, DiscoverError>((resume) => {
-    execFile(cmd, [...args], { timeout: 30_000 }, (err, stdout, stderr) => {
+    execT3(args, { timeout: 30_000 }, (err, stdout, stderr) => {
       if (err) {
         const missing = (err as NodeJS.ErrnoException).code === "ENOENT"
         resume(
           Effect.fail(
             new DiscoverError({
               message: missing
-                ? `The \`${cmd}\` command is not on PATH.`
-                : `\`${cmd} ${args.join(" ")}\` failed: ${(stderr || err.message).trim().split("\n")[0]}`,
+                ? `The \`t3\` command is not on PATH.`
+                : `\`t3 ${args.join(" ")}\` failed: ${(stderr || err.message).trim().split("\n")[0]}`,
             }),
           ),
         )
@@ -77,7 +77,7 @@ export const findT3 = Effect.gen(function* () {
 const IssuedSession = Schema.Struct({ token: Schema.String, sessionId: Schema.String })
 
 /** The connector's own T3 session, issued through the local CLI so the user never copies a code. */
-export const issueSession = run("t3", [
+export const issueSession = runT3([
   "auth",
   "session",
   "issue",
@@ -122,8 +122,7 @@ export const exchangePairingCode = (t3Url: string, code: string) =>
       new DiscoverError({ message: `T3 rejected the pairing code (${e instanceof Error ? e.message : String(e)}).` }),
   })
 
-export const revokeSession = (sessionId: string) =>
-  run("t3", ["auth", "session", "revoke", sessionId]).pipe(Effect.asVoid)
+export const revokeSession = (sessionId: string) => runT3(["auth", "session", "revoke", sessionId]).pipe(Effect.asVoid)
 
 /** Fits the server's MachineName rule: 1–100 chars, no control characters. */
 export const machineName = (raw: string = process.env.NAWAH_MACHINE_NAME ?? hostname()) =>

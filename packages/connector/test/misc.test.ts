@@ -224,7 +224,7 @@ describe("finding T3", () => {
 })
 
 describe("service files", () => {
-  const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", path: "/usr/bin:/bin" }
+  const spec = { runtime: "/usr/bin/bun", script: "/opt/nawah/bin.ts", path: "/usr/bin:/bin" }
   it("systemd unit starts the connector, restarts it on failure, and not after exit 78 (revoked)", () => {
     const unit = systemdUnit(spec)
     expect(unit).toContain("ExecStart=/usr/bin/bun /opt/nawah/bin.ts start")
@@ -233,7 +233,7 @@ describe("service files", () => {
     expect(unit).not.toContain("Restart=always")
     expect(unit).toContain("WantedBy=default.target")
   })
-  const odd = { bun: "/Users/a b/bin/bun", script: "/opt/x & y/bin.ts", path: "/home/a b/bin:/opt/100%/bin" }
+  const odd = { runtime: "/Users/a b/bin/bun", script: "/opt/x & y/bin.ts", path: "/home/a b/bin:/opt/100%/bin" }
   it("systemd unit quotes a PATH and arguments with spaces and escapes %", () => {
     const unit = systemdUnit(odd)
     expect(unit).toContain('Environment="PATH=/home/a b/bin:/opt/100%%/bin"')

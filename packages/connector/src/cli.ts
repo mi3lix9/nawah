@@ -19,9 +19,8 @@ import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
 import { threadSendViaCli } from "./t3/threadSend.ts"
 import { T3Environment } from "./t3/schema.ts"
-import pkg from "../package.json" with { type: "json" }
-
-const VERSION = pkg.version
+import { stableScript } from "./stableScript.ts"
+import { version as VERSION } from "../package.json" with { type: "json" }
 
 export class CliError extends Schema.TaggedError<CliError>()("CliError", {
   message: Schema.String,
@@ -43,6 +42,9 @@ const requireConfig = Effect.suspend(() => loadConfig()).pipe(
   ),
 )
 
+/** Where T3 is: `T3_URL` when set, else where `connect` found it. */
+const t3UrlOf = (config: ConnectorConfig) => process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
+
 /** The T3 version for `connector.hello`; "unknown" while T3 is down, so Nawah still sees the machine. */
 const t3VersionOf = (url: string) =>
   Effect.tryPromise(async () => {
@@ -63,7 +65,7 @@ const revokeOrTell = (revoke: typeof revokeSession, id: string) =>
  * without the user installing anything. Never stops the connector: Bots still answer without it.
  * Answers the name when T3 has it, else null.
  */
-export const registerMcpServer = (name: string, spec: { bun: string; script: string; configPath?: string }) =>
+export const registerMcpServer = (name: string, spec: { runtime: string; script: string; configPath?: string }) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
     return yield* Effect.gen(function* () {
@@ -98,11 +100,20 @@ export const turnOnT3Hiding = Effect.gen(function* () {
   )
 })
 
+/** The path T3 and the service get for this script (`stableScript`). */
+const scriptToKeep = Effect.tryPromise({
+  try: () => stableScript(),
+  catch: (e) =>
+    new CliError({
+      message: `Cannot keep a copy of the connector beside its config: ${e instanceof Error ? e.message : String(e)}`,
+    }),
+})
+
 /** `revoke` is injectable so tests do not need the `t3` CLI. */
 export const startLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
     const config = yield* requireConfig
-    const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
+    const t3Url = t3UrlOf(config)
     const t3Version = yield* t3VersionOf(t3Url)
     yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
     const end = yield* Effect.gen(function* () {
@@ -110,8 +121,9 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
       // Not saved: the next start makes another one, and removes this one.
       if (config.mcpServer === undefined) yield* saveConfig({ ...config, mcpServer: name }).pipe(Effect.ignore)
       const mcpServer = yield* registerMcpServer(name, {
-        bun: process.execPath,
-        script: process.argv[1] ?? "nawah-connector",
+        runtime: process.execPath,
+        // Without the copy this run still works; only a later cleanup of npx's folder would break it.
+        script: yield* scriptToKeep.pipe(Effect.orElseSucceed(() => process.argv[1] ?? "nawah-connector")),
         ...(process.env.NAWAH_CONNECTOR_CONFIG ? { configPath: defaultConfigPath() } : {}),
       })
       if (config.t3HidingOn !== true && tagsThreads(t3Version) && (yield* turnOnT3Hiding))
@@ -246,7 +258,7 @@ const status = Command.make("status", {}, () =>
     const config = yield* loadConfig()
     if (Option.isNone(config))
       return yield* Console.log("Not linked. Run `nawah-connector connect <nawah-url> <code>`.")
-    const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.value.t3Url
+    const t3Url = t3UrlOf(config.value)
     const version = yield* t3VersionOf(t3Url)
     const ticket = yield* Effect.tryPromise(() =>
       fetch(`${t3Url}/api/auth/websocket-ticket/rpc`, {
@@ -269,9 +281,13 @@ const status = Command.make("status", {}, () =>
 const installService = Command.make("install-service", {}, () =>
   Effect.gen(function* () {
     yield* requireConfig
+    if (process.platform !== "darwin" && process.platform !== "linux")
+      return yield* new CliError({
+        message: "install-service works on Linux and macOS only. Here, run `start` yourself and leave it open.",
+      })
     const spec = {
-      bun: process.execPath,
-      script: process.argv[1] ?? "nawah-connector",
+      runtime: process.execPath,
+      script: yield* scriptToKeep,
       path: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
     }
     if (process.platform === "darwin") {

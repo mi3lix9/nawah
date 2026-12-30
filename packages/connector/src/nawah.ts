@@ -15,7 +15,7 @@ import {
   ConnectorRpcs,
 } from "@nawah/contracts"
 import { backoff } from "./backoff.ts"
-import { layerBunWebSocketConstructor } from "./bunSocket.ts"
+import { layerWebSocketWithHeaders } from "./headerSocket.ts"
 import { makeRunner, type Turns } from "./runner.ts"
 import { T3Client } from "./t3/T3Client.ts"
 
@@ -67,7 +67,7 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
               headers: { Authorization: `Bearer ${info.connectorToken}` },
             }),
           ),
-          Layer.provide(layerBunWebSocketConstructor),
+          Layer.provide(layerWebSocketWithHeaders),
           Layer.provide(RpcSerialization.layerJson),
         ),
       )

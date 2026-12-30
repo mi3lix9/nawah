@@ -119,13 +119,13 @@ describe("registerMcpServer", () => {
     return { state, layer }
   })
 
-  const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", configPath: "/x/c.json" }
+  const spec = { runtime: "/usr/bin/bun", script: "/opt/nawah/bin.ts", configPath: "/x/c.json" }
   const entry = (script: string, env: Array<object> = [{ name: "NAWAH_CONNECTOR_CONFIG", value: "/x/c.json" }]) => ({
     enabled: true,
     transport: { type: "stdio", command: "/usr/bin/bun", args: [script, "mcp"], env },
   })
 
-  it.live("adds the connector's own bun and script, run as `mcp`, under this computer's name for it", () =>
+  it.live("adds the connector's own runtime and script, run as `mcp`, under this computer's name for it", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { state, layer } = yield* harness()
@@ -160,7 +160,7 @@ describe("registerMcpServer", () => {
         const { state, layer } = yield* harness()
         const own = { enabled: true, transport: { type: "stdio", command: "node", args: ["server.js"], env: [] } }
         state.mcpServers.nawah = own
-        yield* registerMcpServer("nawah_1", { bun: spec.bun, script: spec.script }).pipe(Effect.provide(layer))
+        yield* registerMcpServer("nawah_1", { runtime: spec.runtime, script: spec.script }).pipe(Effect.provide(layer))
         expect(state.mcpServers.nawah).toEqual(own)
       }),
     ),

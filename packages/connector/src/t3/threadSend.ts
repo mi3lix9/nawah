@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process"
 import { Effect, Schema } from "effect"
+import { execT3 } from "./t3Cli.ts"
 
 /** The `t3` CLI is missing, or too old to have `t3 thread send`: the connector sends on its socket instead. */
 export class ThreadSendUnavailable extends Schema.TaggedError<ThreadSendUnavailable>()("ThreadSendUnavailable", {
@@ -47,8 +47,7 @@ export const readSent = (stdout: string): Effect.Effect<string, ThreadSendFailed
  */
 export const threadSendViaCli: ThreadSend = (threadId, text) =>
   Effect.callback<string, ThreadSendUnavailable | ThreadSendFailed>((resume) => {
-    const child = execFile(
-      "t3",
+    const child = execT3(
       ["thread", "send", "--json", threadId, "-"],
       { timeout: 60_000, maxBuffer: 1024 * 1024 },
       (err, stdout, stderr) => {
@@ -66,6 +65,6 @@ export const threadSendViaCli: ThreadSend = (threadId, text) =>
         resume(Effect.fail(new ThreadSendFailed({ message: `T3 refused the message: ${why}` })))
       },
     )
-    child.stdin?.on("error", () => {})
-    child.stdin?.end(text)
+    child?.stdin?.on("error", () => {})
+    child?.stdin?.end(text)
   })

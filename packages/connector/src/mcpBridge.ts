@@ -259,14 +259,14 @@ export const oldMcpServers = (
   )
 
 /**
- * The entry `start` writes into T3's settings: T3 runs `<bun> <bin.ts> mcp` for each agent. A custom
+ * The entry `start` writes into T3's settings: T3 runs `<node or bun> <script> mcp` for each agent. A custom
  * config path travels along, so the bridge reads the same link as the connector that wrote it.
  */
-export const mcpServerEntry = (spec: { bun: string; script: string; configPath?: string }): T3McpServer => ({
+export const mcpServerEntry = (spec: { runtime: string; script: string; configPath?: string }): T3McpServer => ({
   enabled: true,
   transport: {
     type: "stdio",
-    command: spec.bun,
+    command: spec.runtime,
     args: [spec.script, "mcp"],
     env: spec.configPath === undefined ? [] : [{ name: CONFIG_ENV, value: spec.configPath }],
   },
