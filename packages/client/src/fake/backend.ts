@@ -7,6 +7,7 @@ import {
   ChatRpcs,
   Conflict,
   ConsentRpcs,
+  ReportRpcs,
   DEFAULT_PUSH_SETTINGS,
   Forbidden,
   Invalid,
@@ -514,6 +515,38 @@ export const fakeConsentHandlers = (db: FakeDb) =>
     }),
   )
 
+/** ReportRpcs over the same FakeDb: fake/reports.ts. */
+export const fakeReportHandlers = (db: FakeDb) => {
+  const r = db.reports
+  return ReportRpcs.toLayer(
+    ReportRpcs.of({
+      "reports.status": () => run(() => r.status()),
+      "reports.changes": () =>
+        Stream.callback<"changed">((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => r.listen(() => Queue.offerUnsafe(queue, "changed"))),
+            (off) => Effect.sync(off),
+          ),
+        ),
+      "reports.preview": ({ target }) => run(() => r.preview(target)),
+      "reports.send": ({ target, reason, note, earlier }) => run(() => r.send(target, reason, note, earlier)),
+      "reports.mine": () => run(() => r.mine()),
+      "reports.appeal": ({ decisionId, text }) => run(() => r.appeal(decisionId, text)),
+      "reports.list": ({ closed, offset }) => run(() => r.list(closed, offset)),
+      "reports.get": ({ id }) => run(() => r.get(id)),
+      "reports.decide": ({ id, ...what }) => run(() => r.decide(id, what)),
+      "reports.keep": ({ id, keep }) => run(() => r.keep(id, keep)),
+      "reports.answerAppeal": ({ decisionId, accept, reply }) => run(() => r.answerAppeal(decisionId, accept, reply)),
+      "reports.person": ({ personId }) => run(() => r.person(personId)),
+      "reports.sanction": ({ personId, action, days, reason }) => run(() => r.sanction(personId, action, days, reason)),
+      "reports.trusted": () => run(() => r.trusted()),
+      "reports.setTrusted": ({ personId, on }) => run(() => r.setTrusted(personId, on)),
+      "reports.inGroup": ({ groupId }) => run(() => r.inGroup(groupId)),
+      "reports.decideInGroup": ({ id, action, reason }) => run(() => r.decideInGroup(id, action, reason)),
+    }),
+  )
+}
+
 /** SummaryRpcs (specs/bot-summaries/SPEC.md) over the same FakeDb: fake/summaries.ts. */
 export const fakeSummaryHandlers = (db: FakeDb) => {
   const s = db.summaries
@@ -575,7 +608,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
     NawahClient,
     Effect.gen(function* () {
       const client = yield* RpcTest.makeClient(
-        NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs),
+        NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs, ReportRpcs),
         {
           flatten: true,
         },
@@ -588,6 +621,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             fakePushHandlers(db),
             fakeChatHandlers(db),
             fakeConsentHandlers(db),
+            fakeReportHandlers(db),
           ),
         ),
       )
@@ -610,14 +644,18 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           signedIn = true
           return Effect.succeed(as())
         })
-      /** Accounts that exist: an email that starts with ali, sami or out (who isn't in the workspace). Their password is
+      /** Accounts that exist: an email that starts with ali, sami, banned (who is) or out (who isn't in the workspace). Their password is
        *  anything that doesn't start with "wrong". */
-      const known = (email: string) => /^(ali|sami|out)/i.test(email.trim())
+      const known = (email: string) => /^(ali|sami|out|banned)/i.test(email.trim())
       const signIn: NawahClientShape["signIn"] = (input) =>
         Effect.suspend(() => {
           if (db.options.down) return silent
           if (!known(input.email) || /^wrong/i.test(input.password))
             return refuse("Wrong email or password", undefined, 401)
+          if (/^banned/i.test(input.email.trim()) && db.reports.ban) {
+            const ban = db.reports.ban
+            return Effect.fail(authFailed({ message: "banned", status: 403, ban }))
+          }
           const outside = db.serverRules.mode === "workspace" && /^out/i.test(input.email.trim())
           if (outside && !db.invites.has(input.inviteCode ?? ""))
             return refuse(
@@ -688,6 +726,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         policy: (page, lang) => answer(() => (db.options.policies ? policyDoc(page, db.options.policies, lang) : null)),
         emailCode: () => (db.options.down ? silent : Effect.void),
         resetPassword: ({ code }) => enter({ emailCode: code }, me),
+        appealBan: ({ text }) => (db.options.down ? silent : Effect.sync(() => db.reports.appealBan(text))),
         invitePreview: (code) =>
           answer(() => {
             const card = db.groupLife.card(code)
@@ -715,7 +754,7 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
-        call: db.trouble.through(guardSummaries(summariesOn, client as unknown as Call)),
+        call: db.trouble.through(guardSummaries(summariesOn, db.reports.guard(client as unknown as Call))),
         upload: (file, meta, onProgress) =>
           slowly(db.trouble, onProgress).pipe(
             Effect.andThen(Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError })),
@@ -745,6 +784,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
             ),
             Stream.merge(
               client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
+            Stream.merge(
+              client("reports.changes", undefined).pipe(Stream.map(() => ({ _tag: "ReportsChanged" }) as const)),
             ),
             Stream.merge(
               Stream.callback<LiveSignal>((queue) =>

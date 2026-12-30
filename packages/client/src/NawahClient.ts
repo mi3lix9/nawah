@@ -6,6 +6,8 @@ import {
   type ApiError,
   type ChatRpcs,
   type ConsentRpcs,
+  type ReportRpcs,
+  MyDecision,
   type EmailCodePurpose,
   type InviteCard,
   type LiveEvent,
@@ -28,7 +30,7 @@ import {
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
-/** Six groups (one would pass TypeScript's depth limit) on one socket. */
+/** Seven groups (one would pass TypeScript's depth limit) on one socket. */
 type Rpcs =
   | RpcGroup.Rpcs<typeof NawahRpcs>
   | RpcGroup.Rpcs<typeof AgentRpcs>
@@ -36,8 +38,12 @@ type Rpcs =
   | RpcGroup.Rpcs<typeof PushRpcs>
   | RpcGroup.Rpcs<typeof ChatRpcs>
   | RpcGroup.Rpcs<typeof ConsentRpcs>
+  | RpcGroup.Rpcs<typeof ReportRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`, `summaries.subscribe` through `summaries`. */
-export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes" | "summaries.subscribe">
+export type ApiTag = Exclude<
+  Rpcs["_tag"],
+  "events.subscribe" | "stickers.changes" | "summaries.subscribe" | "reports.changes"
+>
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
 export type ApiPayload<T extends ApiTag> = Rpc.PayloadConstructor<ByTag<T>>
 export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
@@ -74,6 +80,8 @@ export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", {
   message: Schema.String,
   field: Schema.optional(SignUpField),
   code: Schema.optional(AuthCode),
+  /** I am banned: why, and whether I can still appeal. */
+  ban: Schema.optional(MyDecision),
 }) {}
 
 /**
@@ -101,6 +109,8 @@ export type LiveSignal =
   | { readonly _tag: "Event"; readonly event: LiveEvent }
   /** `stickers.changes`: my Stickers tab may have changed, so load it again. Never from an older server. */
   | { readonly _tag: "StickersChanged" }
+  /** `reports.changes`: my status, a report I may read or a decision about me changed. Never from an older server. */
+  | { readonly _tag: "ReportsChanged" }
 
 /** One element of the summaries stream. `Subscribed`: it (re)started, so what changed before that has to be loaded. */
 export type SummarySignal = { readonly _tag: "Subscribed" } | { readonly _tag: "Event"; readonly event: SummaryEvent }
@@ -170,6 +180,12 @@ export interface NawahClientShape {
     readonly code: string
     readonly password: string
   }) => Effect.Effect<Person, AuthFailed>
+  /** The one appeal of a ban, by someone who can't sign in. Null: they aren't banned any more and can sign in. */
+  readonly appealBan: (input: {
+    readonly email: string
+    readonly password: string
+    readonly text: string
+  }) => Effect.Effect<MyDecision | null, AuthFailed>
   /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
   readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   /** The Channel an invite code opens, before sign-in; null when the invite doesn't work. */
@@ -222,6 +238,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     signUp: () => missing,
     emailCode: () => missing,
     resetPassword: () => missing,
+    appealBan: () => missing,
     invitePreview: () => missing,
     personInvitePreview: () => missing,
     channelInvitePreview: () => missing,

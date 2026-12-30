@@ -166,6 +166,7 @@ export const clientEn = {
   "auth.err.outside": "Your password is right, but you're not in here. Ask an admin for an invite link and paste it.",
   "auth.err.colleaguesOnly":
     "This invite is for people who are already in the company. Ask an admin for an invite link to the company.",
+  "auth.err.emailRefused": "This email can't be used to sign up here. Ask whoever runs the server.",
   "auth.err.details": "Something in the form isn't right. Check each field and try again.",
   "auth.err.agree": "To make an account here, agree to the Terms and Community Rules first.",
   "auth.err.policiesChanged": "This server's Terms changed. Read them again, then agree.",
@@ -648,6 +649,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "auth.err.inviteNeeded": "الدخول هنا برابط دعوة. اطلبه من شخص في الداخل.",
   "auth.err.outside": "كلمة مرورك صحيحة، لكنك لست عضوًا هنا. اطلب رابط دعوة من مشرف والصقه.",
   "auth.err.colleaguesOnly": "هذه الدعوة لمن هو في الشركة. اطلب من مشرف رابط دعوة إلى الشركة.",
+  "auth.err.emailRefused": "لا يمكن إنشاء حساب هنا بهذا البريد. اسأل من يدير الخادم.",
   "auth.err.details": "في النموذج خطأ ما. راجع كل خانة وحاول مجددًا.",
   "auth.err.agree": "لإنشاء حساب هنا، وافق أولًا على الشروط وقواعد المجتمع.",
   "auth.err.policiesChanged": "تغيّرت شروط هذا الخادم. اقرأها مجددًا ثم وافق.",

@@ -1,10 +1,11 @@
 // Why signing in, signing up or joining failed, in the app's language and with what to do about it. The server writes
 // its refusals in English and sends no code, so they are known by their text; one this app doesn't know keeps the
 // server's words in English and becomes a plain sentence about its field in Arabic.
-import { FAILURES, type InviteEnd } from "@nawah/contracts"
+import { FAILURES, type InviteEnd, type MyDecision } from "@nawah/contracts"
 import { locale } from "@nawah/ui/i18n"
 import { type AuthCode, AuthFailed, type SignUpField } from "./NawahClient.ts"
 import { type clientEn, tClient } from "./messages.ts"
+import { tReport } from "./reportWords.ts"
 
 type Key = keyof typeof clientEn
 
@@ -41,6 +42,7 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   ],
   "This server's Terms changed. Read them again, then agree.": ["auth.err.policiesChanged", "policies-changed"],
   "Invalid sign-up details": ["auth.err.details"],
+  "This email can't be used to sign up here.": ["auth.err.emailRefused"],
   [FAILURES["against-rules"]]: ["auth.err.againstRules"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],
@@ -79,11 +81,13 @@ export const authFailed = (o: {
   readonly message: string | null
   readonly status: number
   readonly field?: SignUpField | undefined
+  readonly ban?: MyDecision | undefined
 }): AuthFailed => {
   const message = o.message ?? (o.status === 401 ? "Wrong email or password" : null)
   const code = message !== null && Object.hasOwn(KNOWN, message) ? KNOWN[message]![1] : undefined
   return new AuthFailed({
-    message: authWords(message, o.field),
+    message: o.ban ? tReport("report.bannedTitle") : authWords(message, o.field),
+    ...(o.ban ? { ban: o.ban } : {}),
     ...(o.field ? { field: o.field } : {}),
     ...(code ? { code } : {}),
   })

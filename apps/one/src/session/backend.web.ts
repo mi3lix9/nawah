@@ -4,6 +4,7 @@
 // (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
 // `&pick` (the app lets me choose the server, as on a phone).
 // `&policies` (it says who runs it), `&policies={"country":null}` (any of `PolicyFacts`), `&mustagree` (I have yet to agree).
+// `&reports=none|empty|suspended`: nobody answers them, none yet, or my own account is suspended. Signing in as banned@… shows a ban.
 // `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
@@ -67,6 +68,7 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
             ? { policies: { ...m.examplePolicies, ...(JSON.parse(query.get("policies") || "{}") as object) } }
             : {}),
           mustAgree: query.has("mustagree"),
+          ...(query.has("reports") ? { reports: query.get("reports") as "none" } : {}),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // Somebody I don't know asks to chat.

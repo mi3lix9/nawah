@@ -400,6 +400,8 @@ export const forgetMessage = (store: Store, message: Pick<Message, "id" | "conve
         { ...f, pins: f.pins.filter((x) => x.message.id !== message.id) },
       ]),
     ),
+    // A Post I reported, or that a report hides.
+    feed: Object.fromEntries(Object.entries(store.feed).map(([key, posts]) => [key, others(posts)])),
     // An approval or a Bot request still waits for my answer.
     inbox: store.inbox.filter((i) => i.messageId !== message.id || (i.kind !== "mention" && i.kind !== "reply")),
     home: store.home.map((row) =>
