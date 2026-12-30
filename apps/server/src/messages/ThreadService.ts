@@ -15,6 +15,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { signalGroupEvent } from "../automations/signal.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { dropMessageFiles } from "../media/trash.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { dedupe, now } from "../util.ts"
@@ -219,6 +220,9 @@ export class ThreadService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
+              // First, as a send does: no reply with a file lands until the commit.
+              yield* sql`SELECT 1 FROM conversations WHERE id = ${row.conversationId} FOR UPDATE`
+              yield* dropMessageFiles(sql`m.thread_root_id = ${rootId}`)
               // The replies' pins go with them (message_pins cascades from messages).
               // The replies' text must not live on in anyone's Inbox either. Reactions and thread_reads cascade.
               yield* sql`DELETE FROM inbox_items WHERE message_id IN (SELECT id FROM messages WHERE thread_root_id = ${rootId})`
@@ -235,7 +239,7 @@ export class ThreadService extends Context.Service<
                 WHERE id = ${rootId}`
             }),
           )
-          .pipe(Effect.orDie)
+          .pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql))
         const conversationId = row.conversationId as ConversationId
         const channelId = yield* channelOfConversation(sql, conversationId).pipe(Effect.orDie)
         const readers = channelId

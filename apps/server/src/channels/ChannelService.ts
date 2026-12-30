@@ -37,6 +37,7 @@ import { SqlClient, type SqlError } from "effect/sql"
 import { lockBots, requireEverywhere } from "../bots/kinds.ts"
 import { channelsOff, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { eraseConversation } from "../conversations/erase.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupEvents } from "../groups/GroupEvents.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
@@ -451,9 +452,11 @@ export class ChannelService extends Context.Service<
           const [ch] = yield* sql<{
             conversationId: string
           }>`SELECT conversation_id FROM channels WHERE id = ${channelId}`.pipe(Effect.orDie)
-          // The conversation takes the channel, its members, links and every message with it.
-          yield* sql`DELETE FROM conversations WHERE id = ${ch!.conversationId}`.pipe(Effect.orDie)
-          yield* store.remove(photoKey(channelId))
+          // The conversation takes the channel, its members, links and every message with it. The photo last: when the
+          // store fails, the channel is still there to delete again.
+          yield* sql
+            .withTransaction(Effect.andThen(eraseConversation(ch!.conversationId), store.remove(photoKey(channelId))))
+            .pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql))
           yield* events.publish(
             audience.people.map((p) => p.person),
             { _tag: "ChannelRemoved", channelId },

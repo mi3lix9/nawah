@@ -1,6 +1,10 @@
 import { Invalid, MAX_PHOTO_BYTES, type Photo, type PhotoContentType } from "@nawah/contracts"
+import { cleanPhoto } from "@nawah/templates"
 import { Buffer } from "node:buffer"
 import { Context, Effect, Layer } from "effect"
+
+/** Where an account's photo is in the PhotoStore. */
+export const accountPhotoKey = (id: string) => `accounts/${id}`
 
 /** The type a photo's first bytes announce, or null if they announce none we accept. */
 export const photoType = (b: Uint8Array): PhotoContentType | null => {
@@ -78,7 +82,8 @@ export const photoBytes = (store: { readonly enabled: boolean }, photo: Photo, n
     // The announced type must match the bytes: the client's word isn't enough.
     if (photoType(bytes) !== photo.contentType)
       return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
-    return bytes
+    // Without where and when it was taken. One this can't read is kept as it came, like an upload.
+    return cleanPhoto(bytes, "look")?.bytes ?? bytes
   })
 
 /** A stored photo as the client gets it, or null when there is none (or it isn't an image we accept). */

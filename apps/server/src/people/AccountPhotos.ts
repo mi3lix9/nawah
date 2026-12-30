@@ -14,12 +14,9 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
 import { Privacy } from "../permissions/Privacy.ts"
-import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
+import { accountPhotoKey, PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
 import { PeopleService } from "./PeopleService.ts"
-
-/** Where an account's photo is in the PhotoStore. */
-export const accountPhotoKey = (id: string) => `accounts/${id}`
 
 /** Photos of people and Bots: the image is in the PhotoStore, `accounts.photo_updated_at` is its cache key. */
 export class AccountPhotos extends Context.Service<

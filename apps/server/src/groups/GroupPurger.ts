@@ -3,8 +3,9 @@ import { Effect } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { everyHour } from "../conversations/ReceiptPruner.ts"
-import { trashUnusedMedia } from "../media/trash.ts"
+import { eraseConversation } from "../conversations/erase.ts"
 import { emptyTrash } from "../messages/MessagePruner.ts"
+import { eraseStories } from "../stories/StoryPruner.ts"
 import { now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { photoKey } from "./GroupService.ts"
@@ -40,16 +41,8 @@ export const purgeGroup = Effect.fn("purgeGroup")(function* (groupId: GroupId, c
       groupId,
       cutoff,
       Effect.gen(function* () {
-        const media = yield* sql<{ mediaId: string }>`
-          SELECT DISTINCT mm.media_id FROM message_media mm JOIN messages m ON m.id = mm.message_id
-          WHERE m.conversation_id = ${room.conversationId}`
-        yield* sql`DELETE FROM inbox_items WHERE conversation_id = ${room.conversationId}`
-        yield* sql`
-          DELETE FROM email_outbox WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ${room.conversationId})`
         yield* sql`DELETE FROM rooms WHERE id = ${room.id}`
-        // Messages, receipts, Bot turns, Approvals and threads go with it.
-        yield* sql`DELETE FROM conversations WHERE id = ${room.conversationId}`
-        yield* trashUnusedMedia(media.map((m) => m.mediaId))
+        yield* eraseConversation(room.conversationId)
       }),
     )
     if (!done) return false
@@ -61,9 +54,7 @@ export const purgeGroup = Effect.fn("purgeGroup")(function* (groupId: GroupId, c
     Effect.gen(function* () {
       yield* sql`DELETE FROM inbox_items WHERE group_id = ${groupId}`
       yield* sql`DELETE FROM bot_grants WHERE subject_kind = 'group' AND subject_id = ${groupId}`
-      const stories = yield* sql<{ mediaId: string | null }>`
-        DELETE FROM stories WHERE owner_kind = 'group' AND owner_id = ${groupId} RETURNING media_id`
-      yield* trashUnusedMedia(stories.flatMap((s) => (s.mediaId === null ? [] : [s.mediaId])))
+      yield* eraseStories(sql`s.owner_kind = 'group' AND s.owner_id = ${groupId}`)
       // Before the row: if the store fails, the next round finds the Group again.
       yield* store.remove(photoKey(groupId))
       // Roles, Sections, invites, bans, Connections, links, settings and the parked rows go with it. Its sticker packs

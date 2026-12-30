@@ -23,6 +23,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient, type Statement } from "effect/sql"
 import { OwnerSettingsRef, storiesOff } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { holdMedia } from "../media/trash.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { type MediaRow, MEDIA_COLUMNS } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
@@ -48,7 +49,7 @@ export interface PostStory {
  * Stories: posting, who sees what, views and reactions, replies (a message in the 1:1 Chat), the profile and the
  * archive, and the person's story settings. Visibility is one SQL predicate (`storyVisible`) shared with the media
  * route and with `Message.story`, so every reader agrees. Nothing expires by a job: a story is alive while
- * `expires_at > now` and it isn't deleted.
+ * `expires_at > now` and it isn't deleted. `StoryPruner` erases it later.
  */
 export class StoryService extends Context.Service<
   StoryService,
@@ -415,14 +416,23 @@ export class StoryService extends Context.Service<
           return yield* new Invalid({ message: `At most ${MAX_ACTIVE_STORIES} active stories` })
         const id = newId("st")
         const content = input.content
-        const [row] = yield* sql<StoryRow>`
+        const insert = sql<StoryRow>`
           INSERT INTO stories AS s (id, owner_kind, owner_id, author_id, content_kind, media_id, text, background, caption,
                                     audience, close_friends, created_at, expires_at, keep_on_profile, allow_saving)
           VALUES (${id}, ${ownerKind}, ${ownerId}, ${me}, ${content._tag}, ${content._tag === "media" ? content.mediaId : null},
                   ${content._tag === "text" ? content.text : null}, ${content._tag === "text" ? content.background : null},
                   ${input.caption}, ${audience === null ? null : JSON.stringify(audience)}::jsonb, ${audience?._tag === "closeFriends"},
                   ${t}, ${t + input.hours * HOUR_MS}, ${input.keepOnProfile}, ${input.allowSaving})
-          RETURNING ${sql.unsafe(STORY_COLUMNS)}`.pipe(Effect.orDie)
+          RETURNING ${sql.unsafe(STORY_COLUMNS)}`
+        const [row] = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const gone = yield* holdMedia(content._tag === "media" ? [content.mediaId] : [])
+              if (gone !== null) return yield* new NotFound({ what: "media", id: gone })
+              return yield* insert
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die), Effect.provideService(SqlClient.SqlClient, sql))
         yield* publishUpsert(row!)
         return yield* one(me, row!)
       })
@@ -447,8 +457,10 @@ export class StoryService extends Context.Service<
         const [updated] = yield* sql<StoryRow>`
           UPDATE stories s SET keep_on_profile = ${keepIt} WHERE s.id = ${storyId}
           RETURNING ${sql.unsafe(STORY_COLUMNS)}`.pipe(Effect.orDie)
-        yield* publishUpsert(updated ?? row)
-        return yield* one(me, updated ?? row)
+        // Erased a moment ago (`StoryPruner`).
+        if (!updated) return yield* new NotFound({ what: "story", id: storyId })
+        yield* publishUpsert(updated)
+        return yield* one(me, updated)
       })
 
       /** Records the view; true when it is the first. */

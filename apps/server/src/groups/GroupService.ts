@@ -34,6 +34,7 @@ import { AuthService } from "../auth/AuthService.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { activeMute, ConversationService } from "../conversations/ConversationService.ts"
+import { eraseConversation } from "../conversations/erase.ts"
 import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { lockBots, requireEverywhere, sendHome } from "../bots/kinds.ts"
@@ -784,14 +785,12 @@ export class GroupService extends Context.Service<
               const gone = yield* sql`DELETE FROM rooms WHERE id = ${roomId} RETURNING id`
               if (gone.length === 0) return false
               if (n <= 1) return yield* new Invalid({ message: "A Group needs at least one room" })
-              // Messages, participants, receipts, bot turns and threads cascade from the conversation.
               yield* sql`DELETE FROM group_overwrites WHERE scope_kind = 'room' AND scope_id = ${roomId}`
-              yield* sql`DELETE FROM inbox_items WHERE conversation_id = ${room.conversationId}`
-              yield* sql`DELETE FROM conversations WHERE id = ${room.conversationId}`
+              yield* eraseConversation(room.conversationId)
               return true
             }),
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die))
+          .pipe(Effect.catchTag("SqlError", Effect.die), Effect.provideService(SqlClient.SqlClient, sql))
         if (!deleted) return yield* new NotFound({ what: "room", id: roomId })
         yield* publishChange(groupId)
       })

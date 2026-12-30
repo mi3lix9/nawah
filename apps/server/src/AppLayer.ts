@@ -49,6 +49,7 @@ import { LinkPreviews } from "./links/LinkPreviews.ts"
 import { PageMetas } from "./links/PageMetas.ts"
 import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
+import { MediaSweeper } from "./media/MediaSweeper.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessagePruner } from "./messages/MessagePruner.ts"
@@ -78,6 +79,7 @@ import { type PushKeys, PushKeysRef, PUSH_OFF } from "./push/settings.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StickerService } from "./stickers/StickerService.ts"
+import { StoryPruner } from "./stories/StoryPruner.ts"
 import { StoryService } from "./stories/StoryService.ts"
 import { NowLines } from "./summaries/NowLines.ts"
 import { PrivateMessages } from "./summaries/PrivateMessages.ts"
@@ -266,6 +268,8 @@ export const makeAppLayer = <E, R>(
     MessagePruner,
     SearchIndexes,
     GroupPurger,
+    StoryPruner,
+    MediaSweeper,
     StatusRulesSweeper,
     AutomationScheduler,
     TemplateGalleryReader,

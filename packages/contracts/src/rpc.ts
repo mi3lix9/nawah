@@ -1471,7 +1471,7 @@ export class NawahRpcs extends RpcGroup.make(
     { owner: StoryOwner, offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
     Schema.Array(Story),
   ),
-  /** My own expired stories, kept or not (the archive), newest first. */
+  /** My own expired stories (the archive), newest first: those of the last 30 days, and the kept ones. */
   rpc(
     "stories.archive",
     { offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },

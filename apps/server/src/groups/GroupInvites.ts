@@ -11,7 +11,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { PeopleService } from "../people/PeopleService.ts"
-import { accountPhotoKey } from "../people/AccountPhotos.ts"
+import { accountPhotoKey } from "./PhotoStore.ts"
 import { GroupPermissions, requireFlag } from "../permissions/GroupPermissions.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { dedupe, now } from "../util.ts"
