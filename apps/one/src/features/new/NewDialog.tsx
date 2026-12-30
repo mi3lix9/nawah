@@ -145,7 +145,7 @@ const startsOf = (store: Store, invite: () => void) => {
     store.myServer.canCreateGroups
       ? {
           label: t("newGroup"),
-          sub: t("newp.group"),
+          sub: t(isWorkspace(store) ? "newp.groupCompany" : "newp.group"),
           icon: "users" as const,
           go: () => {
             close()

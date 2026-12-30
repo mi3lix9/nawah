@@ -1,6 +1,14 @@
 // Navigation: the address on screen, going places, Back, and what a route shows. URLs are in ./route.ts, the rule for
 // Back in ./trail.ts. Everything here goes through the router, so the browser's Back and a link always agree with it.
-import { homeGroupId, homeRoom, orderedRooms, sameId, type Store } from "@nawah/client"
+import {
+  groupOfConversation,
+  homeRoom,
+  isHomeGroup,
+  isWorkspace,
+  orderedRooms,
+  sameId,
+  type Store,
+} from "@nawah/client"
 import { router, useActiveParams, usePathname } from "one"
 import { useMemo } from "react"
 import {
@@ -16,7 +24,16 @@ import {
   sideOf,
   withSide,
 } from "./route.ts"
-import { beforeGroupSettings, beforeInDetails, type Move, nextTrail, parentOf, stepsBack } from "./trail.ts"
+import {
+  beforeGroupSettings,
+  beforeInDetails,
+  groupRoot,
+  type InCompany,
+  type Move,
+  nextTrail,
+  parentOf,
+  stepsBack,
+} from "./trail.ts"
 import { getUi, setUi } from "./ui.ts"
 
 export * from "./route.ts"
@@ -40,8 +57,9 @@ export interface Here {
   readonly side: Side | null
   /** The route's Group lists its Rooms on a screen of its own (`parentOf`). */
   readonly rooms: boolean
+  readonly company: InCompany
 }
-let here: Here = { path: homeHref, route: { _tag: "Home" }, side: null, rooms: false }
+let here: Here = { path: homeHref, route: { _tag: "Home" }, side: null, rooms: false, company: null }
 let trail: ReadonlyArray<string> = []
 let move: Move = "push"
 
@@ -83,8 +101,9 @@ export const goHome = () => void replace(homeHref)
 /** Where Back leads from here; null where the app starts. */
 export const parentHref = () =>
   here.route._tag === "GroupSettings" && here.route.page === null
-    ? beforeGroupSettings(trail, here.route.groupId)
-    : (beforeInDetails(trail, here.side, here.path) ?? parentOf(here.route, here.side, here.path, here.rooms))
+    ? beforeGroupSettings(trail, here.route.groupId, here.company?.mine)
+    : (beforeInDetails(trail, here.side, here.path) ??
+      parentOf(here.route, here.side, here.path, here.rooms, here.company))
 
 /** The side pane on screen was opened from the chat's details, and Back leads there. */
 export const useInDetails = () => {
@@ -117,21 +136,21 @@ export const leavePane = () => {
       : here.route._tag === "SettingsPage"
         ? settingsHref()
         : here.route._tag === "GroupSettings"
-          ? groupHref(here.route.groupId)
+          ? groupRoot(here.route.groupId, here.company?.mine === true)
           : parentHref()
   if (to !== null) goBackTo(to)
 }
 /** The Settings list, from one of its pages. */
 export const goToSettings = () => goBackTo(settingsHref())
 /** Out of the page on screen, whatever stands beside it: it is no longer mine. */
-export const quitPage = () => goBackTo(parentOf(here.route, null, here.path, here.rooms) ?? homeHref)
+export const quitPage = () => goBackTo(parentOf(here.route, null, here.path, here.rooms, here.company) ?? homeHref)
 /** Group settings, or one of its pages. A sheet that led here closes. */
 export const openGroupSettings = (groupId: string, page?: GroupPage, id?: string, part?: ScopePart) => {
   setUi({ sheet: null })
   return void navigate(groupSettingsHref(groupId, page, id, part))
 }
 /** From any page of Group settings to where it was opened. */
-export const leaveGroupSettings = (groupId: string) => goBackTo(beforeGroupSettings(trail, groupId))
+export const leaveGroupSettings = (groupId: string) => goBackTo(beforeGroupSettings(trail, groupId, here.company?.mine))
 /** Closes an open Group: all chats. */
 export const backToChats = () => goBackTo(homeHref)
 
@@ -145,18 +164,18 @@ export const openThread = (rootId: string | null) =>
   rootId === null ? closeSide() : openSide({ _tag: "thread", rootId, pins: false })
 
 /** The conversation whose messages are on screen, if any. A Group with several Rooms shows its first Room beside the
- *  list, and its Rooms alone with one pane (`single`). A company server's Home shows its last Room, or the first;
- *  with one pane Home and the Group are both the list. */
+ *  list, and its Rooms alone with one pane (`single`). A workspace's company tab shows its last Room, or the first;
+ *  with one pane that tab and its main Group are both the list. */
 export const openConversationId = (route: AppRoute, store: Store, single: boolean): string | null => {
   switch (route._tag) {
     case "Conversation":
       return route.conversationId
     case "Room":
       return store.groups[route.groupId]?.rooms.find((r) => r.room.id === route.roomId)?.room.conversationId ?? null
-    case "Home":
+    case "Company":
       return single ? null : (homeRoom(store, getUi().lastRoomId)?.room.conversationId ?? null)
     case "Group": {
-      if (single && homeGroupId(store) === route.groupId) return null
+      if (single && isHomeGroup(store, route.groupId)) return null
       const view = store.groups[route.groupId]
       if (!view) return singleRoomOf(store, route.groupId)
       const rooms = orderedRooms(view)
@@ -175,6 +194,17 @@ const singleRoomOf = (store: Store, groupId: string): string | null => {
 
 /** The Group a route is in. */
 export const groupOf = (route: AppRoute): string | null => ("groupId" in route ? route.groupId : null)
+
+/** Where this address is on a workspace: a Room of the main Group, however it is opened, is the company tab's. */
+export const inCompany = (route: AppRoute, store: Store): InCompany => {
+  if (!isWorkspace(store)) return null
+  const groupId =
+    route._tag === "Conversation"
+      ? (store.conversations[route.conversationId]?.conversation.groupId ??
+        groupOfConversation(store, route.conversationId)?.view.group.id)
+      : groupOf(route)
+  return { mine: route._tag === "Company" || (groupId != null && isHomeGroup(store, groupId)) }
+}
 
 /** Whether a Group lists several Rooms (a linked channel is one more). Not loaded yet: what its row in the list says. */
 export const hasRooms = (store: Store, groupId: string): boolean => {

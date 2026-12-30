@@ -1,6 +1,7 @@
-// What a company server's list has that no other has: the company and its menu at the top, and its Rooms on the strip.
-// The list itself is everyone's (./HomeList.tsx).
+// The company of a workspace: its logo, its name with its menu at the top of its tab, and its Rooms on the strip. The
+// tab's list is ./CompanyList.tsx.
 import { can, type GroupView, orderedRooms } from "@nawah/client"
+import type { Group } from "@nawah/contracts"
 import { Link } from "one"
 import { useState } from "react"
 import { useLayout, useMobile } from "../../app/layout.ts"
@@ -13,8 +14,8 @@ import { cn, Icon, Menu, type MenuItem, Tooltip } from "../../ui/index.ts"
 import { RoomGlyph } from "../group/RoomIcon.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 
-/** The server's logo, or the Group's photo without one (or when it doesn't load). */
-const CompanyLogo = ({ view, size }: { view: GroupView; size: number }) => {
+/** The server's logo, or the main Group's photo without one (or when it doesn't load). */
+export const CompanyLogo = ({ group, size }: { group: Group | null; size: number }) => {
   const { logoUrl } = useSessionState().store.server.rules
   const [broken, setBroken] = useState(false)
   return logoUrl && !broken ? (
@@ -27,8 +28,10 @@ const CompanyLogo = ({ view, size }: { view: GroupView; size: number }) => {
       style={{ width: size, height: size }}
       onError={() => setBroken(true)}
     />
+  ) : group ? (
+    <GroupAvatar group={group} size={size} />
   ) : (
-    <GroupAvatar group={view.group} size={size} />
+    <Icon name="home" size={size} />
   )
 }
 
@@ -63,7 +66,7 @@ export const Company = ({ view }: { view: GroupView }) => {
         >
           {/* A Group without a photo shows its initials: not part of its name. */}
           <span aria-hidden="true" className="flex shrink-0">
-            <CompanyLogo view={view} size={mobile ? 36 : 28} />
+            <CompanyLogo group={view.group} size={mobile ? 36 : 28} />
           </span>
           <span dir="auto" className="truncate">
             {view.group.name}
@@ -77,9 +80,9 @@ export const Company = ({ view }: { view: GroupView }) => {
   )
 }
 
-/** The closed sidebar's rooms: each room's icon on a tile, shaped like the chat photos under them. */
+/** The closed sidebar's rooms: each room's icon on a tile, shaped like the chat photos of the other tab. */
 export const RailRooms = ({ view, open }: { view: GroupView; open: string | null }) => (
-  <ul className="flex flex-col gap-1 border-b border-rule pb-2" style={{ width: STRIP }}>
+  <ul className="flex flex-col gap-1 pb-2" style={{ width: STRIP }}>
     {orderedRooms(view).map((r) => {
       const href = roomHref(view.group.id, r.room.id)
       return (

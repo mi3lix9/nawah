@@ -23,6 +23,8 @@ export const SETTINGS_PAGES = [
   "devices",
   "bots",
   "server",
+  /** A workspace's Groups besides its main one, for its admins. */
+  "company-groups",
   /** What the server's owner set, read only. */
   "server-settings",
   "about",
@@ -103,6 +105,8 @@ export type ScopePart = "access" | "can"
 
 export type AppRoute =
   | { readonly _tag: "Home" }
+  /** The company tab of a workspace: its main Group's Rooms. */
+  | { readonly _tag: "Company" }
   | { readonly _tag: "Conversation"; readonly conversationId: string }
   | { readonly _tag: "Group"; readonly groupId: string }
   | { readonly _tag: "Room"; readonly groupId: string; readonly roomId: string }
@@ -154,6 +158,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
   if (a === "g" && b && c === "ch" && d && p.length === 4) return { _tag: "GroupChannel", groupId: b, channelId: d }
   if (a === "g" && b && c === "settings" && p.length <= 6) return groupSettings(b, p.slice(3))
+  if (a === "company" && p.length === 1) return { _tag: "Company" }
   if (a === "feed" && p.length === 1) return { _tag: "Feed" }
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
@@ -226,6 +231,7 @@ export const withSide = (path: string, side: Side | null) =>
 
 const seg = encodeURIComponent
 export const homeHref = "/"
+export const companyHref = "/company"
 export const conversationHref = (conversationId: string) => `/c/${seg(conversationId)}`
 export const groupHref = (groupId: string) => `/g/${seg(groupId)}`
 export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}/r/${seg(roomId)}`

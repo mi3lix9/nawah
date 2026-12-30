@@ -4,7 +4,7 @@ import {
   can,
   type GroupView,
   isCapped,
-  isWorkspace,
+  isHomeGroup,
   keepMembers,
   knownMembers,
   mayJoin,
@@ -44,8 +44,8 @@ export const InviteSheet = ({
   const { store } = useSessionState()
   const toast = useToast()
   const invites = can(view.myPermissions, "CreateInvites")
-  // Everyone on a company's server is in its Group: new people come with a link.
-  const first: Page = asked ?? (!invites ? "bots" : isWorkspace(store) ? "link" : "people")
+  // Everyone in a company is in its main Group: new people come with a link.
+  const first: Page = asked ?? (!invites ? "bots" : isHomeGroup(store, view.group.id) ? "link" : "people")
   const [page, setPage] = useState<Page>(first)
   const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
   /** Who can only join with a link. */

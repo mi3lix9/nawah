@@ -82,3 +82,22 @@ test("what a chat's details opened leads back to them, wherever the trail is; th
   expect(beforeInDetails(["/c/2?side=members", `${chat}?side=media`], media, chat)).toBe(null)
   expect(beforeInDetails([chat, details], { _tag: "members" }, chat)).toBe(null)
 })
+
+test("in a workspace Back leads to the tab a thing belongs to", () => {
+  const to = (path: string, mine: boolean, rooms = false) => parentOf(parseRoute(path), null, path, rooms, { mine })
+  // The company tab is the first; both lists are where the app starts.
+  expect(to("/company", true)).toBe(null)
+  expect(to("/", false)).toBe(null)
+  expect(to("/g/g_team/r/r_1", true)).toBe("/company")
+  expect(to("/c/c_room", true)).toBe("/company")
+  expect(to("/g/g_team/settings", true)).toBe("/company")
+  expect(to("/c/c_1", false)).toBe("/")
+  expect(to("/inbox", false)).toBe("/")
+  expect(to("/g/g_2/r/r_1", false, true)).toBe("/g/g_2")
+  expect(to("/g/g_2", false)).toBe("/")
+  for (const tab of ["/contacts", "/feed", "/settings"]) expect(to(tab, false)).toBe("/company")
+  expect(beforeGroupSettings(["/company", "/g/g_team/settings"], "g_team", true)).toBe("/company")
+  expect(beforeGroupSettings(["/c/1", "/g/g_team/settings"], "g_team", true)).toBe("/company")
+  const room = "/g/g_team/r/r_1"
+  expect(beforeGroupSettings(["/company", room, "/g/g_team/settings"], "g_team", true)).toBe(room)
+})

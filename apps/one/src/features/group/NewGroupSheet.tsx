@@ -1,5 +1,5 @@
 // New Group: a name, a photo, and people if I want them now. It starts with one Room, `general`.
-import { sameId, shownName } from "@nawah/client"
+import { isWorkspace, sameId, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useState } from "react"
 import { groupHref, navigate } from "../../app/nav.ts"
@@ -128,6 +128,7 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
             />
           </div>
         </div>
+        {isWorkspace(store) ? <p className="m-0 px-1 text-sub text-pretty text-ink-2">{t("gs.companySees")}</p> : null}
         <h3 className="m-0 px-1 text-meta font-semibold text-muted">{t("gs.addPeopleLater")}</h3>
         <SearchPill label={t("gs.findPeople")} value={find} onChange={search} />
         {people.length > 0 ? (
