@@ -35,7 +35,7 @@ ${
 | Name, email, password (stored only as a one-way hash) | Your account and signing in | Yes |
 | Handle, profile photo, status | So people can find and recognise you | Optional |
 | Messages, comments, posts, polls, reactions, stickers | To deliver and show them | When you send them |
-| Photos, videos, voice messages, files | The same. We remove the hidden location from photos and videos when they arrive | When you send them |
+| Photos, videos, voice messages, files | The same. We remove the hidden location from photos and videos when they arrive. Anything sent as a File stays exactly as it is, with any location inside it | When you send them |
 | A location you send in a chat | To show it there | Only when you send it |
 | A contact card you send (someone's name, phone or email) | To show it. Send only what they would agree to | Only when you send it |
 | Contacts you add in Nawah, private names, blocks, folders, settings | To make them work. We don't read your phone's address book | Optional |

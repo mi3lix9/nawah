@@ -106,6 +106,13 @@ describe("the policies of a server", () => {
     expect(said(policyDoc("terms", all, "ar"))).toContain("السعودية")
   })
 
+  it("say that a File keeps the location inside it", () => {
+    expect(said(policyDoc("privacy", least, "en"))).toContain(
+      "sent as a File stays exactly as it is, with any location",
+    )
+    expect(said(policyDoc("privacy", least, "ar"))).toContain("يُرسَل كملف فيبقى كما هو تمامًا، مع أي موقع بداخله")
+  })
+
   it("only the app's publisher speaks for the app", () => {
     const terms = said(policyDoc("terms", least, "en"))
     expect(terms).toContain("This server is run by Example Company")
