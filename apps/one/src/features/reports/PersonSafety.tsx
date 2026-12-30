@@ -2,12 +2,12 @@
 // report.
 import type { PersonId, PersonRecord } from "@nawah/contracts"
 import { useEffect, useState } from "react"
-import { t } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Failed, Row, RowGroup, Section, Sheet, SkeletonRows, useToast } from "../../ui/index.ts"
 import { DecideSheet, type Act, type Choices } from "./DecideSheet.tsx"
 import { DecisionCard } from "./DecisionRows.tsx"
-import { onDay } from "./parts.tsx"
+import { onDay } from "./day.ts"
 
 export const PersonSafety = ({
   open,

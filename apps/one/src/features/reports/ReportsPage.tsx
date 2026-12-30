@@ -5,14 +5,16 @@ import type { Person, ReportCase } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { reportHref } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
-import { iso, t } from "../../i18n.ts"
+import { iso } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Button, cn, Empty, Icon, IconButton, Row, RowGroup, Section, Segmented, useToast } from "../../ui/index.ts"
 import { type Loaded, useLoad } from "../settings/load.ts"
 import { Lead, Page, useOffline } from "../settings/pieces.tsx"
 import { PersonAvatar } from "../shell/avatars.tsx"
-import { ITEM_ICON, onDay } from "./parts.tsx"
+import { onDay } from "./day.ts"
+import { ITEM_ICON } from "./parts.tsx"
 
 const PAGE = 50
 /** What this device last saw: the page opens with it, and comes back to it from a report. */

@@ -3,7 +3,8 @@
 import type { DecisionId, ReportCaseId, ReportDetail } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
-import { iso, t } from "../../i18n.ts"
+import { iso } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { type IconName, Row, RowGroup, Section, useToast } from "../../ui/index.ts"
@@ -11,7 +12,8 @@ import type { Loaded } from "../settings/load.ts"
 import { Note, Page, Steps, useOffline } from "../settings/pieces.tsx"
 import { DecideSheet, type Act, type Choices } from "./DecideSheet.tsx"
 import { DecisionCard } from "./DecisionRows.tsx"
-import { ItemCard, onDay } from "./parts.tsx"
+import { onDay } from "./day.ts"
+import { ItemCard } from "./parts.tsx"
 
 const seen = new WeakMap<Session, Map<string, ReportDetail>>()
 

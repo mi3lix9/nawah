@@ -1,4 +1,5 @@
-import { type Forbidden, READING } from "@nawah/contracts"
+import type { Forbidden } from "@nawah/contracts"
+import { READING } from "@nawah/contracts/suspendedCalls"
 import { Effect, Stream } from "effect"
 
 /** The handlers of a socket, each refused to a suspended person unless it is in `READING`. */

@@ -2,14 +2,15 @@
 import { myDecisionTitle } from "@nawah/client"
 import { MAX_APPEAL, type MyDecision } from "@nawah/contracts"
 import { useEffect, useState } from "react"
-import { t } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import type { Session } from "../../session/session.ts"
 import { Button, Empty, Field } from "../../ui/index.ts"
 import { useLoad } from "../settings/load.ts"
 import { Page, useOffline } from "../settings/pieces.tsx"
 import { useNow } from "../stories/data.ts"
-import { onDay, Wrong } from "./parts.tsx"
+import { onDay } from "./day.ts"
+import { Wrong } from "./parts.tsx"
 
 /** One decision, also on the page of somebody who can't sign in any more. `onAppeal` rejects with why it can't be sent. */
 export const MyDecisionCard = ({

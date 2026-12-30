@@ -8,10 +8,10 @@ import {
   NawahRpcs,
   type Person,
   PushRpcs,
-  READING,
   ReportRpcs,
   SummaryRpcs,
 } from "@nawah/contracts"
+import { READING } from "@nawah/contracts/suspendedCalls"
 import { Effect, Fiber, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./policies": "./src/policies/index.ts"
+    "./policies": "./src/policies/index.ts",
+    "./suspendedCalls": "./src/suspendedCalls.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

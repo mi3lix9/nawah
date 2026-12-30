@@ -6,7 +6,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Button } from "../../ui/index.ts"
 import { Gate } from "../conversation/Gate.tsx"
 import { useNow } from "../stories/data.ts"
-import { onDay } from "./parts.tsx"
+import { onDay } from "./day.ts"
 
 /** My suspension, for as long as it runs. */
 export const useSuspension = () => suspension(useSessionState().store, useNow(30_000))

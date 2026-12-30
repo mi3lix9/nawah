@@ -2,7 +2,7 @@
 // before anything is done.
 import { MAX_DECISION_REASON, SUSPEND_DAYS, type SuspendDays } from "@nawah/contracts"
 import { useState } from "react"
-import { t } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { Button, Check, Field, Sheet } from "../../ui/index.ts"
 import { ChipChoice, useOffline } from "../settings/pieces.tsx"
 import { Wrong } from "./parts.tsx"

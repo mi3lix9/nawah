@@ -6,8 +6,7 @@ import { useEffect, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, Confirm, Empty, useToast } from "../../../ui/index.ts"
-import { DecideSheet } from "../../reports/DecideSheet.tsx"
-import { ItemCard } from "../../reports/parts.tsx"
+import { DecideSheet, ItemCard } from "../../reports/index.ts"
 import { Lead, Page, Waiting } from "./Page.tsx"
 
 export const ReportsPage = ({ view }: { view: GroupView }) => {

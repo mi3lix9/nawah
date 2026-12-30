@@ -16,7 +16,6 @@ import {
   type MyDecision,
   type Person,
   type PersonRecord,
-  READING,
   type ReportCase,
   type ReportCaseId,
   type ReportDetail,
@@ -30,6 +29,7 @@ import {
   type Standing,
   type SuspendDays,
 } from "@nawah/contracts"
+import { READING } from "@nawah/contracts/suspendedCalls"
 import { Effect } from "effect"
 import type { Call } from "../NawahClient.ts"
 import { FakeError, type FakeDb } from "./db.ts"

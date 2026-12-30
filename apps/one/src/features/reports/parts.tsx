@@ -1,17 +1,13 @@
-// What the reporting screens share: a copy of what was reported, dates, and a call that says what went wrong.
+// What the reporting screens share: a copy of what was reported, and a call that says what went wrong.
 import { rowTime } from "@nawah/client"
 import type { Media, ReportedItem } from "@nawah/contracts"
-import { intlTag } from "@nawah/ui/i18n"
 import { type ReactNode, useState } from "react"
-import { iso, t } from "../../i18n.ts"
+import { iso } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { Button, cn, Icon, type IconName } from "../../ui/index.ts"
 import { openUrl } from "../conversation/message/open"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
 import { VideoStage } from "../conversation/message/Video"
-
-/** "12 January 2027". */
-export const onDay = (at: number) =>
-  new Date(at).toLocaleDateString(intlTag(), { day: "numeric", month: "long", year: "numeric" })
 
 const KIND_ICON: Readonly<Record<Media["kind"], IconName>> = {
   image: "image",

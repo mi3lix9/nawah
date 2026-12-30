@@ -2,10 +2,12 @@
 import type { Decision, DecisionId } from "@nawah/contracts"
 import { MAX_DECISION_REASON } from "@nawah/contracts"
 import { useState } from "react"
-import { iso, t } from "../../i18n.ts"
+import { iso } from "../../i18n.ts"
+import { t } from "./words.ts"
 import { Button, Field } from "../../ui/index.ts"
 import { useOffline } from "../settings/pieces.tsx"
-import { onDay, Wrong } from "./parts.tsx"
+import { onDay } from "./day.ts"
+import { Wrong } from "./parts.tsx"
 
 export const DecisionCard = ({
   d,
