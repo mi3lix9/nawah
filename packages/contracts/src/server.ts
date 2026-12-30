@@ -99,6 +99,8 @@ export const MyServer = Schema.Struct({
   canCreateBots: Schema.Boolean,
   /** The workspace's one Group; null on an open server. */
   homeGroupId: Schema.NullOr(GroupId),
+  /** I agreed to this server's policies as they are now; true on a server without any (specs/policies/SPEC.md §3). */
+  agreed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 })
 export type MyServer = typeof MyServer.Type
 
@@ -108,7 +110,10 @@ export const OPEN_MY_SERVER: MyServer = {
   canCreateGroups: true,
   canCreateBots: true,
   homeGroupId: null,
+  agreed: true,
 }
+
+const orNull = Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
 
 /** `GET /api/info`: lets a client check that a URL is a Nawah server, what it calls itself and its rules. */
 export const ServerInfo = Schema.Struct({
@@ -117,5 +122,29 @@ export const ServerInfo = Schema.Struct({
   rules: ServerRules.pipe(Schema.withDecodingDefaultKey(Effect.succeed(OPEN_RULES))),
   /** Nobody owns this server yet and it needs an owner: the first one signs up (or in) with the setup code. */
   needsSetup: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  // Who runs it and its policies (specs/policies/SPEC.md §4); null when its owner hasn't said.
+  operator: orNull,
+  /** An email address. */
+  contact: orNull,
+  privacyUrl: orNull,
+  termsUrl: orNull,
+  /** What people agree to; null: this server asks for nothing. */
+  policiesVersion: orNull,
+  /** People can report, block and delete their account here, and it says who runs it. */
+  safety: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type ServerInfo = typeof ServerInfo.Type
+
+/** A server that says nothing about itself, or hasn't answered yet. */
+export const UNKNOWN_SERVER: ServerInfo = {
+  app: "nawah",
+  name: null,
+  rules: OPEN_RULES,
+  needsSetup: false,
+  operator: null,
+  contact: null,
+  privacyUrl: null,
+  termsUrl: null,
+  policiesVersion: null,
+  safety: false,
+}

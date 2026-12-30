@@ -182,6 +182,7 @@ import {
   Status,
 } from "./person.ts"
 import { Photo } from "./photo.ts"
+import { PolicyAgreement } from "./policy.ts"
 import { MyServer } from "./server.ts"
 import {
   MAX_CLOSE_FRIENDS,
@@ -264,6 +265,8 @@ const KindPayload = {
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
   rpc("server.mine", {}, MyServer),
+  /** Agrees to the policies of this server (specs/policies/SPEC.md §3). Invalid when they changed since `version`. */
+  rpc("server.agree", { version: PolicyAgreement.fields.version, oldEnough: PolicyAgreement.fields.oldEnough }, MyServer),
 
   // messages and Chat requests (here for the same depth limit)
   /**
@@ -1503,6 +1506,8 @@ export const SignUpRequest = Schema.Struct({
   emailCode: Schema.optionalKey(EmailCode),
   /** The server's setup code: this account becomes the server owner. Only while `ServerInfo.needsSetup`. */
   setupCode: Schema.optionalKey(SetupCode),
+  /** Asked for by a server with policies (`ServerInfo.policiesVersion`). */
+  agreed: Schema.optionalKey(PolicyAgreement),
 })
 /** `POST /api/auth/sign-in`. A workspace refuses someone outside its Group; `inviteCode` lets them (back) in. */
 export const SignInRequest = Schema.Struct({

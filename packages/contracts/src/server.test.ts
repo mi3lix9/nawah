@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { emailDomainAllowed, OPEN_RULES, ServerInfo, ServerRules } from "./server.ts"
+import { emailDomainAllowed, MyServer, OPEN_MY_SERVER, OPEN_RULES, ServerInfo, ServerRules } from "./server.ts"
 
 describe("ServerInfo", () => {
   it("reads an older server, which sends no rules, as an open one", () => {
@@ -9,6 +9,12 @@ describe("ServerInfo", () => {
       name: null,
       rules: OPEN_RULES,
       needsSetup: false,
+      operator: null,
+      contact: null,
+      privacyUrl: null,
+      termsUrl: null,
+      policiesVersion: null,
+      safety: false,
     })
   })
 
@@ -16,6 +22,11 @@ describe("ServerInfo", () => {
     // A server from before summaries has none, so its key defaults to off; everything else reads as an open server.
     expect(Schema.decodeUnknownSync(ServerRules)({})).toEqual({ ...OPEN_RULES, summaries: "off" })
   })
+})
+
+it("server.mine from an older server: nothing to agree to", () => {
+  const older = { owner: false, canCreateGroups: true, canCreateBots: true, homeGroupId: null }
+  expect(Schema.decodeUnknownSync(MyServer)(older)).toEqual(OPEN_MY_SERVER)
 })
 
 it("emailDomainAllowed: the exact domain, any case, never a lookalike", () => {
