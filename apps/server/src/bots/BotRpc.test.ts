@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest"
-import type { TurnId } from "@nawah/contracts"
+import { connectCommand, type TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
@@ -23,7 +23,7 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: link and claim", (it) => {
       const ann = yield* person("ann")
       const link = yield* connectors.createLink(ann.id)
       expect(link.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-      expect(link.command).toBe(`bun packages/connector/src/bin.ts connect http://localhost:4410 ${link.code}`)
+      expect(link.command).toBe(connectCommand("http://localhost:4410", link.code))
       expect(link.expiresAt).toBe(LINK_TTL_MS)
 
       // A typo'd-case code still works: codes are upper case, people retype them.

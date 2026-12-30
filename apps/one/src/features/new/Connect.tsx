@@ -1,6 +1,7 @@
 // "Connect a computer", for someone who has never opened a terminal: where to go, what to open, what to paste, and what
 // to do when it says something else. The computer shows up by itself.
 import { timeLabel } from "@nawah/client"
+import { CONNECTOR_ON_NPM, runsFromNpm } from "@nawah/contracts"
 import { One } from "one"
 import { type ReactNode, type Ref, useEffect, useState } from "react"
 import { t } from "../../i18n.ts"
@@ -43,6 +44,8 @@ export const ConnectPage = ({ done, titleRef }: { done: () => void; titleRef: Re
   /** The computers there were when this opened: another one is the one that just connected. */
   const [known] = useState(() => new Set(store.connectors.map((c) => c.id as string)))
   const added = store.connectors.find((c) => !known.has(c.id))
+  /** What to have first, and what can go wrong, follow the server's own command: it may be older or newer than this app. */
+  const npm = link ? runsFromNpm(link.command) : CONNECTOR_ON_NPM
   const make = () => {
     setFailed(false)
     setCopied(false)
@@ -92,8 +95,8 @@ export const ConnectPage = ({ done, titleRef }: { done: () => void; titleRef: Re
           <More title={t("connect.setup")}>
             <ol className="m-0 flex list-decimal flex-col gap-1 rounded-control bg-surface-2 py-3 ps-8 pe-4 text-sub">
               <li>{t("connect.setup1")}</li>
-              <li>{t("connect.setup2")}</li>
-              <li>{t("connect.setup3")}</li>
+              <li>{t(npm ? "connect.setupNode" : "connect.setup2")}</li>
+              {npm ? null : <li>{t("connect.setup3")}</li>}
             </ol>
           </More>
         </Step>
@@ -160,7 +163,7 @@ export const ConnectPage = ({ done, titleRef }: { done: () => void; titleRef: Re
       ) : null}
       <More title={t("connect.help")}>
         <List label={t("connect.help")}>
-          {(["bun", "file", "t3"] as const).map((key) => (
+          {(npm ? (["npx", "t3"] as const) : (["bun", "file", "t3"] as const)).map((key) => (
             <li key={key} className={rowClass}>
               <Words title={t(`connect.help.${key}`)} sub={t(`connect.help.${key}Do`)} />
             </li>

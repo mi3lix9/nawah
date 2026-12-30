@@ -24,7 +24,9 @@ import {
   BotRunner,
   BOT_TEMPLATES,
   Connector,
+  connectCommand,
   ConnectorCommand,
+  runsFromNpm,
   BotGrant,
   BotRequest,
   DEFAULT_LEVEL_CAPS,
@@ -37,6 +39,15 @@ import {
   GroupEvent,
   PinnedMessage,
 } from "../src/index.ts"
+
+describe("the command that connects a computer", () => {
+  it("runs from a clone of the repo until the connector is on npm, and the app can tell which", () => {
+    const [clone, npm] = [false, true].map((on) => connectCommand("https://nawah.test", "AAAA-BBBB-CCCC", on))
+    expect(clone).toBe("bun packages/connector/src/bin.ts connect https://nawah.test AAAA-BBBB-CCCC")
+    expect(npm).toBe("npx -y nawah-connector@latest connect https://nawah.test AAAA-BBBB-CCCC")
+    expect([clone!, npm!].map(runsFromNpm)).toEqual([false, true])
+  })
+})
 
 describe("contracts", () => {
   it("finds mentions at word starts only", () => {

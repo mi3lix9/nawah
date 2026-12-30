@@ -3,6 +3,7 @@ import {
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_SKILLS,
+  connectCommand,
   Forbidden,
   Invalid,
   NotFound,
@@ -148,7 +149,7 @@ export class ConnectorService extends Context.Service<
           )
           .pipe(Effect.orDie)
         if (retryAfterMs !== null) return yield* new RateLimited({ retryAfterMs })
-        return { code, command: `bun packages/connector/src/bin.ts connect ${publicUrl} ${code}`, expiresAt }
+        return { code, command: connectCommand(publicUrl, code), expiresAt }
       })
 
       const claim = Effect.fn("ConnectorService.claim")(function* (code: string, machineName: string) {

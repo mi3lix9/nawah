@@ -68,9 +68,24 @@ export const Recipe = Schema.Struct({
 })
 export type Recipe = typeof Recipe.Type
 
+/** The connector's name on npm (packages/connector/scripts/npm.ts). */
+export const CONNECTOR_PACKAGE = "nawah-connector"
+/**
+ * Whether `nawah-connector` is on npm. The one switch for the command a server gives out, and the app's steps around it:
+ * turn it on after the first version is published (docs/13-publish-the-connector.md), never before.
+ */
+export const CONNECTOR_ON_NPM: boolean = false
+
+/** The line somebody pastes to connect their computer. `-y`: npx must not stop to ask; `@latest`: nor run an old copy. */
+export const connectCommand = (serverUrl: string, code: string, onNpm = CONNECTOR_ON_NPM) =>
+  `${onNpm ? `npx -y ${CONNECTOR_PACKAGE}@latest` : "bun packages/connector/src/bin.ts"} connect ${serverUrl} ${code}`
+
+/** Whether a server's command runs from npm: what the person needs first (Node, or Bun and this repo) follows from it. */
+export const runsFromNpm = (command: string) => command.startsWith("npx ")
+
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
-  /** Ready to paste, e.g. `bun packages/connector/src/bin.ts connect http://localhost:4410 ABCD-1234` (until the CLI is published). */
+  /** Ready to paste: `connectCommand`. */
   command: Schema.String,
   expiresAt: Millis,
 })

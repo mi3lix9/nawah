@@ -63,6 +63,12 @@ test(
     )
     await app.tap("Linux")
     await shows(app, "Press Ctrl, Alt and T together.")
+    // The help follows the command: Bun and a clone, or npx once the connector is on npm.
+    const command = await app.read<string>(
+      'return document.querySelector("[data-surface] code, [role=dialog] code")?.textContent ?? ""',
+    )
+    await app.tap("It says something else")
+    await shows(app, `command not found: ${command.split(" ")[0]}`)
     await app.tap("Do this later")
     await comes(async () => (await text(app)).includes("Open the Terminal"), false)
   },

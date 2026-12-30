@@ -18,6 +18,7 @@ import {
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_SKILLS,
+  connectCommand,
   commandPrefix,
   findLinks,
   type LinkChoice,
@@ -3058,7 +3059,7 @@ export class FakeDb {
     const code = `${rand4()}-${rand4()}`
     return {
       code,
-      command: `bun packages/connector/src/bin.ts connect http://localhost:4410 ${code}`,
+      command: connectCommand("http://localhost:4410", code),
       expiresAt: this.now() + 10 * MIN,
     }
   }
