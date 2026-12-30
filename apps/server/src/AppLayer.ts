@@ -186,7 +186,6 @@ export const makeAppLayer = <E, R>(
     BlocksService.layer,
     PrivacySettingsService.layer,
     FolderService.layer,
-    StickerService.layer,
     BotGrants.layer,
     BotRequests.layer,
     BotPlaces.layer,
@@ -216,6 +215,8 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(BotService.layer),
     // Asks a person's computer for its projects.
     Layer.provideMerge(ConnectorService.layer),
+    // A Group that changes owner moves its sticker packs too.
+    Layer.provideMerge(StickerService.layer),
     Layer.provideMerge(GroupEvents.layer),
     // Writes joins, removals and Group changes into a room.
     Layer.provideMerge(GroupNotices.layer),

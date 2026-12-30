@@ -13,7 +13,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupNotices } from "../groups/GroupNotices.ts"
-import { dropRows, goneMember, joinBotRows, memberPersons, tellBotJoined } from "../groups/membership.ts"
+import { dropRows, goneMember, joinBotRows, lockGroups, memberPersons, tellBotJoined } from "../groups/membership.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
@@ -106,6 +106,13 @@ export class BotKinds extends Context.Service<
                 else yield* permissions.require(inGroup(home), me, "AddBots")
               }
               const { groups, channels, chats, automations } = yield* lost(me, botId, kind, home)
+              // Together and in order, before any of them is touched: its owner may be leaving the company just now.
+              yield* lockGroups(
+                sql,
+                yield* workspace.homeGroupId,
+                [...groups.map((g) => g.id), ...(home === null ? [] : [home])],
+                "SHARE",
+              )
               for (const g of groups) yield* dropRows(sql, g.id, botId)
               for (const ch of channels) {
                 yield* sql`DELETE FROM channel_members WHERE channel_id = ${ch.id} AND member_id = ${botId}`
