@@ -44,6 +44,7 @@ it.layer(makeTestApp(PhotoStore.layerMemory), { timeout: "60 seconds" })("an ope
       expect(yield* w.allowed(ann.id)).toBe(true)
       expect(yield* w.mine(ann.id)).toEqual({
         owner: false,
+        admin: false,
         canCreateGroups: true,
         canCreateBots: true,
         homeGroupId: null,
@@ -77,6 +78,30 @@ it.layer(
       yield* makeAdmin(home, member)
       expect((yield* w.mine(member)).canCreateBots).toBe(true)
       expect((yield* w.mine(member)).canCreateGroups).toBe(false)
+    }),
+  )
+})
+
+it.layer(
+  makeTestApp(PhotoStore.layerMemory, {
+    owner: { ...settings, rules: { ...WORKSPACE_RULES, createGroups: "owner", adminsCreateGroups: true } },
+  }),
+  { timeout: "60 seconds" },
+)("a workspace whose admins make Groups", (it) => {
+  it.effect("shows the other Groups, and still lets in only who is in the main one", () =>
+    Effect.gen(function* () {
+      const w = yield* Workspace
+      const { owner, member, outsider, home, other } = yield* seed
+      yield* w.claim(owner, home)
+      expect([yield* w.shows(home), yield* w.shows(other)]).toEqual([true, true])
+      expect(yield* w.allowed(outsider)).toBe(false)
+      expect(yield* w.mine(owner)).toMatchObject({ owner: true, admin: true, canCreateGroups: true })
+      expect(yield* w.mine(member)).toMatchObject({ admin: false, canCreateGroups: false })
+      yield* makeAdmin(home, member)
+      expect(yield* w.mine(member)).toMatchObject({ owner: false, admin: true, canCreateGroups: true })
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`INSERT INTO deleted_groups (deleted_group_id, deleted_at) VALUES (${other}, 1)`
+      expect(yield* w.shows(other)).toBe(false)
     }),
   )
 })

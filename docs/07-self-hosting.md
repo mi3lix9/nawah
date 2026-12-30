@@ -23,13 +23,13 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 
 What you, the person running the server, allow on it. All are optional and read once at start; a server that sets none behaves as before. Empty counts as unset, and a wrong value stops the start and names the setting. The server enforces each one, for people and Bots alike. The full rules are in [the spec](../specs/server-owner/SPEC.md).
 
-A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_CREATE_GROUPS`.
+A setting of its own wins over what `NAWAH_MODE=workspace` picks.
 
 | Variable | Values (default first) | Workspace default | What |
 |---|---|---|---|
-| `NAWAH_MODE` | `open`, `workspace` | | `workspace`: the server is one company with one Group |
+| `NAWAH_MODE` | `open`, `workspace` | | `workspace`: the server is one company, with a main Group everyone is in |
 | `NAWAH_HOME_GROUP` | a Group id | | Which Group is the workspace, needed only when the server already has several |
-| `NAWAH_CREATE_GROUPS` | `everyone`, `owner`, `off` | always `off` | Who may make a Group |
+| `NAWAH_CREATE_GROUPS` | `everyone`, `admins`, `owner`, `off` | `off` | Who may make a Group. In a workspace, `off` also hides every Group but the main one (nothing is deleted) |
 | `NAWAH_CHANNELS` | `on`, `off` | `off` | Channels and the Feed |
 | `NAWAH_STORIES` | `on`, `off` | `off` | Stories |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` | Who may make an account |

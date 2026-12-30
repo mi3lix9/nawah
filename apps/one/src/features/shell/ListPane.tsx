@@ -1,5 +1,5 @@
-// The list pane: the open tab's list over the tabs. The chat list stays mounted under the other tabs, so its search,
-// filter, Folder and place are there when I come back.
+// The list pane: the open tab's list over the tabs. The chat list and a workspace's company stay mounted under the other
+// tabs, so their filter, Folder and place are there when I come back.
 import { isWorkspace } from "@nawah/client"
 import { useLayout } from "../../app/layout.ts"
 import { STRIP } from "../../app/panes.ts"
@@ -7,6 +7,7 @@ import { useUi } from "../../app/ui.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
 import { ContactsList } from "../contacts/ContactsList.tsx"
+import { CompanyList } from "./CompanyList.tsx"
 import { HomeList } from "./HomeList.tsx"
 import { PeopleList } from "./PeopleList.tsx"
 import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
@@ -35,7 +36,7 @@ export const ListPane = ({
   /** The Group whose settings stand here, beside one of their pages. */
   settingsOf: string | null
 }) => {
-  const chats = tab === "chats" && settingsOf === null
+  const shown = settingsOf === null ? tab : null
   const short = useLayout().size === "short"
   const workspace = isWorkspace(useSessionState().store)
   const rail = strip ? (closed ? "closed" : "rooms") : null
@@ -52,14 +53,25 @@ export const ListPane = ({
       >
         {/* Under another tab it is clear too: Android draws the fields and icons of what is only invisible. */}
         {/* The strip clips the list, laid out at its full width: nothing reflows, so its scroll stays. */}
-        <div
-          className={cn("flex min-h-0 flex-1 flex-col", OWN_VIEW, !chats && "invisible absolute inset-0 opacity-0")}
-          {...outOfReach(!chats)}
-          data-rail={strip ? "" : undefined}
-          style={strip ? { width } : {}}
-        >
-          <HomeList rail={rail} />
-        </div>
+        {(workspace ? (["company", "chats"] as const) : (["chats"] as const)).map((id) => (
+          <div
+            key={id}
+            className={cn(
+              "flex min-h-0 flex-1 flex-col",
+              OWN_VIEW,
+              shown !== id && "invisible absolute inset-0 opacity-0",
+            )}
+            {...outOfReach(shown !== id)}
+            data-rail={strip ? "" : undefined}
+            style={strip ? { width } : {}}
+          >
+            {id === "company" ? (
+              <CompanyList rail={rail} on={shown === id} />
+            ) : (
+              <HomeList rail={rail} on={shown === id} />
+            )}
+          </div>
+        ))}
         {settingsOf !== null ? (
           <GroupNav key={settingsOf} groupId={settingsOf} />
         ) : tab === "settings" ? (

@@ -95,6 +95,7 @@ import { TemplateService } from "./templates/TemplateService.ts"
 import { type TemplateConfig, TemplateSettings } from "./templates/TemplateSettings.ts"
 import { TemplateSharing } from "./templates/TemplateSharing.ts"
 import { type OwnerSettings, OwnerSettingsRef, OPEN_SETTINGS } from "./config/ownerSettings.ts"
+import { CompanyGroups } from "./workspace/CompanyGroups.ts"
 import { Workspace } from "./workspace/Workspace.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -173,6 +174,7 @@ export const makeAppLayer = <E, R>(
     ).pipe(Layer.provideMerge(GroupService.layer)),
     RoleService.layer,
     OverwriteService.layer,
+    CompanyGroups.layer.pipe(Layer.provide(Layer.mergeAll(RoleService.layer, GroupDeletion.layer))),
     GroupInvites.layer,
     GroupDeletion.layer,
     ThreadService.layer,
@@ -186,7 +188,6 @@ export const makeAppLayer = <E, R>(
     BlocksService.layer,
     PrivacySettingsService.layer,
     FolderService.layer,
-    StickerService.layer,
     BotGrants.layer,
     BotRequests.layer,
     BotPlaces.layer,
@@ -216,6 +217,8 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(BotService.layer),
     // Asks a person's computer for its projects.
     Layer.provideMerge(ConnectorService.layer),
+    // A Group that changes owner moves its sticker packs too.
+    Layer.provideMerge(StickerService.layer),
     Layer.provideMerge(GroupEvents.layer),
     // Writes joins, removals and Group changes into a room.
     Layer.provideMerge(GroupNotices.layer),

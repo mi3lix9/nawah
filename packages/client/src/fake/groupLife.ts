@@ -115,6 +115,12 @@ export class FakeGroupLife {
     if (group.ownerId !== this.db.meId) throw new FakeError("Forbidden", "Only the owner can delete this Group")
     if (this.db.myServer().homeGroupId === groupId)
       throw new FakeError("Forbidden", "A workspace's Group can't be deleted")
+    return this.park(groupId)
+  }
+
+  /** The same, whoever asks. */
+  park(groupId: string): DeletedGroup {
+    const group = this.db.groups.get(groupId)!
     const deletedAt = this.db.now()
     const rooms = [...this.db.rooms.values()].filter((r) => r.groupId === groupId)
     const cids = new Set<string>(rooms.map((r) => r.conversationId))

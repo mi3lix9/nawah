@@ -2,10 +2,12 @@
 // by kind. Opening something keeps the words for next time.
 import {
   botDot,
+  chatsOf,
   directory,
   homeRowActivity,
   homeRowKey,
   homeRowTitle,
+  isHomeGroup,
   isWorkspace,
   mayOpenBotChat,
   messageLine,
@@ -65,11 +67,11 @@ const FindAll = ({ now }: { now: number }) => {
   const kind = useUi((u) => u.find?.kind ?? null)
   const last = useUi((u) => u.lastSearches)
   const q = wordsOf(query)
-  // A company server: everyone who works here is found, and its one Group is no kind of its own.
-  const company = isWorkspace(store)
+  // In a company everyone who works there is found, and its main Group is there as its Rooms.
   const { members } = useGroupMembers(useHomeGroup())
   const found = findAll(store, query, kind, members)
-  const recent = store.home.filter((r) => !company || r.type !== "group")
+  const recent = chatsOf(store).home.slice()
+  const groups = !isWorkspace(store) || store.server.rules.createGroups !== "off"
   const rooms = q === "" ? recentRooms(store) : []
   const pages = q === "" || kind !== null ? [] : settingsFor(store, query).slice(0, 4)
   const everywhere = useSearchAll(query, kind === null || kind === "messages")
@@ -171,7 +173,7 @@ const FindAll = ({ now }: { now: number }) => {
         className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-3 pb-1"
         style={{ scrollbarWidth: "none" }}
       >
-        {FIND_KINDS.filter((k) => !company || k !== "groups").map((k) => (
+        {FIND_KINDS.filter((k) => groups || k !== "groups").map((k) => (
           <Chip
             key={k}
             label={t(k === "people" || k === "groups" ? `listKind.${k}` : `find.${k}`)}
@@ -226,7 +228,7 @@ const FindAll = ({ now }: { now: number }) => {
                     lead={<RoomLead room={r.room} />}
                     onClick={() => go(roomHref(r.groupId, r.room.id))}
                   >
-                    <RoomName {...r} company={company} />
+                    <RoomName {...r} company={isHomeGroup(store, r.groupId)} />
                   </PlaceLine>
                 ))}
               </Part>
@@ -256,7 +258,7 @@ const FindAll = ({ now }: { now: number }) => {
                     lead={<RoomLead room={r.room} />}
                     onClick={() => go(roomHref(r.groupId, r.room.id))}
                   >
-                    <RoomName {...r} company={company}>
+                    <RoomName {...r} company={isHomeGroup(store, r.groupId)}>
                       <Hits text={r.room.name} query={query} />
                     </RoomName>
                   </PlaceLine>

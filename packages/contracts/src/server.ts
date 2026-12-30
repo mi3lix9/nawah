@@ -1,16 +1,21 @@
 import { Effect, Schema } from "effect"
 import { RuntimeMode } from "./bot.ts"
 import { MAX_MEDIA_BYTES } from "./content.ts"
+import { Group } from "./group.ts"
 import { GroupId } from "./ids.ts"
+import { Person } from "./person.ts"
 import { SummariesRuleKey } from "./summaries.ts"
 
 // What the server owner set (specs/server-owner/SPEC.md). The server enforces every rule; clients only hide what is off.
 
-/** `open`: people make Groups as they like. `workspace`: one company, one Group. */
+/** `open`: people make Groups as they like. `workspace`: one company with a main Group everyone is in. */
 export const ServerMode = Schema.Literals(["open", "workspace"])
 export type ServerMode = typeof ServerMode.Type
 
-/** Who may make a Group. `owner` is the server owner. A workspace is always `off`. */
+/**
+ * Who may make a Group. `owner` is the server owner (`adminsCreateGroups` adds the admins). In a workspace `off` also
+ * hides every Group but the main one (specs/workspace-groups/SPEC.md).
+ */
 export const CreateGroups = Schema.Literals(["everyone", "owner", "off"])
 export type CreateGroups = typeof CreateGroups.Type
 
@@ -30,6 +35,11 @@ const MB = 1024 * 1024
 export const ServerRules = Schema.Struct({
   mode: ServerMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("open" as const))),
   createGroups: CreateGroups.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everyone" as const))),
+  /**
+   * With `createGroups: "owner"`: a workspace's admins may too. A key of its own, since an older client fails on a value
+   * of `createGroups` it doesn't know.
+   */
+  adminsCreateGroups: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** Channels and the Feed. */
   channels: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   stories: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
@@ -61,6 +71,7 @@ export type ServerRules = typeof ServerRules.Type
 export const OPEN_RULES: ServerRules = {
   mode: "open",
   createGroups: "everyone",
+  adminsCreateGroups: false,
   channels: true,
   stories: true,
   signUp: "open",
@@ -77,7 +88,7 @@ export const OPEN_RULES: ServerRules = {
   maxFileMb: MAX_MEDIA_BYTES / MB,
 }
 
-/** What the workspace mode changes, before the owner's own settings. `createGroups` stays off whatever they set. */
+/** What the workspace mode changes, before the owner's own settings. */
 export const WORKSPACE_RULES: ServerRules = {
   ...OPEN_RULES,
   mode: "workspace",
@@ -95,9 +106,11 @@ export const emailDomainAllowed = (email: string, domains: ReadonlyArray<string>
 export const MyServer = Schema.Struct({
   /** I am the server owner. */
   owner: Schema.Boolean,
+  /** I own it or, in a workspace, hold Administrator in its main Group: `server.groups` answers me. */
+  admin: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   canCreateGroups: Schema.Boolean,
   canCreateBots: Schema.Boolean,
-  /** The workspace's one Group; null on an open server. */
+  /** The workspace's main Group; null on an open server. */
   homeGroupId: Schema.NullOr(GroupId),
 })
 export type MyServer = typeof MyServer.Type
@@ -105,10 +118,20 @@ export type MyServer = typeof MyServer.Type
 /** An older server: everything allowed. */
 export const OPEN_MY_SERVER: MyServer = {
   owner: false,
+  admin: false,
   canCreateGroups: true,
   canCreateBots: true,
   homeGroupId: null,
 }
+
+/** `server.groups`: another Group of the workspace as its admins see it, in it or not. Never what is said there. */
+export const CompanyGroup = Schema.Struct({
+  group: Group,
+  owner: Person,
+  /** How many people are in it, Bots left out. */
+  people: Schema.Number,
+})
+export type CompanyGroup = typeof CompanyGroup.Type
 
 /** `GET /api/info`: lets a client check that a URL is a Nawah server, what it calls itself and its rules. */
 export const ServerInfo = Schema.Struct({

@@ -703,9 +703,12 @@ it.layer(TestApp, { timeout: 120_000 })("Readings and people at the same moment"
   )
 })
 
-it.effect(
-  "a server that becomes a workspace reads only its own Group",
-  () =>
+it.effect.each([
+  { createGroups: "off", reads: "only its main Group" },
+  { createGroups: "everyone", reads: "every Group it shows" },
+] as const)(
+  "a server that becomes a workspace reads $reads",
+  ({ createGroups }) =>
     Effect.gen(function* () {
       const url = yield* freshDatabaseUrl
       const [home, hidden] = yield* Effect.gen(function* () {
@@ -721,11 +724,14 @@ it.effect(
         yield* TestClock.adjust("11 minutes")
         yield* readingRound
         const sql = yield* SqlClient.SqlClient
-        expect(yield* sql`SELECT group_id FROM readings`).toEqual([{ groupId: home!.groupId }])
+        const read = yield* sql<{ groupId: string }>`SELECT group_id FROM readings`
+        expect(new Set(read.map((r) => r.groupId))).toEqual(
+          new Set(createGroups === "off" ? [home!.groupId] : [home!.groupId, hidden!.groupId]),
+        )
       }).pipe(
         Effect.provide(
           testAppOn(url, PhotoStore.layerMemory, {
-            owner: { ...OPEN_SETTINGS, rules: WORKSPACE_RULES, homeGroupId: home!.groupId },
+            owner: { ...OPEN_SETTINGS, rules: { ...WORKSPACE_RULES, createGroups }, homeGroupId: home!.groupId },
           }),
         ),
         Effect.scoped,

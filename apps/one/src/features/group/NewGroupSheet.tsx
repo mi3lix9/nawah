@@ -1,5 +1,5 @@
 // New Group: a name, a photo, and people if I want them now. It starts with one Room, `general`.
-import { sameId, shownName } from "@nawah/client"
+import { isWorkspace, sameId, shownName } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { useState } from "react"
 import { groupHref, navigate } from "../../app/nav.ts"
@@ -8,6 +8,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Field, Icon, press, Row, RowGroup, SearchPill, Sheet, useToast } from "../../ui/index.ts"
 import { recentPeople } from "../new/recent.ts"
 import { PersonAvatar } from "../shell/avatars.tsx"
+import { useColleagues } from "../shell/home.ts"
 import { markSkipped } from "./newGroups.ts"
 import { pickPhoto } from "./pick.ts"
 import { usePeopleSearch } from "./usePeopleSearch.ts"
@@ -28,8 +29,9 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
   const [busy, setBusy] = useState(false)
 
   const isPicked = (p: PersonWithStatus) => picked.some((x) => x.person.id === p.person.id)
-  const people = (asked ? found : [...picked, ...recentPeople(store, 20).filter((p) => !isPicked(p))]).filter(
-    (p) => !sameId(p.person.id, store.me?.person.id),
+  const known = [...picked, ...recentPeople(store, 20), ...useColleagues()]
+  const people = (asked ? found : known).filter(
+    (p, i, all) => !sameId(p.person.id, store.me?.person.id) && all.findIndex((x) => x.person.id === p.person.id) === i,
   )
 
   const create = async () => {
@@ -128,6 +130,7 @@ export const NewGroupSheet = ({ open, onClose }: { open: boolean; onClose: () =>
             />
           </div>
         </div>
+        {isWorkspace(store) ? <p className="m-0 px-1 text-sub text-pretty text-ink-2">{t("gs.companySees")}</p> : null}
         <h3 className="m-0 px-1 text-meta font-semibold text-muted">{t("gs.addPeopleLater")}</h3>
         <SearchPill label={t("gs.findPeople")} value={find} onChange={search} />
         {people.length > 0 ? (

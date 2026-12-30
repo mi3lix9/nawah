@@ -771,8 +771,8 @@ export class FakeSummaries {
     for (const m of db.members) if (m.memberId === db.meId) this.inside.add(m.groupId)
     const t0 = db.now()
     const at = (ago: number) => t0 - ago
-    // A workspace has its one Group.
-    if (db.serverRules.mode !== "workspace") this.seedProduct(t0)
+    // A workspace may have only its main Group.
+    if (db.serverRules.mode !== "workspace" || db.serverRules.createGroups !== "off") this.seedProduct(t0)
 
     const general = [...db.rooms.values()].find((r) => r.groupId === "g_team" && r.name === "general")!.conversationId
     this.groups.set("b_atlas g_team", { ...GROUP_DEFAULT, enabled: true, minMessages: 10 })

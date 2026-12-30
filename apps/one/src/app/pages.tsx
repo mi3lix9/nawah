@@ -93,6 +93,7 @@ export const pageOf = (
     case "PastStories":
       return pane("stories", <PastStoriesPage />)
     case "Home":
+    case "Company":
       return o.single ? null : { key: "empty", kind: "empty", node: <EmptyPane /> }
     case "Group":
       return o.single && store.groups[route.groupId] ? null : { key: "loading", kind: "empty", node: null }

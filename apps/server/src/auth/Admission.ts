@@ -21,6 +21,11 @@ type Session = typeof SessionResponse.Type
 /** Runs in the new account's transaction: uses up what let it in and answers the membership it made. */
 type Way = (personId: PersonId) => Effect.Effect<GroupMember | null, Refused>
 
+/** The invite works, but to another Group: only for who is in the company already. */
+const colleaguesOnly = new Refused({
+  field: "inviteCode",
+  message: "This invite is only for people in the company. Ask an admin for an invite link.",
+})
 const NOT_IN_WORKSPACE = "You're not in this workspace. Ask an admin for an invite link."
 const badInvite = new Refused({ field: "inviteCode", message: "This invite doesn't work. Ask for a new one." })
 const badEmailCode = new Refused({
@@ -82,7 +87,7 @@ export class Admission extends Context.Service<
             Invalid: (e) => new Refused({ field: "inviteCode", message: e.message }),
           }),
         )
-        if (home !== null && group.id !== home) return yield* badInvite
+        if (home !== null && group.id !== home) return yield* colleaguesOnly
       })
 
       /** In a transaction. */
