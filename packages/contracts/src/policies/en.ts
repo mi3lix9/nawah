@@ -117,7 +117,7 @@ In the app: Settings → Account → Delete my account. Without the app: the [De
 
 You are signed out everywhere at once. Your profile, messages, files, Stories and Bots are erased, normally within 24 hours and always within 30 days.${when(f.backupDays, ` Backups expire after ${days(f.backupDays ?? 0)}.`)}
 
-What stays: replies written by others, copies people saved or forwarded (without your name),${when(f.channels, " posts of a Channel you handed to someone else (without your name),")} and, only if you were suspended, a scrambled form of your email so that a ban still holds. Text already sent to a Bot's owner or AI company is out of our reach.
+What stays: replies written by others, copies people saved or forwarded (without your name),${when(f.channels, " your posts in a Channel that goes on (without your name),")} stickers you made where someone already sent them, and, only if you were suspended, a scrambled form of your email so that a ban still holds. Text already sent to a Bot's owner or AI company is out of our reach.
 
 This works on each server separately.
 

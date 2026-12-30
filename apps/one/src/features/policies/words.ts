@@ -23,6 +23,7 @@ export const policyEn = {
   "pol.stopButton": "Agree and continue",
   "pol.signOut": "Sign out",
   "pol.dontAgree": "Don't agree?",
+  "pol.orDelete": "Or leave for good:",
   // Help and about
   "pol.server": "This server",
   "pol.runBy": "Run by",
@@ -66,6 +67,7 @@ export const policyAr: Translation<typeof policyEn> = {
   "pol.stopButton": "أوافق وأتابع",
   "pol.signOut": "تسجيل الخروج",
   "pol.dontAgree": "لا توافق؟",
+  "pol.orDelete": "أو غادر نهائيًا:",
   "pol.server": "هذا الخادم",
   "pol.runBy": "يديره",
   "pol.contact": "للتواصل",

@@ -5,33 +5,34 @@ import { t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { Button, Confirm } from "../../ui/index.ts"
 import { DeletionFacts } from "../settings/deletionFacts.tsx"
-import { StartIcon, StartPage } from "./StartPage.tsx"
+import { Others, PublicPage } from "../policies/PolicyPages.tsx"
+import { LanguageButton, StartIcon, StartPage } from "./StartPage.tsx"
 
-export const DeleteAccountStart = ({ info, onSignIn }: { info: ServerInfo; onSignIn: () => void }) =>
-  info.accountDeletion ? (
-    <StartPage
-      info={info}
-      language
-      title={t("del.title")}
-      sub={t("del.startSub")}
-      acts={
-        <Button variant="main" wide onClick={onSignIn}>
-          {t("del.signIn")}
-        </Button>
-      }
-    >
-      <DeletionFacts goes={null} className="bg-field" />
-    </StartPage>
-  ) : (
-    <StartPage
-      info={info}
-      words
-      language
-      art={<StartIcon name="info" warn />}
-      title={t("del.cantTitle")}
-      sub={t("del.cantText")}
-    />
+export const DeleteAccountStart = ({ info, onSignIn }: { info: ServerInfo; onSignIn: () => void }) => {
+  const can = info.accountDeletion
+  return (
+    <PublicPage title={t("del.title")} end={<LanguageButton />}>
+      <p className="m-0 text-body text-pretty wrap-anywhere text-ink-2">{t(can ? "del.startSub" : "del.cantText")}</p>
+      {can ? (
+        <>
+          <Button variant="main" wide onClick={onSignIn}>
+            {t("del.signIn")}
+          </Button>
+          <DeletionFacts goes={null} className="bg-field" />
+        </>
+      ) : null}
+      {info.contact ? (
+        <p className="m-0 text-sub wrap-anywhere text-ink-2">
+          {t("del.contact")}{" "}
+          <a href={`mailto:${info.contact}`} className="font-semibold text-accent-text underline underline-offset-2">
+            <bdi>{info.contact}</bdi>
+          </a>
+        </p>
+      ) : null}
+      {info.policiesVersion === null ? null : <Others page={null} />}
+    </PublicPage>
   )
+}
 
 /** It is done: nothing here is theirs any more. */
 export const AccountDeleted = ({ info, onLeave }: { info: ServerInfo; onLeave: () => void }) => (

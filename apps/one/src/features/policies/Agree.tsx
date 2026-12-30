@@ -2,7 +2,7 @@
 // (specs/policies/SPEC.md §3).
 import type { PolicyPage } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
-import { navigate, useAppRoute } from "../../app/nav.ts"
+import { deleteAccountHref, navigate, useAppRoute } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Check } from "../../ui/index.ts"
@@ -77,6 +77,9 @@ const AgreePage = () => {
             {t("pol.stopButton")}
           </Button>
           <Line words={t("pol.dontAgree")} label={t("pol.signOut")} onClick={() => void signOut()} />
+          {server.accountDeletion ? (
+            <Line words={t("pol.orDelete")} label={t("del.title")} onClick={() => void navigate(deleteAccountHref)} />
+          ) : null}
         </>
       }
     >
@@ -95,5 +98,7 @@ export const Agreed = ({ children }: { children: ReactNode }) => {
   const { myServer, server } = useSessionState().store
   const route = useAppRoute()
   if (myServer.agreed || server.policiesVersion === null) return children
+  // Nobody has to agree to anything to delete their account, or to give what they own to someone first.
+  if (route._tag === "SettingsPage" && route.page === "delete-account") return children
   return route._tag === "Policy" ? <PublicPolicy page={route.page} /> : <AgreePage />
 }
