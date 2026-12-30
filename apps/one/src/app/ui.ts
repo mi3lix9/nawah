@@ -339,6 +339,8 @@ export interface Ui {
   readonly firstRun: string | null
   /** The person who was asked about notifications here, and answered. Kept on this device. */
   readonly notifyAsked: string | null
+  /** Who closed which notice of new policies (features/policies/ChangeNotice.tsx). Kept on this device. */
+  readonly policyNoticeClosed: string | null
   /** The person who turned notifications on in this browser: nobody else who signs in gets them. Kept on this device. */
   readonly pushFor: string | null
 }
@@ -445,6 +447,7 @@ let state: Ui = {
   joined: null,
   firstRun: readPref("firstRun"),
   notifyAsked: readPref("notifyAsked"),
+  policyNoticeClosed: readPref("policyNotice"),
   pushFor: readPref("pushFor"),
 }
 
@@ -470,6 +473,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   feedFolderId: ["feedFolder", (v) => v],
   firstRun: ["firstRun", (v) => v],
   notifyAsked: ["notifyAsked", (v) => v],
+  policyNoticeClosed: ["policyNotice", (v) => v],
   pushFor: ["pushFor", (v) => v],
 }
 

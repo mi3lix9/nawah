@@ -25,6 +25,7 @@ import {
 } from "../../ui/index.ts"
 import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { CATCH_UP_ROW_HEIGHT, CatchUpRow, CatchUpStack } from "../catchup/CatchUpRow.tsx"
+import { ChangeNotice } from "../policies/ChangeNotice.tsx"
 import { useNow } from "../stories/data.ts"
 import { Company, RailRooms } from "./Company.tsx"
 import { FindField } from "./FindField.tsx"
@@ -110,6 +111,7 @@ export const CompanyList = ({ rail, on }: { rail: Rail; on: boolean }) => {
       >
         {rail ? null : <DndBar />}
         {rail ? null : <ConnectionBar />}
+        <ChangeNotice now={now} rail={rail !== null} />
         {view ? (
           rail ? (
             <nav aria-label={label} className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarWidth: "none" }}>

@@ -3,6 +3,7 @@ import { AgentRpcs, OPEN_MY_SERVER, PolicyDoc, ServerInfo } from "@nawah/contrac
 import { Effect, Layer, Schema } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
+import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
 import { HttpRouter } from "effect/http"
 import { BunHttpServer } from "@effect/platform-bun"
@@ -11,7 +12,7 @@ import { connect, post, wsTicket } from "../../scripts/client.ts"
 import { baseUrl } from "../../test/httpServer.ts"
 import { botWorld, until } from "../../test/bots.ts"
 import { t3Of, tool } from "../../test/summaries.ts"
-import { makeAdmin, makeTestApp, send, signedUp } from "../../test/support.ts"
+import { freshDatabaseUrl, makeAdmin, makeTestApp, send, signedUp, testAppOn } from "../../test/support.ts"
 import { AuthRoutes } from "../auth/routes.ts"
 import { OPEN_SETTINGS, type OwnerSettings } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -23,6 +24,7 @@ import { isSafe, SAFETY } from "./safety.ts"
 
 const POLICIES: NonNullable<OwnerSettings["policies"]> = {
   version: "1.3",
+  notice: null,
   facts: {
     operator: "Example Company",
     contact: "help@example.com",
@@ -48,11 +50,13 @@ const POLICIES: NonNullable<OwnerSettings["policies"]> = {
   },
 }
 
-const serverWith = (policies: OwnerSettings["policies"]) =>
-  HttpRouter.serve(Layer.mergeAll(AuthRoutes, RpcRoute, InfoRoutes, PolicyRoutes)).pipe(
+const serverWith = (policies: OwnerSettings["policies"], url?: string) => {
+  const args = [PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, policies } }] as const
+  return HttpRouter.serve(Layer.mergeAll(AuthRoutes, RpcRoute, InfoRoutes, PolicyRoutes)).pipe(
     Layer.provideMerge(BunHttpServer.layer({ port: 0 })),
-    Layer.provideMerge(makeTestApp(PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, policies } })),
+    Layer.provideMerge(url === undefined ? makeTestApp(...args) : testAppOn(url, ...args)),
   )
+}
 
 const get = (path: string) =>
   Effect.gen(function* () {
@@ -234,6 +238,55 @@ it.layer(serverWith(POLICIES), { timeout: 60_000 })("a server with policies", (i
       })
       expect(said.text).not.toContain("agree")
       expect(said.isError, said.text).toBe(false)
+    }),
+  )
+})
+
+/** Starts the server on this database with a notice, at the TestClock's time, which begins in 1970. */
+const starts = (url: string, notice: NonNullable<OwnerSettings["policies"]>["notice"]) =>
+  Layer.build(
+    testAppOn(url, PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, policies: { ...POLICIES, notice } } }),
+  ).pipe(Effect.scoped, Effect.asVoid)
+
+it.effect(
+  "a notice comes 14 days before its date, counted from the first start with it",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* freshDatabaseUrl
+      const notice = { from: "1970-01-15", en: "Logs stay longer.", ar: "Logs stay longer." }
+      const refused = (n: typeof notice) => Effect.map(Effect.flip(starts(url, n)), String)
+      expect(yield* refused({ ...notice, from: "1970-01-14" })).toContain("must be 1970-01-15 or later")
+      yield* starts(url, notice)
+      // Later it is the one people have seen, with Arabic or without, also once its day has come.
+      yield* TestClock.setTime(10 * 86_400_000 + 1)
+      yield* starts(url, { ...notice, ar: "تبقى السجلات مدة أطول." })
+      // Another sentence is new to them, and a refused one doesn't take the place of what they saw.
+      expect(yield* refused({ ...notice, en: "Logs stay forever." })).toContain("must be 1970-01-26 or later")
+      expect(yield* refused({ ...notice, from: "1970-01-20" })).toContain("must be 1970-01-26 or later")
+      yield* TestClock.setTime(20 * 86_400_000)
+      // Nobody is asked to agree by itself.
+      yield* Effect.gen(function* () {
+        const { body } = yield* get("/api/info")
+        expect(body).toMatchObject({ policyNotice: null, policiesVersion: "1.3" })
+        expect(JSON.stringify((yield* get("/api/policies/terms")).body)).not.toContain(notice.en)
+      }).pipe(Effect.provide(serverWith({ ...POLICIES, notice }, url)))
+      // Taken away it isn't shown any more, so it starts anew.
+      yield* starts(url, null)
+      expect(yield* refused(notice)).toContain("must be 1970-02-04 or later")
+    }),
+  120_000,
+)
+
+it.layer(serverWith({ ...POLICIES, notice: { from: "1970-01-20", en: "Logs stay longer.", ar: "تبقى السجلات." } }), {
+  timeout: 60_000,
+})("a server that announced a change", (it) => {
+  it.effect("says so to the app and on its pages", () =>
+    Effect.gen(function* () {
+      const info = Effect.map(get("/api/info"), (r) => Schema.decodeUnknownSync(ServerInfo)(r.body))
+      const page = (path: string) => Effect.map(get(path), (r) => JSON.stringify(r.body))
+      expect((yield* info).policyNotice).toEqual({ from: "1970-01-20", en: "Logs stay longer.", ar: "تبقى السجلات." })
+      expect(yield* page("/api/policies/terms")).toContain("Logs stay longer.")
+      expect(yield* page("/api/policies/terms?lang=ar")).toContain("تبقى السجلات.")
     }),
   )
 })

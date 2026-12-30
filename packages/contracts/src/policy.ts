@@ -42,6 +42,21 @@ export const PolicyDoc = Schema.Struct({
 })
 export type PolicyDoc = typeof PolicyDoc.Type
 
+/** A change of the policies that the server's owner announced (specs/policies/SPEC.md §6). */
+export const PolicyNotice = Schema.Struct({
+  /** The day it starts, `2027-01-31`; it begins at midnight UTC. */
+  from: Schema.String,
+  /** What changes, in one sentence. */
+  en: Schema.String,
+  /** The English one when the owner wrote no Arabic. */
+  ar: Schema.String,
+})
+export type PolicyNotice = typeof PolicyNotice.Type
+
+/** The notice while its day is still ahead. */
+export const noticeAhead = (notice: PolicyNotice | null, now: number): PolicyNotice | null =>
+  notice !== null && now < Date.parse(notice.from) ? notice : null
+
 /** I agree to the Terms and the Community Rules, have read the Privacy Policy, and am 16 or older. */
 export const PolicyAgreement = Schema.Struct({
   /** `ServerInfo.policiesVersion` as I saw it. */

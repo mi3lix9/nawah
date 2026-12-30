@@ -78,3 +78,30 @@ test("Help and about leads to each policy, and Back leads there again", async ()
   await app.tap("Back")
   await until("Help and about", async () => (await app.path()).startsWith("/settings/about"))
 })
+
+const notice = (app: App) => app.read<boolean>('return document.querySelector("[data-policy-notice]") !== null')
+
+test("a coming change is said once over the chats, and stays on the policy pages", async () => {
+  const app = await open("/?policies&changes=2099-01-31", 390, 844)
+  await until("the notice", () => notice(app))
+  expect(await has(app, "We will keep backups for 30 days")).toBe(true)
+  await app.tap("Read the policies")
+  await comes(() => title(app), "Terms of Use")
+  await until("the change", () =>
+    app.read<boolean>('return /2099/.test(document.querySelector("article").textContent)'),
+  )
+  await app.view.navigate((await app.read<string>("return location.origin")) + "/?policies&changes=2099-01-31&fake=1")
+  await until("the chats", () => has(app, "Zahraa Ali"))
+  expect(await notice(app)).toBe(false)
+})
+
+test("the notice of a change can be closed, also in a workspace, and is gone once the day has come", async () => {
+  const app = await open("/?policies&workspace&changes=2099-01-31", 1280, 800, undefined, { "nawah.locale": "ar" })
+  await until("the notice", () => notice(app))
+  expect(await has(app, "سنحتفظ بالنسخ الاحتياطية")).toBe(true)
+  await app.read('document.querySelector("[data-policy-notice] button:last-child").click()')
+  await comes(() => notice(app), false)
+  const later = await open("/?policies&changes=2020-01-31", 390, 844)
+  await until("the chats", () => has(later, "Zahraa Ali"))
+  expect(await notice(later)).toBe(false)
+})

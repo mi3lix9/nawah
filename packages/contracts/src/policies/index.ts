@@ -1,6 +1,6 @@
 // The text of a server's policies (specs/policies/SPEC.md §2): Nawah's own words, filled in from what its owner set.
 // Not in the package's main export: the app gets a page from the server, so the text stays out of its bundle.
-import type { PolicyBlock, PolicyDoc, PolicyLang, PolicyPage, PolicySpan } from "../policy.ts"
+import type { PolicyBlock, PolicyDoc, PolicyLang, PolicyNotice, PolicyPage, PolicySpan } from "../policy.ts"
 import { ar } from "./ar.ts"
 import { en } from "./en.ts"
 
@@ -53,6 +53,8 @@ export interface Filled extends Omit<PolicyFacts, "country" | "hostCountry"> {
 export interface PolicyText {
   readonly titles: Readonly<Record<PolicyPage, string>>
   readonly effective: (date: string) => string
+  /** Over the text, before a change starts. */
+  readonly notice: (date: string, what: string) => string
   /** In place of a page that the owner has elsewhere. */
   readonly elsewhere: (operator: string, title: string, url: string) => string
   readonly pages: Readonly<Record<PolicyPage, (f: Filled) => string>>
@@ -134,12 +136,19 @@ const fill = (f: PolicyFacts, lang: PolicyLang): Filled => {
   }
 }
 
-/** One page of a server, in one language. */
-export const policyDoc = (page: PolicyPage, facts: PolicyFacts, lang: PolicyLang): PolicyDoc => {
+/** One page of a server, in one language. `notice`: a change that is still ahead; it stands first. */
+export const policyDoc = (
+  page: PolicyPage,
+  facts: PolicyFacts,
+  lang: PolicyLang,
+  notice: PolicyNotice | null = null,
+): PolicyDoc => {
   const text = TEXT[lang]
   const own = { privacy: facts.privacyUrl, terms: facts.termsUrl }
   const url = page === "privacy" || page === "terms" ? own[page] : null
   const f = fill(facts, lang)
+  const dated = (day: string) =>
+    new Intl.DateTimeFormat(TAG[lang], { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`))
   let n = 0
   const source =
     url !== null
@@ -155,13 +164,11 @@ export const policyDoc = (page: PolicyPage, facts: PolicyFacts, lang: PolicyLang
     lang,
     title: text.titles[page],
     effective:
-      facts.effective === null || url !== null || page === "support"
-        ? null
-        : text.effective(
-            new Intl.DateTimeFormat(TAG[lang], { dateStyle: "long", timeZone: "UTC" }).format(
-              new Date(`${facts.effective}T00:00:00Z`),
-            ),
-          ),
-    blocks: parsePolicy(source),
+      facts.effective === null || url !== null || page === "support" ? null : text.effective(dated(facts.effective)),
+    blocks: parsePolicy(
+      notice === null || page === "support"
+        ? source
+        : `${text.notice(dated(notice.from), name(notice[lang]))}\n\n${source}`,
+    ),
   }
 }

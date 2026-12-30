@@ -116,6 +116,19 @@ it.effect("policies: none without an operator, and whole with one (specs/policie
       version: "1.2",
       facts: { country: "SA", emailService: "Resend", publisher: true, keepDays: 90, channels: false },
     })
+    const announced = { NAWAH_POLICIES_NOTICE_DATE: "2027-03-01", NAWAH_POLICIES_NOTICE: "Logs stay longer." }
+    expect(policies!.notice).toBeNull()
+    expect((yield* read({ ...least, ...announced })).policies!.notice).toEqual({
+      from: "2027-03-01",
+      en: "Logs stay longer.",
+      ar: "Logs stay longer.",
+    })
+    const both = yield* read({ ...least, ...announced, NAWAH_POLICIES_NOTICE_AR: "تبقى السجلات مدة أطول." })
+    expect(both.policies!.notice!.ar).toBe("تبقى السجلات مدة أطول.")
+    expect(yield* refused(announced)).toContain("NAWAH_OPERATOR")
+    for (const name of ["NAWAH_POLICIES_NOTICE_DATE", "NAWAH_POLICIES_NOTICE"] as const)
+      expect(yield* refused({ ...least, [name]: announced[name] })).toContain("needs both")
+    expect(yield* refused({ ...least, NAWAH_POLICIES_NOTICE_AR: "تبقى" })).toContain("needs both")
     for (const half of [{ NAWAH_OPERATOR: "Example" }, { NAWAH_CONTACT_EMAIL: "help@example.com" }])
       expect(yield* refused(half)).toContain("need both")
     expect(yield* refused({ NAWAH_TERMS_URL: "https://example.com/terms" })).toContain("NAWAH_OPERATOR")
@@ -124,6 +137,8 @@ it.effect("policies: none without an operator, and whole with one (specs/policie
       ["NAWAH_OPERATOR_COUNTRY", "Saudi Arabia"],
       ["NAWAH_HOST_COUNTRY", "XX"],
       ["NAWAH_POLICIES_DATE", "2027-02-30"],
+      ["NAWAH_POLICIES_NOTICE_DATE", "soon"],
+      ["NAWAH_POLICIES_NOTICE", "x".repeat(301)],
       ["NAWAH_PRIVACY_URL", "http://example.com"],
       ["NAWAH_BACKUP_DAYS", "two weeks"],
     ])

@@ -2,6 +2,7 @@ import {
   Forbidden,
   type GroupId,
   OPEN_RULES,
+  type PolicyNotice,
   RUNTIME_MODES,
   type RuntimeMode,
   type ServerRules,
@@ -33,6 +34,8 @@ export interface PolicySettings {
   /** `<text>.<owner>`: people agree again when it changes. */
   readonly version: string
   readonly facts: PolicyFacts
+  /** `NAWAH_POLICIES_NOTICE…`: a change that is announced. */
+  readonly notice: PolicyNotice | null
 }
 
 export const OPEN_SETTINGS: OwnerSettings = {
@@ -95,6 +98,8 @@ const isCountry = (v: string) => COUNTRY.test(v) && new Intl.DisplayNames(["en"]
 const isDay = (v: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v)
 
+const MAX_NOTICE = 300
+
 /** Who runs the server, and what fills in its policies (specs/policies/SPEC.md §1). */
 const policySettings = Effect.fnUntraced(function* (rules: ServerRules, sessionDays: number) {
   const country = (name: string) => matching(name, "a country's two letters, like SA", isCountry)
@@ -122,8 +127,18 @@ const policySettings = Effect.fnUntraced(function* (rules: ServerRules, sessionD
     publisher: yield* onOff("NAWAH_APP_PUBLISHER", false),
   }
   const version = (yield* wholeNumber("NAWAH_POLICIES_VERSION", 1_000_000)) ?? 1
+  const from = yield* matching("NAWAH_POLICIES_NOTICE_DATE", "a day like 2027-01-31", isDay)
+  const sentence = (name: string) =>
+    matching(name, `one short sentence, at most ${MAX_NOTICE} characters`, (v) => v.length <= MAX_NOTICE)
+  const en = yield* sentence("NAWAH_POLICIES_NOTICE")
+  const ar = yield* sentence("NAWAH_POLICIES_NOTICE_AR")
+  const notice = from !== null && en !== null ? { from, en, ar: ar ?? en } : null
+  if (notice === null && (from !== null || en !== null || ar !== null))
+    return yield* new BadSetting({
+      message: "A notice about the policies needs both NAWAH_POLICIES_NOTICE_DATE and NAWAH_POLICIES_NOTICE",
+    })
   if (operator === null || contact === null) {
-    if (operator !== null || contact !== null || privacyUrl !== null || termsUrl !== null)
+    if (operator !== null || contact !== null || privacyUrl !== null || termsUrl !== null || notice !== null)
       return yield* new BadSetting({
         message: "This server's policies need both NAWAH_OPERATOR and NAWAH_CONTACT_EMAIL",
       })
@@ -131,6 +146,7 @@ const policySettings = Effect.fnUntraced(function* (rules: ServerRules, sessionD
   }
   return {
     version: `${POLICY_TEXT_VERSION}.${version}`,
+    notice,
     facts: {
       ...facts,
       operator,

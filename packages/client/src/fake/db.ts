@@ -1,6 +1,8 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  noticeAhead,
+  type PolicyNotice,
   type MessageSticker,
   type Sticker,
   type StickerSpan,
@@ -342,12 +344,25 @@ export class FakeDb {
           privacyUrl: p.privacyUrl ?? `${p.site}/privacy`,
           termsUrl: p.termsUrl ?? `${p.site}/terms`,
           policiesVersion: this.policiesVersion,
+          policyNotice: this.policyNotice,
           safety: false,
         }
-      : { operator: null, contact: null, privacyUrl: null, termsUrl: null, policiesVersion: null, safety: false }
+      : {
+          operator: null,
+          contact: null,
+          privacyUrl: null,
+          termsUrl: null,
+          policiesVersion: null,
+          policyNotice: null,
+          safety: false,
+        }
   }
   /** Raise it to play new policies. */
   policiesVersion = "1.1"
+  /** The change its owner announced, while that is ahead. */
+  get policyNotice() {
+    return noticeAhead(this.options.policyNotice ?? null, this.now())
+  }
   agree(version: string) {
     if (version !== this.policiesVersion)
       throw new FakeError("Invalid", FAILURES["policies-changed"], "policies-changed")
@@ -396,6 +411,7 @@ export class FakeDb {
       readonly push?: boolean
       /** Who runs the server and its policies; left out, it has none. */
       readonly policies?: PolicyFacts
+      readonly policyNotice?: PolicyNotice
       /** My account is from before the policies: I have to agree to them. */
       readonly mustAgree?: boolean
       /** `false`: somebody else runs the server. */

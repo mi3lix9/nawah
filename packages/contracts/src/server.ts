@@ -4,6 +4,7 @@ import { MAX_MEDIA_BYTES } from "./content.ts"
 import { Group } from "./group.ts"
 import { GroupId } from "./ids.ts"
 import { Person } from "./person.ts"
+import { PolicyNotice } from "./policy.ts"
 import { SummariesRuleKey } from "./summaries.ts"
 
 // What the server owner set (specs/server-owner/SPEC.md). The server enforces every rule; clients only hide what is off.
@@ -152,6 +153,8 @@ export const ServerInfo = Schema.Struct({
   termsUrl: orNull,
   /** What people agree to; null: this server asks for nothing. */
   policiesVersion: orNull,
+  /** The policies change soon; null: nothing is announced. */
+  policyNotice: Schema.NullOr(PolicyNotice).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** People can report, block and delete their account here, and it says who runs it. */
   safety: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
@@ -168,5 +171,6 @@ export const UNKNOWN_SERVER: ServerInfo = {
   privacyUrl: null,
   termsUrl: null,
   policiesVersion: null,
+  policyNotice: null,
   safety: false,
 }

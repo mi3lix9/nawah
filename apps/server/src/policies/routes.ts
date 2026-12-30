@@ -1,8 +1,9 @@
-import { PolicyDoc, PolicyLang, PolicyPage } from "@nawah/contracts"
+import { noticeAhead, PolicyDoc, PolicyLang, PolicyPage } from "@nawah/contracts"
 import { policyDoc } from "@nawah/contracts/policies"
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
+import { now } from "../util.ts"
 
 const isPage = Schema.is(PolicyPage)
 const isLang = Schema.is(PolicyLang)
@@ -18,7 +19,7 @@ export const PolicyRoutes = Layer.unwrap(
       const lang = url.searchParams.get("lang")
       if (policies === null || !isPage(name)) return HttpServerResponse.empty({ status: 404 })
       return yield* HttpServerResponse.schemaJson(PolicyDoc)(
-        policyDoc(name, policies.facts, isLang(lang) ? lang : "en"),
+        policyDoc(name, policies.facts, isLang(lang) ? lang : "en", noticeAhead(policies.notice, yield* now)),
       ).pipe(Effect.orDie)
     })
     return HttpRouter.add("GET", "/api/policies/:page", page)

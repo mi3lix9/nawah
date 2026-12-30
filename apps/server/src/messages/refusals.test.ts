@@ -140,7 +140,7 @@ it.layer(
     owner: {
       ...OPEN_SETTINGS,
       rules: { ...OPEN_RULES, signUp: "invite" },
-      policies: { version: "1.1", facts: {} as never },
+      policies: { version: "1.1", notice: null, facts: {} as never },
     },
   }),
   { timeout: 120_000 },

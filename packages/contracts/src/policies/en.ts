@@ -348,6 +348,7 @@ export const en: PolicyText = {
     support: "Support",
   },
   effective: (date) => `Effective: ${date}`,
+  notice: (date, what) => `**This server's policies change on ${date}.** ${what}`,
   elsewhere: (operator, title, url) =>
     `This server is run by ${operator}, who has a page of their own for this:\n\n[${title}](${url})`,
   pages: { privacy, terms, rules, "child-safety": childSafety, support },
