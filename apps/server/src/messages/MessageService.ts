@@ -1,5 +1,5 @@
 import {
-  type AgainstRules,
+  AgainstRules,
   contentWords,
   findGroupMentionTokens,
   findLinks,
@@ -53,7 +53,7 @@ import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageFiles, fetchPageImages, pageFileUrls, pageImageUrls } from "../media/pageImages.ts"
-import { dropMessageFiles, holdMedia, trashUnusedMedia } from "../media/trash.ts"
+import { dropMessageFiles, heldMedia, holdMedia, trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { WordFilter } from "../safety/WordFilter.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
@@ -435,8 +435,8 @@ export class MessageService extends Context.Service<
             )
 
       /**
-       * Fetches a new page's remote images and library files, puts them on the message and tells the conversation. In the background, like
-       * a link preview: the page keeps its place in the flow, and the Bot's text, steps and Stop never wait on another
+       * Fetches a new page's remote images and library files, puts them on the message and tells the conversation. In the
+       * background, like a link preview: the page keeps its place in the flow, and the Bot's text, steps and Stop never wait on another
        * site. Until then the page reads `pageImages: null`; a fetch that finds nothing ends it with an empty list.
        */
       const fillPageImages = Effect.fnUntraced(
@@ -445,17 +445,21 @@ export class MessageService extends Context.Service<
             [fetchPageFiles(mediaService, authorId, from.files), fetchPageImages(mediaService, authorId, from.images)],
             { concurrency: 2 },
           )
-          const images = [...files, ...found]
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const set = yield* sql`
-                UPDATE messages SET page_images = ${JSON.stringify(images)}::jsonb
-                WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
-              if (set.length === 0 || images.length === 0) return
+              // The message before its files, as every delete locks them.
+              const there = yield* sql`
+                SELECT 1 FROM messages WHERE id = ${messageId} AND deleted_at IS NULL FOR UPDATE`
+              if (there.length === 0) return
+              // Held until they hang on the message. One the sweep took since it came from the cache is left out.
+              const held = yield* heldMedia([...files, ...found].map((i) => i.mediaId))
+              const images = [...files, ...found].filter((i) => held.has(i.mediaId))
+              yield* sql`UPDATE messages SET page_images = ${JSON.stringify(images)}::jsonb WHERE id = ${messageId}`
+              if (images.length === 0) return
               // What lets `MediaService.open` serve them, to exactly the people who can read the message.
               yield* sql`INSERT INTO message_media ${sql.insert(images.map((i) => ({ message_id: messageId, media_id: i.mediaId })) as never)}
                          ON CONFLICT DO NOTHING`
-            }),
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           )
           const message = yield* view(messageId)
           if (message.deletedAt === null) yield* publishMessage(message.conversationId, message)
@@ -678,13 +682,33 @@ export class MessageService extends Context.Service<
         const linkUrl = yield* chooseLink(input)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        /** The Bots this is written to that the author hasn't allowed to read them. */
+        const notAllowed = (mentions: ReadonlyArray<Mention>) => {
+          const conversation = ctx?.conversation
+          const addressed = [
+            ...(conversation?.kind === "bot-chat" && conversation.botId ? [conversation.botId as string] : []),
+            ...mentions.map((m) => m.memberId as string).filter((m) => m.startsWith("b_")),
+          ]
+          return isPerson ? refusedBots(sql, addressed, input.authorId, input.conversationId) : Effect.succeed([])
+        }
         // Posts and comments are public; Chats and Rooms are never looked at. After the rate check, which bounds guessing.
-        if (inChannel && SPEECH_KINDS.has(input.kind ?? "text"))
-          yield* filter.check([
+        if (
+          inChannel &&
+          SPEECH_KINDS.has(input.kind ?? "text") &&
+          (yield* filter.breaks([
             input.body,
             input.kind === "bot-html" ? input.ref : null,
             ...contentWords(input.content),
-          ])
+          ]))
+        ) {
+          // The question about a Bot comes before the words, as it does for a comment that breaks no rule (below).
+          const mentions =
+            input.kind === "bot-html" || input.forwarded
+              ? []
+              : yield* resolveMentions(input.conversationId, input.authorId, input.body, true).pipe(Effect.orDie)
+          if ((yield* notAllowed(mentions)).length > 0) return yield* new Forbidden(known("bot-consent"))
+          return yield* new AgainstRules()
+        }
         // After the rate check, which also bounds guessing at sticker ids. A copy keeps what its reader already saw.
         const stickers = input.forwarded
           ? (input.stickers ?? [])
@@ -779,13 +803,7 @@ export class MessageService extends Context.Service<
                       !asking && (perms === null || perms.includes("UseBots")),
                     )
               // Before a word of it reaches a Bot: the people who write to one agreed to where it sends it.
-              const conversation = ctx?.conversation
-              const addressed = [
-                ...(conversation?.kind === "bot-chat" && conversation.botId ? [conversation.botId as string] : []),
-                ...mentions.map((m) => m.memberId as string).filter((m) => m.startsWith("b_")),
-              ]
-              if (isPerson && (yield* refusedBots(sql, addressed, input.authorId, input.conversationId)).length > 0)
-                return yield* new Forbidden(known("bot-consent"))
+              if ((yield* notAllowed(mentions)).length > 0) return yield* new Forbidden(known("bot-consent"))
               const groupMentioned =
                 perms !== null &&
                 ctx?.conversation.roomId &&
@@ -987,6 +1005,13 @@ export class MessageService extends Context.Service<
           )).map((r) => [r.conversationId, r.name] as const),
         )
         yield* checkRate(`${toConversationId}:${me}`)
+        // Their words too, before the first copy: one that breaks the rules must not leave the ones before it posted. Whoever
+        // may not post here hears that instead, from `send`.
+        if (
+          target.conversation.kind === "channel" &&
+          ((yield* accessToConversation(sql, toConversationId, me).pipe(Effect.orDie))?.admin ?? false)
+        )
+          yield* filter.check(sources.flatMap((row) => [row.body, ...contentWords(row.content)]))
         // "Who can add a link to my profile when forwarding my messages": the original author's rule, asked of the
         // forwarder, decides whether the copy links to them or shows only their name.
         const origins = dedupe(
