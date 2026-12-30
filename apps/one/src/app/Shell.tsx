@@ -2,7 +2,7 @@
 // tabs, an open Group's Rooms, the conversation (or page), and the side (a Thread, Threads, Pinned, Members). With one
 // pane each slides over the last; with more they stand beside each other (./panes.ts has the rule). The address says
 // what is open (./nav.ts); the panes only follow it.
-import { feedTabShown, homeGroupId, isHomeGroup, isWorkspace } from "@nawah/client"
+import { feedTabShown, homeGroupId, isHomeGroup } from "@nawah/client"
 import { router, Slot } from "one"
 import {
   type ReactNode,
@@ -16,6 +16,7 @@ import {
 } from "react"
 import { LiveRegion } from "../features/announce/LiveRegion.tsx"
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
+import { CatchUpHost } from "../features/catchup/CatchUpHost.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
 import { Details } from "../features/conversation/Details.tsx"
@@ -499,6 +500,7 @@ export const Shell = () => {
         <PushAgent />
         <LiveRegion />
         <StoryHost />
+        <CatchUpHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />
       </div>

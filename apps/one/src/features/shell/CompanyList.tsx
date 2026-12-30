@@ -4,7 +4,7 @@ import type { GroupView } from "@nawah/client"
 import type * as UI from "one/ui"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { later } from "../../app/later.tsx"
-import { useMobile } from "../../app/layout.ts"
+import { useLayout, useMobile } from "../../app/layout.ts"
 import { openConversationId, useAppRoute } from "../../app/nav.ts"
 import { STRIP } from "../../app/panes.ts"
 import { useUi } from "../../app/ui.ts"
@@ -24,7 +24,7 @@ import {
   SkeletonRows,
 } from "../../ui/index.ts"
 import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
-import { MyPhotoButton } from "../settings/AccountSheet.tsx"
+import { CATCH_UP_ROW_HEIGHT, CatchUpRow, CatchUpStack } from "../catchup/CatchUpRow.tsx"
 import { useMuteClock } from "./clock.ts"
 import { Company, RailRooms } from "./Company.tsx"
 import { FindField } from "./FindField.tsx"
@@ -80,6 +80,9 @@ export const CompanyList = ({ rail, on }: { rail: Rail; on: boolean }) => {
   const route = useAppRoute()
   const single = useMobile()
   const [kind, setKind] = useState<Kind>("all")
+  const short = useLayout().size === "short"
+  /** The Catch up row is scrolled away. */
+  const [past, setPast] = useState(false)
   const label = companyTab(store).label
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -90,7 +93,8 @@ export const CompanyList = ({ rail, on }: { rail: Rail; on: boolean }) => {
         action={
           finding ? null : (
             <>
-              <MyPhotoButton />
+              {/* Mounted in a low window too, where it stands for the row. */}
+              <CatchUpStack shown={short || past} />
               <NewButton />
             </>
           )
@@ -112,7 +116,15 @@ export const CompanyList = ({ rail, on }: { rail: Rail; on: boolean }) => {
               <RailRooms view={view} open={openConversationId(route, store, single)} />
             </nav>
           ) : (
-            <Rooms key={view.group.id} view={view} label={label} kind={kind} showAll={() => setKind("all")} />
+            <Rooms
+              key={view.group.id}
+              view={view}
+              label={label}
+              kind={kind}
+              showAll={() => setKind("all")}
+              top={short ? null : <CatchUpRow />}
+              onScroll={(y) => setPast(y > CATCH_UP_ROW_HEIGHT)}
+            />
           )
         ) : failed || chats === "failed" ? (
           rail ? (
@@ -147,11 +159,16 @@ const Rooms = ({
   label,
   kind,
   showAll,
+  top,
+  onScroll,
 }: {
   view: GroupView
   label: string
   kind: Kind
   showAll: () => void
+  /** First in what scrolls, over the Rooms. */
+  top: ReactNode
+  onScroll: (y: number) => void
 }): ReactNode => {
   const { store } = useSessionState()
   const list = useRef<UI.VirtualListHandle>(null)
@@ -176,10 +193,11 @@ const Rooms = ({
         keyboardDismissMode="on-drag"
         style={{ scrollbarWidth: single ? "none" : "thin" }}
         renderItem={draw}
+        onScrollOffsetChange={onScroll}
         header={
           <>
             <KeepLive />
-            {/* The Catch up row goes here: first in what scrolls, over the Rooms (specs/workspace-groups/SPEC.md §4). */}
+            {top}
           </>
         }
         empty={

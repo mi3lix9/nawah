@@ -35,7 +35,7 @@ test(
     await comes(() => at(app), "/company")
     await comes(() => tab(app), "/company")
     await comes(() => inList(app, "releases"), true)
-    expect(await inList(app, "Product team")).toBe(false)
+    expect(await inList(app, "Weekend trip")).toBe(false)
     // The order, and what each calls for.
     expect(
       await app.read<string>(

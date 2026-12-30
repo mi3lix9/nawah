@@ -62,6 +62,9 @@ const AR: Readonly<Record<string, string>> = {
   "Group photos need a bucket (S3_*)": "لا يحفظ هذا الخادم الصور. اطلب المساعدة ممن يديره.",
   "Only the owner can delete this Group": "لا يحذف المجموعة إلا مالكها",
   "A workspace's Group can't be deleted": "لا يمكن حذف مجموعة مساحة العمل",
+  "Only people in this workspace can be in its Groups": "لا يدخل مجموعات الشركة إلا من هو في الشركة",
+  "Only the company's admins can do this": "هذا لمشرفي الشركة فقط",
+  "Everyone in the company is in this Group": "كل من في الشركة في هذه المجموعة",
   "Only the owner can transfer ownership": "لا يسلّم المجموعة إلا مالكها",
   "You already own this Group": "أنت مالك هذه المجموعة من قبل",
   // Connections

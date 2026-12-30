@@ -326,6 +326,8 @@ export interface Ui {
     /** What it starts with: a photo or video already picked, else a text. */
     readonly file: Picked | null
   } | null
+  /** Catch up is open: from which circle on (its key; null: from the first), and `n`, another number each time. */
+  readonly catchUp: { readonly from: string | null; readonly n: number } | null
   /** The invite someone accepted before signing in or up: its page then joins and opens it, with no second Join.
    *  `signedUp`: they made their account with it. */
   readonly joined: { readonly code: string; readonly signedUp: boolean } | null
@@ -431,6 +433,7 @@ let state: Ui = {
   channelTopic: {},
   storyViewer: null,
   storyComposer: null,
+  catchUp: null,
   joined: null,
   firstRun: readPref("firstRun"),
   notifyAsked: readPref("notifyAsked"),

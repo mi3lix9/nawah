@@ -1,6 +1,6 @@
 # A workspace with other Groups
 
-Status: agreed with the owner (2026-12-30). Being built. Changes §1, §5 and §8 of [`server-owner`](../server-owner/SPEC.md). Screens: [`mockups/final.html`](mockups/final.html).
+Status: agreed with the owner (2026-12-30) and built; not tried on Android or iOS yet. Changes §1, §5 and §8 of [`server-owner`](../server-owner/SPEC.md). Screens: [`mockups/final.html`](mockups/final.html).
 
 A workspace keeps one **main Group** that everyone in the company is in. People can also have other Groups, when the company allows it. The company's Rooms and a person's Chats each get their own tab.
 
@@ -26,11 +26,12 @@ A workspace keeps one **main Group** that everyone in the company is in. People 
 - Company admins can't read a Group they aren't in. Settings has a page for them, Company Groups: name, owner, number of people, change the owner, delete.
 - Members can leave another Group; nobody leaves the main one by themselves.
 - Someone removed from the main Group leaves every other Group in the same transaction, and those Groups' invites stop working. A Group they owned goes to its highest member by role, then the one who joined first; with nobody left it is deleted, restorable by nobody and purged like any deleted Group.
+- Whoever leaves another Group takes all their Bots out of it, so none goes on reading it for them.
 - An owner can delete another Group and bring it back, as on an open server.
 
 ## 3. Tabs
 
-Company, Chats, Feed (only with Channels on), People, Settings, in reading order: in Arabic the company is first from the right.
+Company (`/company`), Chats, Feed (only with Channels on), People, Settings, in reading order: in Arabic the company is first from the right.
 
 | Tab | Holds | Mark on it |
 |---|---|---|
@@ -45,12 +46,13 @@ Company, Chats, Feed (only with Channels on), People, Settings, in reading order
 
 A row of circles at the top of the Company tab, like the story row. First Catch up, which plays all; then one circle for each conversation with something new, latest first.
 
-- **In it:** unread Chats, Bot chats and other Groups, and Rooms where I'm mentioned. Not other unread Rooms: those are bold in the list. Not muted ones, unless I'm mentioned.
+- **In it:** unread Chats, Bot chats and other Groups, and Rooms where I'm mentioned. Not other unread Rooms: those are bold in the list. What is muted, or set to tell me less, counts as it does in the app's badges (`countsUnread`).
 - **Not in the Chats tab:** new messages are first there already, and that place is for Stories. So messages and Stories never share a row.
 - Nothing new: no row. Scrolled down: the row folds into the header, as the story row does.
 - **The viewer:** one page per conversation, a bar on top for each. It shows the unread messages, a reply box, Keep unread and Next. It never moves on by itself.
 - **Read:** Next, or a reply, marks that conversation as read. Keep unread, or closing, doesn't.
-- Keyboard: arrows to move, Escape closes. Every action has a button; swiping is an extra.
+- Another Group is one circle and a page for each of its unread Rooms. Starting from one circle goes on through all the others.
+- Keyboard: arrows to move (forward is Next, so it marks as read), Escape closes. Every action has a button; swiping is an extra.
 - It ends with "You're all caught up" and how many were kept unread.
 
 ## 5. Where it lands in the code
