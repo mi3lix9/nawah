@@ -21,7 +21,7 @@ Nawah has no bios and Groups have no description today. Whoever adds one calls `
 - **An edit is checked** like a new post. A name or description is checked only when it changes: someone whose old name is banned today can still turn comments off. A Channel that turns public is checked whole.
 - **Bots follow the same rule.** A post is refused like a person's, and the Bot reads why. A Bot's reply in a Channel appears while it is written, so it can't be refused: words that break the rules are held back, and it ends as "Stopped: this reply breaks the server's rules."
 - A forward into a Channel is a post.
-- The writer sees "This breaks the server's rules. Change it and try again.", never which word. The text stays: a refused post offers Edit.
+- The writer sees "This breaks the server's rules. Change it and try again.", never which word. The text stays: a refused post offers Edit (with its photos back in the sheet), and a name, a Story and every form keep what was typed.
 
 ### Matching (`packages/contracts/src/wordFilter.ts`, pure; server and demo share it)
 

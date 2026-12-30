@@ -27,20 +27,20 @@ const rpcSocket = Effect.gen(function* () {
 
   // A server and a handler set per socket: the handlers close over this socket's CurrentPerson.
   const person = Layer.succeed(CurrentPerson, { personId, sessionId })
-  // In steps: with this many calls, one expression for all of it is past TypeScript's limit.
-  const served = Layer.mergeAll(
-    NawahRpcs.toLayer(handlers),
-    AgentRpcs.toLayer(agentHandlers),
-    SummaryRpcs.toLayer(summaryHandlers),
-    PushRpcs.toLayer(pushHandlers),
-    ChatRpcs.toLayer(chatHandlers),
-  ).pipe(Layer.provide(person), Layer.provideMerge(RpcSerialization.layerJson))
-  const upgrade = RpcServer.toHttpEffectWebsocket(AllRpcs)
-  const socket = Effect.scoped(Effect.flatten(upgrade))
-  const response = Effect.provide(socket, served)
-  // The socket lives as long as the session: signing out (or expiry) closes it.
-  const ended = auth.sessionEnded(sessionHash).pipe(Effect.as(HttpServerResponse.empty({ status: 401 })))
-  return yield* Effect.raceFirst(response, ended)
+  return yield* Effect.scoped(Effect.flatMap(RpcServer.toHttpEffectWebsocket(AllRpcs), (upgrade) => upgrade)).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NawahRpcs.toLayer(handlers),
+        AgentRpcs.toLayer(agentHandlers),
+        SummaryRpcs.toLayer(summaryHandlers),
+        PushRpcs.toLayer(pushHandlers),
+        ChatRpcs.toLayer(chatHandlers),
+      ).pipe(Layer.provide(person)),
+    ),
+    Effect.provide(RpcSerialization.layerJson),
+    // The socket lives as long as the session: signing out (or expiry) closes it.
+    Effect.raceFirst(auth.sessionEnded(sessionHash).pipe(Effect.as(HttpServerResponse.empty({ status: 401 })))),
+  )
 })
 
 export const RpcRoute = HttpRouter.add("GET", "/rpc", rpcSocket)

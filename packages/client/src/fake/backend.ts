@@ -104,16 +104,6 @@ export const fakeHandlers = (db: FakeDb) =>
           db.sessions = db.sessions.filter((s) => s.current)
         }),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
-      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
-      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
-      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
-      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
-      "privacy.get": () => run(() => db.myPrivacy),
-      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
-      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
-      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
-      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
-      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
       "stickers.library": () => run(() => db.stickers.library),
@@ -479,6 +469,16 @@ export const fakeAgentHandlers = (db: FakeDb) =>
 export const fakeChatHandlers = (db: FakeDb) =>
   ChatRpcs.toLayer(
     ChatRpcs.of({
+      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
+      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
+      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
+      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
+      "privacy.get": () => run(() => db.myPrivacy),
+      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
+      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
+      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
+      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
+      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "filter.list": () => run(() => db.filter.list()),
       "filter.add": ({ text }) => run(() => db.filter.add(text)),
       "filter.remove": ({ id }) => run(() => db.filter.remove(id)),

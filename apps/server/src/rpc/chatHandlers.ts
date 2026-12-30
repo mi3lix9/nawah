@@ -8,7 +8,10 @@ import { FolderService } from "../folders/FolderService.ts"
 import { HideService } from "../messages/HideService.ts"
 import { MessageSearch } from "../messages/MessageSearch.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { BlocksService } from "../people/BlocksService.ts"
+import { ContactsService } from "../people/ContactsService.ts"
 import { PersonInvites } from "../people/PersonInvites.ts"
+import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 
 /** The ChatRpcs handlers of one socket. */
@@ -18,7 +21,24 @@ export const chatHandlers = Effect.gen(function* () {
   const folders = yield* FolderService
   const invites = yield* PersonInvites
   const filter = yield* WordFilter
+  const contacts = yield* ContactsService
+  const privacySettings = yield* PrivacySettingsService
+  const blocks = yield* BlocksService
+  const requests = yield* ChatRequests
+  const conversations = yield* ConversationService
   return ChatRpcs.of({
+    "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
+    // Someone I add doesn't have to wait for me to accept their Chat too.
+    "contacts.add": ({ personId, name }) =>
+      contacts.add(me, personId, name).pipe(Effect.tap(() => conversations.acceptFrom(me, personId))),
+    "contacts.remove": ({ personId }) => contacts.remove(me, personId),
+    "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
+    "privacy.get": () => privacySettings.get(me),
+    "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
+    "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
+    "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
+    "blocks.add": ({ personId }) => blocks.add(me, personId).pipe(Effect.andThen(requests.deleteFrom(me, personId))),
+    "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "filter.list": () => filter.list(me),
     "filter.add": ({ text }) => filter.add(me, text),
     "filter.remove": ({ id }) => filter.remove(me, id),
