@@ -293,7 +293,8 @@ const Talking = (p: MessageRowProps) => {
   const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
   // Names and photos only where there are several others.
   const named = room && !mine
-  const first = beginsRun(p)
+  // One of somebody I blocked, opened: the ones before it may still be folded, so it says whose it is.
+  const first = beginsRun(p) || isFromBlocked(store, m)
   const last = endsRun(p)
   const deleted = m.deletedAt !== null
   const card = (m.kind === "approval" && m.ref !== null) || m.kind === "bot-html"

@@ -33,7 +33,7 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 | `NAWAH_CHANNELS` | `on`, `off` | `off` | Channels and the Feed |
 | `NAWAH_STORIES` | `on`, `off` | `off` | Stories |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` | Who may make an account |
-| `NAWAH_SETUP_CODE` | 12 characters or more | | The code that makes its user the server's owner. Unset, the server makes one and logs it |
+| `NAWAH_SETUP_CODE` | 12 characters or more | | The code that makes its user the server's owner. Unset, the server makes one and logs it when it needs an owner. Set it on an open server to give it an owner, who then picks the words and links refused in public places (Settings › Server) |
 | `NAWAH_EMAIL_DOMAINS` | `acme.com,acme.sa` | | Addresses that may sign up without an invite, after a code sent by email. Needs email |
 | `NAWAH_EMAIL_FROM` | an email address | | The sender of codes. Email also needs `RESEND_API_KEY` |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | | Who may make a Bot. Bots that exist keep running |

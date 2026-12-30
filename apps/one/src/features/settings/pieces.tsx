@@ -475,15 +475,16 @@ export const useSaveSoon = <A,>(save: (value: A) => void, ms = 700) => {
   }
 }
 
-/** A name that saves as I stop typing. It shows what I typed until then, and after that what is saved. */
-export const useSavedName = (saved: string, save: (name: string) => void) => {
+/** A name that saves as I stop typing. It shows what I typed until then, and after that what is saved.
+ *  `refused`: the server said no to these words, so they stay to be changed. */
+export const useSavedName = (saved: string, save: (name: string) => void, refused = false) => {
   const [typed, setTyped] = useState<{ readonly text: string; readonly waits: boolean } | null>(null)
   const { soon, cancel } = useSaveSoon((name: string) => {
     setTyped((x) => x && { ...x, waits: false })
     save(name)
   })
   // Once it is sent, only spaces at its ends may differ from what is saved.
-  const value = typed && (typed.waits || typed.text.trim() === saved.trim()) ? typed.text : saved
+  const value = typed && (typed.waits || refused || typed.text.trim() === saved.trim()) ? typed.text : saved
   return {
     value,
     onChange: (text: string) => {

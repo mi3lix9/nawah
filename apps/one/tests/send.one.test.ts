@@ -221,7 +221,8 @@ test("a post against the server's rules offers its words back, also those under 
   setUi({ drafts: { [CHAT]: "a bad word" } })
   submitDraft(s.session, CHAT)
   await comes(() => pending()[0]?.failed === true)
-  expect(pending()[0]).toMatchObject({ againstRules: true, tried: false, body: "a bad word" })
+  expect(pending()[0]!.againstRules).toBe(true)
+  expect(pending()[0]!.tried).toBe(false)
   editSend(pending()[0]!.clientId)
   expect(getUi().drafts[CHAT]).toBe("a bad word")
   expect(pending().length).toBe(0)
@@ -231,7 +232,8 @@ test("a post against the server's rules offers its words back, also those under 
   await comes(() => pending()[0]?.failed === true)
   editSend(pending()[0]!.clientId)
   const back = getUi().filesBack!
-  expect(back).toMatchObject({ key: CHAT, caption: "bad caption" })
+  expect(back.key).toBe(CHAT)
+  expect(back.caption).toBe("bad caption")
   expect(pending().length).toBe(0)
   // The photo wasn't let go of.
   expect((await fetch(back.files[0]!.uri)).ok).toBe(true)

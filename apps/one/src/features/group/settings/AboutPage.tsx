@@ -53,7 +53,8 @@ export const AboutPage = ({ view }: { view: GroupView }) => {
         save={(name) =>
           session.call("groups.update", { groupId: group.id, name }).then(
             () => reloadGroup(session, group.id).then(() => true),
-            (e: Error) => {
+            (e: Error & { _tag?: string }) => {
+              if (e._tag === "AgainstRules") return e.message
               toast(e.message)
               return false
             },
