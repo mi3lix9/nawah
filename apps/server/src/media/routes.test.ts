@@ -287,7 +287,7 @@ it.layer(Server, { timeout: 120_000 })("media routes", (it) => {
   )
 
   it.effect(
-    "a participant gets media of an undeleted message; a stranger never; delete takes it away from non-uploaders",
+    "a participant gets media of an undeleted message; a stranger never; delete takes it away from everyone, its uploader too",
     () =>
       Effect.gen(function* () {
         const url = yield* baseUrl
@@ -300,9 +300,10 @@ it.layer(Server, { timeout: 120_000 })("media routes", (it) => {
         const m = yield* send(ann.person.id, conversationId, "look", { content: asAlbum(up.json.id) })
         expect((yield* get(url, up.json.id, tBen)).status).toBe(200)
         expect((yield* get(url, up.json.id, tZed)).status).toBe(404)
+        expect((yield* get(url, up.json.id, tAnn)).status).toBe(200)
         yield* messages.delete(ann.person.id, m.id)
         expect((yield* get(url, up.json.id, tBen)).status).toBe(404)
-        expect((yield* get(url, up.json.id, tAnn)).status).toBe(200)
+        expect((yield* get(url, up.json.id, tAnn)).status).toBe(404)
       }),
   )
 

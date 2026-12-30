@@ -7,7 +7,7 @@ import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { everyHour } from "../conversations/ReceiptPruner.ts"
 import { lockStoredFile, urlHashOf } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
-import { trashUnusedMedia } from "../media/trash.ts"
+import { dropMessageFiles } from "../media/trash.ts"
 import { now } from "../util.ts"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -82,12 +82,11 @@ const pruneBatch = Effect.fnUntraced(function* (cutoff: number, after: Cursor, b
   const ids = doomed.map((m) => m.id)
   const conversationIds = [...new Set(doomed.map((m) => m.conversationId))]
 
-  const media = yield* sql<{ mediaId: string }>`
-    SELECT DISTINCT media_id FROM message_media WHERE message_id = ANY(${ids}::text[])`
   const quoted = (yield* sql<{ id: string }>`
     SELECT DISTINCT reply_to_id AS id FROM messages
     WHERE reply_to_id = ANY(${ids}::text[]) AND id <> ALL(${ids}::text[]) AND deleted_at IS NULL`).map((r) => r.id)
 
+  yield* dropMessageFiles(sql`m.id = ANY(${ids}::text[])`)
   // No foreign key takes these along.
   const cards = (yield* sql<{ ref: string }>`
     SELECT ref FROM messages
@@ -135,14 +134,12 @@ const pruneBatch = Effect.fnUntraced(function* (cutoff: number, after: Cursor, b
           AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND (m.deleted_at IS NULL OR m.reply_count > 0)
           AND NOT (m.kind = 'system' AND m.ref IS NOT DISTINCT FROM ${GROUP_EVENT_REF}))`
 
-  yield* trashUnusedMedia(media.map((m) => m.mediaId))
   return { deleted: gone.length, next }
 })
 
-/** Every table that hangs off a message by foreign key, for the row that stays (a deleted row cascades to them). */
+/** Every table that hangs off a message by foreign key, for the row that stays (a deleted row cascades to them). Its files are gone by then. */
 const CHILDREN = [
   ["reactions", "message_id"],
-  ["message_media", "message_id"],
   ["poll_votes", "message_id"],
   ["todo_marks", "message_id"],
   ["message_pins", "message_id"],

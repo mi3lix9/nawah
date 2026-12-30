@@ -34,9 +34,11 @@ import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { eraseConversation } from "../conversations/erase.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupNotices } from "../groups/GroupNotices.ts"
 import { joinRows, tellBotJoined } from "../groups/membership.ts"
+import { accountPhotoKey, PhotoStore } from "../groups/PhotoStore.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import type { TemplateOriginRow } from "../templates/source.ts"
@@ -195,6 +197,7 @@ export class BotService extends Context.Service<
     BotService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const photos = yield* PhotoStore
       const workspace = yield* Workspace
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
@@ -448,13 +451,19 @@ export class BotService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              // The bot-chat goes with its messages. Deleting the account cascades to the Bot's rows (turns,
-              // approvals, rules, status) and memberships, and frees its handle.
-              yield* sql`DELETE FROM conversations WHERE bot_id = ${botId}`
+              // Asked again here: one may have been opened since.
+              for (const c of yield* sql<{
+                id: string
+              }>`SELECT id FROM conversations WHERE bot_id = ${botId} ORDER BY id`)
+                yield* eraseConversation(c.id)
+              // Deleting the account cascades to the Bot's rows (turns, approvals, rules, status) and memberships, and
+              // frees its handle.
               yield* sql`DELETE FROM accounts WHERE id = ${botId}`
+              // Last: when the store fails, the Bot is still there to delete again.
+              yield* photos.remove(accountPhotoKey(botId))
             }),
           )
-          .pipe(Effect.orDie)
+          .pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql))
         const t = yield* now
         for (const c of chats)
           yield* events.publish([me], { _tag: "HomeRowRemoved", conversationId: c.id as ConversationId, groupId: null })

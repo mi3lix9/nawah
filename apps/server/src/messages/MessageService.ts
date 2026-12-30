@@ -50,7 +50,7 @@ import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { PushQueue } from "../push/PushQueue.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
-import { trashUnusedMedia } from "../media/trash.ts"
+import { dropMessageFiles, holdMedia, trashUnusedMedia } from "../media/trash.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
@@ -766,6 +766,8 @@ export class MessageService extends Context.Service<
                       perms.includes("MentionEveryone"),
                     )
                   : []
+              const gone = yield* holdMedia(rich?.mediaIds ?? []).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+              if (gone !== null) return yield* new NotFound({ what: "media", id: gone })
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
@@ -1092,7 +1094,10 @@ export class MessageService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE messages SET body = '', content = NULL, page_images = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, stickers = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              // Conversation, message, files: every delete locks in this order.
+              yield* sql`SELECT 1 FROM conversations WHERE id = ${row.conversationId} FOR UPDATE`
+              yield* sql`UPDATE messages SET body = '', content = NULL, link_url = NULL, page_images = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, stickers = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* dropMessageFiles(sql`m.id = ${messageId}`)
               yield* sql`DELETE FROM poll_votes WHERE message_id = ${messageId}`
               yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.
@@ -1102,7 +1107,7 @@ export class MessageService extends Context.Service<
                 yield* sql`UPDATE messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${row.threadRootId}`
             }),
           )
-          .pipe(Effect.orDie)
+          .pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql))
         const conversationId = row.conversationId as ConversationId
         yield* publishMessage(conversationId, yield* view(messageId).pipe(Effect.orDie))
         yield* publishQuoting(conversationId, messageId)
@@ -1117,11 +1122,6 @@ export class MessageService extends Context.Service<
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor)
             return yield* new Forbidden({ message: "Only the author can delete an album's items" })
-          // Nobody reads the file through this message any more; one that nothing else uses goes for good.
-          const dropFile = Effect.andThen(
-            sql`DELETE FROM message_media WHERE message_id = ${messageId} AND media_id = ${mediaId}`,
-            trashUnusedMedia([mediaId]).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          )
           const last = yield* sql.withTransaction(
             Effect.gen(function* () {
               // Locked, so two items deleted at once leave neither back.
@@ -1134,17 +1134,16 @@ export class MessageService extends Context.Service<
               if (items.length === 0) return true
               const stored = { _tag: "media", items } as unknown as NewContent
               yield* sql`UPDATE messages SET content = ${JSON.stringify(stored)}::jsonb WHERE id = ${messageId}`
-              yield* dropFile
+              // Nobody reads the file through this message any more; one that nothing else uses goes for good.
+              yield* sql`DELETE FROM message_media WHERE message_id = ${messageId} AND media_id = ${mediaId}`
+              yield* trashUnusedMedia([mediaId]).pipe(Effect.provideService(SqlClient.SqlClient, sql))
               const left = yield* sql<MediaRow>`
                 SELECT ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE id IN (SELECT media_id FROM message_media WHERE message_id = ${messageId})`
               yield* sql`UPDATE inbox_items SET preview = ${storedSummary(stored, left, m.body).slice(0, 140)} WHERE message_id = ${messageId}`
               return false
             }),
           )
-          if (last) {
-            yield* del(actor, messageId)
-            yield* sql.withTransaction(dropFile)
-          }
+          if (last) yield* del(actor, messageId)
           const message = yield* view(messageId, actor)
           if (!last) {
             yield* publishMessage(message.conversationId, message)

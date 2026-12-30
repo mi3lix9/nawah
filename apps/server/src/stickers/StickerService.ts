@@ -27,6 +27,7 @@ import {
 import { Context, Effect, Layer, Option, PubSub, Queue, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { MediaStore } from "../media/MediaStore.ts"
+import { holdMedia, trashUnusedMedia } from "../media/trash.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asPerson, dedupe, newId, now } from "../util.ts"
 import { checkStickerFile } from "./file.ts"
@@ -452,12 +453,19 @@ export class StickerService extends Context.Service<
         return { id: id as string, ms: media.durationMs }
       })
 
+      const hold = (ids: ReadonlyArray<string>) =>
+        holdMedia(ids).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.flatMap((gone) => (gone === null ? Effect.void : new NotFound({ what: "media", id: gone }))),
+        )
+
       /** Puts a sticker at the end of a pack the caller has locked. */
       const append = Effect.fnUntraced(function* (packId: string, s: Omit<StickerRow, "id" | "packId">) {
         const [{ n, top }] = (yield* sql<{ n: number; top: number }>`
           SELECT count(*)::int AS n, COALESCE(max(position), -1)::int AS top
           FROM stickers WHERE pack_id = ${packId} AND deleted_at IS NULL`) as [{ n: number; top: number }]
         if (n >= MAX_PACK_STICKERS) return yield* packFull
+        yield* hold([s.mediaId, ...(s.soundMediaId === null ? [] : [s.soundMediaId])])
         const id = newId("st")
         yield* sql`
           INSERT INTO stickers (id, pack_id, position, media_id, format, width, height, name, tags, sound_media_id, sound_ms, created_at)
@@ -636,10 +644,13 @@ export class StickerService extends Context.Service<
               draft.soundMediaId === was.soundMediaId
                 ? { id: was.soundMediaId, ms: was.soundMs }
                 : yield* checkSound(me, draft.soundMediaId)
+            if (sound.id !== null) yield* hold([sound.id])
             yield* sql`
               UPDATE stickers SET name = ${draft.name}, tags = ${JSON.stringify(draft.tags)}::jsonb,
                 sound_media_id = ${sound.id}, sound_ms = ${sound.ms}
               WHERE id = ${id}`
+            if (was.soundMediaId !== null && was.soundMediaId !== sound.id)
+              yield* trashUnusedMedia([was.soundMediaId]).pipe(Effect.provideService(SqlClient.SqlClient, sql))
             return toSticker({
               ...was,
               name: draft.name,
