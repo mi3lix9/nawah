@@ -20,6 +20,7 @@ import { DevicesPage } from "./DevicesPage.tsx"
 import { NotificationsPage } from "./NotificationsPage.tsx"
 import { Page } from "./pieces.tsx"
 import { ProfilePage } from "./ProfilePage.tsx"
+import { WordsPage } from "./WordsPage.tsx"
 import { ServerPage, ServerSettingsPage } from "./ServerPages.tsx"
 import { pageShown, shownOf } from "./SettingsNav.tsx"
 import { AboutPage, KeysPage, LanguagePage } from "./SmallPages.tsx"
@@ -49,6 +50,7 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
   bots: () => <BotsPage />,
   server: () => <ServerPage />,
   "server-settings": () => <ServerSettingsPage />,
+  "server-words": () => <WordsPage />,
   about: () => <AboutPage />,
   keys: () => <KeysPage />,
 }

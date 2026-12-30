@@ -48,7 +48,7 @@ export const pageShown = (page: SettingsPage, { rules }: ServerInfo, owner: bool
       ? rules.channels
       : page === "folders"
         ? rules.mode !== "workspace"
-        : page === "server-settings"
+        : page === "server-settings" || page === "server-words"
           ? owner
           : true
 

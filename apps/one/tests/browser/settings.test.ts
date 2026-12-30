@@ -90,6 +90,7 @@ const SHEETS: ReadonlyArray<readonly [path: string, opener: string]> = [
   ["/settings/devices", "Sign out all"],
   ["/settings/bots", "Connect a computer"],
   ["/settings/server-settings", "Who can sign up"],
+  ["/settings/server-words", "Added by you"],
   ["/settings/status-rules", "Choose a ready one"],
 ]
 for (const [width, height] of [
