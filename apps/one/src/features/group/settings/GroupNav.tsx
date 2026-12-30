@@ -1,6 +1,6 @@
 // The list of Group settings: who the Group is, what I do most, and every page by name. With one pane a page itself;
 // beside a page it fills the list pane.
-import { can, isCapped, isHomeGroup } from "@nawah/client"
+import { can, canReport, isCapped, isHomeGroup } from "@nawah/client"
 import { type GroupId, isBotMember } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useRef, useState } from "react"
@@ -27,6 +27,7 @@ import {
 import { Places, useFoundPlaces } from "../../shell/Places.tsx"
 import { GroupAvatar } from "../../shell/avatars.tsx"
 import { MyPhotoButton } from "../../settings/AccountSheet.tsx"
+import { openReport } from "../../reports/open.ts"
 import { openComposer } from "../../stories/data.ts"
 import { isOwner, mayLeave, pagesFor } from "./pagesList.ts"
 import { useDeleteGroup } from "../deleted.ts"
@@ -160,6 +161,16 @@ export const GroupNav = ({ groupId }: { groupId: string }) => {
           {places.length > 0 ? <Places places={places} query={find.trim()} onGo={() => setFind("")} /> : null}
           {shown.length + places.length === 0 ? (
             <Empty icon="search" title={t("gs.nothing")} text={t("gs.tryAnother")} />
+          ) : null}
+          {find === "" && canReport(store, view.group.ownerId) ? (
+            <RowGroup>
+              <Row
+                icon="flag"
+                tone="danger"
+                label={t("report.do")}
+                onClick={() => openReport({ kind: "group", id: view.group.id })}
+              />
+            </RowGroup>
           ) : null}
           {find !== "" ? null : owner || leaves ? (
             <Section {...(owner ? { hint: t("gs.ownerLeaves") } : {})}>

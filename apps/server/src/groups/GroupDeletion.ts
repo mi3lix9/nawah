@@ -51,6 +51,9 @@ export class GroupDeletion extends Context.Service<
     remove(me: PersonId, groupId: GroupId): Effect.Effect<Moved & { deleted: DeletedGroup }, NotFound | Forbidden>
     /** The same for any Group but the workspace's main one. No permission check: callers decide. Its owner can bring it back. */
     removeAny(groupId: GroupId): Effect.Effect<Moved & { deleted: DeletedGroup }, NotFound | Forbidden>
+    /** `removeAny` by a decision about a report: only an accepted appeal opens it again (`reopen`), never its owner. */
+    close(groupId: GroupId, decisionId: string): Effect.Effect<Moved, NotFound | Forbidden>
+    reopen(groupId: GroupId, decisionId: string): Effect.Effect<Moved, NotFound>
     /** The Groups `me` owns that are deleted and can still be brought back, the last deleted first. */
     list(me: PersonId): Effect.Effect<Array<DeletedGroup>>
     /** Owner only, until DELETED_GROUP_MS after it was deleted. */
@@ -67,12 +70,20 @@ export class GroupDeletion extends Context.Service<
       const events = yield* LiveEvents
 
       /** What `me` may bring back: theirs, and not over its time. None in a workspace that shows only its main Group. */
-      const mine = Effect.fnUntraced(function* (me: PersonId, groupId: GroupId | null) {
+      const mine = Effect.fnUntraced(function* (
+        me: PersonId | null,
+        groupId: GroupId | null,
+        decisionId: string | null = null,
+      ) {
         if (!workspace.otherGroups) return []
         return yield* sql<Row>`
           SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at, d.deleted_at
           FROM deleted_groups d JOIN groups g ON g.id = d.deleted_group_id
-          WHERE g.owner_id = ${me} AND ${ownerParked(sql)} AND d.deleted_at > ${(yield* now) - DELETED_GROUP_MS}
+          WHERE ${
+            decisionId === null
+              ? sql`g.owner_id = ${me} AND d.decision_id IS NULL AND d.deleted_at > ${(yield* now) - DELETED_GROUP_MS}`
+              : sql`d.decision_id = ${decisionId}`
+          } AND ${ownerParked(sql)}
             AND (${groupId}::text IS NULL OR g.id = ${groupId})
           ORDER BY d.deleted_at DESC, g.id`
       }, Effect.orDie)
@@ -113,22 +124,31 @@ export class GroupDeletion extends Context.Service<
         Effect.uninterruptible,
       )
 
+      const close = Effect.fn("GroupDeletion.close")(function* (groupId: GroupId, decisionId: string) {
+        const moved = yield* away(groupId, null)
+        yield* sql`UPDATE deleted_groups SET decision_id = ${decisionId} WHERE deleted_group_id = ${groupId}`.pipe(
+          Effect.orDie,
+        )
+        return moved
+      }, Effect.uninterruptible)
+
       const list = Effect.fn("GroupDeletion.list")(function* (me: PersonId) {
         return (yield* mine(me, null)).map(toDeleted)
       })
 
-      const restore = Effect.fn("GroupDeletion.restore")(function* (me: PersonId, groupId: GroupId) {
+      const bringBack = Effect.fnUntraced(function* (me: PersonId | null, groupId: GroupId, decisionId: string | null) {
         const moved = yield* sql
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
-              const [row] = yield* mine(me, groupId)
+              const [row] = yield* mine(me, groupId, decisionId)
               if (!row) return yield* new NotFound({ what: "group", id: groupId })
               yield* unpark(sql, workspace, groupId)
               // Last: the parked rows go with it. None: someone else brought it back, or its time ended just now.
               const back = yield* sql`
                 DELETE FROM deleted_groups
-                WHERE deleted_group_id = ${groupId} AND deleted_at > ${(yield* now) - DELETED_GROUP_MS}
+                WHERE deleted_group_id = ${groupId}
+                  AND (decision_id IS NOT NULL OR deleted_at > ${(yield* now) - DELETED_GROUP_MS})
                 RETURNING deleted_group_id`
               if (back.length === 0) return yield* new NotFound({ what: "group", id: groupId })
               // Who sees which room, from the roles as they are now.
@@ -159,7 +179,14 @@ export class GroupDeletion extends Context.Service<
         return moved
       }, Effect.uninterruptible)
 
-      return GroupDeletion.of({ remove, removeAny, list, restore })
+      const restore = Effect.fn("GroupDeletion.restore")((me: PersonId, groupId: GroupId) =>
+        bringBack(me, groupId, null),
+      )
+      const reopen = Effect.fn("GroupDeletion.reopen")((groupId: GroupId, decisionId: string) =>
+        bringBack(null, groupId, decisionId),
+      )
+
+      return GroupDeletion.of({ remove, removeAny, close, reopen, list, restore })
     }),
   )
 }

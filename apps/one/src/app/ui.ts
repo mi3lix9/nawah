@@ -115,6 +115,15 @@ export type Sheet =
   /** My personal invite link (features/settings/InviteSheet.tsx). */
   | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
+  /** Report something (features/reports). `person`: whom to offer to block after it. */
+  | {
+      readonly _tag: "Report"
+      readonly target: import("@nawah/contracts").ReportTarget
+      readonly name: string
+      readonly person: { readonly id: string; readonly name: string } | null
+    }
+  /** What was decided about somebody, and suspending or banning them, for whoever answers reports. */
+  | { readonly _tag: "PersonSafety"; readonly id: string; readonly name: string }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
   /** A forum Post's tags. */
@@ -191,7 +200,7 @@ export type Sheet =
   | { readonly _tag: "SavedStickers" }
   | {
       readonly _tag: "PickPeople"
-      readonly target: "allow" | "deny" | "block" | "contact"
+      readonly target: "allow" | "deny" | "block" | "contact" | "trust"
       readonly key: import("@nawah/contracts").PrivacyKey | null
     }
 

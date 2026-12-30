@@ -21,7 +21,9 @@ import { enter, focused } from "../../../ui/behind"
 import { pushDismiss } from "../../../ui/dismiss.ts"
 import { useNoticePlace } from "../../../ui/noticePlace.ts"
 import { Notices, useNotices } from "../../../ui/Notices.tsx"
+import { reportMessage } from "../../reports/open.ts"
 import type { MessageActions } from "./actions.ts"
+import { mayReport } from "./may.ts"
 import { openUrl } from "./open"
 import { canShare, shareMedia } from "./share"
 import { useMedia, useMediaUrl } from "./useMediaUrl.ts"
@@ -530,6 +532,14 @@ export const Viewer = ({
                   onClick={() => url && void openUrl(url, item.name)}
                 />
               )}
+              {mayReport(store, m) ? (
+                <Act
+                  flat={size === "short"}
+                  icon="flag"
+                  label={t("report.do")}
+                  onClick={() => close(() => reportMessage(store, m))}
+                />
+              ) : null}
               {mine ? (
                 <Act
                   flat={size === "short"}

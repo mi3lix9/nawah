@@ -508,6 +508,8 @@ export const BotEntityLayer = Bot.toLayer(
     /** May this turn run in its conversation now? */
     const mayRun = (q: Queued) =>
       Effect.gen(function* () {
+        // A suspended owner's Bots answer nobody.
+        if (bot0 && !(yield* workspace.acts(bot0.ownerId))) return false
         return (
           (yield* allowedIn(sql, botId, q.conversationId)) && (q.summary === null || (yield* maySummarize(q.summary)))
         )
@@ -1804,11 +1806,11 @@ export const BotEntityLayer = Bot.toLayer(
     /** Starts queued turns while the Bot is free and its computer is up. */
     const pump: Effect.Effect<void> = Effect.gen(function* () {
       while (current === null && !stopOwedHere() && queue.length > 0 && (yield* registry.isOnline(home))) {
-        // Turns wait while the Bot's owner is out of the workspace.
+        // Turns wait while the Bot's owner is out of the workspace. Those of a suspended one are dropped by `mayRun`.
         if (bot0 && !(yield* workspace.allowed(bot0.ownerId))) break
         const next = queue.shift()!
         // Whoever asked was removed while the turn waited, or its Group was hidden since.
-        if (next.askerId.startsWith("p_") && !(yield* workspace.allowed(next.askerId))) {
+        if (next.askerId.startsWith("p_") && !(yield* workspace.acts(next.askerId))) {
           yield* drop(next, "Whoever asked isn't in this workspace")
           continue
         }
@@ -2251,8 +2253,8 @@ export const BotEntityLayer = Bot.toLayer(
             // Already taken (a second dispatch of the same run).
             if (!run) return
             const skipped = (summary: string) => automations.finishRun(runId, { outcome: "skipped", summary })
-            if (!(yield* workspace.allowed(bot.ownerId)))
-              return yield* skipped("The Bot's owner isn't in this workspace")
+            if (!(yield* workspace.acts(bot.ownerId)))
+              return yield* skipped("The Bot's owner is suspended or not in this workspace")
             if (payload.payload !== undefined)
               yield* sql`UPDATE automation_runs SET payload = ${payload.payload} WHERE id = ${runId}`
             const [agent] = yield* sql<{ initiative: Initiative; gates: Gates }>`

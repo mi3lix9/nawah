@@ -28,6 +28,7 @@ import { GroupEvents } from "../groups/GroupEvents.ts"
 import { goneMember, memberPersons } from "../groups/membership.ts"
 import { deletedPerson } from "../people/rows.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
+import { forgetReportsOf } from "../reports/forget.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { SummaryChanges } from "../summaries/SummaryChanges.ts"
 import { now } from "../util.ts"
@@ -100,7 +101,8 @@ export class AccountDeletion extends Context.Service<
 
       const ownedBy = Effect.fnUntraced(function* (me: PersonId) {
         const home = yield* workspace.homeGroupId
-        const channelsShown = rules.channels && (yield* workspace.allowed(me))
+        // Somebody who can't sign in, banned too, can't choose who has it next.
+        const canChoose = yield* workspace.allowed(me)
         const groups = yield* sql<{ id: string; name: string; deleted: boolean; others: boolean; ask: boolean }>`
           SELECT g.id, g.name, d.deleted_at IS NOT NULL AS deleted, COALESCE(${workspace.groupShown(sql`g.id`)}, false)
               AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.member_id = ${me})
@@ -122,14 +124,14 @@ export class AccountDeletion extends Context.Service<
             name,
             deleted,
             // A workspace is its Group: it is handed over, never deleted.
-            fate: deleted ? "goes" : id === home ? "ask" : !others ? "goes" : ask ? "ask" : "pass",
+            fate: deleted ? "goes" : id === home ? "ask" : !others ? "goes" : ask && canChoose ? "ask" : "pass",
           })),
           ...channels.map(({ id, name, others }): Owned => ({
             kind: "channel",
             id,
             name,
             deleted: false,
-            fate: !others ? "goes" : channelsShown ? "ask" : "pass",
+            fate: !others ? "goes" : rules.channels && canChoose ? "ask" : "pass",
           })),
         ]
       })
@@ -238,9 +240,7 @@ export class AccountDeletion extends Context.Service<
         const sessions = yield* sql<{ tokenHash: string }>`
           DELETE FROM sessions WHERE person_id = ${me} RETURNING token_hash`
 
-        // The one place for reports, suspending and banning (not built yet): what deleting an account does to them, and
-        // what must outlive it, such as a hash of `person.email`. The `people` row is still there.
-
+        yield* forgetReportsOf(me)
         yield* sql`
           INSERT INTO account_deletions (person_id, handle, display_name, requested_at)
           VALUES (${me}, ${person.handle}, ${person.displayName}, ${t})`

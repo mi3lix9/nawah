@@ -1,5 +1,5 @@
 // A person's or a Bot's profile over what is open: from a message, a member, a chat's top bar.
-import { botDot, botStateWords, companyWords, mayOpenBotChat, sameId, type Store } from "@nawah/client"
+import { botDot, botStateWords, canReport, companyWords, mayOpenBotChat, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -9,6 +9,7 @@ import { BotTag, Empty, Row, RowGroup, Sheet, Tiles, useToast } from "../../ui/i
 import { homePlace } from "../bot/home.ts"
 import { TemplateNotice } from "../bot/TemplateNotice.tsx"
 import { BotLinks } from "../consent/ConsentSheet.tsx"
+import { openReport } from "../reports/open.ts"
 import { BotAvatar, photoKey } from "../shell/avatars.tsx"
 import { copyHandle, findPerson, Hero, PersonProfile, useRoleHere } from "./PersonProfile.tsx"
 
@@ -105,6 +106,16 @@ const BotProfile = ({ b }: { b: BotWithStatus }) => {
         ) : null}
       </RowGroup>
       {bot.aiCompany ? <BotLinks bot={bot} /> : null}
+      {canReport(store, bot.ownerId) ? (
+        <RowGroup>
+          <Row
+            icon="flag"
+            tone="danger"
+            label={t("report.do")}
+            onClick={() => openReport({ kind: "bot", id: bot.id }, { name: bot.displayName })}
+          />
+        </RowGroup>
+      ) : null}
       <TemplateNotice bot={store.bots.find((x) => sameId(x.bot.id, bot.id))?.bot ?? bot} />
     </div>
   )

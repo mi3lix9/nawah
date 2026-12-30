@@ -1,10 +1,11 @@
 // A sticker as the app shows it: big on its own (it loops, and its sound plays on a tap), or small in text, reactions
 // and grids (it plays once, then again on a hover or tap).
 import type { Sticker } from "@nawah/contracts"
-import { formatDuration } from "@nawah/client"
+import { formatDuration, isReportedSticker } from "@nawah/client"
 import { One } from "one"
 import { type ReactNode, useState } from "react"
 import { t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
 import { reachSticker } from "../conversation/message/reach.ts"
 import { useMediaUrl } from "../conversation/message/useMediaUrl.ts"
@@ -31,11 +32,25 @@ export const StickerPicture = ({
   loop = false,
   play = 0,
 }: {
-  sticker: Pick<Sticker, "mediaId" | "format" | "tags">
+  sticker: Pick<Sticker, "mediaId" | "format" | "tags"> & { readonly id?: Sticker["id"] }
   size: number
   loop?: boolean
   play?: number
-}) => <StickerMedia sticker={sticker} size={size} loop={loop} play={play} />
+}) => {
+  const { store } = useSessionState()
+  // One I reported: only its place stays.
+  return sticker.id !== undefined && isReportedSticker(store, sticker.id) ? (
+    <span
+      aria-hidden="true"
+      className="flex items-center justify-center text-muted"
+      style={{ width: size, height: size }}
+    >
+      <Icon name="eyeOff" size={Math.min(24, size)} />
+    </span>
+  ) : (
+    <StickerMedia sticker={sticker} size={size} loop={loop} play={play} />
+  )
+}
 
 /** A sticker as a button: in a grid, a suggestion or a sheet. */
 export const StickerButton = ({

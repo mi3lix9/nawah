@@ -23,6 +23,8 @@ export const SETTINGS_PAGES = [
   /** Which Bots may send what I write to an AI company. */
   "ai",
   "devices",
+  /** Decisions about me, and appealing them. */
+  "decisions",
   /** My password, my devices, and deleting my account. */
   "account",
   /** `/delete-account` too, which app stores link to; `/settings/delete-account/<id>`: a new owner for that Group or Channel. */
@@ -35,6 +37,8 @@ export const SETTINGS_PAGES = [
   "server-settings",
   /** The words and links the owner doesn't want in public places. */
   "server-words",
+  /** What people reported, for the owner and trusted people; `/settings/reports/<id>` is one of them. */
+  "reports",
   "about",
   "keys",
   "privacy-lastSeen",
@@ -70,7 +74,7 @@ export const settingsRow = (page: SettingsPage): SettingsPage =>
       ? "status-rules"
       : page === "delete-account"
         ? "account"
-        : page === "server-settings" || page === "server-words"
+        : page === "server-settings" || page === "server-words" || page === "reports"
           ? "server"
           : page === "keys"
             ? "about"
@@ -108,6 +112,8 @@ export const GROUP_PAGES = [
   "about",
   "stickers",
   "handover",
+  /** Messages here that somebody reported, for whoever may delete messages. */
+  "reports",
 ] as const
 export type GroupPage = (typeof GROUP_PAGES)[number]
 /** The pages with one of their own things on a page of its own. */
@@ -188,7 +194,8 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "settings" && b === "contacts" && p.length === 2) return { _tag: "Contacts" }
   if (a === "settings" && b) {
     const page = MOVED[b] ?? SETTINGS_PAGES.find((x) => x === b)
-    const deep = page === "status-rules" ? 4 : page === "places" || page === "delete-account" ? 3 : 2
+    const deep =
+      page === "status-rules" ? 4 : page === "places" || page === "delete-account" || page === "reports" ? 3 : 2
     if (page && p.length <= deep)
       return { _tag: "SettingsPage", page, ...(c ? { id: c } : {}), ...(d ? { rule: d } : {}) }
   }
@@ -263,6 +270,8 @@ export const ruleHref = (setId: string, ruleId: string) => `${ruleSetHref(setId)
 export const deleteAccountHref = "/delete-account"
 /** Where a Group or Channel gets a new owner before I delete my account. */
 export const newOwnerHref = (id: string) => `/settings/delete-account/${seg(id)}`
+/** One report. */
+export const reportHref = (id: string) => `/settings/reports/${seg(id)}`
 export const placeHref = (id: string) => `/settings/places/${seg(id)}`
 /** In place of an id: it isn't saved yet. */
 export const NEW = "new"

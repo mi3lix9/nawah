@@ -27,11 +27,11 @@ A person can delete their account, in the app and on a web page, and everything 
 
 The password is needed even with a valid session. Tries: 10 for one account and 30 from one address in 15 minutes. Neither email nor password is logged.
 
-Reports, suspending and banning come later. What deleting an account does to them, and what must outlive it, such as a hash of the email, goes to the one marked place in `AccountDeletion.end`.
+**Reports, suspended and banned people** ([`safety/REPORTS.md`](../safety/REPORTS.md)): `forgetReportsOf`, in the same transaction. A suspended person can delete their account at once, handing over what they own first; a banned one with email and password on `/delete-account`, and what they own passes on as above, since they can't choose. Neither gets around it: a keyed hash of the email keeps that mailbox from signing up until the suspension or ban ends.
 
 ## 4. What happens to everything
 
-A deleted account's id is a random number that names nobody. It stays where somebody else's record needs to say who it was, and shows as "Deleted account": `messages.author_id`, a mention or contact card in what others wrote (`messages.mentions`, `messages.content`, `stories.mentions`), `participants` of 1:1 Chats, `group_members.added_by`, `group_bans.by`, `team_runs.starter_id`. "At once" is step 1; the rest is step 4.
+A deleted account's id is a random number that names nobody. It stays where somebody else's record needs to say who it was, and shows as "Deleted account": `messages.author_id`, a mention or contact card in what others wrote (`messages.mentions`, `messages.content`, `stories.mentions`), `participants` of 1:1 Chats, `group_members.added_by`, `group_bans.by`, `team_runs.starter_id`, `decisions.by_id`. "At once" is step 1; the rest is step 4.
 
 **Every new text or JSON column gets a line here.** `columns.test.ts` compares this table with the database and fails without one.
 
@@ -71,7 +71,7 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `story_views` | story_id, person_id, reaction | Deleted at once, with the reaction |
 | `story_hidden` | viewer_id, owner_key | Theirs deleted at once; others' choice to hide them deleted |
 | `groups` | id, name, owner_id, join_room_id, show_remover | Handed over before; one with nobody else is erased |
-| `deleted_groups` | deleted_group_id | A Group they had deleted is erased now, not after 30 days |
+| `deleted_groups` | deleted_group_id, decision_id | A Group they had deleted is erased now, not after 30 days |
 | `parked_rows` | deleted_group_id, source, data | Their rows in deleted Groups of others deleted; `added_by` of others stays |
 | `group_members` | group_id, member_id, role, added_by | Theirs deleted at once. In others' `added_by` the id stays: empty would mean they came by themselves |
 | `group_member_roles` | group_id, member_id, role_id | Deleted at once |
@@ -97,7 +97,7 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `reactions` | message_id, member_id, emoji, sticker_id | Theirs, and those on their messages, deleted |
 | `poll_votes` | message_id, option_id, member_id | Theirs, and those in their polls, deleted |
 | `todo_marks` | message_id, item_id, member_id | Theirs, and those in their lists, deleted |
-| `inbox_items` | id, person_id, kind, actor_id, conversation_id, message_id, approval_id, group_id, preview, request_id | Theirs deleted at once; others' about their messages or by them deleted; the name leaves other previews |
+| `inbox_items` | id, person_id, kind, actor_id, conversation_id, message_id, approval_id, group_id, preview, request_id, notice, case_id | Theirs deleted at once; others' about their messages or by them deleted; the name leaves other previews |
 | `email_outbox` | id, connection_id, message_id, to_address, from_address, subject, body, header_message_id, in_reply_to, refs, provider_id | Copies of their messages deleted |
 | `link_previews` | url, site_name, title, description, image_media_id | That of a link only their messages had is deleted |
 | `media` | id, uploader_id, kind, content_type, name, waveform, storage_key, source_url_hash | Deleted with the stored file. One that others still use stays, `uploader_id` emptied |
@@ -140,7 +140,16 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `summary_threads` | connector_id, t3_thread_id | Go with the computer |
 | `policy_agreements` | person_id, version | Deleted at once |
 | `filter_words` | id, key, text | The server owner's list, without who added a word |
-| `server_state` | owner_id, home_group_id, web_chat_secret, policy_notice | `owner_id` emptied on an open server; a workspace's Group is handed over before |
+| `server_state` | owner_id, home_group_id, web_chat_secret, ban_secret, policy_notice | `owner_id` emptied on an open server; a workspace's Group is handed over before |
+| `report_cases` | id, kind, target_id, subject_id, author_id, conversation_id, group_id, excerpt, stash | A closed one about them deleted at once. **An open one stays, whole, until it is closed**, then goes within the hour; one marked "the law requires it" as long as it is |
+| `reports` | case_id, reporter_id, reason, note, item, earlier | `reporter_id` emptied at once, and the note when the report is closed. What they said leaves `earlier` in reports about others. In an open one about them `item` and `earlier` stay with it |
+| `report_files` | case_id, media_id | Go with the report; until then the file stays, `uploader_id` emptied |
+| `report_reviewers` | person_id | Deleted at once |
+| `withheld` | item_id, by, author_id | Theirs deleted at once |
+| `decisions` | id, case_id, subject_id, action, kind, target_id, excerpt, reason, by_id, appeal_text, appeal_reply | Those about them deleted at once, or with the open report. Of what they decided about others `by_id` stays |
+| `sanctions` | person_id, kind, decision_id | Deleted at once |
+| `banned_emails` | hash | A keyed hash, only while they are suspended or banned. Nobody can read the address from it |
+| `parked_channels` | channel_id, decision_id, source, data | Theirs deleted at once; a closed Channel they owned is erased; `linked_by` emptied |
 
 Not in this database: photos of people and Bots (PhotoStore, removed), the tables of Effect Cluster (`cluster_*`: runners and locks; no message of ours is stored there), what a phone or browser keeps (dropped when the app sees that the session ended).
 

@@ -699,7 +699,7 @@ export class AutomationService extends Context.Service<
       const hookRow = Effect.fnUntraced(function* (id: string, secret: string) {
         const row = yield* rowOf(id)
         if (!row || row.webhookSecret === null || !sameSecret(row.webhookSecret, secret)) return null
-        return (yield* workspace.allowed(asPerson(row.ownerId))) ? row : null
+        return (yield* workspace.acts(asPerson(row.ownerId))) ? row : null
       })
 
       const webhook = Effect.fn("AutomationService.webhook")(function* (id: string, secret: string, body: string) {

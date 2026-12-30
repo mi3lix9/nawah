@@ -3,6 +3,7 @@ import { type ReactNode, useRef } from "react"
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { EditFolderSheet } from "../folders/EditFolderSheet.tsx"
 import { ConfirmBlock, EditContact, PickPeople } from "../privacy/PrivacySheets.tsx"
+import { PersonSafety, ReportSheet } from "../reports/index.ts"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { AccountSheet } from "./AccountSheet.tsx"
 import { InviteSheet } from "./InviteSheet.tsx"
@@ -29,6 +30,10 @@ const draw = (s: Sheet, open: boolean): readonly [key: string, node: ReactNode] 
       return [`contact:${s.personId}`, <EditContact {...o} s={s} />]
     case "ConfirmBlock":
       return [`block:${s.personId}:${s.block}`, <ConfirmBlock {...o} s={s} />]
+    case "PersonSafety":
+      return [`safety:${s.id}`, <PersonSafety {...o} id={s.id} name={s.name} />]
+    case "Report":
+      return [`report:${s.target.kind}:${s.target.id}`, <ReportSheet ask={s} open={open} />]
     case "PickPeople":
       return [`people:${s.target}:${s.key}`, <PickPeople {...o} s={s} />]
     default:

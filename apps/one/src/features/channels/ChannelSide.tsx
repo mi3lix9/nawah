@@ -1,5 +1,5 @@
 // About a Channel, in the side pane: what it is and what it is to me; for its admins its settings, each on a page of its own.
-import { amChannelAdmin, channelMuted } from "@nawah/client"
+import { amChannelAdmin, canReport, channelMuted } from "@nawah/client"
 import type { Channel, ChannelRow } from "@nawah/contracts"
 import { useState } from "react"
 import { back, channelHref, type ChannelPage, openSide, quitPage } from "../../app/nav.ts"
@@ -8,6 +8,7 @@ import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Confirm, Empty, Failed, Row, RowGroup, Section, SkeletonRows, Tiles, useToast } from "../../ui/index.ts"
 import { copyHandle, Hero } from "../profile/PersonProfile.tsx"
+import { openReport } from "../reports/open.ts"
 import { ChannelAvatar } from "../shell/avatars.tsx"
 import { EditPage } from "./side/EditPage.tsx"
 import { GroupsPage } from "./side/GroupsPage.tsx"
@@ -184,6 +185,16 @@ const About = ({ channel, row }: { channel: Channel; row: ChannelRow | null }) =
             {admin ? <Row icon="bellOff" label={t("channel.mute")} on={muted} onToggle={mute} /> : null}
           </RowGroup>
         </Section>
+      ) : null}
+      {member?.role !== "owner" && canReport(store) ? (
+        <RowGroup className="mt-2">
+          <Row
+            icon="flag"
+            tone="danger"
+            label={t("report.do")}
+            onClick={() => openReport({ kind: "channel", id: channel.id })}
+          />
+        </RowGroup>
       ) : null}
       {member?.role === "owner" ? (
         <RowGroup className="mt-2">

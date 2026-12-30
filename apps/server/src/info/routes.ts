@@ -17,7 +17,8 @@ export const InfoRoutes = Layer.unwrap(
     const info = Effect.gen(function* () {
       const needsSetup = yield* workspace.needsSetup
       const policyNotice = noticeAhead(about.policyNotice, yield* now)
-      const body = { app: "nawah" as const, name: serverName, rules, needsSetup, ...about, policyNotice }
+      const safety = about.safety && (yield* workspace.ownerId) !== null
+      const body = { app: "nawah" as const, name: serverName, rules, needsSetup, ...about, policyNotice, safety }
       return yield* HttpServerResponse.schemaJson(ServerInfo)(body)
     }).pipe(Effect.orDie)
     return HttpRouter.add("GET", "/api/info", info)

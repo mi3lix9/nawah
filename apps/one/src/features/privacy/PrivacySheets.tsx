@@ -1,6 +1,6 @@
 // Sheets about people: my name for a contact, removing one, blocking and unblocking, and picking several.
 import { isContact, personById, pickerPeople, privacyRule, shownName, withExceptions } from "@nawah/client"
-import type { PersonWithStatus } from "@nawah/contracts"
+import type { PersonWithStatus, PersonId } from "@nawah/contracts"
 import * as UI from "one/ui"
 import { useEffect, useMemo, useState } from "react"
 import { openSheet, type Sheet as Asked } from "../../app/ui.ts"
@@ -170,7 +170,15 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
   const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
   const [busy, setBusy] = useState(false)
   const blocks = s.target === "block"
-  const title = t(blocks ? "blocked.add" : s.target === "contact" ? "contacts.addPerson" : "privacy.addPeople")
+  const title = t(
+    blocks
+      ? "blocked.add"
+      : s.target === "contact"
+        ? "contacts.addPerson"
+        : s.target === "trust"
+          ? "report.trustedAdd"
+          : "privacy.addPeople",
+  )
   const items = useMemo(() => {
     const skip = new Set<string>(
       blocks
@@ -213,11 +221,15 @@ export const PickPeople = ({ open, onClose, s }: Open<"PickPeople">) => {
                   : t("blocked.many", { count: picked.length }),
               ),
             )
-          : s.key
-            ? updateRule(session, s.key, (rule) => withExceptions(rule, s.target as "allow" | "deny", ids)).then(
-                (ok) => ok && markSaved(),
+          : s.target === "trust"
+            ? Promise.all(
+                ids.map((personId) => session.call("reports.setTrusted", { personId: personId as PersonId, on: true })),
               )
-            : Promise.resolve()
+            : s.key
+              ? updateRule(session, s.key, (rule) => withExceptions(rule, s.target as "allow" | "deny", ids)).then(
+                  (ok) => ok && markSaved(),
+                )
+              : Promise.resolve()
     void work.then(onClose, (e: Error) => toast(e.message)).finally(() => setBusy(false))
   }
   const count = picked.length

@@ -6,7 +6,10 @@ import {
   AgentRpcs,
   ApiError,
   ChatRpcs,
+  BannedAnswer,
   ConsentRpcs,
+  MyDecision,
+  ReportRpcs,
   InviteCard,
   NawahRpcs,
   PageMeta,
@@ -52,7 +55,11 @@ import {
 } from "./NawahClient.ts"
 import { authFailed } from "./authWords.ts"
 
-const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String), field: Schema.optional(SignUpField) })
+const ErrorBody = Schema.Struct({
+  message: Schema.optional(Schema.String),
+  field: Schema.optional(SignUpField),
+  ban: Schema.optional(MyDecision),
+})
 
 const post = (url: string, body: unknown, token: string | null) =>
   Effect.tryPromise({
@@ -75,7 +82,12 @@ const readJson =
       })
       if (!res.ok) {
         const body = Option.getOrUndefined(Schema.decodeUnknownOption(ErrorBody)(json))
-        return yield* authFailed({ message: body?.message ?? null, status: res.status, field: body?.field })
+        return yield* authFailed({
+          message: body?.message ?? null,
+          status: res.status,
+          field: body?.field,
+          ban: body?.ban,
+        })
       }
       return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
         Effect.mapError(() => new AuthFailed({ message: tClient("fail.unexpected") })),
@@ -171,9 +183,12 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs), {
-            flatten: true,
-          }).pipe(Effect.provideContext(ctx), Scope.provide(scope))
+          const rpc = yield* RpcClient.make(
+            NawahRpcs.merge(AgentRpcs, SummaryRpcs, PushRpcs, ChatRpcs, ConsentRpcs, ReportRpcs),
+            {
+              flatten: true,
+            },
+          ).pipe(Effect.provideContext(ctx), Scope.provide(scope))
           // Dropped before it ever opened (a refused session): nobody waits for this socket any more.
           yield* Scope.addFinalizer(scope, Deferred.die(opened, "closed"))
           return { rpc, opened }
@@ -247,6 +262,13 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
               Stream.merge(
                 rpc("stickers.changes", undefined).pipe(
                   Stream.map((): LiveSignal => ({ _tag: "StickersChanged" })),
+                  Stream.catchCause(() => Stream.empty),
+                ),
+                { haltStrategy: "left" },
+              ),
+              Stream.merge(
+                rpc("reports.changes", undefined).pipe(
+                  Stream.map((): LiveSignal => ({ _tag: "ReportsChanged" })),
                   Stream.catchCause(() => Stream.empty),
                 ),
                 { haltStrategy: "left" },
@@ -331,6 +353,11 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         emailCode: (input) =>
           post(api("email-code"), input, null).pipe(Effect.flatMap(readJson(Schema.Struct({}))), Effect.asVoid),
         resetPassword: (input) => session("reset-password", input),
+        appealBan: (input) =>
+          post(api("appeal"), input, null).pipe(
+            Effect.flatMap(readJson(BannedAnswer)),
+            Effect.map((a) => a.ban),
+          ),
         invitePreview: (code) =>
           getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
         channelInvitePreview: (code) =>

@@ -52,7 +52,7 @@ A missing optional value leaves its sentence out. Nothing is ever shown in brack
 
 New, all with decoding defaults: `operator`, `contact`, `privacyUrl`, `termsUrl`, `policiesVersion`, `policyNotice` (null) and `safety` (false).
 
-`safety` is true when the server has an operator and a contact, and everything in `apps/server/src/policies/safety.ts` is on: `reports`, `blocking`, `accountDeletion`. Whoever builds one of them turns it on there. Reports and deletion are off for now.
+`safety` is true when the server has an operator and a contact, and everything in `apps/server/src/policies/safety.ts` is on: `reports`, `blocking`, `accountDeletion`. All three are, so what is left is an owner: without one nobody answers a report, and `safety` is false.
 
 ## 5. Adding a server on a phone
 

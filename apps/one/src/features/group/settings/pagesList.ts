@@ -26,6 +26,13 @@ export const PAGES: ReadonlyArray<{ readonly title: AllKey; readonly pages: Read
       { page: "roles", icon: "shield", label: "gs.roles" },
       { page: "invite", icon: "link", label: "gs.inviteLink", needs: "CreateInvites", orNeeds: "ManageGroup" },
       { page: "banned", icon: "ban", label: "gs.banned", needs: "BanMembers" },
+      {
+        page: "reports",
+        icon: "flag",
+        label: "report.screen",
+        needs: "ManageMessages",
+        on: (s) => s.reports?.open === true,
+      },
     ],
   },
   {

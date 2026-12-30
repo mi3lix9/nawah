@@ -9,6 +9,7 @@ import type {
   MemberId,
   MessageId,
   PersonId,
+  ReportNotice,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
@@ -27,6 +28,9 @@ export interface NewInboxItem {
   readonly groupId?: GroupId | null
   /** A "Notify members" pin notification (kind "mention"). */
   readonly pin?: boolean
+  /** A word about a report or a decision (kind "mention", `actorId` the person themself). */
+  readonly notice?: ReportNotice | null
+  readonly caseId?: string | null
   readonly preview: string
 }
 
@@ -41,13 +45,15 @@ interface InboxRow {
   readonly requestId: string | null
   readonly groupId: string | null
   readonly pin: boolean
+  readonly notice: string | null
+  readonly caseId: string | null
   readonly preview: string
   readonly createdAt: number
   readonly readAt: number | null
 }
 
 const COLUMNS =
-  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, pin, preview, created_at, read_at"
+  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, pin, notice, case_id, preview, created_at, read_at"
 
 /** Kinds that name a conversation the person may not be in (guest summons, other people's Bot Chats). */
 const EXEMPT = new Set<string>(["bot-request", "approval"])
@@ -63,6 +69,8 @@ const toItem = (r: InboxRow): InboxItem => ({
   requestId: r.requestId as BotRequestId | null,
   groupId: r.groupId as GroupId | null,
   pin: r.pin,
+  notice: r.notice,
+  caseId: r.caseId,
   preview: r.preview,
   createdAt: r.createdAt,
   readAt: r.readAt,
@@ -163,6 +171,8 @@ export class InboxService extends Context.Service<
           request_id: i.requestId ?? null,
           group_id: i.groupId ?? null,
           pin: i.pin ?? false,
+          notice: i.notice ?? null,
+          case_id: i.caseId ?? null,
           preview: i.preview,
           created_at: t,
           read_at: isQuiet(i) ? t : null,
@@ -184,6 +194,7 @@ export class InboxService extends Context.Service<
               SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
             AND NOT (kind IN ('mention', 'reply') AND EXISTS (
               SELECT 1 FROM blocks b WHERE b.person_id = ${me} AND b.blocked_id = inbox_items.actor_id))
+            AND NOT EXISTS (SELECT 1 FROM withheld wh WHERE wh.item_id = inbox_items.message_id)
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
         return rows.map(toItem)
       }, Effect.orDie)

@@ -11,6 +11,8 @@ import { cleanPhoto } from "@nawah/templates"
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
+import { evidenceFor, onlyEvidence } from "../reports/files.ts"
+import { notWithheld } from "../reports/withheld.ts"
 import { storyShown, storyVisible } from "../stories/visibility.ts"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { Workspace } from "../workspace/Workspace.ts"
@@ -167,9 +169,10 @@ export class MediaService extends Context.Service<
         if (!who) return null
         const [media] = yield* sql<MediaRow & { storageKey: string }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, storage_key FROM media m
-          WHERE m.id = ${mediaId} AND (m.uploader_id = ${who.personId} OR EXISTS (
+          WHERE m.id = ${mediaId} AND ((m.uploader_id = ${who.personId} AND NOT ${onlyEvidence(sql)}) OR EXISTS (
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
+              AND ${notWithheld(sql, sql`x.id`, sql`x.author_id`, who.personId)}
             JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
             WHERE mm.media_id = m.id AND ${workspace.conversationShown(sql`x.conversation_id`)}
               -- A subscriber is a participant of the channel too.
@@ -178,6 +181,7 @@ export class MediaService extends Context.Service<
             -- A channel's media is readable by whoever can read the channel: public, or through a linked Group.
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
+              AND ${notWithheld(sql, sql`x.id`, sql`x.author_id`, who.personId)}
             JOIN channels ch ON ch.conversation_id = x.conversation_id
             WHERE ${rules.channels} AND mm.media_id = m.id AND (ch.visibility = 'public' OR EXISTS (
               SELECT 1 FROM channel_links cl JOIN group_members gm ON gm.group_id = cl.group_id AND gm.member_id = ${who.personId}
@@ -185,7 +189,10 @@ export class MediaService extends Context.Service<
           -- A link preview's image: a public page's picture, its id only in previews, so anyone signed in.
           OR EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
           -- A sticker's file or sound (deleted ones too, for the messages that show them): anyone signed in.
-          OR EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id)
+          OR EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id AND NOT EXISTS (
+            SELECT 1 FROM withheld wh WHERE wh.item_id = k.id))
+          -- A report's copy: for who may read the report.
+          OR ${evidenceFor(sql, who.personId, yield* workspace.ownerId)}
           OR EXISTS (SELECT 1 FROM stickers k WHERE k.sound_media_id = m.id)
           -- Media of a story: whoever may see the story now, or the kept story on a profile.
           OR EXISTS (

@@ -23,6 +23,7 @@ services:
       WEB_ORIGINS: http://localhost:4420
       # Owner settings (docs/07-self-hosting.md). Unset stays empty, which counts as unset.
       NAWAH_MODE: ${NAWAH_MODE:-}
+      NAWAH_BAN_SECRET: ${NAWAH_BAN_SECRET:-}
       NAWAH_HOME_GROUP: ${NAWAH_HOME_GROUP:-}
       NAWAH_CREATE_GROUPS: ${NAWAH_CREATE_GROUPS:-}
       NAWAH_CHANNELS: ${NAWAH_CHANNELS:-}

@@ -7,7 +7,7 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 import { now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
-import { addDeliveries, NOTIFY_AFTER_MS } from "./deliveries.ts"
+import { addDeliveries, type DeliveryReason, NOTIFY_AFTER_MS } from "./deliveries.ts"
 import { makeNotice, MAX_UNREAD, messageText } from "./notice.ts"
 import { type DeviceAddress, type Outcome, PushSender } from "./PushSender.ts"
 import { covered, readingPasses, reasonFor, type Standing, standings } from "./rules.ts"
@@ -67,14 +67,16 @@ export const fanOut = Effect.fn("PushWorker.fanOut")(function* () {
         : []
       if (m) yield* addDeliveries(sql, { tag: m.conversationId, messageId: e.messageId }, people)
     } else {
-      const [i] = yield* sql<{ personId: string; approvalId: string }>`
+      const [i] = yield* sql<{ personId: string; approvalId: string | null }>`
         SELECT i.person_id, i.approval_id FROM inbox_items i
-        WHERE i.id = ${e.inboxItemId} AND i.approval_id IS NOT NULL
+        WHERE i.id = ${e.inboxItemId} AND (i.approval_id IS NOT NULL OR i.notice IS NOT NULL)
           AND NOT EXISTS (SELECT 1 FROM push_settings s WHERE s.person_id = i.person_id AND NOT s.enabled)`
       if (i)
-        yield* addDeliveries(sql, { tag: `a:${i.approvalId}`, inboxItemId: e.inboxItemId! }, [
-          { personId: i.personId, reason: "approval" },
-        ])
+        yield* addDeliveries(
+          sql,
+          { tag: i.approvalId === null ? "reports" : `a:${i.approvalId}`, inboxItemId: e.inboxItemId! },
+          [{ personId: i.personId, reason: i.approvalId === null ? "report" : "approval" }],
+        )
     }
     return yield* done
   })
@@ -100,7 +102,7 @@ interface Delivery {
   readonly tag: string
   readonly messageId: string | null
   readonly inboxItemId: string | null
-  readonly reason: PushReason
+  readonly reason: DeliveryReason
   readonly body: string | null
   readonly messageIds: ReadonlyArray<string>
   readonly rev: number
@@ -169,6 +171,7 @@ const messageNotice = Effect.fnUntraced(function* (
         SELECT 1 FROM messages x
         WHERE x.conversation_id = c.id AND x.author_id <> ${me} AND x.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM message_hides mh WHERE mh.member_id = ${me} AND mh.message_id = x.id)
+          AND NOT EXISTS (SELECT 1 FROM withheld wh WHERE wh.item_id = x.id)
           AND x.kind IN ('text', 'bot-reply', 'bot-html')
           AND CASE WHEN ${s.mainFlow}
             THEN (x.thread_root_id IS NULL OR x.also_sent_to_room)
@@ -233,6 +236,31 @@ const approvalNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId, h
   )
 })
 
+/** The notification of a word about a report or a decision. It never says what was reported or decided. */
+const reportNotice = Effect.fnUntraced(function* (d: Delivery, me: PersonId) {
+  const sql = yield* SqlClient.SqlClient
+  const [i] = yield* sql<{ preview: string }>`
+    SELECT preview FROM inbox_items
+    WHERE id = ${d.inboxItemId} AND person_id = ${me} AND notice IS NOT NULL AND read_at IS NULL`
+  if (!i) return null
+  return makeNotice(
+    {
+      tag: d.tag,
+      title: "Nawah",
+      body: i.preview,
+      // An app knows no other word for it: a tap opens the Inbox, since it names no chat.
+      reason: "message",
+      muted: false,
+      unread: 1,
+      conversationId: null,
+      threadRootId: null,
+      messageId: null,
+      approvalId: null,
+    },
+    false,
+  )
+})
+
 /** Sends one batch of what is due, checking every rule again first. Returns how many it took. */
 export const deliver = Effect.fn("PushWorker.deliver")(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -275,7 +303,11 @@ export const deliver = Effect.fn("PushWorker.deliver")(function* () {
 
   const one = Effect.fnUntraced(function* (d: Delivery) {
     // A chat's old messages are left out one by one (`chatNotice`); an approval is old as a whole.
-    if (d.attempts > MAX_ATTEMPTS || (d.reason === "approval" && d.createdAt < t - MAX_AGE_MS)) return yield* finish(d)
+    if (
+      d.attempts > MAX_ATTEMPTS ||
+      ((d.reason === "approval" || d.reason === "report") && d.createdAt < t - MAX_AGE_MS)
+    )
+      return yield* finish(d)
     const [device] = yield* sql<DeviceAddress & { personId: PersonId; enabled: boolean; hideText: boolean }>`
       SELECT d.id, d.kind, d.address, d.p256dh, d.auth, d.person_id,
         COALESCE(ps.enabled, true) AS enabled, COALESCE(ps.hide_text, false) AS hide_text
@@ -286,7 +318,9 @@ export const deliver = Effect.fn("PushWorker.deliver")(function* () {
     if (!device.enabled) return yield* finish(d)
     const found = yield* d.reason === "approval"
       ? approvalNotice(d, device.personId, device.hideText)
-      : chatNotice(d, device.personId, device.hideText)
+      : d.reason === "report"
+        ? reportNotice(d, device.personId)
+        : chatNotice(d, device.personId, device.hideText)
     if (found === null) return yield* finish(d)
     // Stopping the server may cut the request short, but never between the answer and what it means for the row.
     return yield* Effect.uninterruptibleMask((restore) =>

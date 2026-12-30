@@ -35,7 +35,8 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks.
 | `NAWAH_CHANNELS` | `on`, `off` | `off` | Channels and the Feed |
 | `NAWAH_STORIES` | `on`, `off` | `off` | Stories |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` | Who may make an account |
-| `NAWAH_SETUP_CODE` | 12 characters or more | | The code that makes its user the server's owner. Unset, the server makes one and logs it when it needs an owner. Set it on an open server to give it an owner, who then picks the words and links refused in public places (Settings › Server) |
+| `NAWAH_SETUP_CODE` | 12 characters or more | | The code that makes its user the server's owner. Unset, the server makes one and logs it when it needs an owner. Set it on an open server to give it an owner, who then picks the words and links refused in public places and answers reports (Settings › Server) |
+| `NAWAH_BAN_SECRET` | text | | Keys the hashes of the emails of banned people. Unset, the server makes one and keeps it in the database. Set it (`openssl rand -base64 32`) so that a copy of the database alone can't be used to test addresses. Changing it lets those emails sign up again |
 | `NAWAH_EMAIL_DOMAINS` | `acme.com,acme.sa` | | Addresses that may sign up without an invite, after a code sent by email. Needs email |
 | `NAWAH_EMAIL_FROM` | an email address | | The sender of codes. Email also needs `RESEND_API_KEY` |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | | Who may make a Bot. Bots that exist keep running |
@@ -81,7 +82,15 @@ With `NAWAH_OPERATOR` and `NAWAH_CONTACT_EMAIL` the server has its own Privacy P
 
 A value you leave out leaves its sentence out. The first of `WEB_ORIGINS` is the address the pages are at.
 
-> ⚠️ **The text is a promise you make, not legal advice.** Read all five pages, and have a lawyer read them, before you set the two names. They describe reports, account deletion and other things that this version may not have yet: `GET /api/info` says `"safety": false` until it does.
+> ⚠️ **The text is a promise you make, not legal advice.** Read all five pages, and have a lawyer read them, before you set the two names. They promise that somebody reads every report within 24 hours. `GET /api/info` says `"safety": true` once the server has an owner to do that: such a server asks for one with a setup code, like a workspace.
+
+### Answer reports
+
+People can report a message, person, Group, Channel, Story, sticker or Bot. The owner answers in Settings › Server › Reports, and can let trusted people do the same. A new report reaches them in the Inbox, as a notification, and by email when the server sends email; one that is still open after 20 hours is told once more. A server without an owner shows no Report button.
+
+- **A child in danger:** the item is hidden at once and its pictures stay covered. The page tells whom to inform: set `NAWAH_CHILD_SAFETY_AUTHORITY`. Don't copy or share what you see.
+- **Kept:** a report, its copy and its files go 90 days after it was closed. "Keep: the law requires it" holds one longer.
+- **Appeals:** each decision can be appealed once within 30 days, also by somebody banned. Answer within 14 days.
 
 ### Tell people before the policies change
 

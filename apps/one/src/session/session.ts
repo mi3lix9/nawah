@@ -42,6 +42,7 @@ import {
   typingWhere,
   type LiveSignal,
   refresher,
+  withReports,
   withStickers,
   mergeMarks,
   NawahClient,
@@ -237,6 +238,11 @@ export const makeSession = (o: {
     current: () => state.store.stickers,
     apply: (library) => update((s) => withStickers(s, library)),
   })
+  const refreshReports = refresher({
+    load: () => call("reports.status", {}),
+    current: () => state.store.reports,
+    apply: (reports) => update((s) => withReports(s, reports)),
+  })
   /** `stickers.changes` heard so far: one during a bootstrap may be newer than the library it loaded. */
   let stickerChanges = 0
 
@@ -392,6 +398,8 @@ export const makeSession = (o: {
         case "StickersChanged":
           stickerChanges += 1
           return refreshStickers()
+        case "ReportsChanged":
+          return refreshReports()
         case "Event": {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.

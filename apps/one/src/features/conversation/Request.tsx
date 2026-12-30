@@ -1,6 +1,6 @@
 // A Chat somebody starts who isn't in the other's Contacts: a request, until that one accepts it. What each of the two
 // sees in the composer's place.
-import { sameId, shownName } from "@nawah/client"
+import { canReport, sameId, shownName } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { useState } from "react"
 import { backToChats } from "../../app/nav.ts"
@@ -8,6 +8,7 @@ import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Confirm, useToast } from "../../ui/index.ts"
+import { openReport } from "../reports/open.ts"
 import { focusComposer } from "./composer/send.ts"
 import { Gate } from "./Gate.tsx"
 import { useMessageActions } from "./message/actions.ts"
@@ -36,6 +37,7 @@ export const RequestGate = ({
   request: Exclude<NonNullable<ReturnType<typeof useRequest>>, { side: "new" }>
 }) => {
   const session = useSession()
+  const { store } = useSessionState()
   const toast = useToast()
   const act = useMessageActions()
   const [busy, setBusy] = useState(false)
@@ -81,6 +83,16 @@ export const RequestGate = ({
       >
         {t("blocked.block")}
       </Button>
+      {canReport(store, request.personId) ? (
+        <Button
+          className="text-danger"
+          onClick={() =>
+            openReport({ kind: "person", id: request.personId }, { name, person: { id: request.personId, name } })
+          }
+        >
+          {t("report.do")}
+        </Button>
+      ) : null}
     </Gate>
   )
 }

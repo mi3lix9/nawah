@@ -348,7 +348,13 @@ export class FakeChannels {
   }
 
   delete(channelId: string) {
-    const ch = this.requireOwner(channelId)
+    this.requireOwner(channelId)
+    this.close(channelId)
+  }
+
+  /** Gone for everyone, whoever asks: a report was decided. */
+  close(channelId: string) {
+    const ch = this.get(channelId)
     const groups = new Set(this.links.filter((l) => l.channelId === channelId).map((l) => l.groupId))
     for (let i = this.links.length - 1; i >= 0; i--) if (this.links[i]!.channelId === channelId) this.links.splice(i, 1)
     this.channels.delete(channelId)

@@ -25,6 +25,7 @@ import { SqlClient, type Statement } from "effect/sql"
 import { OwnerSettingsRef, storiesOff } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { holdMedia } from "../media/trash.ts"
+import { onlyEvidence } from "../reports/files.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { type MediaRow, MEDIA_COLUMNS } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
@@ -59,6 +60,14 @@ export class StoryService extends Context.Service<
     feed(me: PersonId): Effect.Effect<StoryFeed>
     post(me: PersonId, input: PostStory): Effect.Effect<Story, NotFound | Forbidden | Invalid | AgainstRules>
     delete(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
+    // For reports (specs/safety/REPORTS.md); whether that is allowed was asked.
+    removeReported(storyId: StoryId): Effect.Effect<void>
+    /** Who sees it now. */
+    audience(storyId: StoryId): Effect.Effect<Array<PersonId>>
+    /** Takes it off the apps of `from`, but for its author's. */
+    conceal(storyId: StoryId, from: ReadonlyArray<PersonId>): Effect.Effect<void>
+    /** Whoever may see it gets it again; `quietly`: but for its author. */
+    reveal(storyId: StoryId, quietly: boolean): Effect.Effect<void>
     keep(me: PersonId, storyId: StoryId, keep: boolean): Effect.Effect<Story, NotFound | Forbidden>
     view(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
     react(me: PersonId, storyId: StoryId, emoji: string | null): Effect.Effect<Story, NotFound | Forbidden | Invalid>
@@ -395,7 +404,9 @@ export class StoryService extends Context.Service<
       /** The media of a media story: my own upload, an image or a video of at most 60 seconds. */
       const checkMedia = Effect.fnUntraced(function* (me: string, mediaId: string) {
         const [m] = yield* sql<{ uploaderId: string; kind: string; durationMs: number | null }>`
-          SELECT uploader_id, kind, duration_ms FROM media WHERE id = ${mediaId}`.pipe(Effect.orDie)
+          SELECT uploader_id, kind, duration_ms FROM media m WHERE id = ${mediaId} AND NOT ${onlyEvidence(sql)}`.pipe(
+          Effect.orDie,
+        )
         if (!m || m.uploaderId !== me) return yield* new NotFound({ what: "media", id: mediaId })
         if (m.kind !== "image" && m.kind !== "video")
           return yield* new Invalid({ message: "A story is a photo, a video or a text card" })
@@ -444,7 +455,37 @@ export class StoryService extends Context.Service<
       // ── changing ──────────────────────────────────────────────────────────────────────────────
 
       const del = Effect.fn("StoryService.delete")(function* (me: PersonId, storyId: StoryId) {
-        const row = yield* managed(me, storyId)
+        yield* takeDown(yield* managed(me, storyId))
+      })
+
+      const removeReported = Effect.fn("StoryService.removeReported")(function* (storyId: StoryId) {
+        const row = yield* rowById(storyId)
+        if (row) yield* takeDown(row)
+      })
+
+      /** Everyone who has it is told, whoever they are. */
+      const conceal = Effect.fn("StoryService.conceal")(function* (storyId: StoryId, from: ReadonlyArray<PersonId>) {
+        const row = yield* rowById(storyId)
+        if (!row) return
+        yield* events.publish(
+          from.filter((p) => p !== row.authorId),
+          { _tag: "StoryRemoved", storyId, owner: ownerOf(row) },
+        )
+      })
+
+      const audience = Effect.fn("StoryService.audience")(function* (storyId: StoryId) {
+        const row = yield* rowById(storyId)
+        return row ? (yield* audienceOf(row)).map(person) : []
+      })
+
+      const reveal = Effect.fn("StoryService.reveal")(function* (storyId: StoryId, quietly: boolean) {
+        const row = yield* rowById(storyId)
+        if (!row || row.expiresAt <= (yield* now)) return
+        yield* publishUpsert(row, quietly ? (yield* audienceOf(row)).filter((p) => p !== row.authorId) : undefined)
+      })
+
+      const takeDown = Effect.fnUntraced(function* (row: StoryRow) {
+        const storyId = row.id as StoryId
         const audience = yield* audienceOf(row)
         const t = yield* now
         yield* sql`UPDATE stories SET deleted_at = ${t} WHERE id = ${storyId}`.pipe(Effect.orDie)
@@ -673,6 +714,10 @@ export class StoryService extends Context.Service<
         feed,
         post,
         delete: del,
+        removeReported,
+        audience,
+        conceal,
+        reveal,
         keep,
         view,
         react,

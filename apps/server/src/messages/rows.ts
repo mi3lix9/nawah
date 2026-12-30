@@ -22,7 +22,7 @@ import { loadStickers } from "../stickers/shared.ts"
 import { loadStoryRefs } from "../stories/refs.ts"
 import { PAGE_IMAGES_PENDING_MS, type StoredPageImage } from "../media/pageImages.ts"
 import { now } from "../util.ts"
-import { withoutHidden } from "./hides.ts"
+import { withoutHidden, withoutWithheld } from "./hides.ts"
 import { contentSummary, loadContents, MEDIA_COLUMNS, type MediaRow, toMedia } from "./content.ts"
 
 export interface MessageRow {
@@ -247,12 +247,20 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       pinnedAt: pins.get(r.id)?.pinnedAt ?? null,
       pinnedBy: (pins.get(r.id)?.pinnedBy ?? null) as MemberId | null,
     }))
-    if (rows.some((r) => r.channelId !== null))
-      return yield* decoratePosts(
-        sql,
-        wired,
-        rows.map((r) => r.channelId),
-        viewer,
-      )
-    return viewer?.startsWith("p_") ? yield* withoutHidden(sql, viewer, wired) : wired
+    const decorated = rows.some((r) => r.channelId !== null)
+      ? yield* decoratePosts(
+          sql,
+          wired,
+          rows.map((r) => r.channelId),
+          viewer,
+        )
+      : wired
+    if (viewer === null) return decorated
+    const shown = yield* withoutWithheld(
+      sql,
+      viewer,
+      decorated,
+      rows.map((r) => r.authorId),
+    )
+    return viewer.startsWith("p_") ? yield* withoutHidden(sql, viewer, shown) : shown
   })

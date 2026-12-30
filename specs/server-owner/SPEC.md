@@ -33,6 +33,7 @@ A setting of its own wins over the mode's default. A workspace with other Groups
 | `BOT_REGISTRY_URL` | this repository's `registry` branch, an https folder, or `off` | |
 | `GITHUB_TOKEN` | a token without scopes | |
 | `NAWAH_OPERATOR`, `NAWAH_CONTACT_EMAIL` and more | who runs the server, and what fills in its policies (specs/policies/SPEC.md) | |
+| `NAWAH_BAN_SECRET` | keys the hashes of banned emails; unset, one the database keeps (specs/safety/REPORTS.md) | |
 | `NAWAH_ADMINS` | `p_…,p_…`: more people who may take templates out of the gallery | |
 
 ## 2. How it is built
@@ -45,7 +46,7 @@ A setting of its own wins over the mode's default. A workspace with other Groups
 
 ## 3. The owner and setup
 
-- A workspace without a Group, or an open server with a rule that names an owner (`NAWAH_CREATE_GROUPS=owner`, `NAWAH_CREATE_BOTS=admins`) or with `NAWAH_SETUP_CODE` set, needs an owner. The setup code, sent with sign-up or sign-in, makes that account the owner, once.
+- A workspace without a Group, or an open server with a rule that names an owner (`NAWAH_CREATE_GROUPS=owner`, `NAWAH_CREATE_BOTS=admins`) or with `NAWAH_SETUP_CODE` or policies (`NAWAH_OPERATOR`) set, needs an owner: somebody has to answer reports. The setup code, sent with sign-up or sign-in, makes that account the owner, once.
 - In a workspace this also makes the Group, in the same transaction: named after `NAWAH_SERVER_NAME` (else "Workspace"), with rooms `announcements` (kind announcements) and `general` (the join room). The setup code works whatever `NAWAH_SIGN_UP` says.
 - In a workspace the owner is the Group's owner, also after `groups.transferOwnership`. Admins are the owner and whoever holds `Administrator`.
 - Until a workspace is set up, nobody else can sign up or in.

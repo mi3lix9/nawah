@@ -17,6 +17,8 @@ import { t } from "../../i18n.ts"
 import { cn, ContextMenu, IconButton, type MenuItem, press, useToast } from "../../ui/index.ts"
 import { MenuSurface } from "../../ui/Menu.tsx"
 import { useMessageActions } from "../conversation/message/actions.ts"
+import { mayReport } from "../conversation/message/may.ts"
+import { reportMessage } from "../reports/open.ts"
 import { sourcesOf } from "../stickers/source.ts"
 import { copyLink, copyText, useChannelActions } from "./data.ts"
 import { useSlice } from "./slice.ts"
@@ -101,6 +103,7 @@ const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
       mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit", separated: true } : null,
       mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
       admin && channel.topics.length > 0 ? { value: "topic", label: t("post.moveTopic"), icon: "tag" } : null,
+      mayReport(store, m) ? { value: "report", label: t("report.do"), icon: "flag", danger: true } : null,
       mine || canIn(store, m.conversationId, "ManageMessages")
         ? { value: "delete", label: t("post.delete"), icon: "trash", danger: true }
         : null,
@@ -128,6 +131,8 @@ const usePostMenu = (m: Message, channel: Channel, open: boolean) => {
         return act.removeLinkPreview(m.id)
       case "topic":
         return openSheet({ _tag: "PostTopic", messageId: m.id, channelId: channel.id })
+      case "report":
+        return reportMessage(store, m)
       case "delete":
         return openSheet({ _tag: "DeletePost", messageId: m.id })
     }

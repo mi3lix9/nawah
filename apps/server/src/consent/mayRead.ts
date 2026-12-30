@@ -1,15 +1,16 @@
 import type { SqlClient } from "effect/sql"
 import type { Fragment } from "effect/sql/Statement"
 import { Effect } from "effect"
+import { notWithheld } from "../reports/withheld.ts"
 
 type Sql = SqlClient.SqlClient
 
 /**
  * Of a message `m`: its author lets this Bot, and the AI company behind it, read what they write there
- * (`bot_may_read`, migration 0073; specs/bot-consent/SPEC.md §1). Every query whose text goes to a Bot asks it.
+ * (`bot_may_read`, migration 0073; specs/bot-consent/SPEC.md §1), and no report hides it. Every query whose text goes to a Bot asks it.
  */
 export const mayReadMessage = (sql: Sql, botId: string | Fragment) =>
-  sql`bot_may_read(${botId}, m.author_id, m.conversation_id)`
+  sql`(bot_may_read(${botId}, m.author_id, m.conversation_id) AND ${notWithheld(sql, sql`m.id`, sql`m.author_id`, botId)})`
 
 /** The same for one author in one conversation. */
 export const mayRead = (sql: Sql, botId: string, authorId: string, conversationId: string) =>

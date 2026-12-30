@@ -40,6 +40,7 @@ One service per file, `Context.Service` with a static `layer`, and a test beside
 | `db/` | `Db`, `migrations/` | Postgres client and migrations |
 | `media/` | `MediaService`, `MediaStore` | Uploads: in the S3 bucket, or a local directory without one |
 | `policies/` | `Policies`, routes | Who runs the server, its policy pages, and who agreed to them |
+| `reports/` | `ReportService`, `Decisions`, `ItemVisibility`, `ReportTeller` | Reports and their copies, what is decided about them, hiding items, telling people ([spec](../specs/safety/REPORTS.md)) |
 | `config/` | `ServerConfig` | Environment variables |
 
 ## 🎭 Cluster entities
@@ -57,6 +58,8 @@ One singleton, `ReceiptPruner`, runs about hourly and deletes read-receipt times
 Another, `GroupPurger`, runs about hourly and removes Groups that their owner deleted 30 days ago or longer. Until then a deleted Group's members and participants are parked in `parked_rows`, so nothing that asks who is in it lets anyone in.
 
 `AccountEraser` finishes what deleting an account left to erase, at every start and about hourly. The deletion itself starts the same work at once (`accounts/eraseAccount.ts`); every step can run again.
+
+`ReportKeeper` runs about hourly: it reminds of a report that is open for 20 hours, and removes closed ones after 90 days with their files. Who is suspended or banned is asked in `Workspace` (`isMember`, `mayAct`), and the socket refuses a suspended person every call that isn't in `READING` (contracts).
 
 The Bot turn is a pure function in `bots/turnMachine.ts` (state × event → next state + effects). The entity runs the effects. States: `queued → starting → running ⇄ awaiting-approval → completed | failed | stopped | interrupted`.
 

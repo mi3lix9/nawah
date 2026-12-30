@@ -1,4 +1,5 @@
 import {
+  ReportStatus,
   AgentActivity,
   Automation,
   AutomationRun,
@@ -222,6 +223,8 @@ export const Store = Schema.Struct({
   bots: Schema.Array(BotWithStatus),
   /** What I answered about Bots and their AI companies (`consents.list`); null on a server that doesn't ask. */
   consents: Schema.NullOr(Schema.Array(Consent)),
+  /** What reports mean for me here (`reports.status`, again on each `reports.changes`); null on a server without them. */
+  reports: Schema.NullOr(ReportStatus),
   rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
   /** botId → the people and Groups with a level on my Bot (`loadGrants`). */
   botGrants: Schema.Record(Schema.String, Schema.Array(BotGrant)),
@@ -320,6 +323,7 @@ export const emptyStore: Store = {
   connectors: [],
   bots: [],
   consents: null,
+  reports: null,
   rules: {},
   botGrants: {},
   botRequests: [],
@@ -456,6 +460,8 @@ export const bootstrap = (call: Call) =>
       connectors: call("connectors.list", {}),
       // A server from before consent asks nothing and refuses nothing.
       consents: call("consents.list", {}).pipe(orOlder((): ReadonlyArray<Consent> | null => null)),
+      // A server from before reports: no Report button anywhere.
+      reports: call("reports.status", {}).pipe(orOlder((): ReportStatus | null => null)),
       // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
       privacy: call("privacy.get", {}).pipe(orOlder(() => DEFAULT_PRIVACY)),
       blocked: allBlocked(call).pipe(orOlder(() => [])),
@@ -486,6 +492,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   bots: r.bots,
   connectors: r.connectors,
   consents: r.consents,
+  reports: r.reports,
   privacy: r.privacy,
   blocked: r.blocked,
   folders: r.folders,

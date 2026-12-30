@@ -31,7 +31,9 @@ export interface Needs {
 export const needsOf = (store: Store): Needs => {
   const open = inboxOf(store).filter((w) => w._tag === "approval" || w.item.readAt === null)
   const approvals = open.filter((w) => w._tag === "approval").length
-  const mentions = open.filter((w) => w._tag === "item" && w.item.kind === "mention" && !w.item.pin).length
+  const mentions = open.filter(
+    (w) => w._tag === "item" && w.item.kind === "mention" && !w.item.pin && w.item.notice === null,
+  ).length
   return { approvals, mentions, others: open.length - approvals - mentions, all: open.length }
 }
 

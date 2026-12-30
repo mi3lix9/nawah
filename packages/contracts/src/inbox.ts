@@ -30,6 +30,13 @@ export const InboxItem = Schema.Struct({
    * `messageId` is the pinned message, `actorId` who pinned it, `preview` its excerpt. False elsewhere and from older servers.
    */
   pin: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * A word from the server about a report or a decision (`ReportNotice`; a newer server may send others), written as kind
+   * "mention" like `pin`: `actorId` is the person themself, and `preview` says it in English. Null elsewhere.
+   */
+  notice: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The report it is about, for who may open it. */
+  caseId: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** A short excerpt, so the Inbox renders without extra fetches. */
   preview: Schema.String,
   createdAt: Millis,

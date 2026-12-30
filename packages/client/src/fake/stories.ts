@@ -192,6 +192,14 @@ export class FakeStories {
     this.db.emit({ _tag: "StoryRemoved", storyId: rec.story.id, owner: rec.story.owner })
   }
 
+  /** I reported it, or a decision deleted it: I don't see it any more. */
+  report(storyId: string) {
+    const rec = this.stored.get(storyId)
+    if (!rec) return
+    this.stored.delete(storyId)
+    this.db.emit({ _tag: "StoryRemoved", storyId: rec.story.id, owner: rec.story.owner })
+  }
+
   keep(storyId: string, keep: boolean): Story {
     const rec = this.get(storyId)
     if (!this.manages(rec.story)) throw new FakeError("Forbidden", "Only the poster can keep it")

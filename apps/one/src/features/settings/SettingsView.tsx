@@ -14,6 +14,7 @@ import { PlacePage, PlacesPage } from "../statusRules/PlacePages.tsx"
 import { RulePage } from "../statusRules/RulePage.tsx"
 import { RuleSetPage } from "../statusRules/RuleSetPage.tsx"
 import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
+import { CasePage, MinePage, ReportsPage } from "../reports/index.ts"
 import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
 import { AccountPage } from "./AccountPage.tsx"
@@ -59,6 +60,8 @@ const PAGES: Readonly<Partial<Record<SettingsPage, (at: SettingsAt) => ReactNode
   "server-settings": () => <ServerSettingsPage />,
   "company-groups": () => <CompanyGroupsPage />,
   "server-words": () => <WordsPage />,
+  reports: ({ id }) => (id === undefined ? <ReportsPage /> : <CasePage key={id} id={id} />),
+  decisions: () => <MinePage />,
   about: () => <AboutPage />,
   keys: () => <KeysPage />,
 }

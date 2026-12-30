@@ -1,6 +1,7 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  type ReportNotice,
   DELETED_HANDLE,
   DELETED_NAME,
   type DeletionPlan,
@@ -127,6 +128,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { consentFields, FakeConsents } from "./consents.ts"
+import { FakeReports } from "./reports.ts"
 import { FakeChats } from "./chats.ts"
 import { FakeCompany } from "./company.ts"
 import { FakeFilter } from "./filter.ts"
@@ -304,6 +306,8 @@ export class FakeDb {
   readonly groupLife: FakeGroupLife = new FakeGroupLife(this)
   /** What I let Bots have of what I write (fake/consents.ts). */
   readonly consents: FakeConsents = new FakeConsents(this)
+  /** Reports, decisions and my own suspension (fake/reports.ts). */
+  readonly reports: FakeReports = new FakeReports(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
@@ -422,6 +426,8 @@ export class FakeDb {
       readonly mustAgree?: boolean
       /** `false`: somebody else runs the server. */
       readonly owner?: boolean
+      /** `none`: nobody answers reports here; `suspended`: my account is; `empty`: no reports yet. */
+      readonly reports?: "none" | "suspended" | "empty"
       /** This many people I blocked, for long lists. */
       readonly blocked?: number
       /** Signed in as an account made a moment ago: nobody and nothing in it yet. */
@@ -470,6 +476,7 @@ export class FakeDb {
       })),
     ]
     this.push.seed()
+    this.reports.seed()
     for (let i = 0; i < (options.blocked ?? 0); i++) this.addStranger(i)
     if (options.fresh) this.newAccount({ displayName: "Lina Haddad" })
   }
@@ -1152,9 +1159,11 @@ export class FakeDb {
     }
   }
 
-  private addInbox(input: {
+  addInbox(input: {
     kind: InboxItem["kind"]
     pin?: boolean
+    notice?: ReportNotice
+    caseId?: string
     actorId: string
     message?: Message
     approval?: Approval
@@ -1172,6 +1181,8 @@ export class FakeDb {
       requestId: null,
       groupId: null,
       pin: input.pin ?? false,
+      notice: input.notice ?? null,
+      caseId: input.caseId ?? null,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
       // Listed but not counted from a chat whose level is `nothing`, like the server's.
@@ -2384,7 +2395,12 @@ export class FakeDb {
       if (role !== "owner" && role !== "admin")
         throw new FakeError("Forbidden", "Only the author or a Group admin can delete a message")
     }
-    if (m.deletedAt !== null) return
+    if (m.deletedAt === null) this.eraseMessage(messageId)
+  }
+
+  /** The same without asking who may: a report was decided. */
+  eraseMessage(messageId: string) {
+    const m = this.find(messageId)!
     this.votes.delete(m.id)
     this.closedPolls.delete(m.id)
     this.marks.delete(m.id)
@@ -2438,8 +2454,13 @@ export class FakeDb {
     const all = messageIds.map((x) => this.owned(x))
     if (all.some(({ c }) => c.kind === "channel"))
       throw new FakeError("Invalid", "A channel's posts can't be deleted only for you")
-    const fresh = all.filter(({ m }) => !this.hidden.has(m.id))
-    for (const { m } of fresh) this.hidden.add(m.id)
+    this.hideNow(all.map(({ m }) => m))
+  }
+
+  /** Mine to see no more: what I hid, and what I reported, Posts too. */
+  hideNow(messages: ReadonlyArray<Message>) {
+    const fresh = messages.filter((m) => !this.hidden.has(m.id))
+    for (const m of fresh) this.hidden.add(m.id)
     for (let i = this.pinList.length - 1; i >= 0; i--)
       if (this.pinList[i]!.owner === this.meId && this.hidden.has(this.pinList[i]!.messageId)) this.pinList.splice(i, 1)
     for (let i = this.inbox.length - 1; i >= 0; i--) {
@@ -2447,13 +2468,13 @@ export class FakeDb {
       if ((item.kind === "mention" || item.kind === "reply") && item.messageId && this.hidden.has(item.messageId))
         this.inbox.splice(i, 1)
     }
-    for (const { m } of fresh) {
+    for (const m of fresh) {
       this.emit({ _tag: "MessageUpserted", message: this.tombstone(m) })
       this.follow(m, false)
       const root = m.threadRootId ? this.find(m.threadRootId) : null
       if (root) this.emit({ _tag: "MessageUpserted", message: root })
     }
-    for (const conversationId of new Set(fresh.map(({ c }) => c.id as string))) {
+    for (const conversationId of new Set(fresh.map((m) => m.conversationId as string))) {
       this.emitHomeFor(conversationId)
       if (!this.unreadOf(conversationId).unread)
         this.emit({
@@ -2461,7 +2482,7 @@ export class FakeDb {
           marker: {
             conversationId: id(conversationId),
             memberId: id(this.meId),
-            seq: this.participants.get(conversationId)!.get(this.meId) ?? 0,
+            seq: this.participants.get(conversationId)?.get(this.meId) ?? 0,
           },
         })
     }
@@ -4187,6 +4208,8 @@ export class FakeDb {
       requestId: request.id,
       groupId: id(team.id),
       pin: false,
+      notice: null,
+      caseId: null,
       preview: "Omar Haddad asks to use @atlas",
       createdAt: at(40 * MIN),
       readAt: null,
@@ -4230,6 +4253,8 @@ export class FakeDb {
       requestId: null,
       groupId: id(team.id),
       pin: false,
+      notice: null,
+      caseId: null,
       preview: mention.body,
       createdAt: mention.createdAt,
       readAt: null,

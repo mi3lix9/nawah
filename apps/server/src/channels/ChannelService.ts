@@ -43,6 +43,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupEvents } from "../groups/GroupEvents.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
+import { notHidden } from "../messages/hides.ts"
 import { publishInConversation } from "../messages/publish.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, dedupe, newId, now, randomToken } from "../util.ts"
@@ -70,6 +71,9 @@ interface MemberDb {
   readonly mutedUntil: number | null
   readonly joinedAt: number
 }
+
+/** Where a Channel's photo is in the PhotoStore. */
+export const channelPhotoKey = (id: string) => `channels/${id}`
 
 export class ChannelService extends Context.Service<
   ChannelService,
@@ -194,7 +198,11 @@ export class ChannelService extends Context.Service<
      * A message of this conversation changed (called for channel conversations only): when a post did, everyone who
      * reads the channel gets their row again (last post, unread count).
      */
-    changed(conversationId: ConversationId, post: boolean): Effect.Effect<void>
+    changed(conversationId: ConversationId, post: boolean, except?: string | null): Effect.Effect<void>
+    // By a decision about a report (specs/safety/REPORTS.md); whether that is allowed was asked.
+    /** Gone for everyone, its owner too, until `reopen` with the same decision. */
+    close(channelId: ChannelId, decisionId: string): Effect.Effect<void>
+    reopen(channelId: ChannelId, decisionId: string): Effect.Effect<void>
   }
 >()("@nawah/server/channels/ChannelService") {
   static readonly layer = Layer.effect(
@@ -214,8 +222,6 @@ export class ChannelService extends Context.Service<
 
       // ---- reading ---------------------------------------------------------------
 
-      const photoKey = (id: string) => `channels/${id}`
-
       /** The member rows (subscribers and admins) of one person, with the newest followed post and the unread count. */
       const memberRows = Effect.fnUntraced(function* (me: string, ids: ReadonlyArray<string> | null) {
         const found = yield* sql<
@@ -224,11 +230,11 @@ export class ChannelService extends Context.Service<
           SELECT cm.channel_id, cm.role, cm.show_in, cm.topics, cm.muted_until, cm.joined_at, ch.conversation_id,
             COALESCE(p.last_read_seq, 0) AS last_read_seq,
             (SELECT count(*)::int FROM messages m
-              WHERE m.conversation_id = ch.conversation_id AND m.thread_root_id IS NULL AND m.deleted_at IS NULL
+              WHERE m.conversation_id = ch.conversation_id AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)}
                 AND m.kind IN ${sql.in(POST_KINDS)} AND m.seq > COALESCE(p.last_read_seq, 0)
                 AND (cm.topics IS NULL OR cardinality(m.tags) = 0 OR m.tags[1] IN (SELECT jsonb_array_elements_text(cm.topics)))) AS unread,
             (SELECT m.id FROM messages m
-              WHERE m.conversation_id = ch.conversation_id AND m.thread_root_id IS NULL AND m.deleted_at IS NULL
+              WHERE m.conversation_id = ch.conversation_id AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)}
                 AND m.kind IN ${sql.in(POST_KINDS)}
                 AND (cm.topics IS NULL OR cardinality(m.tags) = 0 OR m.tags[1] IN (SELECT jsonb_array_elements_text(cm.topics)))
               ORDER BY m.seq DESC LIMIT 1) AS last_post_id
@@ -274,7 +280,7 @@ export class ChannelService extends Context.Service<
           SELECT last_read_seq FROM participants WHERE conversation_id = ${channel.conversationId} AND member_id = ${me}`
         const [last] = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-          WHERE m.conversation_id = ${channel.conversationId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL
+          WHERE m.conversation_id = ${channel.conversationId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)}
             AND m.kind IN ${sql.in(POST_KINDS)} AND ${topicFilter(sql, access)}
           ORDER BY m.seq DESC LIMIT 1`
         const [lastPost] = last ? yield* loadMessages(sql, [last], me) : []
@@ -313,10 +319,10 @@ export class ChannelService extends Context.Service<
         )
       })
 
-      const pushAudience = Effect.fnUntraced(function* (channelId: string) {
+      const pushAudience = Effect.fnUntraced(function* (channelId: string, except: string | null = null) {
         const a = yield* audienceOf(sql, channelId)
         yield* push(
-          a.people.map((p) => p.person),
+          a.people.map((p) => p.person).filter((p) => p !== except),
           channelId,
         )
       })
@@ -432,11 +438,11 @@ export class ChannelService extends Context.Service<
         function* (me: PersonId, channelId: ChannelId, photo: Photo | null) {
           yield* requireAdmin(me, channelId)
           if (photo === null) {
-            yield* store.remove(photoKey(channelId))
+            yield* store.remove(channelPhotoKey(channelId))
             yield* sql`UPDATE channels SET photo_updated_at = NULL WHERE id = ${channelId}`.pipe(Effect.orDie)
           } else {
             const bytes = yield* photoBytes(store, photo, "Channel photos need a bucket (S3_*)")
-            yield* store.put(photoKey(channelId), bytes)
+            yield* store.put(channelPhotoKey(channelId), bytes)
             const t = yield* now
             // Strictly increasing: clients cache the photo by this value.
             yield* sql`UPDATE channels SET photo_updated_at = GREATEST(COALESCE(photo_updated_at, 0) + 1, ${t}) WHERE id = ${channelId}`.pipe(
@@ -455,7 +461,7 @@ export class ChannelService extends Context.Service<
         if (!access?.canRead) return yield* new NotFound({ what: "channel", id: channelId })
         const [ch] = yield* sql<{ photoUpdatedAt: number | null }>`
           SELECT photo_updated_at FROM channels WHERE id = ${channelId}`.pipe(Effect.orDie)
-        const found = ch?.photoUpdatedAt == null ? null : yield* storedPhoto(store, photoKey(channelId))
+        const found = ch?.photoUpdatedAt == null ? null : yield* storedPhoto(store, channelPhotoKey(channelId))
         if (!found) return yield* new NotFound({ what: "photo", id: channelId })
         return found
       })
@@ -471,7 +477,9 @@ export class ChannelService extends Context.Service<
           // The conversation takes the channel, its members, links and every message with it. The photo last: when the
           // store fails, the channel is still there to delete again.
           yield* sql
-            .withTransaction(Effect.andThen(eraseConversation(ch!.conversationId), store.remove(photoKey(channelId))))
+            .withTransaction(
+              Effect.andThen(eraseConversation(ch!.conversationId), store.remove(channelPhotoKey(channelId))),
+            )
             .pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql))
           yield* events.publish(
             audience.people.map((p) => p.person),
@@ -481,6 +489,72 @@ export class ChannelService extends Context.Service<
         },
         Effect.catchTag("SqlError", Effect.die),
       )
+
+      /**
+       * Closed: nobody is in it and it is private, so everything that asks who may read it says no, as for a deleted
+       * Group. Its rows wait in `parked_channels`.
+       */
+      const close = Effect.fn("ChannelService.close")(function* (channelId: ChannelId, decisionId: string) {
+        const audience = yield* audienceOf(sql, channelId)
+        const groups = yield* linkedGroups(channelId)
+        const closed = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [ch] = yield* sql<{ conversationId: string }>`
+              SELECT conversation_id FROM channels WHERE id = ${channelId} FOR UPDATE`
+            const [parked] = yield* sql`SELECT 1 FROM parked_channels WHERE channel_id = ${channelId}`
+            if (!ch || parked) return false
+            yield* sql`
+              INSERT INTO parked_channels SELECT id, ${decisionId}, 'channels',
+                jsonb_build_object('visibility', visibility, 'invite_code', invite_code) FROM channels WHERE id = ${channelId}`
+            for (const table of ["channel_members", "channel_links"] as const)
+              yield* sql`
+                WITH gone AS (DELETE FROM ${sql(table)} WHERE channel_id = ${channelId} RETURNING *)
+                INSERT INTO parked_channels SELECT ${channelId}, ${decisionId}, ${table}, to_jsonb(gone) FROM gone`
+            yield* sql`
+              WITH gone AS (DELETE FROM participants WHERE conversation_id = ${ch.conversationId} RETURNING *)
+              INSERT INTO parked_channels SELECT ${channelId}, ${decisionId}, 'participants', to_jsonb(gone) FROM gone`
+            // It keeps its handle, so nobody can take its name while it is closed.
+            yield* sql`UPDATE channels SET visibility = 'private', invite_code = NULL WHERE id = ${channelId}`
+            return true
+          }),
+        )
+        if (!closed) return
+        yield* events.publish(
+          audience.people.map((p) => p.person),
+          { _tag: "ChannelRemoved", channelId },
+        )
+        yield* Effect.forEach(groups, (g) => groupEvents.publish(g), { discard: true })
+      }, Effect.orDie)
+
+      const reopen = Effect.fn("ChannelService.reopen")(function* (channelId: ChannelId, decisionId: string) {
+        const mine = sql`x.channel_id = ${channelId} AND x.decision_id = ${decisionId}`
+        const back = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const was = yield* sql`
+              UPDATE channels c SET visibility = x.data ->> 'visibility', invite_code = x.data ->> 'invite_code'
+              FROM parked_channels x WHERE c.id = x.channel_id AND x.source = 'channels' AND ${mine} RETURNING c.id`
+            if (was.length === 0) return false
+            // Without the accounts and Groups that are gone since.
+            for (const table of ["channel_members", "participants"] as const)
+              yield* sql`
+                INSERT INTO ${sql(table)} SELECT r.* FROM parked_channels x
+                  CROSS JOIN LATERAL jsonb_populate_record(NULL::${sql(table)}, x.data) r
+                  JOIN accounts a ON a.id = r.member_id
+                WHERE x.source = ${table} AND ${mine} ON CONFLICT DO NOTHING`
+            yield* sql`
+              INSERT INTO channel_links SELECT r.* FROM parked_channels x
+                CROSS JOIN LATERAL jsonb_populate_record(NULL::channel_links, x.data) r JOIN groups g ON g.id = r.group_id
+                LEFT JOIN sections s ON s.id = r.section_id
+              WHERE x.source = 'channel_links' AND (r.section_id IS NULL OR s.id IS NOT NULL) AND ${mine}
+              ON CONFLICT DO NOTHING`
+            yield* sql`DELETE FROM parked_channels x WHERE ${mine}`
+            return true
+          }),
+        )
+        if (!back) return
+        yield* pushAudience(channelId)
+        yield* publishToGroups(channelId)
+      }, Effect.orDie)
 
       const setTopics = Effect.fn("ChannelService.setTopics")(
         function* (me: PersonId, channelId: ChannelId, topics: ReadonlyArray<ChannelTopic>) {
@@ -582,7 +656,7 @@ export class ChannelService extends Context.Service<
         const posts = withPosts
           ? yield* sql<MessageRow>`
               SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-              WHERE m.conversation_id = ${channel.conversationId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL
+              WHERE m.conversation_id = ${channel.conversationId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)}
                 AND m.kind IN ${sql.in(POST_KINDS)}
               ORDER BY m.seq DESC LIMIT ${PREVIEW_POSTS}`.pipe(
               Effect.flatMap((rows) => loadMessages(sql, [...rows].reverse(), me)),
@@ -997,7 +1071,7 @@ export class ChannelService extends Context.Service<
             if (!access?.canRead) return yield* new NotFound({ what: "channel", id: channelId })
             rows = yield* sql<MessageRow>`
             SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM channels ch JOIN messages m ON m.conversation_id = ch.conversation_id
-            WHERE ch.id = ${channelId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.kind IN ${sql.in(POST_KINDS)}
+            WHERE ch.id = ${channelId} AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)} AND m.kind IN ${sql.in(POST_KINDS)}
               AND ${topicFilter(sql, access)} ${cursor}
             ORDER BY m.created_at DESC, m.id DESC LIMIT ${cap}`
           } else {
@@ -1028,7 +1102,7 @@ export class ChannelService extends Context.Service<
             JOIN channels ch ON ch.id = cm.channel_id
             JOIN messages m ON m.conversation_id = ch.conversation_id
             WHERE cm.member_id = ${me} AND cm.show_in IN ('feed', 'both')
-              AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.kind IN ${sql.in(POST_KINDS)}
+              AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)} AND m.kind IN ${sql.in(POST_KINDS)}
               AND (cm.topics IS NULL OR cardinality(m.tags) = 0 OR m.tags[1] IN (SELECT jsonb_array_elements_text(cm.topics)))
               AND ${folderFilter} ${cursor}
             ORDER BY m.created_at DESC, m.id DESC LIMIT ${cap}`
@@ -1045,7 +1119,7 @@ export class ChannelService extends Context.Service<
        * condition, so a page is filtered before its LIMIT.
        */
       const readablePost = (me: string) => sql`
-        m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.kind IN ${sql.in(POST_KINDS)} AND EXISTS (
+        m.thread_root_id IS NULL AND m.deleted_at IS NULL AND ${notHidden(sql, me)} AND m.kind IN ${sql.in(POST_KINDS)} AND EXISTS (
           SELECT 1 FROM channels ch WHERE ch.conversation_id = m.conversation_id AND (
             ch.visibility = 'public'
             OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = ch.id AND cm.member_id = ${me})
@@ -1110,11 +1184,15 @@ export class ChannelService extends Context.Service<
         return prefs
       }, Effect.orDie)
 
-      const changed = Effect.fn("ChannelService.changed")(function* (conversationId: ConversationId, post: boolean) {
+      const changed = Effect.fn("ChannelService.changed")(function* (
+        conversationId: ConversationId,
+        post: boolean,
+        except: string | null = null,
+      ) {
         if (!post) return
         const [c] = yield* sql<{ channelId: string | null }>`
           SELECT channel_id FROM conversations WHERE id = ${conversationId} AND kind = 'channel'`
-        if (c?.channelId) yield* pushAudience(c.channelId)
+        if (c?.channelId) yield* pushAudience(c.channelId, except)
       }, Effect.orDie)
 
       return ChannelService.of({
@@ -1150,6 +1228,8 @@ export class ChannelService extends Context.Service<
         feedPrefs,
         setFeedPrefs,
         changed,
+        close,
+        reopen,
       })
     }),
   )

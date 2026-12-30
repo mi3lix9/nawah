@@ -15,6 +15,7 @@ import { MembersPage } from "./MembersPage.tsx"
 import { MessagesPage } from "./MessagesPage.tsx"
 import { allowed, Denied, Page, WaitingGroup } from "./Page.tsx"
 import { entryOf, opens } from "./pagesList.ts"
+import { ReportsPage } from "./ReportsPage.tsx"
 import { RoomAccessPage } from "./RoomAccessPage.tsx"
 import { RoomCanPage } from "./RoomCanPage.tsx"
 import { RoomPage } from "./RoomPage.tsx"
@@ -75,6 +76,8 @@ const Draw = ({ view, route }: { view: GroupView; route: Route }) => {
       ) : (
         <Denied view={view} title={t("gs.roomCan")} flag="ManageRoles" />
       )
+    case "reports":
+      return <ReportsPage view={view} />
     case "messages":
       return <MessagesPage view={view} />
     case "bots":

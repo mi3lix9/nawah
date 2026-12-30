@@ -45,6 +45,9 @@ import { PeopleService } from "../people/PeopleService.ts"
 import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
+import { Decisions } from "../reports/Decisions.ts"
+import { purgeReports } from "../reports/ReportKeeper.ts"
+import { ReportService } from "../reports/ReportService.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { now } from "../util.ts"
@@ -130,6 +133,7 @@ const traces = (needle: string) =>
 /** The columns the spec (§4) lets keep the id. */
 const SHELL = [
   "accounts.id",
+  "decisions.by_id",
   "group_bans.by",
   "group_members.added_by",
   "messages.author_id",
@@ -465,6 +469,43 @@ const lived = Effect.gen(function* () {
     ["email_outbox", { connection_id: "cn_1", message_id: text.id, body: mark, subject: mark }],
     ["push_events", { message_id: text.id }],
     ["channel_links", { channel_id: news.id, group_id: group.id, linked_by: me }],
+    // Reports: they sent one about Cy, one about them is closed, and they decided about Dee as a trusted person.
+    ["report_cases", { id: "rp_1", kind: "message", target_id: "m_x", subject_id: cy.id, excerpt: "x", closed_at: 1 }],
+    [
+      "reports",
+      {
+        case_id: "rp_1",
+        reporter_id: me,
+        reason: "spam",
+        note: mark,
+        item: { words: "x" },
+        earlier: [{ by: { id: me, name: "Zyxann Quill" }, words: mark }],
+      },
+    ],
+    [
+      "report_cases",
+      { id: "rp_2", kind: "person", target_id: me, subject_id: me, author_id: me, excerpt: mark, closed_at: t },
+    ],
+    ["reports", { case_id: "rp_2", reporter_id: cy.id, reason: "spam", note: "", item: { name: mark }, earlier: [] }],
+    ["report_files", { case_id: "rp_2", media_id: alone }],
+    ["report_reviewers", { person_id: me }],
+    ["withheld", { item_id: comment.id, by: "reports", author_id: me }],
+    [
+      "decisions",
+      {
+        id: "dc_1",
+        case_id: "rp_2",
+        subject_id: me,
+        action: "suspend",
+        target_id: me,
+        excerpt: mark,
+        reason: mark,
+        by_id: ben.id,
+      },
+    ],
+    ["decisions", { id: "dc_2", subject_id: dee.id, action: "delete", excerpt: "x", reason: "x", by_id: me }],
+    ["sanctions", { person_id: me, kind: "suspended", until: t + 1e9, decision_id: "dc_1" }],
+    ["parked_channels", { channel_id: news.id, decision_id: "dc_2", source: "channel_links", data: { linked_by: me } }],
   ] as ReadonlyArray<readonly [string, Record<string, unknown>]>)
     yield* row(table, values)
   yield* row("outside_contacts", { id: "x_1", connection_id: "cn_1", ai_companies: ["openai", `owner:${me}`] })
@@ -650,7 +691,8 @@ it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
 
         // Again, the round finds nothing to do and breaks nothing.
         yield* eraseAccount({ personId: me, handle: "zyxann_q", displayName: "Zyxann Quill" })
-        // Email and handle are free.
+        // Email and handle are free, once the suspension is over.
+        yield* sql`DELETE FROM banned_emails`
         const again = yield* (yield* AuthService).signUp({
           email: "zyxmail@mark.test",
           password: PASSWORD,
@@ -661,6 +703,52 @@ it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
         expect((yield* (yield* PeopleService).search(ben.id, "deleted", 10)).length).toBe(0)
       }),
     120_000,
+  )
+
+  it.effect("an open report about them keeps its evidence, and nothing else of theirs, until it is closed", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [zed, ben, cy] = [yield* person("zed"), yield* person("ben"), yield* person("cy")]
+      const me = zed.id
+      yield* (yield* ProfileService).update(me, "Zorkmid Quux", "zorkmid_q")
+      const { room } = yield* (yield* GroupService).create(ben.id, "Team", "general", [me, cy.id])
+      const file = yield* upload(me)
+      const other = yield* upload(me)
+      yield* send(me, room.conversationId, "quuxmark earlier", { content: album(other) })
+      const bad = yield* send(me, room.conversationId, "quuxmark reported", { content: album(file) })
+      yield* sql`UPDATE server_state SET owner_id = ${ben.id}`
+      const reports = yield* ReportService
+      yield* reports.send(cy.id, { kind: "message", id: bad.id }, "harassment", "", true)
+      yield* deleted(me)
+      // Exactly the report: its row, and the copy with the words said before it.
+      expect((yield* traces(me)).filter((c) => !SHELL.includes(c))).toEqual([
+        "report_cases.author_id",
+        "report_cases.subject_id",
+        "reports.earlier",
+        "reports.item",
+      ])
+      expect(yield* traces("quuxmark")).toEqual(["report_cases.excerpt", "reports.earlier", "reports.item"])
+      expect(yield* traces("zorkmid")).toEqual(["reports.earlier", "reports.item"])
+      const files = sql<{ id: string }>`SELECT id, uploader_id FROM media WHERE id IN (${file}, ${other})`
+      expect(yield* files).toEqual([{ id: file, uploaderId: "" }])
+      const [open] = yield* reports.list(ben.id, false, 0)
+      expect((yield* reports.get(ben.id, open!.id)).versions[0]).toMatchObject({
+        words: "quuxmark reported",
+        files: [{ id: file }],
+      })
+
+      yield* (yield* Decisions).decide(ben.id, open!.id, {
+        action: "dismiss",
+        reason: "",
+        days: null,
+        deleteItem: false,
+        madeUp: false,
+      })
+      yield* purgeReports()
+      expect((yield* traces(me)).filter((c) => !SHELL.includes(c))).toEqual([])
+      expect([yield* traces("quuxmark"), yield* traces("zorkmid"), yield* files]).toEqual([[], [], []])
+      yield* sql`UPDATE server_state SET owner_id = NULL`
+    }),
   )
 
   it.effect("the owner of Groups and Channels hands them over first; one with nobody else goes along", () =>
