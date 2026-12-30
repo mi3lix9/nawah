@@ -11,6 +11,12 @@ import { now } from "../util.ts"
 const HOUR = 3_600_000
 export const EMAIL_CODE = { ttlMs: 10 * 60_000, tries: 5, perAddress: 5, perIp: 20 } as const
 
+/** Removes the codes older than an hour: long dead, and no longer counted against their address. */
+export const pruneEmailCodes = Effect.fn("pruneEmailCodes")(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`DELETE FROM email_codes WHERE created_at <= ${(yield* now) - HOUR}`
+}, Effect.orDie)
+
 /**
  * Six-digit codes that prove an email address (specs/server-owner/SPEC.md §6). A code works for one purpose. Emails
  * are passed lowercase and trimmed, as `people.email` holds them.
@@ -61,7 +67,6 @@ export class EmailCodes extends Context.Service<
         if (!(yield* useful(email, purpose))) return
         const code = randomInt(1_000_000).toString().padStart(6, "0")
         const t = yield* now
-        yield* sql`DELETE FROM email_codes WHERE created_at <= ${t - HOUR}`
         const stored = yield* sql.withTransaction(
           Effect.gen(function* () {
             // One request at a time per address, so two can't both pass the count or both leave a live code.

@@ -8,6 +8,7 @@ import { fakeOutside } from "../../test/connections.ts"
 import { eventually, makeTestApp, person, TestApp } from "../../test/support.ts"
 import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
+import { pruneRound } from "../conversations/ReceiptPruner.ts"
 import { EMAIL_CODE, EmailCodes } from "./EmailCodes.ts"
 
 const outside = fakeOutside()
@@ -101,6 +102,24 @@ it.layer(app, { timeout: 120_000 })("EmailCodes", (it) => {
       yield* TestClock.adjust(EMAIL_CODE.ttlMs)
       expect(yield* codes.check(email, "sign-up", second)).toBe(false)
       expect(yield* codes.spend(email, "sign-up", second)).toBe(false)
+    }),
+  )
+
+  it.effect("old codes go in the hourly round, without another one being sent; those of the last hour stay", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const kept = Effect.map(
+        sql<{ email: string }>`SELECT email FROM email_codes WHERE email LIKE 'prune-%' ORDER BY email`,
+        (rows) => rows.map((r) => r.email),
+      )
+      yield* ask("prune-old@acme.test")
+      yield* TestClock.adjust("59 minutes")
+      yield* ask("prune-new@acme.test")
+      yield* pruneRound
+      expect(yield* kept).toEqual(["prune-new@acme.test", "prune-old@acme.test"])
+      yield* TestClock.adjust("1 minute")
+      yield* pruneRound
+      expect(yield* kept).toEqual(["prune-new@acme.test"])
     }),
   )
 
