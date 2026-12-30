@@ -8,6 +8,7 @@ import { iso, t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { Button, Field, Icon, IconButton } from "../../ui/index.ts"
 import { DeadInvite, InvitePage, OpeningInvite } from "../join/InvitePage.tsx"
+import { Agree, Agreed } from "../policies/Agree.tsx"
 import { usePush } from "../onboarding/usePush.ts"
 import { StatusRulesAgent } from "../statusRules/StatusRulesAgent.tsx"
 import { useNow } from "../stories/data.ts"
@@ -23,7 +24,7 @@ export const SignedIn = ({ children }: { children: ReactNode }) => {
   return (
     <>
       <StatusRulesAgent />
-      {children}
+      <Agreed>{children}</Agreed>
     </>
   )
 }
@@ -277,6 +278,16 @@ const Submit = ({ s, label }: { s: Start; label: string }) => (
 const Going = ({ s }: { s: Start }) =>
   s.going ? <Joining view={s.going} person={s.linked?.kind === "person"} /> : null
 
+/** On the last page of sign-up, where the server has policies. */
+const Policies = ({ s }: { s: Start }) =>
+  s.info.policiesVersion === null ? null : (
+    <Agree
+      ticked={s.a.oldEnough}
+      onTick={(oldEnough) => s.patch({ oldEnough, unticked: false })}
+      missing={s.a.unticked}
+    />
+  )
+
 const page = (s: Start, label: string) => ({
   info: s.info,
   form: { label, onSubmit: s.submit },
@@ -495,6 +506,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
           <Input s={s} name="displayName" label={t("start.name")} autoComplete="name" />
           <Owner email={a.email} />
           <Password s={s} fresh label={t("start.choosePassword")} />
+          <Policies s={s} />
         </StartPage>
       )
     case "account":
@@ -563,6 +575,7 @@ const SignUp = ({ s, line }: { s: Start; line: ReactNode }) => {
               ) : null}
             </div>
           ) : null}
+          <Policies s={s} />
         </StartPage>
       )
   }

@@ -29,8 +29,8 @@ import { Said } from "./Said.tsx"
 import { chatsBadge } from "./requests.ts"
 import { chatsTab, companyGroup, companyTab, peopleTab, type Tab } from "./tabs.ts"
 
-/** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts, Settings, or a workspace's
- *  company. */
+/** Which tab the route is under: Chats (chats, Groups, channels opened there), Feed, Contacts, Settings (the policies too), or
+ *  a workspace's company. */
 export const tabOf = (route: AppRoute, company: InCompany): Tab =>
   company?.mine
     ? "company"
@@ -38,7 +38,7 @@ export const tabOf = (route: AppRoute, company: InCompany): Tab =>
       ? "contacts"
       : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
         ? "feed"
-        : settingsRoute(route) !== null
+        : settingsRoute(route) !== null || route._tag === "Policy"
           ? "settings"
           : "chats"
 

@@ -15,6 +15,10 @@ import {
   type NawahRpcs,
   type PageMeta,
   type Person,
+  type PolicyAgreement,
+  type PolicyDoc,
+  type PolicyLang,
+  type PolicyPage,
   type PushRpcs,
   type ServerInfo,
   type SummaryEvent,
@@ -60,6 +64,7 @@ export const AuthCode = Schema.Literals([
   "email-taken",
   "handle-taken",
   "needs-invite",
+  "policies-changed",
   "unreachable",
 ])
 export type AuthCode = typeof AuthCode.Type
@@ -128,6 +133,8 @@ export interface SignUp {
   readonly inviteCode?: string
   readonly emailCode?: string
   readonly setupCode?: string
+  /** Where the server has policies (`ServerInfo.policiesVersion`). */
+  readonly agreed?: PolicyAgreement
 }
 
 export interface SignIn {
@@ -146,6 +153,8 @@ export interface NawahClientShape {
   readonly serverUrl: string
   /** `GET /api/info`: the server's name and rules, before and after sign-in. An older server reads as `OPEN_RULES`. */
   readonly info: Effect.Effect<ServerInfo, Offline>
+  /** One of the server's policies, signed in or out; null when it has none, or is older than them. */
+  readonly policy: (page: PolicyPage, lang: PolicyLang) => Effect.Effect<PolicyDoc | null, Offline>
   /** The signed-in person from a stored session; null when there is none or the server refused it. Fails (keeping the token) on other errors. */
   readonly restore: Effect.Effect<Person | null, ClientFailure>
   readonly signIn: (input: SignIn) => Effect.Effect<Person, AuthFailed>
@@ -207,6 +216,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     mode: "fake",
     serverUrl: "",
     info: missing,
+    policy: () => missing,
     restore: missing,
     signIn: () => missing,
     signUp: () => missing,

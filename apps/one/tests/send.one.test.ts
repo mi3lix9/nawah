@@ -1,5 +1,5 @@
 import { emptyStore } from "@nawah/client"
-import { OPEN_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER } from "@nawah/contracts"
 import { expect, test } from "one/test"
 import type { Ui } from "../src/app/ui.ts"
 import { makeSender } from "../src/features/conversation/composer/sender.ts"
@@ -33,7 +33,7 @@ type Payload = Record<string, unknown> & { readonly clientId: string; readonly b
 /** A server that notes what it is sent. `answer` may refuse, or take its time. */
 const server = (o: { answer?: (p: Payload) => Promise<void> | void; upload?: () => Promise<void> } = {}) => {
   const got: Array<Payload> = []
-  let store = { ...emptyStore, server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false } as never }
+  let store = { ...emptyStore, server: UNKNOWN_SERVER }
   let n = 0
   const state = { connection: "online" }
   const session = {

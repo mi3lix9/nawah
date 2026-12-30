@@ -37,11 +37,13 @@ One service per file, `Context.Service` with a static `layer`, and a test beside
 | `events/` | `LiveEvents` | Per-person event fan-out |
 | `rpc/` | handlers, `RpcRoute` | Binds contracts to services |
 | `db/` | `Db`, `migrations/` | Postgres client and migrations |
+| `media/` | `MediaService`, `MediaStore` | Uploads: in the S3 bucket, or a local directory without one |
+| `policies/` | `Policies`, routes | Who runs the server, its policy pages, and who agreed to them |
 | `config/` | `ServerConfig` | Environment variables |
 
 ## 🎭 Cluster entities
 
-Effect Cluster runs as a single runner in v0. Entity messages are stored in Postgres, so a crash replays unacknowledged ones.
+Effect Cluster runs as a single runner. Runners and shard locks are stored in Postgres. Entity messages are not: no entity request is marked `ClusterSchema.Persisted`, so what an entity was handling when the server crashed is lost, and the caller sees an error and tries again. What the entities write (messages, turns, approvals) is in the app's own tables.
 
 | Entity | Key | Does |
 |---|---|---|

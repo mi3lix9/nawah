@@ -1,6 +1,6 @@
 import { FakeDb, layerFake } from "@nawah/client/fake"
 import { catchUp, newCount } from "@nawah/client"
-import { WORKSPACE_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER, WORKSPACE_RULES } from "@nawah/contracts"
 import { ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
 import { loadGroup, loadPage, markRead, unloaded } from "../src/features/catchup/load.ts"
@@ -49,7 +49,7 @@ const inWorkspace = async (body: (db: FakeDb, session: Session) => Promise<void>
     runtime: live as never,
     onEnded: () => {},
     visible: () => true,
-    info: { app: "nawah", name: null, rules, needsSetup: false },
+    info: { ...UNKNOWN_SERVER, rules },
     onInfo: () => {},
     prefs: { read: () => null, write: () => {} },
   })

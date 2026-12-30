@@ -35,6 +35,9 @@ export const FAILURES = {
   "bot-consent":
     "Update Nawah to write to this Bot. It now asks you first, because the Bot sends what you write to an AI company.",
   "bot-consent-changed": "The AI company changed in the meantime. Look at it again",
+  "agree-first":
+    "Before you post, agree to this server's Terms and Community Rules. If you don't see them, update Nawah.",
+  "policies-changed": "This server's Terms changed. Read them again, then agree.",
 } as const
 export type FailureCode = keyof typeof FAILURES
 /** The fields of a known failure: `new Invalid(known("computer-offline"))`. */

@@ -33,6 +33,8 @@ const ar: Translation<typeof FAILURES> = {
   "filter-full": "امتلأت القائمة. أزل كلمة أو رابطًا أولًا.",
   "bot-consent": "لم تُرسل: اسمح للبوت أولًا بأن يرسل ما تكتبه إلى شركة الذكاء الاصطناعي",
   "bot-consent-changed": "تغيّرت شركة الذكاء الاصطناعي في هذه الأثناء. راجعها من جديد",
+  "agree-first": "قبل أن تنشر، وافق على شروط هذا الخادم وقواعد مجتمعه. إن لم تظهر لك فحدّث Nawah.",
+  "policies-changed": "تغيّرت شروط هذا الخادم. اقرأها مجددًا ثم وافق.",
 }
 export const failureAr = ar
 /** This app asks before, so what the server says to an older one isn't true here. */

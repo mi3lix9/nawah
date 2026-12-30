@@ -1,6 +1,6 @@
 import { BunHttpServer } from "@effect/platform-bun"
 import { it } from "@effect/vitest"
-import { OPEN_RULES, ServerInfo } from "@nawah/contracts"
+import { ServerInfo, UNKNOWN_SERVER } from "@nawah/contracts"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { expect } from "vitest"
@@ -25,7 +25,7 @@ it.effect("GET /api/info: the configured name, no auth", () =>
   Effect.gen(function* () {
     expect(yield* info).toEqual({
       status: 200,
-      body: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+      body: { ...UNKNOWN_SERVER, name: "Acme" },
     })
   }).pipe(Effect.provide(serverWith({ NAWAH_SERVER_NAME: "Acme" }))),
 )
@@ -34,7 +34,7 @@ it.effect("GET /api/info: name is null when unset", () =>
   Effect.gen(function* () {
     expect(yield* info).toEqual({
       status: 200,
-      body: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+      body: UNKNOWN_SERVER,
     })
   }).pipe(Effect.provide(serverWith({}))),
 )

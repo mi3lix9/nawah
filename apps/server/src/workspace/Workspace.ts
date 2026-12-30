@@ -36,7 +36,8 @@ export class Workspace extends Context.Service<
     hold(ids: ReadonlyArray<PersonId>): Effect.Effect<ReadonlySet<PersonId>>
     /** The owner, and in a workspace whoever holds Administrator in its Group. */
     isAdmin(personId: PersonId): Effect.Effect<boolean>
-    mine(personId: PersonId): Effect.Effect<MyServer>
+    /** All of `MyServer` but what I agreed to, which `Policies` knows. */
+    mine(personId: PersonId): Effect.Effect<Omit<MyServer, "agreed">>
     /**
      * A Group that people may see here: every Group that isn't deleted, and in a workspace without other Groups
      * (`NAWAH_CREATE_GROUPS=off`) only the main one. Being in it is checked elsewhere.

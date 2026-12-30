@@ -49,7 +49,6 @@ import {
   MessageId,
   MyServer,
   OPEN_MY_SERVER,
-  OPEN_RULES,
   ServerInfo,
   PersonWithStatus,
   PinnedMessage,
@@ -64,6 +63,7 @@ import {
   T3Project,
   TodoItem,
   TurnStep,
+  UNKNOWN_SERVER,
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import type { Call, ClientFailure } from "./NawahClient.ts"
@@ -296,7 +296,7 @@ export type Store = typeof Store.Type
 
 export const emptyStore: Store = {
   me: null,
-  server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+  server: UNKNOWN_SERVER,
   myServer: OPEN_MY_SERVER,
   home: [],
   groups: {},

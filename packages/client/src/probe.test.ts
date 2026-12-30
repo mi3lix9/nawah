@@ -1,4 +1,4 @@
-import { OPEN_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
@@ -49,7 +49,7 @@ describe("probeServer", () => {
       // An older server sends no rules: it reads as an open one.
       assert.deepStrictEqual(r, {
         url: "https://x.io/nawah",
-        info: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+        info: { ...UNKNOWN_SERVER, name: "Acme" },
       })
       assert.strictEqual(asked, "https://x.io/nawah/api/info")
     }),

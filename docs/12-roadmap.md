@@ -22,20 +22,17 @@ Nawah is built one slice at a time. This page separates what v0 has from what is
 | Where | A browser, and T3 desktop as a custom frontend |
 | Look | English and Arabic (right to left), light and dark theme. Me → Language: System, English, العربية |
 
+Built since: roles and Bot access, attachments, search, announcement and forum rooms, Folders, Channels, Stories, automations. Their specs are in [`specs/`](../specs).
+
 ## 🧭 Next
 
 | Idea | Note |
 |---|---|
-| Bot permissions | Who may use a Bot, `Group.botSharing`, and sending approvals to admins or to the asker |
 | Publishing | A published `nawah-connector`, so `bunx nawah-connector` works |
-| Hosting | A hosted deployment, serving the web app from the server, TLS guidance |
-| Files and images | Attachments in messages |
-| Search | Across messages and people |
-| Roles | More than owner, admin and member |
+| Hosting | Serving the web app from the server, TLS guidance |
 | Voice rooms and stages | Calls |
-| Forums and announcements | More room kinds |
-| Folders, Archive, Saved | Organizing chats |
-| Cloud sandboxes, Routines, Memory | Bots that do not need your computer |
+| Archive, Saved | Organizing chats |
+| Cloud sandboxes | Bots that do not need your computer |
 
 None of these has a date.
 

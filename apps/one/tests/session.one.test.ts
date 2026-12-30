@@ -1,6 +1,6 @@
 import { FakeDb, layerFake } from "@nawah/client/fake"
 import { askDraft, openAskBox, withAskDraft } from "@nawah/client"
-import { OPEN_RULES } from "@nawah/contracts"
+import { UNKNOWN_SERVER } from "@nawah/contracts"
 import { ManagedRuntime } from "effect"
 import { expect, test } from "one/test"
 import { makeSession } from "../src/session/session.ts"
@@ -19,7 +19,7 @@ test("a session that ended leaves no private question to the next one, and sends
       runtime,
       onEnded: () => {},
       visible: () => true,
-      info: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+      info: UNKNOWN_SERVER,
       onInfo: () => {},
       prefs: { read: () => null, write: () => {} },
     })

@@ -281,17 +281,14 @@ export const StartGround = ({
       style={{ height: "env(safe-area-inset-top)" }}
     />
     <div
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+      // The page's color is on what scrolls: a scrollbar that takes room stands on it too.
+      className={cn("relative flex min-h-0 flex-1 flex-col overflow-y-auto", pane && "bg-pane")}
       // On its side, a phone has the system's buttons or its camera there.
       style={{ paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)" }}
     >
       <KeepLive />
       <div
-        className={cn(
-          "flex min-h-full flex-auto shrink-0 flex-col",
-          card && "items-center justify-center p-6",
-          pane && "bg-pane",
-        )}
+        className={cn("flex min-h-full flex-auto shrink-0 flex-col", card && "items-center justify-center p-6")}
         // A page to the edges leaves the room for the system's lower bar itself.
         style={
           card

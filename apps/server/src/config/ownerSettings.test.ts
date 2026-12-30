@@ -90,3 +90,43 @@ it.effect("summaries: on by default, in a workspace too; Groups only; off", () =
     expect(yield* refused({ NAWAH_SUMMARIES: "yes" })).toBe('NAWAH_SUMMARIES must be one of on, groups, off, not "yes"')
   }),
 )
+
+it.effect("policies: none without an operator, and whole with one (specs/policies)", () =>
+  Effect.gen(function* () {
+    const least = { NAWAH_OPERATOR: "Example Company", NAWAH_CONTACT_EMAIL: "help@example.com" }
+    // What fills in a sentence doesn't make policies by itself.
+    expect((yield* read({ NAWAH_BACKUP_DAYS: "14" })).policies).toBeNull()
+    const { policies } = yield* read({ ...least, WEB_ORIGINS: "https://chat.example/, https://other.example" })
+    expect(policies).toMatchObject({
+      version: "1.1",
+      facts: { childSafety: "help@example.com", site: "https://chat.example", emailService: null, publisher: false },
+    })
+    const full = yield* read({
+      ...least,
+      NAWAH_OPERATOR_COUNTRY: "SA",
+      NAWAH_POLICIES_DATE: "2027-01-31",
+      NAWAH_POLICIES_VERSION: "2",
+      NAWAH_APP_PUBLISHER: "on",
+      NAWAH_KEEP_MESSAGES_DAYS: "90",
+      NAWAH_CHANNELS: "off",
+      RESEND_API_KEY: "re_x",
+      NAWAH_EMAIL_FROM: "hello@example.com",
+    })
+    expect(full.policies).toMatchObject({
+      version: "1.2",
+      facts: { country: "SA", emailService: "Resend", publisher: true, keepDays: 90, channels: false },
+    })
+    for (const half of [{ NAWAH_OPERATOR: "Example" }, { NAWAH_CONTACT_EMAIL: "help@example.com" }])
+      expect(yield* refused(half)).toContain("need both")
+    expect(yield* refused({ NAWAH_TERMS_URL: "https://example.com/terms" })).toContain("NAWAH_OPERATOR")
+    for (const [name, value] of [
+      ["NAWAH_CONTACT_EMAIL", "example"],
+      ["NAWAH_OPERATOR_COUNTRY", "Saudi Arabia"],
+      ["NAWAH_HOST_COUNTRY", "XX"],
+      ["NAWAH_POLICIES_DATE", "2027-02-30"],
+      ["NAWAH_PRIVACY_URL", "http://example.com"],
+      ["NAWAH_BACKUP_DAYS", "two weeks"],
+    ])
+      expect(yield* refused({ ...least, [name!]: value! })).toContain(name!)
+  }),
+)

@@ -7,6 +7,7 @@ import { startAr, startEn } from "./features/auth/words.ts"
 import { feedAr, feedEn } from "./features/channels/words.ts"
 import { groupAr, groupEn } from "./features/group/words.ts"
 import { newBotAr, newBotEn } from "./features/new/words.ts"
+import { policyAr, policyEn } from "./features/policies/words.ts"
 import { settingsAr, settingsEn } from "./features/settings/words.ts"
 
 export const webEn = {
@@ -3231,6 +3232,7 @@ export const allEn = {
   ...startEn,
   ...writeEn,
   ...settingsEn,
+  ...policyEn,
 }
 export const allAr = {
   ...clientAr,
@@ -3245,6 +3247,7 @@ export const allAr = {
   ...startAr,
   ...writeAr,
   ...settingsAr,
+  ...policyAr,
 }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

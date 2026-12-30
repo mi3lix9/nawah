@@ -29,6 +29,7 @@ const PersonJoin = later(() => import("../features/join/PersonJoin.tsx").then((m
 const BotTemplateRoute = later(() => import("../features/new/NewBot.tsx").then((m) => m.BotTemplateRoute))
 const DeletedPage = later(() => import("../features/group/DeletedPage.tsx").then((m) => m.DeletedPage))
 const GroupPages = later(() => import("../features/group/settings/GroupPages.tsx").then((m) => m.GroupPages))
+const PolicyPane = later(() => import("../features/policies/PolicyPages.tsx").then((m) => m.PolicyPane))
 const SettingsView = later(() => import("../features/settings/SettingsView.tsx").then((m) => m.SettingsView))
 const StickerPackRoute = later(() => import("../features/stickers/PackSheet.tsx").then((m) => m.StickerPackRoute))
 
@@ -130,6 +131,8 @@ export const pageOf = (
     case "SettingsPage":
       if (route.page === "deleted") return pane("settings", <DeletedPage />)
       return pane("settings", <SettingsView key={[route.page, route.id, route.rule].join("/")} at={route} />)
+    case "Policy":
+      return pane("policy", <PolicyPane key={route.page} page={route.page} />)
     case "Join":
       return note(`join:${route.code}`, <JoinView key={route.code} code={route.code} />)
     case "GroupSettings":

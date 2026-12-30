@@ -167,6 +167,8 @@ export const clientEn = {
   "auth.err.colleaguesOnly":
     "This invite is for people who are already in the company. Ask an admin for an invite link to the company.",
   "auth.err.details": "Something in the form isn't right. Check each field and try again.",
+  "auth.err.agree": "To make an account here, agree to the Terms and Community Rules first.",
+  "auth.err.policiesChanged": "This server's Terms changed. Read them again, then agree.",
   "auth.err.server": "The server couldn't do that. Wait a moment, then try again.",
   "auth.err.unreachable": "Can't reach the server. Check your internet, then try again. What you typed is still here.",
   "join.dead": "This invite no longer works. Ask the person who sent it for a new link.",
@@ -647,6 +649,8 @@ export const clientAr: Translation<typeof clientEn> = {
   "auth.err.outside": "كلمة مرورك صحيحة، لكنك لست عضوًا هنا. اطلب رابط دعوة من مشرف والصقه.",
   "auth.err.colleaguesOnly": "هذه الدعوة لمن هو في الشركة. اطلب من مشرف رابط دعوة إلى الشركة.",
   "auth.err.details": "في النموذج خطأ ما. راجع كل خانة وحاول مجددًا.",
+  "auth.err.agree": "لإنشاء حساب هنا، وافق أولًا على الشروط وقواعد المجتمع.",
+  "auth.err.policiesChanged": "تغيّرت شروط هذا الخادم. اقرأها مجددًا ثم وافق.",
   "auth.err.server": "لم يستطع الخادم فعل ذلك. انتظر قليلًا ثم حاول مجددًا.",
   "auth.err.unreachable": "تعذّر الوصول إلى الخادم. تحقّق من اتصالك ثم حاول مجددًا. ما كتبته محفوظ هنا.",
   "join.dead": "هذه الدعوة لم تعد تعمل. اطلب رابطًا جديدًا ممن أرسلها.",

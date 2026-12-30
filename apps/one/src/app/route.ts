@@ -1,7 +1,7 @@
 // The app's URLs. Pure: no router, no store. The path names the conversation or page; the query names what stands
 // beside it (`Side`). `/t/:rootId` is a link to a Thread alone: it moves to its conversation's address.
 
-import type { PrivacyKey } from "@nawah/contracts"
+import { POLICY_PAGES, type PolicyPage, type PrivacyKey } from "@nawah/contracts"
 
 export const SETTINGS_PAGES = [
   "profile",
@@ -152,6 +152,8 @@ export type AppRoute =
   /** The old Me page: shows Settings. */
   | { readonly _tag: "Me" }
   | { readonly _tag: "Join"; readonly code: string }
+  /** The server's policies, for anyone: `/privacy`, `/terms`… */
+  | { readonly _tag: "Policy"; readonly page: PolicyPage }
   | { readonly _tag: "NotFound" }
 
 export const parseRoute = (pathname: string): AppRoute => {
@@ -186,6 +188,8 @@ export const parseRoute = (pathname: string): AppRoute => {
   }
   if (a === "me" && p.length === 1) return { _tag: "Me" }
   if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
+  const policy = p.length === 1 ? POLICY_PAGES.find((x) => x === a) : undefined
+  if (policy) return { _tag: "Policy", page: policy }
   return { _tag: "NotFound" }
 }
 
@@ -262,6 +266,7 @@ export const channelHref = (channelId: string, from: "chats" | "feed" = "chats")
 export const groupChannelHref = (groupId: string, channelId: string) => `/g/${seg(groupId)}/ch/${seg(channelId)}`
 export const channelInviteHref = (code: string) => `/cj/${seg(code)}`
 export const stickerPackHref = (packId: string) => `/stickers/${seg(packId)}`
+export const policyHref = (page: PolicyPage) => `/${page}`
 export const joinHref = (code: string) => `/join/${seg(code)}`
 
 /** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */

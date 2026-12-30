@@ -2,6 +2,7 @@ import { AgentRpcs } from "@nawah/contracts"
 import { Effect } from "effect"
 import { automationHandlers } from "./automationHandlers.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
+import { Policies } from "../policies/Policies.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { CompanyGroups } from "../workspace/CompanyGroups.ts"
 import { Workspace } from "../workspace/Workspace.ts"
@@ -18,8 +19,11 @@ export const agentHandlers = Effect.gen(function* () {
   const company = yield* CompanyGroups
   const stickers = yield* StickerService
   const groupMoved = yield* makeGroupMoved
+  const policies = yield* Policies
+  const mine = Effect.zipWith(workspace.mine(me), policies.agreed(me), (server, agreed) => ({ ...server, agreed }))
   return AgentRpcs.of({
-    "server.mine": () => workspace.mine(me),
+    "server.mine": () => mine,
+    "server.agree": (agreement) => Effect.andThen(policies.agree(me, agreement), mine),
     "server.groups": () => company.list(me),
     "server.groupPeople": ({ groupId }) => company.people(me, groupId),
     "server.setGroupOwner": ({ groupId, personId }) =>

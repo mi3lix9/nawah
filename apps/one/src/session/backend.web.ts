@@ -3,6 +3,7 @@
 // More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
 // (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
 // `&pick` (the app lets me choose the server, as on a phone).
+// `&policies` (it says who runs it), `&policies={"country":null}` (any of `PolicyFacts`), `&mustagree` (I have yet to agree).
 // `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
@@ -62,6 +63,10 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           member: query.get("as") === "member",
           fresh: query.has("fresh"),
           down: query.has("down"),
+          ...(query.has("policies")
+            ? { policies: { ...m.examplePolicies, ...(JSON.parse(query.get("policies") || "{}") as object) } }
+            : {}),
+          mustAgree: query.has("mustagree"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),
         })
         // Somebody I don't know asks to chat.
