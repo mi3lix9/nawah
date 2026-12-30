@@ -11,7 +11,9 @@ import { GroupService } from "../groups/GroupService.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { sha256 } from "../util.ts"
+import { emptyTrash } from "../messages/MessagePruner.ts"
 import { MediaService, PAGE_IMAGES_PER_MINUTE } from "./MediaService.ts"
+import { FIRST, sweepMedia } from "./MediaSweeper.ts"
 import { MAX_PAGE_IMAGE_BYTES, MAX_PAGE_IMAGES, PAGE_IMAGES_PENDING_MS, pageImageUrls } from "./pageImages.ts"
 import { Remote, RemoteError } from "./Remote.ts"
 
@@ -146,6 +148,46 @@ it.layer(makeTestApp(PhotoStore.layerMemory, { remote: internet }), { timeout: 1
       yield* sql`UPDATE media SET fetched_at = fetched_at - ${30 * 86_400_000}::float8`
       yield* settled(w.owner, w.chat.id, (yield* post(w.bot.id, w.chat.id, body)).id)
       expect(fetched.filter((u) => u === js)).toHaveLength(1)
+    }),
+  )
+
+  it.effect("a library file stays while a page uses it, and from the moment a new page takes it from the cache", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const messages = yield* MessageService
+      const media = yield* MediaService
+      const sql = yield* SqlClient.SqlClient
+      const url = "https://unpkg.com/chart.js@9.9.9/x.js"
+      const body = `<script src="${url}"></script>`
+      const monthOld = sql`
+        UPDATE media SET fetched_at = fetched_at - ${30 * 86_400_000}::float8, created_at = created_at - ${30 * 86_400_000}::float8
+        WHERE source_url_hash = ${sha256(url)}`
+      const there = Effect.map(sql`SELECT 1 FROM media WHERE source_url_hash = ${sha256(url)}`, (r) => r.length === 1)
+      const sweep = Effect.andThen(sweepMedia(FIRST), emptyTrash())
+
+      const first = yield* settled(w.owner, w.chat.id, (yield* post(w.bot.id, w.chat.id, body)).id)
+      yield* monthOld
+      yield* sweep
+      expect(yield* there).toBe(true)
+
+      // The page goes. Taken from the cache by another one that doesn't hang on it yet, the file isn't free.
+      yield* sql`DELETE FROM message_media WHERE message_id = ${first.id}`
+      const taken = yield* media.pageFile(w.bot.id, url, "script", 1024)
+      expect(taken.id).toBe(first.pageImages![0]!.media.id)
+      yield* sweep
+      expect(yield* there).toBe(true)
+      const second = yield* settled(w.owner, w.chat.id, (yield* post(w.bot.id, w.chat.id, body)).id)
+      expect(urlsOf(second)).toEqual([url])
+      expect(fetched.filter((u) => u === url)).toHaveLength(1)
+
+      // Nobody uses or asks for it any more: gone, and fetched again for the next page.
+      yield* messages.delete(w.bot.id as never, second.id)
+      yield* monthOld
+      yield* sweep
+      expect(yield* there).toBe(false)
+      const third = yield* settled(w.owner, w.chat.id, (yield* post(w.bot.id, w.chat.id, body)).id)
+      expect(urlsOf(third)).toEqual([url])
+      expect(fetched.filter((u) => u === url)).toHaveLength(2)
     }),
   )
 

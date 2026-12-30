@@ -8,7 +8,8 @@ import { REMOTE_TTL_MS } from "./MediaService.ts"
  * The statement starts with `WITH ${pendingActions(sql)}`: a Bot's upload may wait in an open Approval for its owner's yes.
  */
 export const unusedMedia = (sql: SqlClient.SqlClient, t: number) => sql`(
-  -- A web image fetched within the day may be handed out again from the cache, so it stays.
+  -- A web image fetched within the day may be handed out again from the cache, so it stays; so does a page's library file
+  -- handed out within the day (MediaService.pageFile), whose page takes it a moment later.
   (m.fetched_at IS NULL OR m.fetched_at < ${t - REMOTE_TTL_MS})
   AND NOT EXISTS (SELECT 1 FROM message_media x WHERE x.media_id = m.id)
   AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id)
@@ -55,12 +56,15 @@ export const dropMessageFiles = Effect.fnUntraced(function* (which: Statement.Fr
   yield* trashUnusedMedia([...new Set(files.map((f) => f.mediaId))])
 })
 
-/** In a transaction that starts to use these files: they stay until it ends. Answers the first one that is gone, or null. */
-export const holdMedia = Effect.fnUntraced(function* (mediaIds: ReadonlyArray<string>) {
-  if (mediaIds.length === 0) return null
+/** In a transaction that starts to use these files: those that are still there, and they stay until it ends. */
+export const heldMedia = Effect.fnUntraced(function* (mediaIds: ReadonlyArray<string>) {
+  if (mediaIds.length === 0) return new Set<string>()
   const sql = yield* SqlClient.SqlClient
   const held = yield* sql<{ id: string }>`
     SELECT id FROM media WHERE id = ANY(${mediaIds}::text[]) ORDER BY id FOR KEY SHARE`
-  const ids = new Set(held.map((r) => r.id))
-  return mediaIds.find((id) => !ids.has(id)) ?? null
+  return new Set(held.map((r) => r.id))
 })
+
+/** The same, all or nothing: answers the first one that is gone, or null. */
+export const holdMedia = (mediaIds: ReadonlyArray<string>) =>
+  Effect.map(heldMedia(mediaIds), (held) => mediaIds.find((id) => !held.has(id)) ?? null)

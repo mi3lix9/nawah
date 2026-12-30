@@ -209,7 +209,16 @@ export class MediaService extends Context.Service<
         const t = yield* now
         const [cached] = yield* sql<MediaRow & { fetchedAt: number }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, fetched_at FROM media WHERE source_url_hash = ${hash}`.pipe(Effect.orDie)
-        if (cached && cached.fetchedAt > t - ttl) return cached
+        if (cached && cached.fetchedAt > t - ttl) {
+          if (ttl === REMOTE_TTL_MS) return cached
+          // Kept for good, so it may be old and unused: from now on it counts as just fetched, and the sweep leaves it to
+          // whoever asked (`unusedMedia`). No row: the sweep was first, and it is fetched again.
+          const [kept] = yield* sql<MediaRow>`
+            UPDATE media SET fetched_at = ${t} WHERE id = ${cached.id} RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`.pipe(
+            Effect.orDie,
+          )
+          if (kept) return kept
+        }
         yield* admitted
         const image = yield* get.pipe(Effect.provideService(Remote, remote))
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
