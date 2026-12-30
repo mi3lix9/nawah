@@ -20,6 +20,8 @@ export const SETTINGS_PAGES = [
   "feed",
   "privacy",
   "blocked",
+  /** Which Bots may send what I write to an AI company. */
+  "ai",
   "devices",
   "bots",
   "server",
@@ -70,7 +72,7 @@ export const settingsAbove = ({ page, id, rule }: SettingsAt): string =>
     ? ruleSetHref(id)
     : id !== undefined
       ? settingsHref(page)
-      : page === "blocked"
+      : page === "blocked" || page === "ai"
         ? settingsHref("privacy")
         : settingsRow(page) === page
           ? settingsHref()

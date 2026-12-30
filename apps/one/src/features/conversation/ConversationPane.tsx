@@ -26,6 +26,7 @@ import { shownMessages } from "./onScreen.ts"
 import { loadOlder, PAGE } from "./pages.ts"
 import { TalkSkeleton } from "./TalkSkeleton.tsx"
 import { OfflineNote } from "./OfflineNote.tsx"
+import { ConsentStrip } from "../consent/Notices.tsx"
 import { OneMessageNote, RequestGate, useRequest } from "./Request.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, SelectTools, useSelected } from "./select.tsx"
@@ -219,6 +220,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
                 <OfflineNote />
                 <FirstBar conversationId={conversationId} />
                 {request ? <OneMessageNote name={request.name} /> : null}
+                <ConsentStrip conversationId={conversationId} />
                 <Composer
                   conversationId={conversationId}
                   threadRootId={null}

@@ -3,6 +3,7 @@
 import { ringInside } from "../../ui/press.ts"
 import {
   canUseTemplate,
+  computerPowers,
   findingPlace,
   templateBadge,
   type TemplatePlace,
@@ -25,6 +26,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, type IconName } from "../../ui/index.ts"
 import { BOT_COLOR } from "../shell/avatars.tsx"
 import { Heading, LinkRow, List, Note, Page, PageHead, rowClass, Words } from "../bot/settings/parts.tsx"
+import { Powers } from "../bot/Powers.tsx"
 import { InfoRow } from "./parts.tsx"
 import { FileSection, Shown, TextFile } from "./TemplateText.tsx"
 
@@ -469,6 +471,16 @@ export const Preview = ({
       ) : null}
       <Heading>{t("gal.youGet")}</Heading>
       <PackageRows pkg={pkg} go={go} />
+      <Powers
+        className="mt-6"
+        title={`${t("gets.title")} · ${t("gets.computerAny")}`}
+        powers={computerPowers({
+          mode: null,
+          project: null,
+          company: null,
+          brings: pkg,
+        })}
+      />
       <Heading>{t("gal.notIncluded")}</Heading>
       <p className="text-meta text-muted">{t("gal.notIncludedHint")}</p>
     </Page>

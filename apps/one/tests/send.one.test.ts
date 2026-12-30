@@ -18,6 +18,8 @@ const { submitDraft, sendText, sendSticker, sendContent, retrySend, discardSend,
   sent: () => {},
   opened: () => opened,
   release: (uri) => URL.revokeObjectURL(uri),
+  holds: () => false,
+  refused: () => {},
 })
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))

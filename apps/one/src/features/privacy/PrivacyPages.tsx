@@ -67,6 +67,18 @@ export const PrivacyPage = () => {
           {...row("receipts")}
         />
       </RowGroup>
+      {store.consents === null ? null : (
+        <RowGroup>
+          <Row
+            icon="bot"
+            label={t("ask.settings")}
+            value={
+              store.consents.some((c) => c.allowed) ? formatNumber(store.consents.filter((c) => c.allowed).length) : ""
+            }
+            href={settingsHref("ai")}
+          />
+        </RowGroup>
+      )}
       <RowGroup>
         <Row
           icon="ban"
