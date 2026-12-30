@@ -260,8 +260,6 @@ export class AccountDeletion extends Context.Service<
 
       /** It is done, whatever fails here: open apps catch up when they load again. */
       const tell = Effect.fnUntraced(function* (me: PersonId, done: Effect.Success<ReturnType<typeof end>>) {
-        yield* auth.closeSockets(done.sessions)
-        for (const id of done.connectors) yield* Effect.andThen(registry.revoke(id), wentOffline(id))
         yield* events.publish(done.viewers, { _tag: "PersonChanged", person: deletedPerson(me).person })
         for (const groupId of done.left)
           yield* events.publish(yield* memberPersons(sql, groupId), {
@@ -276,10 +274,12 @@ export class AccountDeletion extends Context.Service<
             groupId: null,
           })
         for (const g of done.linkedGroups) yield* groupEvents.publish(g)
-        for (const { groupId, bots, people } of done.apart)
-          yield* Effect.andThen(settle(bots), stickers.groupMoved(groupId, people))
         yield* stickers.tellGone(done.stickerPeople)
         yield* summaries.drain
+        // Last, as they wait for Bots.
+        for (const { groupId, bots, people } of done.apart)
+          yield* Effect.andThen(stickers.groupMoved(groupId, people), settle(bots))
+        for (const id of done.connectors) yield* wentOffline(id)
       })
 
       const rounds = Semaphore.makeUnsafe(1)
@@ -315,10 +315,17 @@ export class AccountDeletion extends Context.Service<
             }),
             Effect.catchTags({ Changed: Effect.die, SqlError: Effect.die }),
           )
-          yield* tell(who.personId, done).pipe(
-            Effect.catchCause((cause) => Effect.logError("telling about a deleted account failed", cause)),
+          yield* auth.closeSockets(done.sessions)
+          for (const id of done.connectors) yield* registry.revoke(id)
+          // Apart from each other and from the answer: a Bot that doesn't stop holds up neither.
+          const alone = <E>(work: Effect.Effect<unknown, E>) => Effect.forkIn(Effect.interruptible(work), scope)
+          yield* alone(
+            tell(who.personId, done).pipe(
+              Effect.catchCause((cause) => Effect.logError("telling about a deleted account failed", cause)),
+              Effect.provideContext(context),
+            ),
           )
-          yield* Effect.forkIn(eraseAll, scope)
+          yield* alone(eraseAll)
         },
         Effect.provideContext(context),
         Effect.uninterruptible,

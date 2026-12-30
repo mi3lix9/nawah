@@ -44,6 +44,7 @@ import { ContactsService } from "../people/ContactsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
+import { Presence } from "../presence/Presence.ts"
 import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { now } from "../util.ts"
@@ -68,13 +69,14 @@ const tag = <A, E extends { readonly _tag: string }, R>(self: Effect.Effect<A, E
 
 const deleteMine = (me: PersonId, password = PASSWORD) =>
   Effect.flatMap(AccountDeletion, (d) => d.deleteMine(me, password))
-/** Deletes, and waits until the job has erased everything. */
+/** Deletes, and waits until the job that this started has erased everything. */
 const deleted = (me: PersonId) =>
   Effect.gen(function* () {
     yield* deleteMine(me)
+    // One round at a time: this one starts when the other is over.
+    yield* (yield* AccountDeletion).eraseAll
     const sql = yield* SqlClient.SqlClient
-    const left = yield* eventually(sql`SELECT 1 FROM account_deletions WHERE person_id = ${me}`, (r) => r.length === 0)
-    expect(left).toEqual([])
+    expect(yield* sql`SELECT 1 FROM account_deletions WHERE person_id = ${me}`).toEqual([])
   })
 
 /** A row with these values; whatever else the table wants gets something harmless. */
@@ -381,7 +383,17 @@ const lived = Effect.gen(function* () {
       },
     ],
     ["approval_rules", { bot_id: w.bot.id, created_by: me, match: "exact" }],
-    ["automations", { id: "au_1", bot_id: bensBot.id, created_by: "owner", thread: "fresh" }],
+    [
+      "automations",
+      {
+        id: "au_1",
+        bot_id: bensBot.id,
+        created_by: "owner",
+        thread: "fresh",
+        when_json: { _tag: "interval", minutes: 30 },
+        target_json: { _tag: "quiet" },
+      },
+    ],
     [
       "automation_runs",
       {
@@ -510,133 +522,136 @@ const lived = Effect.gen(function* () {
 })
 
 it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
-  it.effect("nothing of the person is left but the empty shell, and what others made stays", () =>
-    Effect.gen(function* () {
-      const w = yield* lived
-      const { sql, me, ben } = w
-      const messages = yield* MessageService
-      const before = yield* traces(me)
-      // The world above is worth nothing if it leaves out a column that names people.
-      expect(
-        before.filter((c) => !["account_deletions.person_id", "server_state.owner_id"].includes(c)).length,
-      ).toBeGreaterThan(55)
-      expect((yield* traces("zebramark")).length).toBeGreaterThan(25)
-      const bensEvents = yield* listen(ben.id)
-      const deesEvents = yield* listen(w.dee.id)
+  it.effect(
+    "nothing of the person is left but the empty shell, and what others made stays",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* lived
+        const { sql, me, ben } = w
+        const messages = yield* MessageService
+        const before = yield* traces(me)
+        // The world above is worth nothing if it leaves out a column that names people.
+        expect(
+          before.filter((c) => !["account_deletions.person_id", "server_state.owner_id"].includes(c)).length,
+        ).toBeGreaterThan(55)
+        expect((yield* traces("zebramark")).length).toBeGreaterThan(25)
+        const bensEvents = yield* listen(ben.id)
+        const deesEvents = yield* listen(w.dee.id)
 
-      yield* deleted(me)
-      yield* emptyTrash()
+        yield* deleted(me)
+        yield* emptyTrash()
 
-      expect((yield* traces(me)).filter((c) => !SHELL.includes(c))).toEqual([])
-      for (const word of ["zebramark", "zyxann", "zyxmail", "zyxcode", "Quill", w.bot.id])
-        expect([
-          word,
-          (yield* traces(word)).filter(
-            (c) => word !== w.bot.id || !["messages.author_id", "messages.body"].includes(c),
-          ),
-        ]).toEqual([word, []])
-      expect(yield* sql`SELECT * FROM accounts WHERE id = ${me}`).toEqual([
-        {
-          id: me,
-          kind: "person",
-          handle: null,
+        expect((yield* traces(me)).filter((c) => !SHELL.includes(c))).toEqual([])
+        for (const word of ["zebramark", "zyxann", "zyxmail", "zyxcode", "Quill", w.bot.id])
+          expect([
+            word,
+            (yield* traces(word)).filter(
+              (c) => word !== w.bot.id || !["messages.author_id", "messages.body"].includes(c),
+            ),
+          ]).toEqual([word, []])
+        expect(yield* sql`SELECT * FROM accounts WHERE id = ${me}`).toEqual([
+          {
+            id: me,
+            kind: "person",
+            handle: null,
+            displayName: "Deleted account",
+            avatarColor: null,
+            photoUpdatedAt: null,
+            deletedAt: expect.any(Number),
+          },
+        ])
+
+        // Messages: theirs read as deleted, with an author; what others wrote is there.
+        const root = (yield* threadOf(ben, w.root.id)).root
+        expect(root).toMatchObject({ authorId: me, body: "", replyCount: 1, deletedAt: expect.any(Number) })
+        const bensThread = yield* threadOf(ben, w.bensRoot.id)
+        expect(bensThread.root).toMatchObject({
+          body: "Ben starts, hi @deleted_account!",
+          replyCount: 0,
+          reactions: [],
+          pinnedAt: null,
+          mentions: [{ memberId: me, start: 15, end: 31 }],
+          threadClosedAt: expect.any(Number),
+          threadClosedBy: null,
+        })
+        const all = yield* messages.list(ben.id, w.cid, null, 100)
+        const seen = (id: string) => all.find((m) => m.id === id)
+        expect(seen(w.forward.id)).toMatchObject({
+          body: "kept by whoever forwarded it",
+          forwardedFrom: null,
+          forwardedFromName: null,
+        })
+        expect(seen(w.nameOnly.id)).toMatchObject({ body: "kept by whoever forwarded it", forwardedFromName: null })
+        expect(seen(w.card.id)!.content).toEqual({
+          _tag: "contact",
+          contact: { name: "Deleted account", phone: null, email: null, memberId: me },
+        })
+        expect(seen(w.stuck.id)!.stickers).toHaveLength(1)
+
+        // The Chat stays for Ben, with someone called "Deleted account" in it, and takes no more messages.
+        const chat = yield* (yield* ConversationService).get(ben.id, w.chat.id)
+        expect(chat.members.people.find((p) => p.person.id === me)?.person).toMatchObject({
+          deleted: true,
           displayName: "Deleted account",
-          avatarColor: null,
-          photoUpdatedAt: null,
-          deletedAt: expect.any(Number),
-        },
-      ])
+          handle: "deleted_account",
+        })
+        expect(
+          (yield* messages.list(ben.id, w.chat.id, null, 10)).filter((m) => m.deletedAt === null).map((m) => m.body),
+        ).toEqual(["ben's own words"])
+        expect(yield* tag(send(ben.id, w.chat.id, "still there?"))).toBe("Forbidden")
+        const gone = [
+          w.request.id,
+          w.withBot.id,
+          w.mine.room.conversationId,
+          w.gone.room.conversationId,
+          w.own.conversationId,
+          w.chat.id,
+        ]
+        expect(
+          (yield* sql<{ id: string }>`SELECT id FROM conversations WHERE id = ANY(${gone}::text[])`).map((r) => r.id),
+        ).toEqual([w.chat.id])
 
-      // Messages: theirs read as deleted, with an author; what others wrote is there.
-      const root = (yield* threadOf(ben, w.root.id)).root
-      expect(root).toMatchObject({ authorId: me, body: "", replyCount: 1, deletedAt: expect.any(Number) })
-      const bensThread = yield* threadOf(ben, w.bensRoot.id)
-      expect(bensThread.root).toMatchObject({
-        body: "Ben starts, hi @deleted_account!",
-        replyCount: 0,
-        reactions: [],
-        pinnedAt: null,
-        mentions: [{ memberId: me, start: 15, end: 31 }],
-        threadClosedAt: expect.any(Number),
-        threadClosedBy: null,
-      })
-      const all = yield* messages.list(ben.id, w.cid, null, 100)
-      const seen = (id: string) => all.find((m) => m.id === id)
-      expect(seen(w.forward.id)).toMatchObject({
-        body: "kept by whoever forwarded it",
-        forwardedFrom: null,
-        forwardedFromName: null,
-      })
-      expect(seen(w.nameOnly.id)).toMatchObject({ body: "kept by whoever forwarded it", forwardedFromName: null })
-      expect(seen(w.card.id)!.content).toEqual({
-        _tag: "contact",
-        contact: { name: "Deleted account", phone: null, email: null, memberId: me },
-      })
-      expect(seen(w.stuck.id)!.stickers).toHaveLength(1)
+        // A post is the Channel's own; the comment under it isn't.
+        const post = yield* threadOf(ben, w.post.id)
+        expect(post.root).toMatchObject({
+          authorId: w.news.id,
+          body: "a post that stays",
+          signature: null,
+          deletedAt: null,
+        })
 
-      // The Chat stays for Ben, with someone called "Deleted account" in it, and takes no more messages.
-      const chat = yield* (yield* ConversationService).get(ben.id, w.chat.id)
-      expect(chat.members.people.find((p) => p.person.id === me)?.person).toMatchObject({
-        deleted: true,
-        displayName: "Deleted account",
-        handle: "deleted_account",
-      })
-      expect(
-        (yield* messages.list(ben.id, w.chat.id, null, 10)).filter((m) => m.deletedAt === null).map((m) => m.body),
-      ).toEqual(["ben's own words"])
-      expect(yield* tag(send(ben.id, w.chat.id, "still there?"))).toBe("Forbidden")
-      const gone = [
-        w.request.id,
-        w.withBot.id,
-        w.mine.room.conversationId,
-        w.gone.room.conversationId,
-        w.own.conversationId,
-        w.chat.id,
-      ]
-      expect(
-        (yield* sql<{ id: string }>`SELECT id FROM conversations WHERE id = ANY(${gone}::text[])`).map((r) => r.id),
-      ).toEqual([w.chat.id])
+        // Files: those others still show stay.
+        const media = yield* MediaStore
+        const files = yield* Effect.forEach(Object.entries(w.files), ([name, id]) =>
+          Effect.map(sql`SELECT 1 FROM media WHERE id = ${id}`, (r) => (r.length > 0 ? [name] : [])),
+        )
+        expect(files.flat().sort()).toEqual(["postFile", "shared", "stickerFile"])
+        expect(yield* media.open(w.files.alone)).toBeNull()
+        expect(yield* (yield* PhotoStore).get(accountPhotoKey(me))).toBeNull()
+        expect(
+          yield* sql`SELECT caption, audience -> 'personIds' AS ids FROM stories WHERE id = ${w.bensStory.id}`,
+        ).toEqual([{ caption: "with @deleted_account", ids: [w.cy.id] }])
 
-      // A post is the Channel's own; the comment under it isn't.
-      const post = yield* threadOf(ben, w.post.id)
-      expect(post.root).toMatchObject({
-        authorId: w.news.id,
-        body: "a post that stays",
-        signature: null,
-        deletedAt: null,
-      })
+        // Open apps heard it.
+        expect(bensEvents.find((e) => e._tag === "PersonChanged")).toMatchObject({ person: { id: me, deleted: true } })
+        expect(
+          bensEvents.some((e) => e._tag === "MemberChanged" && e.removed && e.member.memberId === (me as string)),
+        ).toBe(true)
+        expect(deesEvents.map((e) => e._tag)).toContain("HomeRowRemoved")
 
-      // Files: those others still show stay.
-      const media = yield* MediaStore
-      const files = yield* Effect.forEach(Object.entries(w.files), ([name, id]) =>
-        Effect.map(sql`SELECT 1 FROM media WHERE id = ${id}`, (r) => (r.length > 0 ? [name] : [])),
-      )
-      expect(files.flat().sort()).toEqual(["postFile", "shared", "stickerFile"])
-      expect(yield* media.open(w.files.alone)).toBeNull()
-      expect(yield* (yield* PhotoStore).get(accountPhotoKey(me))).toBeNull()
-      expect(
-        yield* sql`SELECT caption, audience -> 'personIds' AS ids FROM stories WHERE id = ${w.bensStory.id}`,
-      ).toEqual([{ caption: "with @deleted_account", ids: [w.cy.id] }])
-
-      // Open apps heard it.
-      expect(bensEvents.find((e) => e._tag === "PersonChanged")).toMatchObject({ person: { id: me, deleted: true } })
-      expect(
-        bensEvents.some((e) => e._tag === "MemberChanged" && e.removed && e.member.memberId === (me as string)),
-      ).toBe(true)
-      expect(deesEvents.map((e) => e._tag)).toContain("HomeRowRemoved")
-
-      // Again, the round finds nothing to do and breaks nothing.
-      yield* eraseAccount({ personId: me, handle: "zyxann_q", displayName: "Zyxann Quill" })
-      // Email and handle are free.
-      const again = yield* (yield* AuthService).signUp({
-        email: "zyxmail@mark.test",
-        password: PASSWORD,
-        handle: "zyxann_q",
-        displayName: "New",
-      })
-      expect(again.person.id).not.toBe(me)
-      expect((yield* (yield* PeopleService).search(ben.id, "deleted", 10)).length).toBe(0)
-    }),
+        // Again, the round finds nothing to do and breaks nothing.
+        yield* eraseAccount({ personId: me, handle: "zyxann_q", displayName: "Zyxann Quill" })
+        // Email and handle are free.
+        const again = yield* (yield* AuthService).signUp({
+          email: "zyxmail@mark.test",
+          password: PASSWORD,
+          handle: "zyxann_q",
+          displayName: "New",
+        })
+        expect(again.person.id).not.toBe(me)
+        expect((yield* (yield* PeopleService).search(ben.id, "deleted", 10)).length).toBe(0)
+      }),
+    120_000,
   )
 
   it.effect("the owner of Groups and Channels hands them over first; one with nobody else goes along", () =>
@@ -695,44 +710,49 @@ it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
     }),
   )
 
-  it.effect("what runs at the same moment is over before the account goes, or fails", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const groups = yield* GroupService
-      const roles = yield* RoleService
-      const channels = yield* ChannelService
-      for (let round = 0; round < 6; round++) {
-        const { people, group, rooms } = yield* groupWith(["ben", "ann"])
-        const [ben, ann] = people as [Person, Person]
-        const cid = rooms[0]!.conversationId
-        const deleting = yield* Effect.forkChild(Effect.exit(deleteMine(ann.id)))
-        const racing = yield* Effect.forEach(
-          [
-            Effect.asVoid(groups.create(ann.id, "Late", "general", [ben.id])),
-            Effect.asVoid(channels.create(ann.id, { name: "Late", handle: null, about: null, visibility: "private" })),
-            Effect.asVoid(send(ann.id, cid, "late")),
-            Effect.asVoid(roles.transferOwnership(ben.id, group.id, ann.id)),
-          ] as ReadonlyArray<Effect.Effect<void, unknown, Sharding.Sharding>>,
-          (e) => Effect.forkChild(Effect.exit(e)),
-        )
-        const ended = yield* Fiber.join(deleting)
-        const [made] = yield* Effect.forEach(racing, Fiber.join)
-        const owned = yield* sql`
+  it.effect(
+    "what runs at the same moment is over before the account goes, or fails",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const groups = yield* GroupService
+        const roles = yield* RoleService
+        const channels = yield* ChannelService
+        for (let round = 0; round < 6; round++) {
+          const { people, group, rooms } = yield* groupWith(["ben", "ann"])
+          const [ben, ann] = people as [Person, Person]
+          const cid = rooms[0]!.conversationId
+          const deleting = yield* Effect.forkChild(Effect.exit(deleteMine(ann.id)))
+          const racing = yield* Effect.forEach(
+            [
+              Effect.asVoid(groups.create(ann.id, "Late", "general", [ben.id])),
+              Effect.asVoid(
+                channels.create(ann.id, { name: "Late", handle: null, about: null, visibility: "private" }),
+              ),
+              Effect.asVoid(send(ann.id, cid, "late")),
+              Effect.asVoid(roles.transferOwnership(ben.id, group.id, ann.id)),
+            ] as ReadonlyArray<Effect.Effect<void, unknown, Sharding.Sharding>>,
+            (e) => Effect.forkChild(Effect.exit(e)),
+          )
+          const ended = yield* Fiber.join(deleting)
+          const [made] = yield* Effect.forEach(racing, Fiber.join)
+          const owned = yield* sql`
           SELECT 1 FROM groups g WHERE g.owner_id = ${ann.id} AND g.id NOT IN (SELECT deleted_group_id FROM deleted_groups)`
-        const alive = yield* sql`SELECT 1 FROM people WHERE id = ${ann.id}`
-        if (ended._tag === "Success") {
-          expect([alive, owned]).toEqual([[], []])
-          expect(made!._tag).toBe("Failure")
-          yield* eventually(sql`SELECT 1 FROM account_deletions WHERE person_id = ${ann.id}`, (r) => r.length === 0)
-          expect(yield* sql`SELECT 1 FROM messages WHERE author_id = ${ann.id} AND deleted_at IS NULL`).toEqual([])
-          expect(yield* sql`SELECT 1 FROM channel_members WHERE member_id = ${ann.id}`).toEqual([])
-        } else {
-          // Something of theirs with other people in it was first: they are asked for a new owner.
-          expect(alive).toHaveLength(1)
-          expect(owned.length).toBeGreaterThan(0)
+          const alive = yield* sql`SELECT 1 FROM people WHERE id = ${ann.id}`
+          if (ended._tag === "Success") {
+            expect([alive, owned]).toEqual([[], []])
+            expect(made!._tag).toBe("Failure")
+            yield* (yield* AccountDeletion).eraseAll
+            expect(yield* sql`SELECT 1 FROM messages WHERE author_id = ${ann.id} AND deleted_at IS NULL`).toEqual([])
+            expect(yield* sql`SELECT 1 FROM channel_members WHERE member_id = ${ann.id}`).toEqual([])
+          } else {
+            // Something of theirs with other people in it was first: they are asked for a new owner.
+            expect(alive).toHaveLength(1)
+            expect(owned.length).toBeGreaterThan(0)
+          }
         }
-      }
-    }),
+      }),
+    120_000,
   )
 
   it.effect("their own sessions end, and an app that was signed in can't go on", () =>
@@ -742,7 +762,13 @@ it.layer(TestApp, { timeout: 120_000 })("deleting an account", (it) => {
       const ticket = yield* auth.redeemTicket(yield* auth.issueTicket(s.token))
       const closed = yield* Effect.forkChild(auth.sessionEnded(ticket.sessionHash))
       yield* Effect.yieldNow
+      const presence = (yield* Presence.client)(s.person.id)
+      yield* presence.Heartbeat({ clientId: "phone", idle: false })
       yield* deleted(s.person.id)
+      // As the socket closes: there is no status left to save, and that is no error.
+      const last = yield* presence.SetStatus({ custom: { text: "still here?" }, dnd: false })
+      expect(last).toMatchObject({ presence: "offline", custom: null })
+      yield* presence.Disconnect({ clientId: "phone" })
       yield* Fiber.join(closed)
       expect(yield* tag(auth.authenticate(s.token))).toBe("Unauthenticated")
       expect(yield* tag(auth.signIn({ email: "ends@test.dev", password: PASSWORD }))).toBe("Unauthenticated")

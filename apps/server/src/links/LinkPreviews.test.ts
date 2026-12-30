@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { eventually, groupWith, makeTestApp, send } from "../../test/support.ts"
+import { eventually, groupWith, makeTestApp, person, send } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
@@ -46,14 +46,15 @@ it.layer(makeTestApp(PhotoStore.layerMemory, { remote: internet }), { timeout: 1
   it.effect("the composer's preview is fetched once, kept, and its image opens for anyone signed in", () =>
     Effect.gen(function* () {
       const previews = yield* LinkPreviews
-      const p = yield* previews.preview("p_x", "https://news.example/a")
+      const [x, y] = [yield* person("x"), yield* person("y")]
+      const p = yield* previews.preview(x.id, "https://news.example/a")
       expect(p).toMatchObject({ siteName: "news.example", title: "Big news", description: "It happened" })
       expect(p!.image).toMatchObject({ kind: "image", contentType: "image/png" })
       const before = fetched.length
-      expect(yield* previews.preview("p_y", "https://news.example/a")).toEqual(p)
+      expect(yield* previews.preview(y.id, "https://news.example/a")).toEqual(p)
       expect(fetched.length).toBe(before)
-      expect(yield* previews.preview("p_x", "https://news.example/empty")).toBeNull()
-      expect(yield* previews.preview("p_x", "https://private.example/")).toBeNull()
+      expect(yield* previews.preview(x.id, "https://news.example/empty")).toBeNull()
+      expect(yield* previews.preview(x.id, "https://private.example/")).toBeNull()
       expect(yield* previews.cached("https://private.example/")).toBeNull()
       expect(yield* previews.cached("https://news.example/never")).toBeUndefined()
     }),

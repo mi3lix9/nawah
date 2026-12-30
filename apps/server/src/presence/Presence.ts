@@ -199,6 +199,10 @@ export const PresenceEntityLayer = Presence.toLayer(
         const key = JSON.stringify([shown, dnd, custom])
         const changed = key !== published
         if (changed || dndUntil !== publishedUntil) {
+          // Their sockets close as they delete their account: there is nobody to save it for, or to tell about.
+          const there = yield* sql`SELECT 1 FROM people WHERE id = ${personId}`
+          if (there.length === 0)
+            return toStatus({ personId, presence: "offline", dnd: false, custom: null, lastSeenAt: null }, t)
           published = key
           publishedUntil = dndUntil
           yield* sql`
