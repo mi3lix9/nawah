@@ -27,7 +27,7 @@ Every RPC except auth needs a session, and every handler checks membership of th
 | Scope | The token can only call `ConnectorRpcs`, and only for its owner's Bots. A session token cannot call them, and a connector token cannot call `NawahRpcs` |
 | Revoke | Marks the token revoked, ends its live session and sets the owner's Bots to `off`. Events from a session that is no longer current are dropped |
 | On disk | `~/.config/nawah/connector.json`, mode `0600`, directory `0700`. It holds the connector token and the T3 token. Never share or commit it |
-| T3 session | The connector issues its own T3 session with only `orchestration:read` and `orchestration:operate`, and revokes it on `forget` or when the computer is removed |
+| T3 session | The connector issues its own T3 session with `orchestration:read`, `orchestration:operate` and `providers:manage` (to give the Bots' agents Nawah's tools, and to hide Bots' threads), and revokes it on `forget` or when the computer is removed |
 
 ## 🤖 What a Bot can do
 

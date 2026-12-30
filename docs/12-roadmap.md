@@ -28,7 +28,7 @@ Built since: roles and Bot access, attachments, search, announcement and forum r
 
 | Idea | Note |
 |---|---|
-| Publishing | A published `nawah-connector`, so `bunx nawah-connector` works |
+| Publishing | `nawah-connector` on npm. It is [ready to publish](13-publish-the-connector.md) |
 | Hosting | Serving the web app from the server, TLS guidance |
 | Voice rooms and stages | Calls |
 | Archive, Saved | Organizing chats |
@@ -43,7 +43,7 @@ None of these has a date.
 | No event replay | After a reconnect the client reloads its lists |
 | One Cluster runner | More runners only need more processes, but v0 is not tested that way |
 | Deleting a Bot | Messages it wrote in rooms stay. There is no soft delete |
-| Connector package | Private. Run it from a clone of the repo |
+| Connector package | Not on npm yet. Run it from a clone of the repo |
 
 ## 🤝 Help
 

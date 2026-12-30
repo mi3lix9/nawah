@@ -1,0 +1,61 @@
+# Sends a version of nawah-connector (packages/connector) to npm, where a person approves it with their second factor
+# before anybody can install it. It does nothing here: docs/13-publish-the-connector.md says when to move it to
+# .github/workflows. There too it runs only when somebody starts it.
+name: Publish connector
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version in packages/connector/package.json, typed again so the wrong one never goes out
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: publish-connector
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    # What people install must be what is on the default branch.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # npm's trusted publishing: no token is stored anywhere, and npm adds the provenance itself.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Staged publishing needs npm 11.15, which this has.
+          node-version: 24.24.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: test "$(jq -r .version packages/connector/package.json)" = "$VERSION"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Type-check and test, the packed package too
+        working-directory: packages/connector
+        run: |
+          bun run typecheck
+          bun run test
+
+      - run: bun run build:npm
+        working-directory: packages/connector
+
+      - run: npm stage publish ./packages/connector/dist/npm --access public

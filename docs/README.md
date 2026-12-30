@@ -23,11 +23,12 @@ flowchart LR
 
 | Page | What you get |
 |---|---|
-| [Connect your computer](03-connect-your-computer.md) | `nawah-connector`: link code, start, background service, revoke, exit codes |
+| [Connect your computer](03-connect-your-computer.md) | `nawah-connector`: link code, start, background service, update, revoke, exit codes |
 | [Bots and threads](04-bots-and-threads.md) | Create a Bot, how threads start in a Bot chat and in rooms, status, Stop |
 | [Approvals](05-approvals.md) | Allow once, Always allow, Deny; who sees what; how rules match |
 | [Inside T3 Code](06-inside-t3-code.md) | Build the web app and load it as T3 desktop's custom frontend |
 | [Self-hosting](07-self-hosting.md) | Environment variables, ports, Postgres, CORS, health check, Railway |
+| [Publish the connector](13-publish-the-connector.md) | Put `nawah-connector` on npm, and switch the app to it |
 | [Testing](09-testing.md) | Every suite and the opt-in real-T3 e2e |
 
 ## 📚 Reference

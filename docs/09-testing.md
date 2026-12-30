@@ -38,7 +38,7 @@ cd packages/connector && bun run test
 cd packages/client && bun run test
 ```
 
-The server and connector tests run on Bun (`bun --bun vitest run`), not Node.
+The server and connector tests run on Bun (`bun --bun vitest run`), not Node. `packages/connector/test/npm.test.ts` also packs the npm package and runs it with `npx`, so it needs Node 22 or later with npm; without them it is skipped.
 
 ## 🐘 Server tests and Docker
 

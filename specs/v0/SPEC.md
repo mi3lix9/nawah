@@ -367,19 +367,19 @@ One `Singleton` (not an entity): about hourly it deletes `receipt_log` rows olde
 
 ### 9.1 What it is
 
-A Bun CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It holds two connections: an outbound WebSocket to the Nawah server, and a localhost connection to the T3 server on the same machine.
+A CLI for Node and Bun, to be published on npm as `nawah-connector`. It holds two connections: an outbound WebSocket to the Nawah server, and a localhost connection to the T3 server on the same machine.
 
 ### 9.2 Connect flow
 
 1. In Nawah: **Settings → My computers → Connect this computer** calls `connectors.createLink` and shows:
-   `bunx nawah-connector connect https://<nawah-host> <code>`
+   `nawah-connector connect https://<nawah-host> <code>`
 2. The connector:
    1. Finds the local T3 server: `T3_URL` env var, else `t3 environment` / the T3 CLI's default local address. It fails with a clear message if T3 isn't running ("Start T3 Code or run `t3 serve`").
    2. Gets its own T3 session on the same machine: `t3 auth session issue --scope orchestration:read --scope orchestration:operate --scope providers:manage` (label `Nawah connector`; `providers:manage` is what T3 0.1.16 asks for `server.updateSettings`, §9.6). It never asks the user to copy a T3 code. It verifies the exact CLI flags against the pinned T3 version.
    3. Exchanges the Nawah link code for a long-lived **connector token** (`POST /api/connectors/claim`, body `{ code, machineName }`). The code is `XXXX-XXXX-XXXX` (60 bits, valid 10 minutes, one use, stored as a sha-256 hash, at most 5 per hour per person). The token is random 32 bytes, stored as a sha-256 hash, and bound to one person and one machine. A wrong, used or expired code all answer 401.
    4. Saves both credentials in `~/.config/nawah/connector.json` (file mode 0600).
-3. `bunx nawah-connector start` (or `connect` keeps running) opens the WebSocket and registers the machine name and T3 version. It reconnects with backoff (1 s → 30 s, jitter).
-4. `bunx nawah-connector install-service` writes a systemd user unit / launchd agent, so Bots work after logout. Optional in v0; document it.
+3. `nawah-connector start` (or `connect` keeps running) opens the WebSocket and registers the machine name and T3 version. It reconnects with backoff (1 s → 30 s, jitter).
+4. `nawah-connector install-service` writes a systemd user unit / launchd agent, so Bots work after logout. Optional in v0; document it.
 
 Revoking: `connectors.revoke` (owner only) marks the token revoked, ends the live session and sets the owner's Bots to `off`. The connector's open `connector.commands` stream fails with `ConnectorRevoked`, and a revoked token that dials in again is let through the HTTP upgrade and answered `ConnectorRevoked` on `connector.hello` (an unknown token, or a session token, is refused with 401 at the upgrade). The connector deletes its config file only on `ConnectorRevoked`. Results and events from a session that is no longer the connector's current one are dropped quietly. The T3 session can be revoked in T3 under **Settings → Sharing & access** (`t3 auth session revoke`, or `nawah-connector forget`).
 
@@ -575,7 +575,7 @@ Gate: `bun run check`.
 - [ ] Thread reply with "Also send to room" shows in both places, reply count updates live.
 - [ ] `@person` puts an item in their Inbox and an @ marker on the room; `@bot` triggers the Bot.
 - [ ] Status: closing the second browser turns the person away/offline in ≤ 90 s; a custom status with "clear after 1 min" clears itself.
-- [ ] `bunx nawah-connector connect …` on a machine with T3 running shows the machine under My computers within 5 s.
+- [ ] `nawah-connector connect …` on a machine with T3 running shows the machine under My computers within 5 s.
 - [ ] Create a Bot from a T3 project; DM it; the reply streams in; the T3 thread exists in T3.
 - [ ] A Bot turn that needs a tool approval shows the card to the owner only; Allow once continues; Always allow stores a rule and the next identical request is auto-allowed; Deny ends with the Bot reporting the denial.
 - [ ] Stop the connector: the Bot shows "off, messages wait"; a message sent meanwhile runs once it reconnects.
@@ -651,4 +651,4 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |
 | Deleting a Bot | removes its bot-chat, its Group memberships and its rows; messages it wrote in rooms stay | no soft delete in v0 |
 | `@t3tools/contracts` import | `packages/connector/src/t3/schema.ts` vendors only the T3 schemas the connector calls, decoded leniently | `@t3tools/contracts` is private and not on npm |
-| `bunx nawah-connector` | the app prints `bun packages/connector/src/bin.ts connect <url> <code>`, run from a clone of this repo | the CLI is not published to npm yet; switch back when it is |
+| `nawah-connector` from npm | the app prints `bun packages/connector/src/bin.ts connect <url> <code>`, run from a clone of this repo | the CLI is not published to npm yet; `CONNECTOR_ON_NPM` switches to `npx -y nawah-connector@latest` when it is (`docs/13-publish-the-connector.md`) |
