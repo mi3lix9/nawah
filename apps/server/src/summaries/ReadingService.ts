@@ -122,7 +122,7 @@ export class ReadingService extends Context.Service<
                 SELECT m.created_at FROM messages m
                 WHERE m.conversation_id = c.id AND m.seq > done.seq AND ${said(sql)}
                 ORDER BY m.seq DESC LIMIT 500) y) fresh
-          WHERE NOT b.paused AND ${sql.in("k.id", online)} AND (${home}::text IS NULL OR g.id = ${home})
+          WHERE NOT b.paused AND ${sql.in("k.id", online)} AND ${workspace.groupShown(sql`g.id`)}
             AND (SELECT count(*) FROM readings x WHERE x.group_id = g.id AND x.bot_id = b.id
                    AND x.created_at > ${t - DAY_MS}) < bp.summaries_per_day
             AND c.last_seq > done.seq AND fresh.n >= bp.summaries_min
