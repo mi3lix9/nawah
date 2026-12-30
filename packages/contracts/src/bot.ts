@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { AutomationId, BotAgentFields, type Gates } from "./agents.ts"
 import { BotAvatar } from "./botAvatar.ts"
+import { BotConsentFields } from "./consent.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
@@ -249,6 +250,8 @@ export const Bot = Schema.Struct({
   homeGroupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** The template it was made from; only its owner gets it. null for the others, and for a Bot made without one. */
   template: Schema.NullOr(BotTemplateInfo).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Who runs it, which AI company gets its text, and its own links (specs/bot-consent/SPEC.md). */
+  ...BotConsentFields,
 })
 export type Bot = typeof Bot.Type
 

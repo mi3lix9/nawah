@@ -27,6 +27,10 @@ export const FAILURES = {
   "rules-not-yours": "Only the Bot's owner can see or change its rules",
   "chat-request-waiting": "They haven't accepted your chat yet",
   "chat-request-open": "Accept the chat first",
+  // An app from before the question shows this as it is.
+  "bot-consent":
+    "Update Nawah to write to this Bot. It now asks you first, because the Bot sends what you write to an AI company.",
+  "bot-consent-changed": "The AI company changed in the meantime. Look at it again",
 } as const
 export type FailureCode = keyof typeof FAILURES
 /** The fields of a known failure: `new Invalid(known("computer-offline"))`. */
