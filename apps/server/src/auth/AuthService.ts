@@ -35,7 +35,7 @@ export class Refused extends Data.TaggedError("Refused")<{
 }> {}
 
 /** Whose password was just checked or set: `startSession` refuses it if the password changed since. */
-interface Verified {
+export interface Verified {
   readonly personId: PersonId
   readonly passwordHash: string
 }
@@ -106,6 +106,10 @@ export class AuthService extends Context.Service<
     revokeOtherSessions(personId: PersonId, currentId: SessionId): Effect.Effect<void>
     /** Signs the person out everywhere and closes their sockets: they are no longer in the workspace. */
     endSessions(personId: PersonId): Effect.Effect<void>
+    /** For what needs the password of someone who is signed in. */
+    checkPassword(personId: PersonId, password: string): Effect.Effect<Verified, Unauthenticated>
+    /** Closes the sockets of sessions that the caller deleted, after the commit. */
+    closeSockets(sessionHashes: ReadonlyArray<string>): Effect.Effect<void>
     /** Invalid when `current` is wrong. Signs out every session but `currentId`. */
     changePassword(
       personId: PersonId,
@@ -361,17 +365,23 @@ export class AuthService extends Context.Service<
         )
       }, Effect.orDie)
 
+      const checkPassword = Effect.fn("AuthService.checkPassword")(function* (personId: PersonId, password: string) {
+        const [row] = yield* sql<{
+          passwordHash: string
+        }>`SELECT password_hash FROM people WHERE id = ${personId}`.pipe(Effect.orDie)
+        if (!row || !(yield* verify(password, row.passwordHash))) return yield* new Unauthenticated({})
+        return { personId, passwordHash: row.passwordHash }
+      })
+
       const changePassword = Effect.fn("AuthService.changePassword")(function* (
         personId: PersonId,
         currentId: SessionId,
         current: string,
         next: string,
       ) {
-        const [row] = yield* sql<{
-          passwordHash: string
-        }>`SELECT password_hash FROM people WHERE id = ${personId}`.pipe(Effect.orDie)
-        if (!row || !(yield* verify(current, row.passwordHash)))
-          return yield* new Invalid({ message: "Wrong password" })
+        yield* checkPassword(personId, current).pipe(
+          Effect.catchTag("Unauthenticated", () => new Invalid({ message: "Wrong password" })),
+        )
         const newHash = yield* hash(next)
         const gone = yield* sql
           .withTransaction(
@@ -421,6 +431,8 @@ export class AuthService extends Context.Service<
         revokeSession,
         revokeOtherSessions,
         endSessions,
+        checkPassword,
+        closeSockets: (hashes) => wake(hashes.map((tokenHash) => ({ tokenHash }))),
         changePassword,
       })
     }),

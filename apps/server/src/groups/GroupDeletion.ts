@@ -20,7 +20,7 @@ import { memberPersons } from "./membership.ts"
 import { park, unpark } from "./parking.ts"
 
 /** Who has to hear of it beyond the live events: `settleBots` stops the Bots' turns, StickerService tells the people. */
-interface Moved {
+export interface Moved {
   readonly people: ReadonlyArray<PersonId>
   readonly bots: ReadonlyArray<BotId>
 }
@@ -38,6 +38,26 @@ const toDeleted = ({ deletedAt, ...group }: Row): DeletedGroup => ({
   group,
   deletedAt,
   goneAt: deletedAt + DELETED_GROUP_MS,
+})
+
+/**
+ * In a transaction that holds the Group's row FOR UPDATE: it is deleted, as of `at`. Joins, role changes and new rooms
+ * take that lock too: each is over by now, or finds nobody in the Group. Null when it was deleted before.
+ */
+export const takeApart = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, groupId: GroupId, at: number) {
+  const first = yield* sql`
+    INSERT INTO deleted_groups (deleted_group_id, deleted_at) VALUES (${groupId}, ${at})
+    ON CONFLICT DO NOTHING RETURNING deleted_group_id`
+  if (first.length === 0) return null
+  const people = yield* memberPersons(sql, groupId)
+  // Its Bots, and those that are answering here as guests.
+  const bots = yield* sql<{ id: BotId }>`
+    SELECT member_id AS id FROM group_members WHERE group_id = ${groupId} AND member_id LIKE 'b\\_%'
+    UNION
+    SELECT t.bot_id FROM bot_turns t JOIN conversations c ON c.id = t.conversation_id
+    WHERE c.group_id = ${groupId} AND t.state IN ('queued', 'starting', 'running', 'awaiting-approval')`
+  yield* park(sql, groupId)
+  return { people, bots: bots.map((b) => b.id) } satisfies Moved
 })
 
 /**
@@ -85,23 +105,11 @@ export class GroupDeletion extends Context.Service<
         const moved = yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              // Joins, role changes and new rooms take this lock too: each is over by now, or finds nobody in the Group.
               const [g] = yield* sql<{ ownerId: string }>`
                 SELECT owner_id FROM groups WHERE id = ${groupId} FOR UPDATE`
               if (g?.ownerId !== me) return yield* notOwner
-              const first = yield* sql`
-                INSERT INTO deleted_groups (deleted_group_id, deleted_at) VALUES (${groupId}, ${t})
-                ON CONFLICT DO NOTHING RETURNING deleted_group_id`
-              if (first.length === 0) return yield* new NotFound({ what: "group", id: groupId })
-              const people = yield* memberPersons(sql, groupId)
-              // Its Bots, and those that are answering here as guests.
-              const bots = yield* sql<{ id: BotId }>`
-                SELECT member_id AS id FROM group_members WHERE group_id = ${groupId} AND member_id LIKE 'b\\_%'
-                UNION
-                SELECT t.bot_id FROM bot_turns t JOIN conversations c ON c.id = t.conversation_id
-                WHERE c.group_id = ${groupId} AND t.state IN ('queued', 'starting', 'running', 'awaiting-approval')`
-              yield* park(sql, groupId)
-              return { people, bots: bots.map((b) => b.id) }
+              const moved = yield* takeApart(sql, groupId, t)
+              return moved ?? (yield* new NotFound({ what: "group", id: groupId }))
             }),
           )
           .pipe(Effect.catchTag("SqlError", Effect.die))

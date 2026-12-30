@@ -124,6 +124,12 @@ export class StickerService extends Context.Service<
     groupRenamed(groupId: GroupId): Effect.Effect<void>
     /** Tells everyone who has my packs: my name shows on them. */
     ownerRenamed(me: PersonId): Effect.Effect<void>
+    /**
+     * In the transaction that deletes my account: my packs are gone for good. Answers who had them, to `tellGone` after
+     * the commit. Stickers already sent keep showing.
+     */
+    retireOwner(me: PersonId): Effect.Effect<Array<string>>
+    tellGone(people: ReadonlyArray<string>): Effect.Effect<void>
     /** Runs a change of the Group's roles or owner, then tells the members who may now edit its packs, or no longer may. */
     editorsChange<A, E, R>(
       of: { readonly groupId: GroupId } | { readonly roleId: RoleId },
@@ -559,6 +565,18 @@ export class StickerService extends Context.Service<
         yield* tell(me, [], people)
       })
 
+      const retireOwner = Effect.fn("StickerService.retireOwner")(function* (me: PersonId) {
+        const packs = (yield* sql<{ id: string }>`SELECT id FROM sticker_packs WHERE owner_id = ${me} FOR UPDATE`).map(
+          (p) => p.id,
+        )
+        if (packs.length === 0) return []
+        const people = (yield* audience(packs)).map((r) => r.personId)
+        yield* sql`
+          UPDATE sticker_packs SET deleted_at = COALESCE(deleted_at, ${yield* now}), name = '' WHERE ${sql.in("id", packs)}`
+        yield* sql`DELETE FROM sticker_library WHERE ${sql.in("pack_id", packs)}`
+        return people
+      }, Effect.orDie)
+
       const addPack = Effect.fn("StickerService.addPack")(function* (me: PersonId, id: StickerPackId, added: boolean) {
         yield* transact(
           Effect.gen(function* () {
@@ -761,6 +779,8 @@ export class StickerService extends Context.Service<
         groupMoved,
         groupRenamed,
         ownerRenamed,
+        retireOwner,
+        tellGone: (people) => tell(null, [], people),
         editorsChange,
       })
     }),

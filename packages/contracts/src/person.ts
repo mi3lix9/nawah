@@ -4,8 +4,14 @@ import { Millis, PersonId, SessionId } from "./ids.ts"
 export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
 /** Handles are case-insensitive: `@Ann` is `ann`. A leading `@` and spaces are dropped. */
 export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase()
-/** Handles no account may take: they are Group mentions (`@everyone`, `@room`). Accounts that already hold one keep it. */
-export const RESERVED_HANDLES: ReadonlySet<string> = new Set(["everyone", "room"])
+/** What a deleted account is called, and what stands in place of its @handle. Apps say the name in their own language. */
+export const DELETED_NAME = "Deleted account"
+export const DELETED_HANDLE = "deleted_account"
+/**
+ * Handles no account may take: Group mentions (`@everyone`, `@room`) and what stands for a deleted account. Accounts that
+ * already hold one keep it.
+ */
+export const RESERVED_HANDLES: ReadonlySet<string> = new Set(["everyone", "room", DELETED_HANDLE])
 /** Folders of Bot summaries on an owner's computer are named like handles that start with this; no account or channel is. */
 export const SUMMARY_HANDLE_PREFIX = "nawah_sum_"
 export const isReservedHandle = (value: string) => {
@@ -35,6 +41,11 @@ export const Person = Schema.Struct({
    * a client keeps the `contact` it already has.
    */
   contact: Schema.NullOr(ContactRef).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * The account was deleted: nothing of the person is left but the id that their messages have. `displayName` and
+   * `handle` are DELETED_NAME and DELETED_HANDLE. False from older servers.
+   */
+  deleted: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type Person = typeof Person.Type
 

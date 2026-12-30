@@ -182,7 +182,7 @@ import {
   Status,
 } from "./person.ts"
 import { Photo } from "./photo.ts"
-import { MyServer } from "./server.ts"
+import { DeletionPlan, MyServer } from "./server.ts"
 import {
   MAX_CLOSE_FRIENDS,
   NewStoryContent,
@@ -516,6 +516,8 @@ export class NawahRpcs extends RpcGroup.make(
   /** Only my own sessions (NotFound otherwise). Revoking the current one signs this client out. */
   rpc("me.revokeSession", { sessionId: SessionId }, Schema.Void),
   rpc("me.revokeOtherSessions", {}, Schema.Void),
+  /** What must happen before my account can go, and what goes with it. The deletion itself is `DeleteAccountRequest`. */
+  rpc("me.deletionPlan", {}, DeletionPlan),
   /**
    * By handle or name. My Contacts come first (and are found by their own name for them too). Someone whose "Who can
    * find me" excludes me is left out, unless I have them in my Contacts and type their exact handle. People who
@@ -971,13 +973,13 @@ export class NawahRpcs extends RpcGroup.make(
     { channelId: ChannelId, memberId: MemberId, role: Schema.Literals(["admin", "subscriber"]) },
     Schema.Void,
   ),
-  /** The owner adds one of their own Bots as an admin: it posts and answers in comments when @mentioned. */
-  rpc("channels.addBot", { channelId: ChannelId, botId: BotId }, Schema.Void),
   /**
    * The owner only; to a person who subscribes. I become a subscriber. Pushes ChannelUpserted to both. Answers the
    * Channel as I see it now.
    */
   rpc("channels.transferOwnership", { channelId: ChannelId, personId: PersonId }, ChannelRow),
+  /** The owner adds one of their own Bots as an admin: it posts and answers in comments when @mentioned. */
+  rpc("channels.addBot", { channelId: ChannelId, botId: BotId }, Schema.Void),
   /** Admins remove a subscriber (the owner also removes admins). */
   rpc("channels.remove", { channelId: ChannelId, memberId: MemberId }, Schema.Void),
   /**
@@ -1525,3 +1527,12 @@ export const SessionResponse = Schema.Struct({ token: Schema.String, person: Per
 /** `POST /api/auth/ws-ticket` (Bearer) → one-use ticket valid 60 s for `/rpc?ticket=`. */
 export const TicketResponse = Schema.Struct({ ticket: Schema.String })
 /** `POST /api/auth/sign-out` (Bearer) → 204. */
+
+/**
+ * `POST /api/account/delete`: with the session as bearer token, or with the email of the account. Always the password.
+ * 204, or 401 (wrong password), 409 (a new owner is needed first), 429.
+ */
+export const DeleteAccountRequest = Schema.Struct({
+  email: Schema.optionalKey(Email),
+  password: Schema.String.check(Schema.isMaxLength(200)),
+})

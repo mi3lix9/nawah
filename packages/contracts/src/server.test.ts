@@ -9,6 +9,7 @@ describe("ServerInfo", () => {
       name: null,
       rules: OPEN_RULES,
       needsSetup: false,
+      accountDeletion: false,
     })
   })
 

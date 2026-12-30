@@ -121,7 +121,7 @@ it.layer(TestApp, { timeout: 120_000 })("the app", (it) => {
       yield* sql`INSERT INTO conversations (id, kind, pair_key, created_at) VALUES ('c_plan', 'chat', 'plan', 1)`
       yield* sql`
         INSERT INTO messages (id, conversation_id, seq, author_id, body, created_at)
-        SELECT 'm_plan' || n, 'c_plan', n, 'p_plan',
+        SELECT 'm_plan' || n, 'c_plan', n, 'x_plan',
                'everywhere ' || md5(n::text) || CASE WHEN n = 77 THEN ' أحمد' ELSE '' END, n
         FROM generate_series(1, 20000) n`
       yield* sql`VACUUM ANALYZE messages`

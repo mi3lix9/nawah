@@ -111,6 +111,8 @@ export interface SendInput {
   readonly forwardedFrom?: MemberId | null
   /** Set by `forward` when the original author's "Forwards" privacy hid the link: the name shown with no link. */
   readonly forwardedName?: string | null
+  /** The person behind `forwardedName`, never sent: with their account goes the name. */
+  readonly forwardedPerson?: string | null
   /** Set only on an `approval` card: who decides it. */
   readonly deciderId?: MemberId | null
   /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
@@ -770,11 +772,11 @@ export class MessageService extends Context.Service<
               if (gone !== null) return yield* new NotFound({ what: "media", id: gone })
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, forwarded_person, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
                                       link_url, link_preview_off, asked_by, visibility, via, page_images, stickers, media_kind, has_link)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.forwardedPerson ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
@@ -1006,6 +1008,7 @@ export class MessageService extends Context.Service<
             linkPreview: row.linkUrl === null ? null : { url: row.linkUrl },
             forwardedFrom: hidden || unlinked ? null : (origin as MemberId),
             forwardedName: unlinked ? (names.get(origin!) ?? null) : nameOnly,
+            forwardedPerson: unlinked ? origin : nameOnly === null ? null : row.forwardedPerson,
             forwarded: true,
           })
         })

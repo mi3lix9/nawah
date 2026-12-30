@@ -117,5 +117,24 @@ export const ServerInfo = Schema.Struct({
   rules: ServerRules.pipe(Schema.withDecodingDefaultKey(Effect.succeed(OPEN_RULES))),
   /** Nobody owns this server yet and it needs an owner: the first one signs up (or in) with the setup code. */
   needsSetup: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** People can delete their account here (specs/account-deletion/SPEC.md); false from older servers. */
+  accountDeletion: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type ServerInfo = typeof ServerInfo.Type
+
+/** A Group or Channel that the person who wants to delete their account owns. */
+export const OwnedPlace = Schema.Struct({
+  kind: Schema.Literals(["group", "channel"]),
+  id: Schema.String,
+  name: Schema.String,
+})
+export type OwnedPlace = typeof OwnedPlace.Type
+
+/** `me.deletionPlan`: what stands between me and deleting my account. */
+export const DeletionPlan = Schema.Struct({
+  /** Each needs a new owner first (`groups.transferOwnership`, `channels.transferOwnership`). */
+  handOver: Schema.Array(OwnedPlace),
+  /** Nobody else is in these: they are deleted with the account. */
+  goes: Schema.Array(OwnedPlace),
+})
+export type DeletionPlan = typeof DeletionPlan.Type

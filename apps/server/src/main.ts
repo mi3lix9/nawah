@@ -2,6 +2,7 @@ import { BunHttpServer, BunRuntime } from "@effect/platform-bun"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { makeAppLayer } from "./AppLayer.ts"
+import { AccountRoutes } from "./accounts/routes.ts"
 import { AuthRoutes } from "./auth/routes.ts"
 import { ConnectionRoutes } from "./connections/routes.ts"
 import { AutomationRoutes } from "./automations/routes.ts"
@@ -22,6 +23,7 @@ const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
 
 const Routes = Layer.mergeAll(
   AuthRoutes,
+  AccountRoutes,
   RpcRoute,
   ConnectorRoutes,
   McpRoutes,

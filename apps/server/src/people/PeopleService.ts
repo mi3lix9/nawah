@@ -16,7 +16,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, dedupe, likeEscape, now } from "../util.ts"
-import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "./rows.ts"
+import { deletedPerson, PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "./rows.ts"
 
 export interface StatusRow {
   readonly personId: string
@@ -78,6 +78,7 @@ export class PeopleService extends Context.Service<
     /**
      * People with their status, in the order asked. With a `viewer`: their own name for each person who is in their
      * Contacts, no photo for someone whose photo they may not see, and presence and last seen as they may see them.
+     * A deleted account comes as `deletedPerson`.
      */
     withStatus(ids: ReadonlyArray<PersonId>, viewer?: PersonId): Effect.Effect<Array<PersonWithStatus>>
     /** Contacts first, then the rest, by handle. People who blocked `viewer` or hide from search are left out; in a workspace, everyone outside it. */
@@ -129,9 +130,16 @@ export class PeopleService extends Context.Service<
           seesPresence = new Set([viewer, ...(yield* privacy.visibleTargets(viewer, others, "lastSeen"))])
         }
         const found = new Map(people.map((p) => [p.id, p]))
+        const missing = unique.filter((id) => !found.has(id))
+        const deleted = new Set(
+          missing.length === 0
+            ? []
+            : (yield* sql<{ id: string }>`
+                SELECT id FROM accounts WHERE deleted_at IS NOT NULL AND ${sql.in("id", missing)}`).map((r) => r.id),
+        )
         return unique.flatMap((id): Array<PersonWithStatus> => {
           const p = found.get(id)
-          if (!p) return []
+          if (!p) return deleted.has(id) ? [deletedPerson(id)] : []
           const person = toPerson(p)
           return [
             {
@@ -171,7 +179,7 @@ export class PeopleService extends Context.Service<
           SELECT a.id, a.handle, (c.contact_id IS NOT NULL) AS is_contact
           FROM accounts a
           LEFT JOIN contacts c ON c.person_id = ${viewer} AND c.contact_id = a.id
-          WHERE a.kind = 'person' AND ${workspace.isMember(sql`a.id`)}
+          WHERE a.kind = 'person' AND a.deleted_at IS NULL AND ${workspace.isMember(sql`a.id`)}
             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = a.id AND b.blocked_id = ${viewer})
             AND (a.handle LIKE ${q} OR lower(a.display_name) LIKE ${q} OR lower(c.name) LIKE ${q})
           ORDER BY (c.contact_id IS NOT NULL) DESC, a.handle LIMIT 60`

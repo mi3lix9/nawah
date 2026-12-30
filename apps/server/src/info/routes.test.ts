@@ -25,7 +25,7 @@ it.effect("GET /api/info: the configured name, no auth", () =>
   Effect.gen(function* () {
     expect(yield* info).toEqual({
       status: 200,
-      body: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+      body: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false, accountDeletion: true },
     })
   }).pipe(Effect.provide(serverWith({ NAWAH_SERVER_NAME: "Acme" }))),
 )
@@ -34,7 +34,7 @@ it.effect("GET /api/info: name is null when unset", () =>
   Effect.gen(function* () {
     expect(yield* info).toEqual({
       status: 200,
-      body: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+      body: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false, accountDeletion: true },
     })
   }).pipe(Effect.provide(serverWith({}))),
 )

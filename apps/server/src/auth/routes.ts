@@ -21,7 +21,7 @@ import { AuthService, normalEmail, type Refused } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
 
 /** `field` names the sign-up field at fault, so a client can show the words under it. */
-const fail = (status: number, error: string, message: string, field?: string) =>
+export const fail = (status: number, error: string, message: string, field?: string) =>
   HttpServerResponse.jsonUnsafe({ error, message, ...(field ? { field } : {}) }, { status })
 
 const refused = (e: Refused) => Effect.succeed(fail(403, "Forbidden", e.message, e.field))
@@ -68,7 +68,7 @@ const badSignUpField = (body: unknown) => {
   return { field: undefined, message: "Invalid sign-up details" }
 }
 
-const bearer = Effect.gen(function* () {
+export const bearer = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
   const match = /^Bearer (.+)$/.exec(request.headers["authorization"] ?? "")
   return match?.[1] ?? null

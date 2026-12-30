@@ -9,6 +9,7 @@ import {
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import { ChannelService } from "../channels/ChannelService.ts"
+import { AccountDeletion } from "../accounts/AccountDeletion.ts"
 import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
@@ -52,6 +53,7 @@ const MAX_HEARTBEAT_CLIENTS = 8
 export const handlers = Effect.gen(function* () {
   const { personId: me, sessionId } = yield* CurrentPerson
   const auth = yield* AuthService
+  const accountDeletion = yield* AccountDeletion
   const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
@@ -125,6 +127,7 @@ export const handlers = Effect.gen(function* () {
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
+    "me.deletionPlan": () => accountDeletion.plan(me),
     "people.search": ({ query, limit }) => people.search(me, query, limit),
     "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
     // Someone I add doesn't have to wait for me to accept their Chat too.
@@ -193,10 +196,10 @@ export const handlers = Effect.gen(function* () {
     "channels.resetInvite": ({ channelId }) => channels.resetInvite(me, channelId),
     "channels.subscribers": ({ channelId, before, limit }) => channels.subscribers(me, channelId, before, limit),
     "channels.setRole": ({ channelId, memberId, role }) => channels.setRole(me, channelId, memberId, role),
+    "channels.transferOwnership": ({ channelId, personId }) => channels.transferOwnership(me, channelId, personId),
     "channels.addBot": ({ channelId, botId }) => channels.addBot(me, channelId, botId),
     "channels.remove": ({ channelId, memberId }) => channels.remove(me, channelId, memberId),
     "channels.link": (p) => channels.link(me, p),
-    "channels.transferOwnership": ({ channelId, personId }) => channels.transferOwnership(me, channelId, personId),
     "channels.unlink": ({ channelId, groupId }) => channels.unlink(me, channelId, groupId),
     "channels.links": ({ channelId }) => channels.links(me, channelId),
     "feed.posts": ({ folderId, channelId, before, limit }) =>

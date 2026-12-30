@@ -31,7 +31,7 @@ export const park = Effect.fnUntraced(function* (sql: Sql, groupId: GroupId) {
 export const unpark = Effect.fnUntraced(function* (sql: Sql, groupId: GroupId) {
   const rows = (table: "group_members" | "group_member_roles" | "participants") => sql`
     SELECT r.* FROM parked_rows x CROSS JOIN LATERAL jsonb_populate_record(NULL::${sql(table)}, x.data) r
-      JOIN accounts a ON a.id = r.member_id LEFT JOIN bots b ON b.id = r.member_id
+      JOIN accounts a ON a.id = r.member_id AND a.deleted_at IS NULL LEFT JOIN bots b ON b.id = r.member_id
     WHERE x.deleted_group_id = ${groupId} AND x.source = ${table}
       AND (b.id IS NULL OR b.kind = 'everywhere' OR (b.kind = 'group' AND b.home_group_id = ${groupId}))`
   yield* sql`INSERT INTO group_members ${rows("group_members")}`
