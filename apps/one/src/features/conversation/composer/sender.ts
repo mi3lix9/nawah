@@ -116,6 +116,7 @@ const REFUSED = new Set([
   "Forbidden",
   "NotFound",
   "Invalid",
+  "AgainstRules",
   "Conflict",
   "RateLimited",
   "ConnectorOffline",
@@ -244,7 +245,11 @@ export const makeSender = (io: SenderIo) => {
         ...(tag !== undefined && REFUSED.has(tag) ? { tried: false } : { tried: q.tried ?? false }),
         ...(lost
           ? { waiting: true }
-          : { failed: true, error: message === STICKER_MOVED ? t("stickers.moved") : message || t("common.error") }),
+          : {
+              failed: true,
+              againstRules: tag === "AgainstRules",
+              error: message === STICKER_MOVED ? t("stickers.moved") : message || t("common.error"),
+            }),
       }))
     }
   }
@@ -389,6 +394,11 @@ export const makeSender = (io: SenderIo) => {
     const p = io.get().pending[clientId]
     if (!p || p.tried) return
     const key = placeKey(p)
+    if (p.files?.length) {
+      // Its files aren't let go of: the sheet has them again, with the words under them to change.
+      discardSend(clientId)
+      return io.set({ filesBack: { key, files: p.files, caption: p.body } })
+    }
     const { text, picks } = draftOfMessage({ body: p.body, stickers: p.stickers ?? [] })
     discardSend(clientId)
     const url = p.linkPreview === null ? firstLink(p.body) : null

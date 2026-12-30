@@ -1,4 +1,4 @@
-import { canIn, reactionKey, sameId, type Store } from "@nawah/client"
+import { canIn, reactionKey, sameId, shownReactions, type Store } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useValue } from "one/values"
@@ -101,10 +101,11 @@ export const Reactions = ({
     drawn.current = true
   }, [])
   const may = canIn(store, m.conversationId, "React")
-  if (m.reactions.length === 0) return null
+  const reactions = shownReactions(store, m)
+  if (reactions.length === 0) return null
   return (
     <div className={cn("flex flex-wrap gap-x-1.5", className, row)}>
-      {m.reactions.map((r) => {
+      {reactions.map((r) => {
         const picked = r.memberIds.some((id) => sameId(id, store.me?.person.id))
         return (
           <Reaction

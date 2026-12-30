@@ -9,7 +9,10 @@ import {
   growingMarkdown,
   groupMentionHandles,
   groupMentionNames,
+  covered,
+  isCovered,
   isFromBlocked,
+  shownReactions,
   isInternal,
   isMessagePinned,
   messageReceipt,
@@ -56,6 +59,7 @@ import { bubbleClass } from "./message/bubble.ts"
 import { BubbleWords, isLong } from "./message/BubbleWords.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
+import { CoveredMedia } from "./message/Covered.tsx"
 import { BlockedLine, NewConversationLine } from "./message/lines.tsx"
 import { LinkCard } from "./message/LinkCard.tsx"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
@@ -264,8 +268,9 @@ export const MessageRow = memo(
 )
 
 const Talking = (p: MessageRowProps) => {
-  const m = p.message
   const { store } = useSessionState()
+  const hidden = isCovered(store, p.message)
+  const m = hidden ? covered(p.message) : p.message
   const act = useMessageActions()
   const { server } = useAuth()
   const { narrow } = useShell()
@@ -401,7 +406,7 @@ const Talking = (p: MessageRowProps) => {
           ) : null}
           <BigSticker sticker={big} onOpen={() => act.openSticker(big)} />
           <span className="talk-pill flex rounded-pill px-2.5 py-0.5 text-ink-2">{meta}</span>
-          {m.reactions.length > 0 ? <div className="talk-pill rounded-bubble p-1">{reactions}</div> : null}
+          {shownReactions(store, m).length > 0 ? <div className="talk-pill rounded-bubble p-1">{reactions}</div> : null}
           {replies ? <div className="rounded-bubble bg-bubble px-3.25 pb-1.75">{replies}</div> : null}
         </div>
       )
@@ -427,7 +432,10 @@ const Talking = (p: MessageRowProps) => {
       >
         {above}
         {turn ? <TurnStatus m={m} store={store} /> : null}
-        {content ? <MessageContent m={m} content={content} act={act} mine={mine} /> : null}
+        {content && hidden && content._tag === "media" ? <CoveredMedia items={content.items} /> : null}
+        {content && !(hidden && content._tag === "media") ? (
+          <MessageContent m={m} content={content} act={act} mine={mine} />
+        ) : null}
         {turn ? (
           <TurnWords m={m} store={store} act={act} meta={meta} />
         ) : m.body === "" ? (

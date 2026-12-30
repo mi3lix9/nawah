@@ -1,6 +1,6 @@
 // The rows of a conversation or a Thread: its days, the "N new messages" line, the messages, then my sends on their way
 // and who is typing.
-import { pendingSummary } from "@nawah/client"
+import { pendingSummary, typingIn } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { useUi } from "../../app/ui.ts"
@@ -100,7 +100,7 @@ export const useTailRows = (
       ),
     })),
     ...(waits ? [waits] : []),
-    ...(store.typing[where] ? [{ key: "typing", node: <TypingLine where={where} /> }] : []),
+    ...(typingIn(store, where).length > 0 ? [{ key: "typing", node: <TypingLine where={where} /> }] : []),
   ]
 }
 
