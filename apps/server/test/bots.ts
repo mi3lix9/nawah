@@ -62,6 +62,8 @@ export const fakeConnector = (connectorId: ConnectorId, holds?: ReadonlyArray<st
       holds,
       startError: null as string | null,
       model: "claude-opus-5-5",
+      /** The provider its models are of, as T3 names it. */
+      instance: { id: "claudeAgent", name: "Claude" },
       /** The skills on this computer; one without files can't be read. */
       skills: [] as Array<BotSkill & { readonly files?: Record<string, string>; readonly leftOut?: Array<string> }>,
     }
@@ -86,9 +88,9 @@ export const fakeConnector = (connectorId: ConnectorId, holds?: ReadonlyArray<st
             error: null,
             models: [
               {
-                selection: { instanceId: "claudeAgent", model: config.model },
+                selection: { instanceId: config.instance.id, model: config.model },
                 label: "Claude Opus 5.5",
-                provider: "Claude",
+                provider: config.instance.name,
                 runtimeModes: ["approval-required", "auto", "full-access"],
               },
             ],

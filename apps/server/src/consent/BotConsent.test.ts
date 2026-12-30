@@ -5,16 +5,14 @@ import {
   type ConsentTarget,
   type GroupId,
   type Message,
-  type MessageId,
   type Person,
-  type TurnEvent,
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { as, botWorld, everything, fakeConnector, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
+import { botWorld, everything, turnStates, until, waitFor } from "../../test/bots.ts"
 import { done, item, outcome, summaryWorld, t3Of, tool } from "../../test/summaries.ts"
 import { benBot, teamWorld } from "../../test/teams.ts"
 import { flush, makeAdmin, makeTestApp, person, send } from "../../test/support.ts"
@@ -23,7 +21,6 @@ import { AutomationService } from "../automations/AutomationService.ts"
 import { Bot } from "../bots/Bot.ts"
 import { LEFT_OUT } from "../bots/prompt.ts"
 import { BotService } from "../bots/BotService.ts"
-import { syncBot } from "../connectors/online.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
@@ -267,12 +264,17 @@ it.layer(AskedApp, { timeout: 240_000 })("Bot consent", (it) => {
   it.effect("a provider of the owner's own has T3's name, asked of the computer", () =>
     Effect.gen(function* () {
       const w = yield* botWorld()
-      const { sql: db } = { sql: yield* sql }
-      yield* db`UPDATE bots SET model = '{"instanceId":"claudeAgent","model":"x"}'::jsonb WHERE id = ${w.bot.id}`
       const bots = yield* BotService
       const custom = yield* bots.update(w.owner.id, w.bot.id, { model: { instanceId: "work", model: "m" } })
       // This computer doesn't list it: its id, until it does.
       expect(custom.aiCompany).toEqual({ key: "custom:work", name: "work" })
+      w.fake.config.instance = { id: "work", name: "Work Gateway" }
+      yield* (yield* BotConsent).nameProviders(w.connectorId)
+      const [named] = yield* bots.list(w.owner.id)
+      expect(named!.bot.aiCompany).toEqual({ key: "custom:work gateway", name: "Work Gateway" })
+      // Known at once where the computer lists it.
+      const again = yield* bots.update(w.owner.id, w.bot.id, { model: { instanceId: "work", model: "n" } })
+      expect(again.aiCompany).toEqual(named!.bot.aiCompany)
     }),
   )
 
