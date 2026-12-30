@@ -426,15 +426,17 @@ it.layer(TestApp, { timeout: 120_000 })("receipts", (it) => {
       const cid = room!.conversationId
       for (let i = 0; i < 20; i++) yield* send(ann!.id, cid, `m${i}`)
       const deliveredSeqs = [7, 3, 20, 12, 1, 15, 9, 18, 5, 11]
+      // Numbers the rows as they are written; where they lie on disk (ctid) says nothing once there is a second page.
+      yield* sql`ALTER TABLE receipt_log ADD COLUMN IF NOT EXISTS written bigserial`
       yield* Effect.forEach(deliveredSeqs, (s) => conversations.advance(ben!.id, cid, { deliveredSeq: s }), {
         concurrency: "unbounded",
         discard: true,
       })
       expect((yield* marksOf(ann!.id, cid)).get(ben!.id)).toEqual([20, 0])
-      // Rows of an append-only table come back in insert order: each one is a real step forward.
+      // Each row is a real step forward.
       const log = yield* sql<{ seq: number }>`
         SELECT seq FROM receipt_log WHERE conversation_id = ${cid} AND member_id = ${ben!.id} AND kind = 'delivered'
-        ORDER BY ctid`
+        ORDER BY written`
       const seqs = log.map((r) => r.seq)
       expect(seqs.at(-1)).toBe(20)
       expect(seqs).toEqual([...seqs].sort((a, b) => a - b))
