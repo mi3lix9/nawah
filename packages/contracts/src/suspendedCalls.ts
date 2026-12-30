@@ -13,6 +13,10 @@ export const READING: ReadonlySet<string> = new Set([
   "me.sessions",
   "me.revokeSession",
   "me.revokeOtherSessions",
+  // Deleting the account asks for a new owner of what is theirs.
+  "me.deletionPlan",
+  "groups.transferOwnership",
+  "channels.transferOwnership",
   "accounts.photo",
   "people.search",
   "people.previewInvite",

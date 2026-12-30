@@ -241,6 +241,9 @@ export class Decisions extends Context.Service<
         if (subjectId === null || !subjectId.startsWith("p_")) return yield* new Forbidden(known("report-wrong-action"))
         if (subjectId === owner) return yield* new Forbidden(known("report-owner-safe"))
         if (subjectId === me) return yield* new Forbidden(known("report-self"))
+        // Held, so that their account can't go in between.
+        const there = yield* sql`SELECT 1 FROM people WHERE id = ${subjectId} FOR KEY SHARE`.pipe(Effect.orDie)
+        if (there.length === 0) return yield* new Forbidden(known("report-gone"))
         return asPerson(subjectId)
       })
 

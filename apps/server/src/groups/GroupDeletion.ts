@@ -20,7 +20,7 @@ import { memberPersons } from "./membership.ts"
 import { ownerParked, putAway, unpark } from "./parking.ts"
 
 /** Who has to hear of it beyond the live events: `settleBots` stops the Bots' turns, StickerService tells the people. */
-interface Moved {
+export interface Moved {
   readonly people: ReadonlyArray<PersonId>
   readonly bots: ReadonlyArray<BotId>
 }

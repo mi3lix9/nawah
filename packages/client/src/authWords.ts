@@ -43,7 +43,12 @@ const KNOWN: Readonly<Record<string, readonly [Key, AuthCode?]>> = {
   "This server's Terms changed. Read them again, then agree.": ["auth.err.policiesChanged", "policies-changed"],
   "Invalid sign-up details": ["auth.err.details"],
   "This email can't be used to sign up here.": ["auth.err.emailRefused"],
+  "Enter your password.": ["auth.err.passwordEmpty"],
+  "Too many tries. Wait a few minutes, then try again.": ["auth.err.tooManyTries"],
+  "Choose a new owner for your Groups and Channels first": ["auth.err.needsOwner", "needs-owner"],
   [FAILURES["against-rules"]]: ["auth.err.againstRules"],
+  [FAILURES["appeal-over"]]: ["auth.err.appealOver"],
+  "Write why the decision is wrong.": ["auth.err.appealEmpty"],
   "Missing session": ["fail.session"],
   "Invalid or expired session": ["fail.session"],
 }

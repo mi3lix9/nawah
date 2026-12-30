@@ -3,6 +3,7 @@ import {
   BannedAppeal,
   DisplayName,
   Email,
+  FAILURES,
   EmailCodeRequest,
   Handle,
   normalizeHandle,
@@ -25,7 +26,7 @@ import { AuthService, normalEmail, type Refused } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
 
 /** `field` names the sign-up field at fault, so a client can show the words under it. */
-const fail = (status: number, error: string, message: string, field?: string) =>
+export const fail = (status: number, error: string, message: string, field?: string) =>
   HttpServerResponse.jsonUnsafe({ error, message, ...(field ? { field } : {}) }, { status })
 
 const refused = (e: Refused) =>
@@ -77,7 +78,7 @@ const badSignUpField = (body: unknown) => {
   return { field: undefined, message: "Invalid sign-up details" }
 }
 
-const bearer = Effect.gen(function* () {
+export const bearer = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
   const match = /^Bearer (.+)$/.exec(request.headers["authorization"] ?? "")
   return match?.[1] ?? null
@@ -186,7 +187,7 @@ const appeal = Effect.gen(function* () {
   Effect.catchTags({
     Unauthenticated: () => Effect.succeed(fail(401, "Unauthenticated", "Wrong email or password")),
     Forbidden: (e) => Effect.succeed(fail(403, "Forbidden", e.message)),
-    NotFound: () => Effect.succeed(fail(404, "NotFound", "This can't be appealed any more")),
+    NotFound: () => Effect.succeed(fail(404, "NotFound", FAILURES["appeal-over"])),
   }),
 )
 

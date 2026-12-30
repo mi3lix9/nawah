@@ -91,7 +91,7 @@ export class Admission extends Context.Service<
         const ban = yield* banOf(personId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         if (ban)
           return yield* new Refused({
-            message: `Your account is banned from this server. ${ban.reason ?? "It broke the server's rules."}`,
+            message: `Your account is banned from this server.${ban.reason === null ? "" : ` ${ban.reason}`}`,
             ban,
           })
       })

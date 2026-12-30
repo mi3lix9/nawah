@@ -154,6 +154,11 @@ export const ServerInfo = Schema.Struct({
   policiesVersion: orNull,
   /** People can report, block and delete their account here, and it says who runs it. */
   safety: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * People can delete their account here (specs/account-deletion/SPEC.md); false from older servers. Apart
+   * from `safety`, which is false for other reasons too: the app hides the way there by this one.
+   */
+  accountDeletion: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type ServerInfo = typeof ServerInfo.Type
 
@@ -169,4 +174,22 @@ export const UNKNOWN_SERVER: ServerInfo = {
   termsUrl: null,
   policiesVersion: null,
   safety: false,
+  accountDeletion: false,
 }
+
+/** A Group or Channel that the person who wants to delete their account owns. */
+export const OwnedPlace = Schema.Struct({
+  kind: Schema.Literals(["group", "channel"]),
+  id: Schema.String,
+  name: Schema.String,
+})
+export type OwnedPlace = typeof OwnedPlace.Type
+
+/** `me.deletionPlan`: what stands between me and deleting my account. */
+export const DeletionPlan = Schema.Struct({
+  /** Each needs a new owner first (`groups.transferOwnership`, `channels.transferOwnership`). */
+  handOver: Schema.Array(OwnedPlace),
+  /** Nobody else is in these: they are deleted with the account. */
+  goes: Schema.Array(OwnedPlace),
+})
+export type DeletionPlan = typeof DeletionPlan.Type

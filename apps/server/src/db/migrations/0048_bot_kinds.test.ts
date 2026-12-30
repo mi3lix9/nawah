@@ -33,6 +33,8 @@ it.effect(
         const sql = yield* SqlClient.SqlClient
         // The rows this test needs, without the tables behind their foreign keys.
         yield* sql`SET session_replication_role = replica`
+        // The owner's account is there: a later migration makes the foreign key to it anew.
+        yield* sql`INSERT INTO accounts (id, kind, handle, display_name) VALUES ('p_1', 'person', 'ann', 'Ann')`
         const bot = (id: string, chatAccess = "owner", guestAccess = "off") =>
           sql`INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, runtime_mode,
                                 use_access, chat_access, guest_access, notes, created_at)

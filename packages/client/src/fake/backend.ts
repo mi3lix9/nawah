@@ -112,6 +112,7 @@ export const fakeHandlers = (db: FakeDb) => {
         run(() => {
           db.sessions = db.sessions.filter((s) => s.current)
         }),
+      "me.deletionPlan": () => run(() => db.deletionPlan()),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
@@ -294,6 +295,8 @@ export const fakeHandlers = (db: FakeDb) => {
       "channels.subscribers": ({ channelId, before, limit }) =>
         run(() => db.channels.subscribers(channelId, before, limit)),
       "channels.setRole": ({ channelId, memberId, role }) => run(() => db.channels.setRole(channelId, memberId, role)),
+      "channels.transferOwnership": ({ channelId, personId }) =>
+        run(() => db.channels.transferOwnership(channelId, personId)),
       "channels.addBot": ({ channelId, botId }) => run(() => db.channels.addBot(channelId, botId)),
       "channels.remove": ({ channelId, memberId }) => run(() => db.channels.remove(channelId, memberId)),
       "channels.link": (input) => run(() => db.channels.link(input)),
@@ -754,6 +757,16 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         signOut: Effect.sync(() => {
           signedIn = false
         }),
+        deleteAccount: ({ password, email }) =>
+          Effect.suspend(() => {
+            if (db.options.down || !db.trouble.online) return silent
+            if (/^wrong/i.test(password) || (email !== undefined && !known(email)))
+              return refuse("Wrong email or password", undefined, 401)
+            if (email === undefined && db.deletionPlan().handOver.length > 0)
+              return refuse("Choose a new owner for your Groups and Channels first", undefined, 409)
+            signedIn = false
+            return Effect.void
+          }),
         call: db.trouble.through(guardSummaries(summariesOn, db.reports.guard(client as unknown as Call))),
         upload: (file, meta, onProgress) =>
           slowly(db.trouble, onProgress).pipe(

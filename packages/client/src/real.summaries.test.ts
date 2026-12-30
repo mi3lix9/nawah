@@ -138,7 +138,7 @@ describe("layerReal: summaries", () => {
         assert.deepStrictEqual(got, { live: ["Connected", "Event"], summaries: [], ended: true })
         assert.strictEqual((yield* Effect.flip(client.call("summaries.nowLines", {})))._tag, "ServerOutdated")
         assert.deepStrictEqual(
-          s.asked.filter((tag) => tag !== "stickers.changes"),
+          s.asked.filter((tag) => tag !== "stickers.changes" && tag !== "reports.changes"),
           ["events.subscribe"],
         )
       }).pipe(Effect.scoped),

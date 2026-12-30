@@ -1,10 +1,10 @@
 // `/privacy`, `/terms`, `/rules`, `/child-safety`, `/support`: a page of their own for whoever isn't signed in, a page of
 // the app for whoever is, and a sheet over a page that must keep what was typed.
-import { POLICY_PAGES, type PolicyPage } from "@nawah/contracts"
+import { POLICY_PAGES, type PolicyLang, type PolicyPage } from "@nawah/contracts"
 import { dirOf } from "@nawah/ui/i18n"
 import { useActiveParams } from "one"
-import { useState } from "react"
-import { homeHref, navigate, policyHref, replace } from "../../app/nav.ts"
+import { type ReactNode, useState } from "react"
+import { deleteAccountHref, homeHref, navigate, policyHref, replace } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { IconButton, type IconName, Row, RowGroup, Section, Sheet } from "../../ui/index.ts"
@@ -26,22 +26,36 @@ const go = (path: string) => void navigate(path)
 /** The address may name a language: `/privacy?lang=ar`. */
 const useNamedLang = () => usePolicyLang(useActiveParams<{ lang?: string }>().lang)
 
-const Others = ({ page }: { page: PolicyPage }) => (
-  <Section title={t("pol.others")}>
-    <RowGroup>
-      {POLICY_PAGES.filter((p) => p !== page).map((p) => (
-        <Row key={p} icon={POLICY_ICONS[p]} label={t(`pol.${p}`)} href={policyHref(p)} />
-      ))}
-    </RowGroup>
-  </Section>
-)
-
-/** Signed out: alone on the page. */
-export const PublicPolicy = ({ page }: { page: PolicyPage }) => {
+/** The other pages of this server; `page` null: from `/delete-account`, which is one of them. */
+export const Others = ({ page }: { page: PolicyPage | null }) => {
   const { info } = useAuth()
-  const { lang, other } = useNamedLang()
-  const policy = usePolicy(page, lang)
-  const there = typeof policy.doc === "object"
+  return (
+    <Section title={t("pol.others")}>
+      <RowGroup>
+        {POLICY_PAGES.filter((p) => p !== page).map((p) => (
+          <Row key={p} icon={POLICY_ICONS[p]} label={t(`pol.${p}`)} href={policyHref(p)} />
+        ))}
+        {page !== null && info.accountDeletion ? (
+          <Row icon="trash" label={t("del.title")} href={deleteAccountHref} />
+        ) : null}
+      </RowGroup>
+    </Section>
+  )
+}
+
+/** A page of the server's for anyone, alone on the screen. `lang`: when it isn't the app's own. */
+export const PublicPage = ({
+  title,
+  lang,
+  end,
+  children,
+}: {
+  title: string
+  lang?: PolicyLang | undefined
+  end: ReactNode
+  children: ReactNode
+}) => {
+  const { info } = useAuth()
   return (
     <StartGround card={false} pane>
       <div
@@ -52,18 +66,34 @@ export const PublicPolicy = ({ page }: { page: PolicyPage }) => {
           <IconButton label={t("start.toStart")} icon="back" onClick={() => void replace(homeHref)} />
           <ServerMark info={info} />
           <span className="flex-1" />
-          {there ? <LangButton other={other} /> : null}
+          {end}
         </header>
         <h1
           className="m-0 text-page leading-tight font-bold wrap-anywhere"
-          {...(there ? { lang, dir: dirOf(lang) } : {})}
+          {...(lang === undefined ? {} : { lang, dir: dirOf(lang) })}
         >
-          {typeof policy.doc === "object" ? policy.doc.title : t(`pol.${page}`)}
+          {title}
         </h1>
-        <PolicyBody {...policy} onPage={open} onPath={go} />
-        {there ? <Others page={page} /> : null}
+        {children}
       </div>
     </StartGround>
+  )
+}
+
+/** Signed out: alone on the page. */
+export const PublicPolicy = ({ page }: { page: PolicyPage }) => {
+  const { lang, other } = useNamedLang()
+  const policy = usePolicy(page, lang)
+  const there = typeof policy.doc === "object"
+  return (
+    <PublicPage
+      title={typeof policy.doc === "object" ? policy.doc.title : t(`pol.${page}`)}
+      lang={there ? lang : undefined}
+      end={there ? <LangButton other={other} /> : null}
+    >
+      <PolicyBody {...policy} onPage={open} onPath={go} />
+      {there ? <Others page={page} /> : null}
+    </PublicPage>
   )
 }
 

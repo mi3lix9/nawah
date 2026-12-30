@@ -172,9 +172,9 @@ it.layer(Server, { timeout: 120_000 })("suspended", (it) => {
 
         yield* send(ben.id, rooms[0]!.conversationId, `@${w.bot.handle} hello`)
         yield* waitFor(
-        sql`SELECT 1 FROM bot_turns WHERE bot_id = ${w.bot.id} AND t3_thread_id IS NOT NULL`,
-        (r) => r.length === 1,
-      )
+          sql`SELECT 1 FROM bot_turns WHERE bot_id = ${w.bot.id} AND t3_thread_id IS NOT NULL`,
+          (r) => r.length === 1,
+        )
         const [turn] = yield* sql<{ t3: string }>`SELECT t3_thread_id AS t3 FROM bot_turns WHERE bot_id = ${w.bot.id}`
         expect((yield* findBotThread(w.connectorId, turn!.t3))?.botId).toBe(w.bot.id)
 

@@ -50,7 +50,9 @@ export const pageShown = (page: SettingsPage, store: Store) => {
         ? isWorkspace(store) && store.myServer.admin && rules.createGroups !== "off"
         : page === "server-settings" || page === "server-words"
           ? store.myServer.owner
-          : true
+          : page === "delete-account"
+            ? store.server.accountDeletion
+            : true
 }
 
 type Item = readonly [page: SettingsPage, icon: IconName, label: AllKey, value?: ReactNode, sub?: string]
@@ -107,6 +109,7 @@ const useSections = (): ReadonlyArray<readonly [title: AllKey, items: ReadonlyAr
         ["privacy", "eye", "set.privacy"],
         ["blocked", "ban", "blocked.title", count(store.blocked.length)],
         ["devices", "laptop", "set.devices"],
+        ["account", "user", "set.account"],
       ],
     ],
     ["set.bots", [["bots", "bot", "set.botsTitle", count(store.bots.length)]]],

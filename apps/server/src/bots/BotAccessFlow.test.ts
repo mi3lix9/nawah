@@ -445,6 +445,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       const owner = yield* as(w.owner.id)
 
       // 120 grants: 100 in the first page, the rest after the last row's cursor.
+      yield* db`
+        WITH a AS (INSERT INTO accounts (id, kind, handle, display_name)
+          SELECT 'p_g' || lpad(i::text, 4, '0'), 'person', 'granted_' || i, 'Granted' FROM generate_series(1, 120) AS i)
+        INSERT INTO people (id, email, password_hash, created_at)
+        SELECT 'p_g' || lpad(i::text, 4, '0'), i || '@granted.test', 'x', 1 FROM generate_series(1, 120) AS i`
       yield* db`INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)
         SELECT ${w.bot.id}, 'person', 'p_g' || lpad(i::text, 4, '0'), 'user', ${w.owner.id}, i FROM generate_series(1, 120) AS i`
       const first = yield* owner["bots.grants"]({ botId: w.bot.id })

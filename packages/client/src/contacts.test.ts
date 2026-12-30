@@ -62,6 +62,7 @@ const newcomer = (db: FakeDb, key: string): Person => {
     photoUpdatedAt: null,
     createdAt: T0 - DAY,
     contact: null,
+    deleted: false,
   }
   db.people.set(person.id, person)
   db.status.set(person.id, {

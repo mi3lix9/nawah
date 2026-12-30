@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { makeTestApp, send, signedUp } from "../../test/support.ts"
+import { AccountDeletion } from "../accounts/AccountDeletion.ts"
 import { Admission } from "../auth/Admission.ts"
 import { AuthService } from "../auth/AuthService.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
@@ -15,7 +16,6 @@ import { FIRST, sweepMedia } from "../media/MediaSweeper.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { Decisions } from "./Decisions.ts"
-import { forgetReportsOf } from "./forget.ts"
 import { purgeReports, remindOfReports, REMIND_MS } from "./ReportKeeper.ts"
 import { ReportService } from "./ReportService.ts"
 import {
@@ -221,26 +221,57 @@ it.layer(App, { timeout: 240_000 })("what is kept, and for how long", (it) => {
     }),
   )
 
-  it.effect("deleting an account: the reporter's name goes, the evidence stays while open, the hash while banned", () =>
+  it.effect("a deleted account: the reporter's name goes; suspended or banned, the mailbox stays shut", () =>
     Effect.gen(function* () {
-      const [owner, ann, ben] = (yield* world("ann", "ben")) as [Person, Person, Person]
+      const [owner, ann, ben, cat] = (yield* world("ann", "ben", "cat")) as [Person, Person, Person, Person]
       const sql = yield* sqlOf
       const reports = yield* ReportService
-      const erase = (p: Person) =>
-        sql.withTransaction(Effect.andThen(forgetReportsOf(p.id), sql`DELETE FROM accounts WHERE id = ${p.id}`))
-      yield* report(ann, { kind: "person", id: ben.id }, "harassment")
-      const id = yield* caseOf({ kind: "person", id: ben.id })
-      yield* erase(ann)
-      expect((yield* reports.get(owner.id, id)).entries).toMatchObject([{ reporter: null, reason: "harassment" }])
-      yield* (yield* Decisions).sanction(owner.id, ben.id, "suspend", 7, "Enough")
-      yield* erase(ben)
-      const detail = yield* reports.get(owner.id, id)
-      expect(detail.versions[0]).toMatchObject({ name: "ben" })
-      expect(detail.case.subject).toBeNull()
-      const held = yield* sql<{ until: number | null }>`SELECT until FROM banned_emails`
-      expect(held).toHaveLength(1)
-      expect(held[0]!.until).not.toBeNull()
+      const decisions = yield* Decisions
+      const deletion = yield* AccountDeletion
+      const c = yield* chat(ann, ben)
+      yield* send(ann.id, c.id, "ann said this")
+      const bad = yield* send(ben.id, c.id, "bad")
+      yield* report(ann, msg(bad), "harassment")
+      const id = yield* caseOf(msg(bad))
+      expect((yield* reports.get(owner.id, id)).earlier.map((e) => e.words)).toEqual(["ann said this"])
+      yield* deletion.deleteMine(ann.id, "correct horse")
+      const left = yield* reports.get(owner.id, id)
+      expect([left.entries, left.earlier]).toMatchObject([[{ reporter: null, reason: "harassment" }], []])
+
+      const emailOf = (p: Person) =>
+        Effect.map(sql<{ email: string }>`SELECT email FROM people WHERE id = ${p.id}`, (r) => r[0]!.email)
+      const signUp = (email: string) =>
+        Effect.flatMap(Admission, (a) => a.signUp({ email, password: "correct horse", displayName: "Again" }))
+      const [bens, cats] = [yield* emailOf(ben), yield* emailOf(cat)]
+      // Cat owns a Group with somebody in it: signed out for good, nobody asks for a new owner.
+      const groups = yield* GroupService
+      const { group } = yield* groups.create(cat.id, "Cat's", "general", [])
+      const invite = yield* groups.createInvite(cat.id, group.id, 3_600_000, null)
+      yield* groups.join(ben.id, invite.code)
+      const { channel } = yield* channelOf(cat)
+      yield* decisions.sanction(owner.id, cat.id, "ban", null, "Scams")
+      yield* deletion.deleteByEmail(cats, "correct horse", "1.2.3.4")
+      yield* deletion.eraseAll
+      expect(yield* sql`SELECT owner_id FROM groups WHERE id = ${group.id}`).toEqual([{ ownerId: ben.id }])
+      expect(yield* sql`SELECT 1 FROM channels WHERE id = ${channel.id}`).toEqual([])
+      expect(yield* sql`SELECT 1 FROM parked_channels`).toEqual([])
+      expect(yield* Effect.flip(signUp(cats))).toMatchObject({ _tag: "Refused", field: "email" })
+
+      yield* groups.leave(ben.id, group.id).pipe(Effect.ignore)
+      yield* sql`UPDATE groups SET owner_id = ${owner.id} WHERE id = ${group.id}`
+      yield* decisions.sanction(owner.id, ben.id, "suspend", 7, "Enough")
+      yield* deletion.deleteMine(ben.id, "correct horse")
+      expect(yield* Effect.flip(signUp(bens.replace("@", "+new@")))).toMatchObject({ _tag: "Refused", field: "email" })
+      // The report about him was open: it stays whole, until somebody answers it.
+      yield* purgeReports()
+      expect((yield* reports.get(owner.id, id)).versions).toMatchObject([{ words: "bad", by: { name: "ben" } }])
+      expect(yield* Effect.flip(decide(owner, id, "ban"))).toMatchObject(refusal("report-gone"))
       yield* decide(owner, id, "dismiss")
+      yield* purgeReports()
+      expect(yield* sql`SELECT 1 FROM report_cases WHERE id = ${id}`).toEqual([])
+      // Only that long.
+      yield* sql`UPDATE banned_emails SET until = 0 WHERE until IS NOT NULL`
+      yield* signUp(bens)
     }),
   )
 

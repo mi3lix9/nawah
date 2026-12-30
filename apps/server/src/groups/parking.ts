@@ -60,7 +60,7 @@ export const forgetParked = (sql: Sql, groupId: GroupId, personId: PersonId) => 
 export const unpark = Effect.fnUntraced(function* (sql: Sql, workspace: Workspace["Service"], groupId: GroupId) {
   const rows = (table: "group_members" | "group_member_roles" | "participants") => sql`
     SELECT r.* FROM parked_rows x CROSS JOIN LATERAL jsonb_populate_record(NULL::${sql(table)}, x.data) r
-      JOIN accounts a ON a.id = r.member_id LEFT JOIN bots b ON b.id = r.member_id
+      JOIN accounts a ON a.id = r.member_id AND a.deleted_at IS NULL LEFT JOIN bots b ON b.id = r.member_id
     WHERE x.deleted_group_id = ${groupId} AND x.source = ${table}
       AND (b.id IS NOT NULL OR ${workspace.isMember(sql`r.member_id`)})
       AND (b.id IS NULL OR b.kind = 'everywhere' OR (b.kind = 'group' AND b.home_group_id = ${groupId}))`

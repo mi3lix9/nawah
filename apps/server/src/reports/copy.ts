@@ -216,7 +216,7 @@ export const copyOf = Effect.fn("reports.copyOf")(
       case "bot": {
         const [a] = yield* sql<{ name: string; handle: string; photo: boolean; websiteUrl: string | null }>`
           SELECT a.display_name AS name, a.handle, a.photo_updated_at IS NOT NULL AS photo, b.website_url
-          FROM accounts a LEFT JOIN bots b ON b.id = a.id WHERE a.id = ${id} AND a.kind = ${kind}`
+          FROM accounts a LEFT JOIN bots b ON b.id = a.id WHERE a.id = ${id} AND a.kind = ${kind} AND a.deleted_at IS NULL`
         if (!a) return yield* gone(target)
         const photo = yield* photoOr((yield* AccountPhotos).photo(me, asMember(id)))
         return {

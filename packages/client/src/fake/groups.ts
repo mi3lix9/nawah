@@ -56,6 +56,7 @@ export const seedBigGroup = (db: FakeDb, people = 1248) => {
       photoUpdatedAt: null,
       createdAt: now - 70 * DAY,
       contact: null,
+      deleted: false,
     })
     db.status.set(id, {
       personId: id,

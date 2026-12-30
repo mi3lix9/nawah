@@ -44,6 +44,7 @@ export const lastSeenWords = (seen: LastSeen, now: number): string => {
 
 /** A person's line under their name: Online, Away, Do not disturb, or when they were last seen (Offline if unknown). */
 export const statusWords = (store: Store, p: PersonWithStatus, now: number): string => {
+  if (p.person.deleted) return tClient("who.deletedText")
   const presence = presenceOf(store, p)
   if (presence !== "offline") return presenceWords(presence)
   const seen = lastSeenOf(store, p)

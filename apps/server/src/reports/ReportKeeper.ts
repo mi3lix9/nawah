@@ -29,7 +29,8 @@ export const remindOfReports = Effect.fn("remindOfReports")(function* () {
 
 /**
  * Closed reports go after REPORTS_KEPT_MS, with their copies and files, and what a decision closed goes for good then.
- * Not one the owner keeps, nor one whose appeal waits. Returns how many went.
+ * Not one the owner keeps, nor one whose appeal waits. One about somebody whose account is gone goes once it is closed: it
+ * was all that was left of them. Returns how many went.
  */
 export const purgeReports = Effect.fn("purgeReports")(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -37,7 +38,11 @@ export const purgeReports = Effect.fn("purgeReports")(function* () {
   const t = yield* now
   const due = yield* sql<{ id: string }>`
     SELECT rc.id FROM report_cases rc
-    WHERE rc.closed_at <= ${t - REPORTS_KEPT_MS} AND NOT rc.keep AND NOT ${appealWaits(sql)} ORDER BY rc.closed_at LIMIT 500`
+    WHERE NOT rc.keep AND (
+      (rc.closed_at <= ${t - REPORTS_KEPT_MS} AND NOT ${appealWaits(sql)})
+      OR (rc.closed_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM accounts a WHERE a.id = rc.subject_id AND a.deleted_at IS NOT NULL)))
+    ORDER BY rc.closed_at LIMIT 500`
   let gone = 0
   for (const { id } of due) {
     const done = yield* sql

@@ -28,6 +28,8 @@ describe("reports and servers or apps from before them", () => {
 
   it("a suspended person's refusal is one an older app can show", () => {
     const wire = { _tag: "Forbidden", ...known("suspended") }
-    assert.deepInclude(Schema.decodeUnknownSync(ApiError)(wire), wire)
+    const read = Schema.decodeUnknownSync(ApiError)(wire)
+    assert.strictEqual(read._tag, "Forbidden")
+    assert.deepStrictEqual(Schema.encodeSync(ApiError)(read), wire as never)
   })
 })

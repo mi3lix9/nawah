@@ -2,6 +2,7 @@ import { Digest } from "effect/crypto"
 import { Effect, Layer } from "effect"
 import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
+import { AccountDeletion, AccountEraser } from "./accounts/AccountDeletion.ts"
 import { ChannelService } from "./channels/ChannelService.ts"
 import { Admission } from "./auth/Admission.ts"
 import { AuthService } from "./auth/AuthService.ts"
@@ -299,6 +300,8 @@ export const makeAppLayer = <E, R>(
     ReadingScheduler,
     SummaryThreadSweeper,
     PushWorker,
+    // Stops Bots, so it needs `Sharding` too.
+    AccountEraser.pipe(Layer.provideMerge(AccountDeletion.layer)),
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
     Decisions.layer,

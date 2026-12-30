@@ -7,7 +7,7 @@ export const SAFETY = {
   reports: true,
   blocking: true,
   /** People can delete their own account, in the app and on the web. */
-  accountDeletion: false,
+  accountDeletion: true,
 }
 export type Safety = typeof SAFETY
 

@@ -45,7 +45,7 @@ ${when(f.stories, "| Stories, who viewed them and their reactions | To show them
 | A notification address from Google, Apple or your browser | To send notifications | Only if you turn them on |
 | IP address | To limit abuse. Kept in memory for up to about an hour, not in our database.${when(f.logDays, ` Our hosting company may log it for up to ${days(f.logDays ?? 0)}.`)} | Yes |
 | When you agreed to our Terms, and to which version | To show that you did | Yes |
-| Reports you send or that are about you | Safety | When a report is made |
+| Reports you send or that are about you, with a copy of what was reported and up to 5 messages before it | Safety. Only the people who run this server read them; a Group's moderators see what was reported in their Group, not who reported it | When a report is made |
 
 An "anonymous" poll hides who voted from other people. Our server still stores the vote so nobody votes twice.
 
@@ -108,7 +108,8 @@ ${when(f.stories, "| Stories | Hidden after they expire; erased, with the list o
 | Sign-in sessions | ${days(f.sessionDays)} |
 | Exact read times | 48 hours |
 ${when(f.emailService, "| Email codes | They work for 10 minutes; erased within a day |")}
-| Reports | 90 days after they are closed, or longer if the law requires |
+| Reports, with the copy of what was reported, also when you delete the original | 90 days after they are closed, or longer if the law requires |
+| Decisions about you: what, why and when | As long as you have an account |
 ${when(f.backupDays, `| Backups | Up to ${days(f.backupDays ?? 0)} |`)}
 
 ## # Deleting your account
@@ -117,7 +118,7 @@ In the app: Settings → Account → Delete my account. Without the app: the [De
 
 You are signed out everywhere at once. Your profile, messages, files, Stories and Bots are erased, normally within 24 hours and always within 30 days.${when(f.backupDays, ` Backups expire after ${days(f.backupDays ?? 0)}.`)}
 
-What stays: replies written by others, copies people saved or forwarded (without your name),${when(f.channels, " posts of a Channel you handed to someone else (without your name),")} and, only if you were suspended, a scrambled form of your email so that a ban still holds. Text already sent to a Bot's owner or AI company is out of our reach.
+What stays: replies written by others, copies people saved or forwarded (without your name),${when(f.channels, " your posts in a Channel that goes on (without your name),")} stickers you made where someone already sent them, an open report about you until it is closed, and, only if you are suspended or banned, a scrambled form of your email so that it still holds. Text already sent to a Bot's owner or AI company is out of our reach.
 
 This works on each server separately.
 
@@ -190,7 +191,7 @@ You are responsible for the people and content on it and for following the law t
 
 ## # Reports, decisions and appeals
 
-You can report anything in the app. We look at reports about our server within 24 hours. If we remove your content or suspend you, we tell you why, unless the law forbids it. You can appeal once within 30 days, in the app or at ${f.contactLink}. We answer within 14 days, and a person decides.
+You can report anything in the app. We look at reports about our server within 24 hours. If we remove your content or suspend you, we tell you why, unless the law forbids it or it could put someone in danger. You can appeal once within 30 days, in the app or at ${f.contactLink}. We answer within 14 days, and a person decides.
 
 ## # Copyright
 
@@ -283,7 +284,7 @@ We, the people who run this server, read the reports and look at each one within
 
 We look at how serious it is and whether it happened before: remove the content, suspend, or ban for good. Child abuse, terrorism, trafficking and real threats mean a permanent ban at once, and we report them to the authorities where the law requires.
 
-We tell you what we removed and why. You can appeal once within 30 days; see the [Terms](/terms).
+We tell you what we removed and why, unless that could put someone in danger. You can appeal once within 30 days; see the [Terms](/terms).
 
 Contact: ${f.contactLink}
 `
@@ -301,7 +302,7 @@ In the app, choose Report → "A child is in danger or abused" on any message, p
 
 ## What we do on our server
 
-The item is hidden as soon as it is reported. We look at it within 24 hours. If the report is right, we remove the content, ban the account for good, keep what the law requires as evidence, and report it ${f.authority === null ? "to the authorities" : `to ${f.authority} and other authorities`} as the law requires.
+A message, post, Story or sticker is hidden as soon as it is reported. A person, Group, Channel or Bot goes to the top of our list. We look at it within 24 hours. If the report is right, we remove the content, ban the account for good, keep what the law requires as evidence, and report it ${f.authority === null ? "to the authorities" : `to ${f.authority} and other authorities`} as the law requires.
 
 ${when(
   f.publisher,

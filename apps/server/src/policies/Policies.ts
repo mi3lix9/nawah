@@ -5,7 +5,10 @@ import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { now } from "../util.ts"
 import { isSafe, SAFETY } from "./safety.ts"
 
-type About = Pick<ServerInfo, "operator" | "contact" | "privacyUrl" | "termsUrl" | "policiesVersion" | "safety">
+type About = Pick<
+  ServerInfo,
+  "operator" | "contact" | "privacyUrl" | "termsUrl" | "policiesVersion" | "safety" | "accountDeletion"
+>
 
 /**
  * Who runs this server and what people agree to (specs/policies/SPEC.md). Without an operator the server has no policies:
@@ -36,7 +39,15 @@ export class Policies extends Context.Service<
       const version = policies?.version ?? null
       const about: About =
         policies === null
-          ? { operator: null, contact: null, privacyUrl: null, termsUrl: null, policiesVersion: null, safety: false }
+          ? {
+              operator: null,
+              contact: null,
+              privacyUrl: null,
+              termsUrl: null,
+              policiesVersion: null,
+              safety: false,
+              accountDeletion: SAFETY.accountDeletion,
+            }
           : {
               operator: policies.facts.operator,
               contact: policies.facts.contact,
@@ -44,6 +55,7 @@ export class Policies extends Context.Service<
               termsUrl: policies.facts.termsUrl ?? `${policies.facts.site}/terms`,
               policiesVersion: version,
               safety: isSafe(SAFETY),
+              accountDeletion: SAFETY.accountDeletion,
             }
 
       /** Who is known to have agreed, so that a message costs no query. The version can't change while the server runs. */

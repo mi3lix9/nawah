@@ -151,6 +151,12 @@ export class ChannelService extends Context.Service<
       memberId: MemberId,
       role: "admin" | "subscriber",
     ): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** The owner only, to a person who subscribes; the old owner becomes a subscriber. Works while the server has Channels off. */
+    transferOwnership(
+      me: PersonId,
+      channelId: ChannelId,
+      personId: PersonId,
+    ): Effect.Effect<ChannelRow, NotFound | Forbidden | Invalid>
     addBot(
       me: PersonId,
       channelId: ChannelId,
@@ -862,6 +868,36 @@ export class ChannelService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
+      const transferOwnership = Effect.fn("ChannelService.transferOwnership")(function* (
+        me: PersonId,
+        channelId: ChannelId,
+        personId: PersonId,
+      ) {
+        yield* requireAdmin(me, channelId, true).pipe(Effect.catchTag("SqlError", Effect.die))
+        if (personId === me) return yield* new Invalid({ message: "You already own this Channel" })
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`SELECT 1 FROM channels WHERE id = ${channelId} FOR UPDATE`
+              // Held: whoever is deleting their account right now can't get it.
+              const target = yield* sql`
+                SELECT 1 FROM people JOIN channel_members cm ON cm.member_id = people.id AND cm.channel_id = ${channelId}
+                WHERE people.id = ${personId} FOR KEY SHARE OF people`
+              if (target.length === 0) return yield* new NotFound({ what: "subscriber", id: personId })
+              // One owner at a time (`channel_members_one_owner`): first the old one steps down.
+              const was = yield* sql`
+                UPDATE channel_members SET role = 'subscriber'
+                WHERE channel_id = ${channelId} AND member_id = ${me} AND role = 'owner' RETURNING member_id`
+              if (was.length === 0) return yield* new Forbidden({ message: "Only the channel's owner can do this" })
+              yield* sql`
+                UPDATE channel_members SET role = 'owner' WHERE channel_id = ${channelId} AND member_id = ${personId}`
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+        yield* push([me, personId], channelId).pipe(Effect.orDie)
+        return yield* rowFor(me, channelId).pipe(Effect.catchTag("SqlError", Effect.die))
+      })
+
       const addBot = Effect.fn("ChannelService.addBot")(
         function* (me: PersonId, channelId: ChannelId, botId: BotId) {
           yield* channelsOn
@@ -1179,6 +1215,7 @@ export class ChannelService extends Context.Service<
         resetInvite,
         subscribers,
         setRole,
+        transferOwnership,
         addBot,
         remove,
         link,

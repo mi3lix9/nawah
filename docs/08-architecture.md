@@ -29,6 +29,7 @@ One service per file, `Context.Service` with a static `layer`, and a test beside
 | `people/` | `PeopleService` | Profiles, status, search |
 | `groups/` | `GroupService`, `GroupPeople`, `GroupInvites`, `GroupDeletion`, `PhotoStore` | Groups, photos (S3, optional), Sections, rooms, members, invites, deleting a Group and bringing it back |
 | `conversations/` | `ConversationService`, `Conversation` entity | Chats, room conversations; serializes writes |
+| `accounts/` | `AccountDeletion` | Deleting an account: who must hand over what, the transaction that ends it, the job that erases the rest |
 | `messages/` | `MessageService`, `MessageHooks` | Send, edit, delete, react, threads, mentions, rate limit |
 | `inbox/` | `InboxService` | Mentions, replies, approvals, invites |
 | `presence/` | `Presence` entity | Online, away, DND, custom status |
@@ -54,6 +55,8 @@ Effect Cluster runs as a single runner. Runners and shard locks are stored in Po
 One singleton, `ReceiptPruner`, runs about hourly and deletes read-receipt times older than 48 hours (`receipt_log`), 10,000 rows per statement.
 
 Another, `GroupPurger`, runs about hourly and removes Groups that their owner deleted 30 days ago or longer. Until then a deleted Group's members and participants are parked in `parked_rows`, so nothing that asks who is in it lets anyone in.
+
+`AccountEraser` finishes what deleting an account left to erase, at every start and about hourly. The deletion itself starts the same work at once (`accounts/eraseAccount.ts`); every step can run again.
 
 The Bot turn is a pure function in `bots/turnMachine.ts` (state × event → next state + effects). The entity runs the effects. States: `queued → starting → running ⇄ awaiting-approval → completed | failed | stopped | interrupted`.
 

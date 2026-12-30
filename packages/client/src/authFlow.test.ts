@@ -22,6 +22,7 @@ const server = (rules: Partial<ServerRules> = {}, needsSetup = false): ServerInf
   name: "Acme",
   rules: { ...OPEN_RULES, ...rules },
   needsSetup,
+  accountDeletion: true,
 })
 const workspace = (rules: Partial<ServerRules> = {}, needsSetup = false) =>
   server({ ...WORKSPACE_RULES, ...rules }, needsSetup)

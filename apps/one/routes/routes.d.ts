@@ -11,6 +11,7 @@ declare module 'one' {
         | `/child-safety`
         | `/company`
         | `/contacts`
+        | `/delete-account`
         | `/feed`
         | `/inbox`
         | `/kit`

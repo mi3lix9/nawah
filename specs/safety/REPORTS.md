@@ -62,9 +62,9 @@ An Inbox item of this kind is a `mention` with `notice` set, so an older app sti
 
 A closed report goes 90 days after it closed, with its copies and files, unless marked "Keep, the law requires it" or an appeal waits (`ReportKeeper`, hourly). A closed Channel is erased then; a closed Group too. The decisions themselves (what, why, when) stay with the account, as the policy says.
 
-## 9. For account deletion
+## 9. When an account is deleted
 
-`forgetReportsOf(personId)` (`apps/server/src/reports/forget.ts`), in the caller's transaction, before the account goes: their name leaves the reports they sent, open reports about them stay with their evidence until closed, decisions about them go, trusted rights go, and `banned_emails` gets the hash while a suspension or ban runs.
+`forgetReportsOf(personId)` (`apps/server/src/reports/forget.ts`), in the transaction that ends the account. Their name leaves the reports they sent. An open report about them stays with its evidence until it is closed, then goes within the hour; closed ones and decisions about them go at once. `banned_emails` gets the hash while a suspension or ban runs. Table by table: [`account-deletion`](../account-deletion/SPEC.md) §4.
 
 ## 10. Data (0077)
 

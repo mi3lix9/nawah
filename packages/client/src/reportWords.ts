@@ -201,7 +201,7 @@ export const reportAr: Translation<typeof reportEn> = {
   "report.reason.sexual": "محتوى جنسي",
   "report.reason.intimate-image": "صورة خاصة نُشرت دون موافقة صاحبها",
   "report.reason.violence": "عنف أو تهديد",
-  "report.reason.child": "طفل في خطر أو يتعرض للإساءة",
+  "report.reason.child": "طفل في خطر أو يتعرض للأذى",
   "report.reason.copyright": "نسخ لعمل شخص آخر",
   "report.reason.other": "شيء آخر",
   "report.childNow": "إن كان الطفل في خطر الآن فاتصل بالشرطة أولًا.",

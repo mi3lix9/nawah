@@ -72,6 +72,11 @@ export interface Auth {
   /** Asks the server again what it says of itself (`info`). */
   readonly learn: () => Promise<void>
   readonly signOut: () => Promise<void>
+  /** Deletes the account for good; `email` for someone who isn't signed in. Rejects with `AuthFailed`. */
+  readonly deleteAccount: (input: { readonly password: string; readonly email?: string }) => Promise<void>
+  /** It just happened, here: the pages say so until `afterDeleted`. */
+  readonly deleted: boolean
+  readonly afterDeleted: () => void
   /** The server in use; null until the person picks one (native without a saved choice or build default). */
   readonly server: Server | null
   /** Whether the person may change it (native); the web sticks to its origin. */
@@ -85,6 +90,7 @@ type State = {
   readonly reached: boolean
   readonly session: Session | null
   readonly ended: string | null
+  readonly deleted: boolean
   readonly server: Server | null
   readonly info: ServerInfo
 }
@@ -158,6 +164,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     reached: true,
     session: null,
     ended: null,
+    deleted: false,
     server,
     info: knownInfo(server),
   })
@@ -194,13 +201,18 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
           if (server === asked && server !== null) setState((s) => (s.reached ? { ...s, reached: false } : s))
         })
     }
+    /** While my account is being deleted, its session ends before the answer comes. */
+    let deleting: "asked" | "ended" | null = null
     const start = (rt: Runtime, person: Person, seed?: Store) => {
       if (current.current) return
       enterAccount(person.id)
       const session = makeSession({
         accountId: "me",
         runtime: rt,
-        onEnded: () => signedOut(t("fail.session")),
+        onEnded: () => {
+          if (deleting === null) signedOut(t("fail.session"))
+          else deleting = "ended"
+        },
         visible: isVisible,
         info: knownInfo(server),
         onInfo: learned,
@@ -246,6 +258,22 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         leaveAccount()
         await run(rt, (c) => c.signOut)
       },
+      deleteAccount: async (input: { readonly password: string; readonly email?: string }) => {
+        const rt = await getRuntime()
+        deleting = "asked"
+        try {
+          await run(rt, (c) => c.deleteAccount(input))
+          signedOut(null)
+          leaveAccount()
+          setState((s) => ({ ...s, deleted: true }))
+        } catch (e) {
+          if ((deleting as string) === "ended") signedOut(t("fail.session"))
+          throw e
+        } finally {
+          deleting = null
+        }
+      },
+      afterDeleted: () => setState((s) => ({ ...s, deleted: false })),
       changeServer: async (next: Server) => {
         restoring.current?.stop()
         const old = runtime
@@ -264,7 +292,15 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         saveServer(next)
         writeToken(null)
         void old?.then((rt) => rt.dispose())
-        setState({ boot: "signed-out", reached: true, session: null, ended: null, server: next, info: knownInfo(next) })
+        setState({
+          boot: "signed-out",
+          reached: true,
+          session: null,
+          ended: null,
+          deleted: false,
+          server: next,
+          info: knownInfo(next),
+        })
         applyServerLook(knownInfo(next))
         void learn()
       },
@@ -343,11 +379,14 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       policy: actions.policy,
       learn: actions.learn,
       signOut: actions.signOut,
+      deleteAccount: actions.deleteAccount,
+      deleted: state.deleted,
+      afterDeleted: actions.afterDeleted,
       server: state.server,
       pickable,
       changeServer: actions.changeServer,
     }),
-    [actions, silent, state.boot, state.reached, state.ended, state.server, state.info],
+    [actions, silent, state.boot, state.reached, state.ended, state.deleted, state.server, state.info],
   )
   return (
     <AuthCtx value={auth}>

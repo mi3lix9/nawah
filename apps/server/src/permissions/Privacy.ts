@@ -69,7 +69,7 @@ export class Privacy extends Context.Service<
     hasBlocked(blocker: string, blocked: string): Effect.Effect<boolean>
     /** Those of `others` who blocked `blocked`. One query, none for a Bot. */
     blockersOf(blocked: string, others: ReadonlyArray<string>): Effect.Effect<ReadonlySet<string>>
-    /** In this Chat, the other person blocked `me` or `me` blocked them. */
+    /** In this Chat, the other person blocked `me`, `me` blocked them, or their account is gone. */
     blockedInChat(conversationId: string, me: string): Effect.Effect<boolean>
     /** The people among `others` that `me` blocked or who blocked `me`. One query. */
     blockedAmong(me: string, others: ReadonlyArray<string>): Effect.Effect<Set<string>>
@@ -199,8 +199,11 @@ export class Privacy extends Context.Service<
       const blockedInChat = Effect.fn("Privacy.blockedInChat")(function* (conversationId: string, me: string) {
         const rows = yield* sql`
           SELECT 1 FROM participants p
-          JOIN blocks b ON (b.person_id = ${me} AND b.blocked_id = p.member_id) OR (b.person_id = p.member_id AND b.blocked_id = ${me})
-          WHERE p.conversation_id = ${conversationId} AND p.member_id <> ${me} LIMIT 1`.pipe(Effect.orDie)
+          WHERE p.conversation_id = ${conversationId} AND p.member_id <> ${me} AND (
+            NOT EXISTS (SELECT 1 FROM people WHERE id = p.member_id)
+            OR EXISTS (SELECT 1 FROM blocks b WHERE (b.person_id = ${me} AND b.blocked_id = p.member_id)
+              OR (b.person_id = p.member_id AND b.blocked_id = ${me})))
+          LIMIT 1`.pipe(Effect.orDie)
         return rows.length > 0
       })
 

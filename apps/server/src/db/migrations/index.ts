@@ -63,6 +63,7 @@ import { dataCleanup } from "./0070_data_cleanup.ts"
 import { policyAgreements } from "./0071_policy_agreements.ts"
 import { filterWords } from "./0072_filter_words.ts"
 import { botConsent } from "./0073_bot_consent.ts"
+import { accountDeletion } from "./0074_account_deletion.ts"
 import { reports } from "./0077_reports.ts"
 
 export const migrations = {
@@ -131,5 +132,6 @@ export const migrations = {
   "0071_policy_agreements": policyAgreements,
   "0072_filter_words": filterWords,
   "0073_bot_consent": botConsent,
+  "0074_account_deletion": accountDeletion,
   "0077_reports": reports,
 }

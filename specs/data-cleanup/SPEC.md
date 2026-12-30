@@ -1,6 +1,6 @@
 # Deleted means deleted
 
-What a person deletes leaves the server: the row, and the file behind it. Asked for before the app goes to Google Play and the App Store (2026-12-30). Account deletion is a later spec that builds on §5; files stored before this change that carry a location are not cleaned.
+What a person deletes leaves the server: the row, and the file behind it. Asked for before the app goes to Google Play and the App Store (2026-12-30). Account deletion ([`account-deletion`](../account-deletion/SPEC.md)) builds on §5; files stored before this change that carry a location are not cleaned.
 
 ## 1. Files
 
@@ -63,7 +63,7 @@ The photo cleaner is `cleanPhoto` in `packages/templates`, which Bot templates u
 
 ## 5. For account deletion
 
-`eraseFilesOf(memberId)` (`apps/server/src/media/erase.ts`), in the caller's transaction: takes the files off every message that member wrote, erases their Stories, and trashes every upload of theirs that nothing else uses. The caller deletes or empties the messages in the same transaction, and removes the profile photo (`accountPhotoKey`).
+`eraseFilesOf(memberId)` (`apps/server/src/media/erase.ts`), in short transactions of its own: takes the files off every message that member wrote, erases their Stories, and trashes every upload of theirs that nothing else uses. A file somebody else still uses stays, without its uploader. The caller empties the messages first, and removes the profile photo (`accountPhotoKey`).
 
 ## 6. Left as it is
 

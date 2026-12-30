@@ -120,8 +120,16 @@ it.layer(serverWith(POLICIES), { timeout: 60_000 })("a server with policies", (i
         privacyUrl: "https://chat.example/privacy",
         termsUrl: "https://example.com/terms",
         policiesVersion: "1.3",
-        safety: isSafe(SAFETY),
+        // Nobody owns it yet, so nobody would answer a report.
+        needsSetup: true,
+        safety: false,
       })
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`
+        INSERT INTO accounts (id, kind, handle, display_name, avatar_color) VALUES ('p_o', 'person', 'owner_o', 'O', '#000')`
+      yield* sql`INSERT INTO people (id, email, password_hash, created_at) VALUES ('p_o', 'o@o.test', '', 0)`
+      yield* sql`UPDATE server_state SET owner_id = 'p_o'`
+      expect((yield* get("/api/info")).body).toMatchObject({ needsSetup: false, safety: isSafe(SAFETY) })
     }),
   )
 

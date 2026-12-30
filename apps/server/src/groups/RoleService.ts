@@ -399,7 +399,9 @@ export class RoleService extends Context.Service<
               FROM groups g WHERE g.id = ${groupId} AND ${workspace.groupShown(sql`g.id`)}`
             if (!g) return yield* new NotFound({ what: "group", id: groupId })
             if (me !== null && g.ownerId !== me) return yield* notOwner
-            if (!g.inside) return yield* new NotFound({ what: "member", id: personId })
+            // Held: whoever is deleting their account right now can't get it.
+            const there = yield* sql`SELECT 1 FROM people WHERE id = ${personId} FOR KEY SHARE`
+            if (!g.inside || there.length === 0) return yield* new NotFound({ what: "member", id: personId })
             const same = g.ownerId === personId
             return {
               was: g.ownerId,

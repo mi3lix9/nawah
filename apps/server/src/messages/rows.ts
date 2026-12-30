@@ -37,6 +37,8 @@ export interface MessageRow {
   readonly replyToId: string | null
   readonly forwardedFrom: string | null
   readonly forwardedName: string | null
+  /** Whose name `forwardedName` is, when it is a person's; only the server knows (migration 0074). */
+  readonly forwardedPerson: string | null
   readonly deciderId: string | null
   readonly mentions: ReadonlyArray<Mention>
   readonly stickers: ReadonlyArray<StickerSpan>
@@ -68,7 +70,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.stickers, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation, m.page_images"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.forwarded_person, m.decider_id, m.mentions, m.stickers, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation, m.page_images"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'

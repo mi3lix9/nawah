@@ -327,6 +327,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         ),
       ).pipe(Stream.retry(backoff), Stream.orDie)
 
+      const forget = tokens.set(null).pipe(Effect.andThen(Effect.sync(tickets.clear)), Effect.andThen(drop))
+
       return {
         mode: "real",
         serverUrl: baseUrl,
@@ -367,10 +369,14 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,
-          Effect.andThen(tokens.set(null)),
-          Effect.andThen(Effect.sync(tickets.clear)),
-          Effect.andThen(drop),
+          Effect.andThen(forget),
         ),
+        deleteAccount: (input) =>
+          tokens.get.pipe(
+            Effect.flatMap((token) => post(`${baseUrl}/api/account/delete`, input, input.email ? null : token)),
+            Effect.flatMap(readJson(Schema.Struct({}))),
+            Effect.andThen(forget),
+          ),
         call,
         upload: (file, meta, onProgress) =>
           tokens.get.pipe(Effect.flatMap((token) => uploadMedia(baseUrl, token, file, meta, onProgress))),

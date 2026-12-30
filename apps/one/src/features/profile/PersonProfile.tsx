@@ -192,6 +192,13 @@ export const PersonProfile = ({
           ]
         : [{ icon: "userPlus" as const, label: t("prof.add"), onClick: () => void act.add(p) }]),
   ]
+  // Nothing of theirs is left to see or to press.
+  if (person.deleted)
+    return (
+      <div data-profile={person.id}>
+        <Hero name={name} sub={statusWords(store, p, now)} photo={<PersonAvatar person={person} size={SIZE} />} />
+      </div>
+    )
   return (
     <div data-profile={person.id} className="flex flex-col gap-2 select-text">
       <Hero
