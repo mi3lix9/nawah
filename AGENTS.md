@@ -42,6 +42,7 @@ specs/               product specs
 | `bun run typecheck` / `bun run test` | per package via Turbo |
 | `bun run lint` | oxlint + oxfmt check at the root |
 | `bun run check` | full gate; run before claiming a change is done |
+| `VITEST_MAX_WORKERS=4 bun run check` | the same with fewer test workers: on many cores the default exhausts Postgres |
 | `TEST_DATABASE_URL=postgres://nawah:nawah@localhost:5433/nawah bun --bun vitest run` (in `apps/server`) | server tests on the compose Postgres instead of a test container (when Docker can't publish ports) |
 
 ## Reference code

@@ -1,5 +1,6 @@
 // Port of apps/web/src/features/group/sheets.ts (SheetView): frames `ui.sheet` in the app's Sheet (a native sheet on
 // Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
+import { useRef } from "react"
 import { useMobile } from "../../app/layout.ts"
 import { FeedSheets, isFeedSheet } from "../../app/FeedSheets.tsx"
 import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
@@ -19,6 +20,7 @@ import type { Store } from "@nawah/client"
 import { GroupSheets, isGroupSheet } from "./GroupSheets.tsx"
 import { isStickerSheet, StickerSheets } from "../stickers/StickerSheets.tsx"
 import { ConversationSheets, isConversationSheet } from "../conversation/sheets.tsx"
+import { ConsentSheet } from "../consent/ConsentSheet.tsx"
 import { MySummariesSheet } from "../summaries/MySummaries.tsx"
 
 const close = () => openSheet(null)
@@ -64,6 +66,19 @@ const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) =>
   const { store } = useSessionState()
   const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
   return bot && s.groupId ? <TaskEditor bot={bot} id={s.automationId} done={close} /> : null
+}
+
+/** The question about a Bot, over whatever sheet asked it. */
+const Consent = () => {
+  const asked = useUi((u) => u.consent)
+  // On its way out it keeps what it showed.
+  const last = useRef(asked)
+  if (asked) last.current = asked
+  const c = last.current
+  // Another question is another sheet: nothing said of the last one stays.
+  return c ? (
+    <ConsentSheet key={`${c.conversationId} ${c.ask.companies.join()}`} ask={c.ask} open={asked !== null} />
+  ) : null
 }
 
 export const SheetHost = () => {
@@ -143,6 +158,7 @@ export const SheetHost = () => {
       <GroupSheets />
       <SettingsSheets sheet={asked} />
       {newOpen ? <NewDialog /> : null}
+      <Consent />
     </>
   )
 }

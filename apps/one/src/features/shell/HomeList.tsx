@@ -29,6 +29,7 @@ import { outOfReach, OWN_VIEW } from "../../ui/outOfReach.ts"
 import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { FirstChats, MoreChats } from "../onboarding/FirstChats.tsx"
+import { ChangeNotice } from "../policies/ChangeNotice.tsx"
 import { useNow } from "../stories/data.ts"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 import { MyPhotoButton } from "../settings/AccountSheet.tsx"
@@ -238,6 +239,7 @@ export const HomeList = ({ rail, on }: { rail: Rail; on: boolean }) => {
       >
         {rail ? null : <DndBar />}
         {rail ? null : <ConnectionBar />}
+        <ChangeNotice now={now} rail={rail !== null} />
         {chats === "loading" ? (
           <div className="min-h-0 flex-1 overflow-hidden">
             <SkeletonRows rows={9} photo label={t("list.loading")} />

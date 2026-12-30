@@ -115,12 +115,6 @@ export type Sheet =
   /** My personal invite link (features/settings/InviteSheet.tsx). */
   | { readonly _tag: "MyInvite" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
-  /** Before a Bot gets what I write there (features/consent). */
-  | {
-      readonly _tag: "BotConsent"
-      readonly conversationId: string
-      readonly ask: import("@nawah/client").ConsentAsk
-    }
   /** A forum room's New post. */
   | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
   /** A forum Post's tags. */
@@ -203,6 +197,8 @@ export type Sheet =
 
 export interface Ui {
   readonly sheet: Sheet | null
+  /** The question before a Bot gets what I write there (features/consent). Over `sheet`, which keeps what I wrote or chose. */
+  readonly consent: { readonly conversationId: string; readonly ask: import("@nawah/client").ConsentAsk } | null
   /** The rule set being made, until it is turned on. */
   readonly newRules: NewRuleSet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
@@ -343,6 +339,8 @@ export interface Ui {
   readonly firstRun: string | null
   /** The person who was asked about notifications here, and answered. Kept on this device. */
   readonly notifyAsked: string | null
+  /** Who closed which notice of new policies (features/policies/ChangeNotice.tsx). Kept on this device. */
+  readonly policyNoticeClosed: string | null
   /** The person who turned notifications on in this browser: nobody else who signs in gets them. Kept on this device. */
   readonly pushFor: string | null
 }
@@ -388,6 +386,7 @@ const wallpaperPref = readPref("chatWallpaper.image")
 
 let state: Ui = {
   sheet: null,
+  consent: null,
   newRules: null,
   missing: null,
   groupFailed: null,
@@ -448,6 +447,7 @@ let state: Ui = {
   joined: null,
   firstRun: readPref("firstRun"),
   notifyAsked: readPref("notifyAsked"),
+  policyNoticeClosed: readPref("policyNotice"),
   pushFor: readPref("pushFor"),
 }
 
@@ -473,6 +473,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   feedFolderId: ["feedFolder", (v) => v],
   firstRun: ["firstRun", (v) => v],
   notifyAsked: ["notifyAsked", (v) => v],
+  policyNoticeClosed: ["policyNotice", (v) => v],
   pushFor: ["pushFor", (v) => v],
 }
 

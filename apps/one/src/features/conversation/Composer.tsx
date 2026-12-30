@@ -319,7 +319,7 @@ const Writing = (p: ComposerProps) => {
   const [closed, setClosed] = useState<number | null>(null)
   const [panel, setPanel] = useState(false)
   // What opens from the panel (a pack, a new sticker) stands in its place.
-  const sheet = useUi((u) => u.sheet !== null)
+  const sheet = useUi((u) => u.sheet !== null || u.consent !== null)
   useEffect(() => {
     if (sheet) setPanel(false)
   }, [sheet])

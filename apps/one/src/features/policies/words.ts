@@ -24,6 +24,9 @@ export const policyEn = {
   "pol.signOut": "Sign out",
   "pol.dontAgree": "Don't agree?",
   "pol.orDelete": "Or leave for good:",
+  // Before they change
+  "pol.changes": "This server's policies change on {date}",
+  "pol.readThem": "Read the policies",
   // Help and about
   "pol.server": "This server",
   "pol.runBy": "Run by",
@@ -68,6 +71,8 @@ export const policyAr: Translation<typeof policyEn> = {
   "pol.signOut": "تسجيل الخروج",
   "pol.dontAgree": "لا توافق؟",
   "pol.orDelete": "أو غادر نهائيًا:",
+  "pol.changes": "تتغيّر سياسات هذا الخادم في {date}",
+  "pol.readThem": "اقرأ السياسات",
   "pol.server": "هذا الخادم",
   "pol.runBy": "يديره",
   "pol.contact": "للتواصل",

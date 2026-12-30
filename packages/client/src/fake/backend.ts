@@ -688,7 +688,8 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
                 ...db.about,
               }),
         ),
-        policy: (page, lang) => answer(() => (db.options.policies ? policyDoc(page, db.options.policies, lang) : null)),
+        policy: (page, lang) =>
+          answer(() => (db.options.policies ? policyDoc(page, db.options.policies, lang, db.policyNotice) : null)),
         emailCode: () => (db.options.down ? silent : Effect.void),
         resetPassword: ({ code }) => enter({ emailCode: code }, me),
         invitePreview: (code) =>

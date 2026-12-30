@@ -72,13 +72,25 @@ With `NAWAH_OPERATOR` and `NAWAH_CONTACT_EMAIL` the server has its own Privacy P
 | `NAWAH_BACKUP_DAYS`, `NAWAH_LOG_DAYS` | a number of days | How long you keep backups, and your host its logs |
 | `NAWAH_LIABILITY` | `SAR 100` | The limit of liability in the Terms |
 | `NAWAH_POLICIES_DATE` | `2027-01-31` | The date they take effect |
-| `NAWAH_POLICIES_VERSION` | `1`, `2`… | Raise it after an important change: everybody agrees again. Tell people 14 days before, as the text promises |
+| `NAWAH_POLICIES_VERSION` | `1`, `2`… | Raise it on the day an important change starts: everybody agrees again. [Tell people 14 days before](#tell-people-before-the-policies-change) |
+| `NAWAH_POLICIES_NOTICE_DATE` | `2027-03-01` | The day a coming change starts |
+| `NAWAH_POLICIES_NOTICE` | one sentence, at most 300 characters | What will change, in English |
+| `NAWAH_POLICIES_NOTICE_AR` | the same in Arabic | Optional. Without it, Arabic readers see the English sentence |
 | `NAWAH_PRIVACY_URL`, `NAWAH_TERMS_URL` | an https address | Your own pages in place of Nawah's text |
 | `NAWAH_APP_PUBLISHER` | `off`, `on` | `on` only if you also publish the app in the stores: the text then speaks for the app too |
 
 A value you leave out leaves its sentence out. The first of `WEB_ORIGINS` is the address the pages are at.
 
 > ⚠️ **The text is a promise you make, not legal advice.** Read all five pages, and have a lawyer read them, before you set the two names. They describe reports, account deletion and other things that this version may not have yet: `GET /api/info` says `"safety": false` until it does.
+
+### Tell people before the policies change
+
+The policies promise a notice in the app at least 14 days before an important change.
+
+1. Set `NAWAH_POLICIES_NOTICE_DATE` and `NAWAH_POLICIES_NOTICE`, and restart. Everyone signed in sees the notice over their chats until they close it, and it stays on the policy pages until that day (midnight UTC).
+2. On that day, put the change in place (your settings, your own pages, or a new version of Nawah), set `NAWAH_POLICIES_DATE`, raise `NAWAH_POLICIES_VERSION`, take the notice's settings away and restart. Now everybody is asked to agree. If you don't raise it, nobody is asked.
+
+The server counts the 14 days from its first start with the notice, which it keeps in its database. If the date is too near, it doesn't start, and says the earliest date you can set. Another date or another English sentence is a new notice: people see it again, and the 14 days start again. You can add or correct the Arabic at any time.
 
 ### Run it for a company
 

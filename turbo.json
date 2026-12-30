@@ -21,7 +21,8 @@
         "TESTCONTAINERS_*",
         "ONE_PUBLIC_NAWAH_URL",
         "ONE_PUBLIC_NAWAH_FAKE",
-        "ONE_PUBLIC_NAWAH_STORE"
+        "ONE_PUBLIC_NAWAH_STORE",
+        "VITEST_MAX_WORKERS"
       ]
     },
     "dev": {

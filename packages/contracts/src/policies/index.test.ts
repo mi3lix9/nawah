@@ -136,6 +136,18 @@ describe("the policies of a server", () => {
     expect(policyDoc("terms", least, "en").effective).toBeNull()
   })
 
+  it("say first what changes soon, on each page but Support", () => {
+    const notice = { from: "2027-03-01", en: "We keep [logs](/x) longer.", ar: "نحتفظ بالسجلات مدة أطول." }
+    const first = (page: (typeof POLICY_PAGES)[number], lang: "en" | "ar", facts = all) =>
+      said({ ...policyDoc(page, facts, lang, notice), blocks: policyDoc(page, facts, lang, notice).blocks.slice(0, 1) })
+    expect(first("terms", "en")).toBe("This server's policies change on 1 March 2027.\n We keep [logs](/x) longer.")
+    expect(first("rules", "ar")).toContain("1 مارس 2027")
+    expect(first("rules", "ar")).toContain(notice.ar)
+    // Also over the link to the owner's own page.
+    expect(first("privacy", "en", { ...all, privacyUrl: "https://example.com/p" })).toContain("1 March 2027")
+    expect(policyDoc("support", all, "en", notice)).toEqual(policyDoc("support", all, "en"))
+  })
+
   it("lead to the owner's own page, from ours too", () => {
     const own = { ...all, privacyUrl: "https://example.com/our-privacy_(v2)" }
     for (const lang of LANGS) {

@@ -64,6 +64,7 @@ import { policyAgreements } from "./0071_policy_agreements.ts"
 import { filterWords } from "./0072_filter_words.ts"
 import { botConsent } from "./0073_bot_consent.ts"
 import { accountDeletion } from "./0074_account_deletion.ts"
+import { policyNotice } from "./0078_policy_notice.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -132,4 +133,5 @@ export const migrations = {
   "0072_filter_words": filterWords,
   "0073_bot_consent": botConsent,
   "0074_account_deletion": accountDeletion,
+  "0078_policy_notice": policyNotice,
 }

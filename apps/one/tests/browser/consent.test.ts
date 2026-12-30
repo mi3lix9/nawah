@@ -36,6 +36,81 @@ test("someone else's Bot asks before the first message: Not now keeps the draft,
   await comes(() => said(app, "Please look at this"), true)
 }, 45_000)
 
+/** What I allowed changes on the server, and this device doesn't know. */
+const takenBack = (app: App) => app.read("nawahFake.consents.rows.forEach((r) => { r.allowed = false })")
+
+test("a Post that mentions a Bot asks first, also when only the server knows; the draft stays, and Allow posts it", async () => {
+  for (const known of [true, false]) {
+    const app = await open(known ? "/g/g_team?unasked" : "/g/g_team", 1024, 768)
+    await app.tap("help-desk")
+    await app.tap("New Post")
+    await until("the title's field", () => app.read<boolean>('return document.activeElement.tagName === "INPUT"'))
+    await app.type("Broken build")
+    await app.read('document.querySelector("[role=dialog] textarea").focus()')
+    await app.type("Can @reviewer look?")
+    if (!known) await takenBack(app)
+    await app.tap("Post")
+    await shows(app, "This Group has a Bot")
+    expect(await said(app, "Can @reviewer look?")).toBe(false)
+    await app.tap("Not now")
+    await sleep(SLIDE)
+    expect(await app.read<string>('return document.querySelector("[role=dialog] textarea").value')).toBe(
+      "Can @reviewer look?",
+    )
+    await app.tap("Post")
+    await app.tap("Allow")
+    await comes(() => said(app, "Can @reviewer look?"), true)
+  }
+}, 90_000)
+
+test("forwarding to a Bot asks first, also when only the server knows; the chosen chat stays, and Allow sends it", async () => {
+  for (const known of [true, false]) {
+    const app = await open("/", 1440, 900)
+    await app.read("nawahFake.openBotChat('b_reviewer')")
+    // Its chat is open once, so this device knows its Bot.
+    await app.tap("Codex Reviewer")
+    await sleep(SLIDE)
+    if (!known) {
+      await write(app, "Hello there")
+      await app.tap("Allow")
+      await comes(() => said(app, "Hello there"), true)
+      await takenBack(app)
+    }
+    const there = () =>
+      app.read<number>(
+        'const c = [...nawahFake.conversations.values()].find((x) => x.botId === "b_reviewer"); return (nawahFake.messages.get(c.id) ?? []).filter((m) => m.body.includes("Wadi Hanifa")).length',
+      )
+    await app.tap("Hussein Al-Hakim")
+    await sleep(SLIDE)
+    await until("its messages", () =>
+      app.read<boolean>(
+        'const e = [...pane("main").querySelectorAll("[data-message-id]")].find((x) => x.textContent.includes("Wadi Hanifa")); (e.querySelector("[data-stop]") ?? e).focus(); return true',
+      ),
+    )
+    await app.key("Enter")
+    await app.pick("More")
+    await app.pick("Forward")
+    const chosen = () =>
+      app.read<boolean>(
+        'return [...document.querySelectorAll("[role=dialog] [role=checkbox]")].some((x) => x.textContent.includes("Codex Reviewer") && x.getAttribute("aria-checked") === "true")',
+      )
+    await until("the Bot's chat", () =>
+      app.read<boolean>(
+        'const e = [...document.querySelectorAll("[role=dialog] [role=checkbox]")].find((x) => x.textContent.includes("Codex Reviewer")); e?.click(); return e !== undefined',
+      ),
+    )
+    await app.tap("Forward to Codex")
+    await shows(app, "Before you write to")
+    expect(await there()).toBe(0)
+    await app.tap("Not now")
+    await sleep(SLIDE)
+    expect(await chosen()).toBe(true)
+    await app.tap("Forward to Codex")
+    await app.tap("Allow")
+    await comes(there, 1)
+  }
+}, 90_000)
+
 test("a Group asks once, talk goes on meanwhile, and a mention asks again after Not now", async () => {
   const app = await open("/g/g_team?unasked", 1024, 768)
   await app.tap("general")

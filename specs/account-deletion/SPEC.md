@@ -140,7 +140,7 @@ A deleted account's id is a random number that names nobody. It stays where some
 | `summary_threads` | connector_id, t3_thread_id | Go with the computer |
 | `policy_agreements` | person_id, version | Deleted at once |
 | `filter_words` | id, key, text | The server owner's list, without who added a word |
-| `server_state` | owner_id, home_group_id, web_chat_secret | `owner_id` emptied on an open server; a workspace's Group is handed over before |
+| `server_state` | owner_id, home_group_id, web_chat_secret, policy_notice | `owner_id` emptied on an open server; a workspace's Group is handed over before |
 
 Not in this database: photos of people and Bots (PhotoStore, removed), the tables of Effect Cluster (`cluster_*`: runners and locks; no message of ours is stored there), what a phone or browser keeps (dropped when the app sees that the session ended).
 

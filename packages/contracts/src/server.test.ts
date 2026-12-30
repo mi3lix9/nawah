@@ -15,6 +15,7 @@ describe("ServerInfo", () => {
       privacyUrl: null,
       termsUrl: null,
       policiesVersion: null,
+      policyNotice: null,
       safety: false,
     })
   })

@@ -3,7 +3,8 @@
 // More of that server: `&guest` (somebody else runs it), `&nopush` (it sends no notifications), `&blocked=1000`, `&workspace`, `&rules={"signUp":"closed"}`
 // (any ServerRules), `&name=Acme`, `&signedout`, `&setup`, `&fresh` (an account made a moment ago), `&down` (no answer),
 // `&pick` (the app lets me choose the server, as on a phone).
-// `&policies` (it says who runs it), `&policies={"country":null}` (any of `PolicyFacts`), `&mustagree` (I have yet to agree).
+// `&policies` (it says who runs it), `&policies={"country":null}` (any of `PolicyFacts`), `&mustagree` (I have yet to agree),
+// `&changes=2099-01-31` (they change that day).
 // `&chats=many|long|one|none`, `&net=down|slow|error`, `&asks` (a stranger asks to chat).
 // `&friends`: a few Contacts. `&nochannels`: I'm in none.
 // `&shared=12`: that many photos, and files, links and voice messages, from Hussein. `&crowd=1200`: that many contacts and posts.
@@ -65,6 +66,15 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           down: query.has("down"),
           ...(query.has("policies")
             ? { policies: { ...m.examplePolicies, ...(JSON.parse(query.get("policies") || "{}") as object) } }
+            : {}),
+          ...(query.has("changes")
+            ? {
+                policyNotice: {
+                  from: query.get("changes")!,
+                  en: "We will keep backups for 30 days instead of 14.",
+                  ar: "سنحتفظ بالنسخ الاحتياطية 30 يومًا بدلًا من 14.",
+                },
+              }
             : {}),
           mustAgree: query.has("mustagree"),
           ...(query.has("name") ? { serverName: query.get("name")! } : {}),

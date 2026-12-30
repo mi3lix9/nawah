@@ -6,6 +6,7 @@ import { openThread } from "../../app/nav.ts"
 import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, Chip, Field, Sheet, useToast } from "../../ui/index.ts"
+import { askRefused, holds } from "../consent/ask.ts"
 import { findRoot } from "../thread/load.ts"
 
 const MAX_TITLE = 120
@@ -68,12 +69,14 @@ export const NewPostSheet = ({
   const post = () => {
     if (busy) return
     setTried(true)
-    if (title.trim() === "" || body.trim() === "") return
+    const words = body.trim()
+    if (title.trim() === "" || words === "") return
+    if (holds(session, conversationId, [words], post)) return
     setBusy(true)
     session
       .call("messages.send", {
         conversationId: conversationId as never,
-        body: body.trim(),
+        body: words,
         clientId: id,
         threadRootId: null,
         alsoSentToRoom: false,
@@ -87,7 +90,10 @@ export const NewPostSheet = ({
           onClose()
           openThread(message.id)
         },
-        (e: Error) => toast(e.message),
+        (e: Error & { readonly code?: string }) => {
+          if (e.code !== "bot-consent") return toast(e.message)
+          void askRefused(session, conversationId, words, post).catch(() => toast(e.message))
+        },
       )
       .finally(() => setBusy(false))
   }

@@ -20,6 +20,7 @@ A server has policies when its owner set `NAWAH_OPERATOR` and `NAWAH_CONTACT_EMA
 | `NAWAH_LIABILITY` | the amount the Terms limit liability to |
 | `NAWAH_POLICIES_DATE` | `YYYY-MM-DD`, the effective date |
 | `NAWAH_POLICIES_VERSION` | a whole number, default 1; raising it asks everybody to agree again |
+| `NAWAH_POLICIES_NOTICE_DATE`, `NAWAH_POLICIES_NOTICE`, `NAWAH_POLICIES_NOTICE_AR` | a coming change (§6): the day it starts, and one sentence on it, the Arabic one optional |
 | `NAWAH_PRIVACY_URL`, `NAWAH_TERMS_URL` | the owner's own pages, instead of Nawah's text |
 | `NAWAH_APP_PUBLISHER` | `off`, `on`: this operator also publishes the app in the stores |
 
@@ -49,7 +50,7 @@ A missing optional value leaves its sentence out. Nothing is ever shown in brack
 
 ## 4. `GET /api/info`
 
-New, all with decoding defaults: `operator`, `contact`, `privacyUrl`, `termsUrl`, `policiesVersion` (null) and `safety` (false).
+New, all with decoding defaults: `operator`, `contact`, `privacyUrl`, `termsUrl`, `policiesVersion`, `policyNotice` (null) and `safety` (false).
 
 `safety` is true when the server has an operator and a contact, and everything in `apps/server/src/policies/safety.ts` is on: `reports`, `blocking`, `accountDeletion`. Whoever builds one of them turns it on there. Reports and deletion are off for now.
 
@@ -63,3 +64,13 @@ After the address is checked, the sheet says who runs the server, how to reach t
 | `ONE_PUBLIC_NAWAH_BLOCKED_SERVERS` | unset | the https address of the list of blocked servers |
 
 The list is `{ "hosts": ["bad.example"] }`. A name blocks itself and everything under it, whatever the port. The app gets it when it starts and before it adds a server, keeps the last one on the phone, and uses that when it can't get a new one. A phone already on a blocked server sees a page that says so and lets them choose another.
+
+## 6. Telling people before a change
+
+The texts promise a notice in the app at least 14 days before an important change. The owner announces it with a date and a sentence.
+
+- `GET /api/info` sends it as `policyNotice` (`from`, `en`, `ar`) until its day begins, at midnight UTC.
+- **In the app**: a quiet card over the chats (over the Rooms in a workspace) for everyone signed in, until they close it or open the policies from it. That is kept on the device, per person and notice, so another device shows it once too. The closed list's strip shows a button for it.
+- **On the pages**: it stands first on every policy page but Support, until the day. The server puts it into the `PolicyDoc`, so older apps and readers without JavaScript see it too.
+- **When the day comes** the notice goes. Nothing is accepted by itself: the owner raises `NAWAH_POLICIES_VERSION` that day, and §3 asks everybody.
+- **The 14 days** are counted from the server's first start with the notice, since nobody can have seen it before. The server keeps the date and the English sentence of the notice it shows (`server_state.policy_notice`). At a start with any other notice, the date must be 14 days ahead or more, or the server doesn't start and names the earliest one. A notice it has kept passed that already, so later restarts are free. Asking the owner for the day they first showed it was the other choice; nothing would check it.

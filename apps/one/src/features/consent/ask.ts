@@ -1,7 +1,7 @@
 // When to ask before a Bot gets what I write, and what goes on once I answered (specs/bot-consent/SPEC.md §1). What to ask
 // is worked out in @nawah/client (consent.ts); the server refuses whatever slips by.
 import { askFor, type ConsentAsk, namedGuests, setConsent } from "@nawah/client"
-import { openSheet } from "../../app/ui.ts"
+import { setUi } from "../../app/ui.ts"
 import type { Session } from "../../session/session.ts"
 
 /** What to do after Allow: send what was held. Kept beside the sheet, which holds only what it shows. */
@@ -9,7 +9,7 @@ let after: (() => void) | null = null
 
 export const openConsent = (conversationId: string, ask: ConsentAsk, then: (() => void) | null = null) => {
   after = then
-  openSheet({ _tag: "BotConsent", conversationId, ask })
+  setUi({ consent: { conversationId, ask } })
 }
 
 /** These words would reach a Bot I haven't allowed: asks, and answers true. `then` sends them once I allow it. */
@@ -46,6 +46,6 @@ export const answer = async (session: Session, ask: ConsentAsk, allow: boolean):
   session.update(await session.run((call) => setConsent(call, ask, allow)))
   const then = after
   after = null
-  openSheet(null)
+  setUi({ consent: null })
   if (allow) then?.()
 }
