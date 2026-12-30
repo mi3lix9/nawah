@@ -65,7 +65,7 @@ import {
   TurnStep,
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
-import type { Call } from "./NawahClient.ts"
+import type { Call, ClientFailure } from "./NawahClient.ts"
 
 /** A Group as the rooms sidebar shows it. */
 export const GroupView = Schema.Struct({
@@ -245,7 +245,7 @@ export const Store = Schema.Struct({
   contacts: Schema.Array(PersonWithStatus),
   /** My privacy settings; the defaults until `privacy.get` answers. */
   privacy: PrivacySettings,
-  /** The people I blocked, newest first (`blocks.list`). Every message author in here is folded to "Message from a blocked person". */
+  /** The people I blocked, newest first (`blocks.list`). What each of them wrote is folded (`isFromBlocked`). */
   blocked: Schema.Array(PersonWithStatus),
   /** My chat folders and All-chats pins (`folders.get`, then FoldersChanged). */
   folders: FolderState,
@@ -412,8 +412,15 @@ export const groupOfConversation = (
   return null
 }
 
-/** How many blocked people the bootstrap loads; the Blocked people page asks for more with `blocks.list`. */
-export const BLOCKS_PAGE = 100
+const BLOCKS_PAGE = 100
+/** Everyone I blocked: their messages are folded wherever they are, so the list has to be whole. */
+const allBlocked = (
+  call: Call,
+  have: ReadonlyArray<PersonWithStatus> = [],
+): Effect.Effect<ReadonlyArray<PersonWithStatus>, ClientFailure> =>
+  Effect.flatMap(call("blocks.list", { offset: have.length, limit: BLOCKS_PAGE }), (page) =>
+    page.length < BLOCKS_PAGE ? Effect.succeed([...have, ...page]) : allBlocked(call, [...have, ...page]),
+  )
 
 /**
  * `fallback` when the call fails, also on a server from before it: that one answers with a defect, not a typed error.
@@ -445,7 +452,7 @@ export const bootstrap = (call: Call) =>
       connectors: call("connectors.list", {}),
       // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
       privacy: call("privacy.get", {}).pipe(orOlder(() => DEFAULT_PRIVACY)),
-      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(orOlder(() => [])),
+      blocked: allBlocked(call).pipe(orOlder(() => [])),
       // A server from before folders: none, quietly.
       folders: call("folders.get", {}).pipe(orOlder(() => EMPTY_FOLDERS)),
       // A server from before status rules: none, quietly.

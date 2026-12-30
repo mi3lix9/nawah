@@ -21,6 +21,7 @@ import {
   findMentionTokens,
   DEFAULT_PRIVACY,
   DEFAULT_PRIVACY_RULE,
+  contentWords,
   MAX_BLOCKS,
   MAX_CONTACTS,
   MAX_POST_TAGS,
@@ -119,6 +120,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 import { beMember, seedBigGroup } from "./groups.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeChats } from "./chats.ts"
+import { FakeFilter } from "./filter.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeGroupLife } from "./groupLife.ts"
 import { MEMBER_CAP } from "../roles.ts"
@@ -174,7 +176,7 @@ const refuse = (tag: "Forbidden" | "Invalid", code: FailureCode) => new FakeErro
 
 export class FakeError extends Error {
   constructor(
-    readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict",
+    readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict" | "AgainstRules",
     message: string,
     readonly code?: FailureCode,
   ) {
@@ -302,6 +304,8 @@ export class FakeDb {
   readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
+  /** The words and links no public place takes. */
+  readonly filter: FakeFilter = new FakeFilter(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
   readonly storyBook: FakeStories = new FakeStories(this)
   /** Bot summaries: readings, private messages, their settings (fake/summaries.ts). */
@@ -1023,6 +1027,8 @@ export class FakeDb {
     message?: Message
     approval?: Approval
   }) {
+    // A mention, reply or pin by someone I blocked never gets here.
+    if (this.blocked.has(input.actorId)) return
     const item: InboxItem = {
       id: id(this.nextId("i")),
       personId: id(this.meId),
@@ -1078,8 +1084,10 @@ export class FakeDb {
     if (room && toMainFlow && !this.roleBook.roomPermissions(room, this.meId).includes("SendMessages"))
       throw new FakeError("Forbidden", "You can't post in this room")
     const channel = c.kind === "channel" ? this.channels.byConversation(c.id) : null
-    if (channel) this.channels.checkSend(channel, input.threadRootId, input.topicId)
-    else if (input.topicId != null) throw new FakeError("Invalid", "Only a channel post has a topic")
+    if (channel) {
+      this.channels.checkSend(channel, input.threadRootId, input.topicId)
+      this.filter.check(input.body, ...contentWords(input.content))
+    } else if (input.topicId != null) throw new FakeError("Invalid", "Only a channel post has a topic")
     const post = input.post ?? null
     if (room?.kind === "forum" && input.threadRootId === null) {
       if (!post) throw new FakeError("Invalid", "A Post needs a title")
@@ -2045,6 +2053,7 @@ export class FakeDb {
     this.acceptedFirst(c)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     if (body === "" && !m.content) throw new FakeError("Invalid", "A message can't be empty")
+    if (c.kind === "channel") this.filter.check(body)
     const edited = this.replace({
       ...m,
       body,
@@ -2064,6 +2073,7 @@ export class FakeDb {
     this.acceptedFirst(c)
     if (m.threadRootId !== null) throw new FakeError("Invalid", "Only a thread's first message has a name")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (c.kind === "channel") this.filter.check(title)
     return this.replace({ ...m, threadTitle: title?.trim() || null })
   }
 
@@ -2376,13 +2386,24 @@ export class FakeDb {
   }
 
   /** For tests and demos: a stranger starts a Chat with me, with this message. */
-  receiveRequest(personId: string, body: string): Conversation {
+  receiveRequest(personId: string, body: string, photo = false): Conversation {
     const c = this.addConversation("chat")
     const asked = { ...c, request: { from: id<never>(personId), to: id<never>(this.meId) } }
     this.conversations.set(c.id, asked)
     this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
     this.requestSent.add(c.id)
-    this.publish(this.insertMessage({ conversationId: c.id, authorId: personId, body }))
+    const mediaId = id<Media["id"]>(this.nextId("md"))
+    const media: Media = {
+      ...{ id: mediaId, kind: "image", contentType: "image/svg+xml", name: "photo.svg", size: 1024 },
+      ...{ width: 800, height: 600, durationMs: null, waveform: null },
+    }
+    if (photo)
+      this.media.set(mediaId, {
+        media,
+        url: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="#a8663b"/></svg>')}`,
+      })
+    const content: Content | null = photo ? { _tag: "media", items: [media] } : null
+    this.publish(this.insertMessage({ conversationId: c.id, authorId: personId, body, content }))
     return asked
   }
 
@@ -2491,6 +2512,8 @@ export class FakeDb {
       throw new FakeError("Invalid", "A handle is 3–30 of a–z, 0–9 and _")
     const owner = handle === undefined ? null : this.memberByHandle(handle)
     if (owner && owner !== this.meId) throw new FakeError("Conflict", "That handle is taken")
+    const me = this.people.get(this.meId)!
+    this.filter.check(displayName === me.displayName ? null : displayName, handle === me.handle ? null : handle)
     return this.setMe(handle === undefined ? { displayName } : { displayName, handle })
   }
 
@@ -2506,6 +2529,7 @@ export class FakeDb {
   }
 
   createGroup(name: string, firstRoomName: string, memberIds: ReadonlyArray<string> = []) {
+    this.filter.check(name)
     const group: Group = {
       id: id(this.nextId("g")),
       name,
@@ -2535,6 +2559,7 @@ export class FakeDb {
   updateGroup(groupId: string, name: string) {
     this.requireRole(groupId, true)
     const was = this.groups.get(groupId)?.name
+    if (was !== name) this.filter.check(name)
     const group = this.setGroup(groupId, { name })
     if (was !== name) this.groupNotice(groupId, { type: "renamed", actor: id(this.meId), name })
     return group
@@ -2950,6 +2975,7 @@ export class FakeDb {
     const soul = from?.soul ?? input.soul ?? ""
     const instructions = from?.instructions ?? input.instructions ?? ""
     const projectName = this.projectName(input.connectorId, input.t3ProjectId)
+    this.filter.check(input.displayName, input.handle)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
     const connector = this.connectors.find((c) => c.id === input.connectorId)!
     const bot: Bot = {
@@ -2995,6 +3021,7 @@ export class FakeDb {
     const bot = this.ownBot(botId)
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotEdit
     this.kinds.requireOpen(bot.kind, given)
+    if (given.displayName !== bot.displayName) this.filter.check(given.displayName)
     const next = { ...bot, ...given }
     // Like the server: the version rises when the soul or the instructions change.
     const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
@@ -3268,6 +3295,38 @@ export class FakeDb {
     for (const who of ["hussein", "zahraa", "mama", "hassan", "omar"])
       this.contacts.set(`p_${who}`, { name: null, createdAt: this.now() })
     this.blocked.set("p_mahdi", this.now())
+  }
+
+  /** Somebody I blocked, where we both still are: in #general they speak, are quoted, react and mention me; and they comment. */
+  blockSomeone() {
+    const who = "p_hassan"
+    this.addBlock(who)
+    const room = [...this.rooms.values()].find((r) => r.groupId === "g_team" && r.name === "general")!.conversationId
+    const say = (authorId: string, body: string, ago: number, threadRootId: string | null = null, place = room) =>
+      this.insertMessage({
+        conversationId: place,
+        authorId,
+        body,
+        threadRootId,
+        createdAt: this.now() - ago * 60_000,
+      })
+    const first = say(who, "You are all wrong, as always.", 9)
+    say(who, `@${this.people.get(this.meId)!.handle} answer me!`, 8)
+    const quote = say("p_hussein", "Let's keep it friendly here.", 7)
+    this.replyToIds.set(quote.id, first.id)
+    const plan = say(this.meId, "The plan for Sunday is in the pinned message.", 6)
+    this.replace({
+      ...plan,
+      reactions: [
+        { emoji: "👍", memberIds: [id("p_hussein"), id(who)], sticker: null },
+        { emoji: "👎", memberIds: [id(who)], sticker: null },
+      ],
+    })
+    this.emit({ _tag: "Typing", conversationId: id(room), threadRootId: null, memberId: id(who) })
+    const channel = this.channels.get("ch_dev").conversationId
+    const post = (this.messages.get(channel) ?? []).findLast((m) => m.threadRootId === null)!
+    say("p_hussein", "Looking forward to it.", 5, post.id, channel)
+    say(who, "Nobody needs this.", 4, post.id, channel)
   }
 
   /** What a chat holds: `n` photos and a video, files, links and voice messages in my chat with Hussein. */

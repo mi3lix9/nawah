@@ -7,6 +7,7 @@ import { everyWords, isWeekdays, weekdayShort } from "./agentWords.ts"
 
 const en = {
   "server.stopped": "Stopped.",
+  "server.againstRules": "Stopped: this reply breaks the server's rules.",
   "server.interruptedOffline": "Interrupted: your computer went offline.",
   "server.interruptedRestart": "Interrupted: the server restarted.",
   "server.stoppedDeleted": "Stopped: the Bot was deleted.",
@@ -52,6 +53,7 @@ const en = {
 } as const
 const ar: Translation<typeof en> = {
   "server.stopped": "توقف.",
+  "server.againstRules": "توقف: يخالف هذا الرد قواعد الخادم.",
   "server.interruptedOffline": "انقطع: حاسوبك لم يعد متصلًا.",
   "server.interruptedRestart": "انقطع: أُعيد تشغيل الخادم.",
   "server.stoppedDeleted": "توقف: حُذف البوت.",

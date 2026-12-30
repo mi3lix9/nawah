@@ -1,7 +1,9 @@
 // Contacts, privacy and blocking, for views on any platform (web, One, phone). Pure, no DOM: reducers over the Store
 // that an app applies to what `contacts.*`, `privacy.*` and `blocks.*` answered, and selectors over it. SPEC permissions §B.
 import { perStore } from "./perStore.ts"
-import type { Person, PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
+import type { Message, Person, PersonWithStatus, PrivacyKey, PrivacyRule, PrivacySettings } from "@nawah/contracts"
+import { messageText } from "./html.ts"
+import { tClient } from "./messages.ts"
 import type { Store } from "./store.ts"
 
 // ---- naming -------------------------------------------------------------------------------------------
@@ -111,12 +113,63 @@ export const removeBlocked = (store: Store, personId: string): Store => ({
 })
 
 /** I blocked this person (or Bot id: never). */
-export const isBlockedByMe = (store: Store, memberId: string): boolean =>
+type Blocks = Pick<Store, "blocked">
+export const isBlockedByMe = (store: Blocks, memberId: string): boolean =>
   memberId.startsWith("p_") && store.blocked.some((p) => p.person.id === memberId)
 
 /**
- * A message from someone I blocked: in a Group we share I still get it, but the view folds it to "Message from a
- * blocked person" with a Show button, per message.
+ * A message or comment from someone I blocked. Where we both still are I get it, a moderator too; the view shows
+ * `blockedLine` in its place, which opens on a tap (specs/safety/FILTER-AND-BLOCK.md §2).
  */
-export const isFromBlocked = (store: Store, message: { readonly authorId: string }): boolean =>
+export const isFromBlocked = (store: Blocks, message: { readonly authorId: string }): boolean =>
   isBlockedByMe(store, message.authorId)
+
+/** What stands for the words of someone I blocked: "Message from someone you blocked". */
+export const blockedLine = (): string => tClient("blocked.message")
+
+/** A message's words where it is only pointed at (a quote, a pin, a Thread's name): never those of someone I blocked. */
+export const shownText = (store: Blocks, m: Message): string =>
+  isFromBlocked(store, m) ? blockedLine() : messageText(m)
+
+/** A message's reactions without those of people I blocked. */
+export const shownReactions = (store: Blocks, m: Pick<Message, "reactions">): Message["reactions"] => {
+  if (store.blocked.length === 0 || !m.reactions.some((r) => r.memberIds.some((id) => isBlockedByMe(store, id))))
+    return m.reactions
+  return m.reactions.flatMap((r) => {
+    const memberIds = r.memberIds.filter((id) => !isBlockedByMe(store, id))
+    return memberIds.length === 0 ? [] : [{ ...r, memberIds }]
+  })
+}
+
+/** Who is typing in a conversation or a Thread (its first message's id): never me, nor someone I blocked. */
+export const typingIn = (store: Store, where: string): ReadonlyArray<string> =>
+  Object.keys(store.typing[where] ?? {}).filter((id) => id !== store.me?.person.id && !isBlockedByMe(store, id))
+
+/** My Inbox without the mentions, replies and pins of people I blocked; the server leaves them out too. */
+export const shownInbox = (store: Store): Store["inbox"] =>
+  store.blocked.length === 0
+    ? store.inbox
+    : store.inbox.filter((i) => (i.kind !== "mention" && i.kind !== "reply") || !isBlockedByMe(store, i.actorId))
+
+// ---- Chat requests ------------------------------------------------------------------------------------
+
+/** From a stranger whose Chat I haven't accepted: its pictures, files and links stay covered until I do. */
+export const isCovered = (store: Store, m: Pick<Message, "conversationId" | "authorId">): boolean => {
+  const me = store.me?.person.id
+  if (me === undefined || (m.authorId as string) === me) return false
+  const open = store.conversations[m.conversationId]?.conversation
+  const row = open ? null : store.home.find((r) => r.type === "conversation" && r.conversation.id === m.conversationId)
+  const request = open ? open.request : row?.type === "conversation" ? row.conversation.request : null
+  return request?.to === me
+}
+
+/** A Markdown link with its address, or an address alone. */
+const ADDRESS = /\[[^\]\n]*\]\([^)\s]*\)|(?:https?:\/\/|www\.)[^\s<>"'`]+/gi
+
+/** A covered message as it may be drawn: "Link hidden" for each link, an emoji for each sticker, no page's preview. */
+export const covered = (m: Message): Message => ({
+  ...m,
+  body: m.body.replace(ADDRESS, () => tClient("covered.link")),
+  stickers: [],
+  linkPreview: null,
+})

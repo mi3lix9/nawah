@@ -16,7 +16,7 @@ import { type BotAvatar, GROUP_EVENT_REF } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
-import { shownName } from "./contacts.ts"
+import { blockedLine, covered, isCovered, isFromBlocked, shownInbox, shownName, typingIn } from "./contacts.ts"
 import { messageText } from "./html.ts"
 import { rowCounts } from "./notify.ts"
 import { sameId } from "./live.ts"
@@ -241,7 +241,7 @@ export const pendingApprovalsFor = (store: Store, botId: string) =>
   Object.values(store.approvals).filter((a) => a.botId === botId && a.state === "pending")
 
 /** Unread Inbox items: the Inbox tab badge. */
-export const unreadInbox = (store: Store) => store.inbox.filter((i) => i.readAt === null).length
+export const unreadInbox = (store: Store) => shownInbox(store).filter((i) => i.readAt === null).length
 
 export const homeRowTitle = (row: HomeRow) => {
   if (row.type === "group") return row.group.name
@@ -275,13 +275,15 @@ export const homeRowPreview = (
   if (bot && pendingApprovalsFor(store, bot.bot.id).length > 0) {
     return { text: tClient("home.waitingOk", { name: bot.bot.displayName }), tone: "warn" }
   }
-  const typing = Object.keys(store.typing[row.conversation.id] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  const typing = typingIn(store, row.conversation.id)
   if (typing.length > 0)
     return { text: tClient("home.typing", { name: whoOf(dir, typing[0]!).name.split(" ")[0]! }), tone: "accent" }
   const st = bot ? store.botStatus[bot.bot.id] : undefined
   if (st?.state === "working") return { text: botStateWords(st.state, st.detail), tone: "accent" }
-  const m = row.lastMessage
-  if (!m) return { text: tClient("home.noMessages"), tone: "muted" }
+  const last = row.lastMessage
+  if (!last) return { text: tClient("home.noMessages"), tone: "muted" }
+  const m = isCovered(store, last) ? covered(last) : last
+  if (isFromBlocked(store, m)) return { text: blockedLine(), tone: "muted" }
   // An author not in the directory shows the text alone.
   // The message text is isolated so its own direction cannot reorder "You: …" around it.
   const mine = sameId(m.authorId, store.me?.person.id)

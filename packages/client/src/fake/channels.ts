@@ -230,6 +230,7 @@ export class FakeChannels {
   create(input: { name: string; handle: string | null; about: string | null; visibility: ChannelVisibility }) {
     const handle = input.visibility === "public" ? input.handle : null
     this.checkHandle(input.visibility, handle, null)
+    if (input.visibility === "public") this.db.filter.check(input.name, handle, input.about)
     const ch = this.add({ ...input, handle, ownerId: this.db.meId })
     this.members.get(ch.id)!.get(this.db.meId)!.showIn = this.prefs.defaultShowIn
     this.changed(ch.id)
@@ -324,6 +325,9 @@ export class FakeChannels {
     const ch = this.requireAdmin(input.channelId)
     const handle = input.visibility === "public" ? input.handle : null
     this.checkHandle(input.visibility, handle, ch.id)
+    const old = ch.visibility === "public" ? [ch.name, ch.handle, ch.about] : []
+    if (input.visibility === "public")
+      this.db.filter.check(...[input.name, handle, input.about].filter((x) => !old.includes(x)))
     const { channelId: _, ...rest } = input
     return this.put({ ...ch, ...rest, handle })
   }

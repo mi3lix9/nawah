@@ -17,6 +17,7 @@ import {
   type PushRpcs,
   type ServerInfo,
   type SummaryEvent,
+  known,
   SummaryRpcs,
 } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
@@ -231,6 +232,8 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "Invalid":
     case "Conflict":
       return failureWords(e)
+    case "AgainstRules":
+      return failureWords(known("against-rules"))
     case "Offline":
     case "ServerOutdated":
     case "AuthFailed":

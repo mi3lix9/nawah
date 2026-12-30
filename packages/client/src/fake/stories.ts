@@ -145,6 +145,7 @@ export class FakeStories {
     if (input.groupId !== null && !this.isAdminOf(input.groupId))
       throw new FakeError("Forbidden", "Only the Group's admins can post its stories")
     if (input.groupId === null && input.audience === null) throw new FakeError("Invalid", "Choose who sees it")
+    this.db.filter.check(input.caption, input.content._tag === "text" ? input.content.text : null)
     const owner: StoryOwner =
       input.groupId === null
         ? { _tag: "person", personId: id(this.db.meId) }
