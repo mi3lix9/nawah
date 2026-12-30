@@ -22,7 +22,11 @@ export const ServerCheck = ({
     <div className="flex flex-col gap-4 px-4 pb-4">
       <p className="m-0 text-body text-ink-2">{t("server.checkText")}</p>
       <RowGroup>
-        <Row icon="server" label={<bdi>{info.name ?? hostOf(url)}</bdi>} sub={iso(hostOf(url))} />
+        <Row
+          icon="server"
+          label={<bdi>{info.name ?? hostOf(url)}</bdi>}
+          {...(info.name ? { sub: iso(hostOf(url)) } : {})}
+        />
         {info.operator ? <Row icon="user" label={<bdi>{info.operator}</bdi>} sub={t("pol.runBy")} /> : null}
         {info.contact ? (
           <Row
