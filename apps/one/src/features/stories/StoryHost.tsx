@@ -10,7 +10,7 @@ import { loadGroupPeople } from "./data.ts"
 const StoryComposer = later(() => import("./StoryComposer.tsx").then((m) => m.StoryComposer))
 const StoryViewer = later(() => import("./StoryViewer.tsx").then((m) => m.StoryViewer))
 /** Asked for once, it stays: each leaves with a movement of its own. */
-const useOnce = (asked: boolean) => {
+export const useOnce = (asked: boolean) => {
   const [some, setSome] = useState(asked)
   if (asked && !some) setSome(true)
   return some

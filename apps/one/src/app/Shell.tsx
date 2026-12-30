@@ -16,6 +16,7 @@ import {
 } from "react"
 import { LiveRegion } from "../features/announce/LiveRegion.tsx"
 import { BotThreadsPanel } from "../features/bot/chat/Threads.tsx"
+import { CatchUpHost } from "../features/catchup/CatchUpHost.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { Outbox } from "../features/conversation/composer/Outbox.tsx"
 import { Details } from "../features/conversation/Details.tsx"
@@ -444,6 +445,7 @@ export const Shell = () => {
         <PushAgent />
         <LiveRegion />
         <StoryHost />
+        <CatchUpHost />
         {/* The router's own outlet: every route is drawn above, so it holds nothing, but the router needs it mounted. */}
         <Slot />
       </div>

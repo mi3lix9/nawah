@@ -27,7 +27,7 @@ import {
   whoOf,
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { memo, type ReactNode, use, useCallback, useEffect, useRef, useState } from "react"
 import { roomHref } from "../../app/nav.ts"
 import { useShell } from "../../app/shellContext.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
@@ -62,6 +62,7 @@ import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.t
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { Meta } from "./message/Meta.tsx"
 import { cardOf } from "../bot/turn/steps.ts"
+import { Glance } from "./message/glance.ts"
 import { Quote, Replies, ThreadQuote } from "./message/Quote.tsx"
 import { reach, reachName } from "./message/reach.ts"
 import { Reactions } from "./message/Reactions.tsx"
@@ -303,7 +304,8 @@ const Talking = (p: MessageRowProps) => {
     selecting?.pane === pane && selecting.where === (inThread ? (m.threadRootId ?? m.id) : p.conversationId)
   const pickable = choosing && selectable(m)
   const picked = pickable && selecting.ids.includes(m.id)
-  const alive = !deleted && m.kind !== "approval" && !choosing
+  // Its menu, a swipe and a double tap are for the conversation itself.
+  const alive = !deleted && m.kind !== "approval" && !choosing && use(Glance) === null
 
   /** What an automation posted is answered in its Thread, so that opens first. */
   const reply = () => {
