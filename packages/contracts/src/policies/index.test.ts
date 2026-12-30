@@ -113,6 +113,14 @@ describe("the policies of a server", () => {
     expect(said(policyDoc("privacy", least, "ar"))).toContain("يُرسَل كملف فيبقى كما هو تمامًا، مع أي موقع بداخله")
   })
 
+  it("say what a Bot sees without asking, and where nobody can be asked", () => {
+    const [en, ar] = [said(policyDoc("privacy", least, "en")), said(policyDoc("privacy", least, "ar"))]
+    for (const words of ["still sees the members' names", "by email, Telegram", "Bots and AI companies"])
+      expect(en).toContain(words)
+    for (const words of ["أسماء أعضائها", "بالبريد أو Telegram", "البوتات وشركات الذكاء الاصطناعي"])
+      expect(ar).toContain(words)
+  })
+
   it("only the app's publisher speaks for the app", () => {
     const terms = said(policyDoc("terms", least, "en"))
     expect(terms).toContain("This server is run by Example Company")
